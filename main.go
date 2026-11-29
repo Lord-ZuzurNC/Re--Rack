@@ -35,6 +35,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handlers.Healthz(sqlDB.PingContext))
+	handlers.API(mux, gdb)
 	mux.Handle("GET /", http.FileServer(http.Dir(staticDir)))
 
 	srv := &http.Server{Addr: ":2463", Handler: mux, ReadHeaderTimeout: 10 * time.Second}

@@ -1,0 +1,88 @@
+package models
+
+import (
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+// parents lists the container kinds each kind may sit in (DESIGN §3). A kind
+// with a single allowed parent stores it as a plain <parent>_id column; a kind
+// with several stores parent_type + parent_id.
+var parents = map[Kind][]Kind{
+	KindFloor:       {KindBuilding},
+	KindRoom:        {KindFloor},
+	KindRackSpace:   {KindRoom},
+	KindTable:       {KindRoom},
+	KindStockArea:   {KindRoom},
+	KindPowerSocket: {KindRoom},
+}
+
+// CheckParent reports whether a child of kind child may sit in the container
+// (parent, parentID). exists says whether that container row exists; it is
+// only called for an allowed parent kind.
+func CheckParent(child, parent Kind, parentID uint, exists func(Kind, uint) (bool, error)) error {
+	allowed := parents[child]
+	if !slices.Contains(allowed, parent) {
+		return invalid("a %s cannot be placed in a %q, allowed: %q", child, parent, allowed)
+	}
+	ok, err := exists(parent, parentID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return invalid("%s %d does not exist", parent, parentID)
+	}
+	return nil
+}
+
+// ValidateParent checks m's container against the database.
+func ValidateParent(tx *gorm.DB, m Model) error {
+	c, ok := m.(Child)
+	if !ok {
+		return nil
+	}
+	kind, id := c.ParentRef()
+	return CheckParent(m.Kind(), kind, id, func(k Kind, id uint) (bool, error) {
+		var n int64
+		err := tx.Model(proto(k)).Where("id = ?", id).Count(&n).Error
+		return n > 0, err
+	})
+}
+
+// FirstChild returns the kind of one row contained in the container (k, id),
+// or "" when it is empty.
+func FirstChild(tx *gorm.DB, k Kind, id uint) (Kind, error) {
+	for _, m := range All {
+		child := m.(Model).Kind()
+		allowed := parents[child]
+		if !slices.Contains(allowed, k) {
+			continue
+		}
+		q := tx.Model(m)
+		if len(allowed) == 1 {
+			q = q.Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id)
+		} else {
+			q = q.Where("parent_type = ? AND parent_id = ?", k, id)
+		}
+		var n int64
+		if err := q.Count(&n).Error; err != nil {
+			return "", err
+		}
+		if n > 0 {
+			return child, nil
+		}
+	}
+	return "", nil
+}
+
+// proto returns the model registered for k. Every allowed parent kind is in All.
+func proto(k Kind) any {
+	for _, m := range All {
+		if m.(Model).Kind() == k {
+			return m
+		}
+	}
+	panic("models: no model for kind " + string(k))
+}
