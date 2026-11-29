@@ -10,7 +10,8 @@
 	import { columns, defaultStockArea, heightU, mountFields, PATHS, SOCKET_TYPES, type Item, type Kind, type Placed } from '#lib/rack';
 	import { ownerFields, ownerLabel, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import { label, maxCables, POWER_UNITS, powerFields, preview, type Unit } from '#lib/power';
+	import { POWER_UNITS, powerFields, type Cable, type Unit } from '#lib/power';
+	import Cables from '#lib/Cables.svelte';
 
 	interface Entity {
 		id: number;
@@ -28,13 +29,6 @@
 	}
 	interface Socket extends InRoom {
 		shared_socket: boolean;
-	}
-	interface Cable {
-		id: number;
-		consumer_kind: Kind;
-		consumer_id: number;
-		provider_kind: 'power-supply' | 'power-socket';
-		provider_id: number;
 	}
 	// Same list as models.SocketTypes on the server.
 
@@ -64,9 +58,6 @@
 	let powerMode = $state('single');
 	let powerValue = $state<number | null>(null);
 	let powerUnit = $state<Unit>('W');
-
-	// Plug forms: the provider picked per consumer key, "<kind>:<id>".
-	let plugTo = $state<Record<string, string>>({});
 
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);
@@ -181,28 +172,6 @@
 		});
 	}
 
-	// Power cables (DESIGN §8): what p is plugged into, and what it may still be plugged into.
-	const cablesOf = (p: Placed) => cables.filter((c) => c.consumer_kind === p.kind && c.consumer_id === p.item.id);
-	const supplyName = (sid: number) => supplies.find((s) => s.id === sid)?.name ?? `#${sid}`;
-	const socketOf = (sid: number) => sockets.find((s) => s.id === sid);
-	const othersOn = (sid: number) => cables.filter((c) => c.provider_kind === 'power-socket' && c.provider_id === sid).length;
-
-	function plug(p: Placed) {
-		const [provider_kind, pid] = plugTo[key(p)].split(':');
-		run(async () => {
-			await api('POST', 'power-cables', { consumer_kind: p.kind, consumer_id: p.item.id, provider_kind, provider_id: Number(pid) });
-			plugTo[key(p)] = '';
-			await load();
-		});
-	}
-
-	function unplug(c: Cable) {
-		run(async () => {
-			await api('DELETE', `power-cables/${c.id}`);
-			await load();
-		});
-	}
-
 	function startDelete() {
 		deleting = true;
 		deleteMode = 'stock';
@@ -232,59 +201,6 @@
 		{/snippet}
 		<p>{@render owned('racks', rack)}</p>
 
-		{#snippet power(p: Placed)}
-			{@const mine = cablesOf(p)}
-			{@const k = key(p)}
-			<span data-power>
-				Power: {p.item.power_mode ?? 'single'}{#if p.kind !== 'power-supply'}, usage {p.item.power_usage ? label(p.item.power_usage) : 'not declared'}{/if}.
-				{#if p.kind === 'power-supply'}
-					Max draw {p.item.maximum_draw ? label(p.item.maximum_draw) : 'not declared'};
-					load <span class="tabular">{p.item.load_watts} W</span>{#if p.item.maximum_watts !== null && p.item.maximum_watts !== undefined}{' / '}<span class="tabular">{p.item.maximum_watts} W</span>{/if}.
-					{#if p.item.power_alert}<strong data-power-alert>Power alert: {p.item.load_watts} W is over the {p.item.maximum_watts} W maximum draw.</strong>{/if}
-					{#if p.item.load_uncomputed}<em>No alert computed: {p.item.load_uncomputed}.</em>{/if}
-					{#if p.item.incomparable_loads?.length}
-						<em data-incomparable>Left out of the load ({p.item.incomparable_loads.length}, power_usage in V, no current to convert): {p.item.incomparable_loads.map((l) => `${l.kind} ${l.name}`).join(', ')}.</em>
-					{/if}
-				{/if}
-				Cables {mine.length}/{maxCables(p.item.power_mode)}:
-				{#each mine as c (c.id)}
-					{#if c.provider_kind === 'power-supply'}
-						to power-supply {supplyName(c.provider_id)}
-					{:else}
-						to power-socket {socketOf(c.provider_id)?.name ?? c.provider_id}
-						{#if socketOf(c.provider_id)?.shared_socket}<strong data-shared-socket>Shared socket: {othersOn(c.provider_id)} power-supplies on it (Y cable).</strong>{/if}
-					{/if}
-					<button onclick={() => unplug(c)}>Unplug</button>{' '}
-				{:else}none.
-				{/each}
-				{#if mine.length < maxCables(p.item.power_mode)}
-					{@const taken = mine.map((c) => `${c.provider_kind}:${c.provider_id}`)}
-					<select aria-label="Plug {p.kind} {p.item.name} into" bind:value={plugTo[k]}>
-						<option value="">plug into…</option>
-						{#if p.kind === 'power-supply'}
-							{#each sockets as s (s.id)}
-								<option value="power-socket:{s.id}" disabled={taken.includes(`power-socket:${s.id}`)}>power-socket {s.name}{othersOn(s.id) ? ` (already feeds ${othersOn(s.id)}: Y cable)` : ''}</option>
-							{/each}
-						{:else}
-							{#each supplies as s (s.id)}<option value="power-supply:{s.id}" disabled={taken.includes(`power-supply:${s.id}`)}>power-supply {s.name}</option>{/each}
-						{/if}
-					</select>
-					<button disabled={!plugTo[k]} onclick={() => plug(p)}>Plug</button>
-					{#if plugTo[k]?.startsWith('power-supply:')}
-						{@const target = supplies.find((s) => `power-supply:${s.id}` === plugTo[k])}
-						{#if target?.load_watts !== undefined}
-							{@const after = preview(target as Parameters<typeof preview>[0], p.item.power_usage)}
-							<span role="status">
-								{target.name} after: <span class="tabular">{after.watts} W</span>{#if target.maximum_watts !== null}{' / '}<span class="tabular">{target.maximum_watts} W</span>{/if}{after.skipped ? ` (this one adds nothing: ${after.skipped})` : ''}{after.alert ? ', over its maximum draw' : ''}.
-							</span>
-						{/if}
-					{:else if plugTo[k]?.startsWith('power-socket:') && othersOn(Number(plugTo[k].split(':')[1]))}
-						<span role="status">That socket already feeds a power-supply: plugging this one too is a Y cable (allowed, warned).</span>
-					{/if}
-				{/if}
-			</span>
-		{/snippet}
-
 		{#snippet slots(title: string, list: Placed[])}
 			<section aria-label={title}>
 				<h3>{title}</h3>
@@ -295,7 +211,7 @@
 							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth}` : ''})
 							<button onclick={() => startMove(p)}>Move</button>
 							<br />{@render owned(PATHS[p.kind], p.item)}
-							<br />{@render power(p)}
+							<br /><Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />
 						</li>
 					{:else}
 						<li>empty</li>
@@ -432,9 +348,3 @@
 
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
-
-<style>
-	.tabular {
-		font-variant-numeric: tabular-nums;
-	}
-</style>

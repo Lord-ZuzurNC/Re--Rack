@@ -1,5 +1,6 @@
-// Power model of DESIGN §8 as the rack page needs it: the server computes every stored
-// warning; this converts units the same way to preview a cable before it is plugged.
+// Power model of DESIGN §8 as the rack and building pages need it: the server computes
+// every stored warning; this converts units the same way to preview a cable before it is
+// plugged, and says up front which providers a consumer may still be plugged into.
 
 /** Units of a power_usage or maximum_draw, as models.PowerUnits. */
 export const POWER_UNITS = ['W', 'kW', 'VA', 'kVA', 'A', 'V'] as const;
@@ -33,6 +34,35 @@ export interface Load {
 	load_uncomputed: string;
 	incomparable_loads: { kind: string; id: number; name: string }[];
 }
+
+/** Anything with a power input: an object (server, equipment, non-rack-equipment) or a power-supply. */
+export interface PowerItem extends Partial<Load> {
+	id: number;
+	name: string;
+	power_mode?: string;
+	power_usage?: Power | null; // objects
+	maximum_draw?: Power | null; // power-supply; the Load fields are its read-only load
+	outlet_count?: number; // power-supply
+}
+
+export type ProviderKind = 'power-supply' | 'power-socket';
+export interface Cable {
+	id: number;
+	consumer_kind: string;
+	consumer_id: number;
+	provider_kind: ProviderKind;
+	provider_id: number;
+}
+
+/** What a consumer of `kind` may draw from: a power-supply only from a socket, an object from either. */
+export const providers = (kind: string): ProviderKind[] => (kind === 'power-supply' ? ['power-socket'] : ['power-supply', 'power-socket']);
+
+/** Cables landing on provider (`kind`, `id`): a power-supply's used outlets, a socket's shared count. */
+export const pluggedInto = (cables: Cable[], kind: ProviderKind, id: number): number =>
+	cables.filter((c) => c.provider_kind === kind && c.provider_id === id).length;
+
+/** A power-supply's outlets are all taken by object cables (its own upstream cable is no outlet). */
+export const outletsFull = (cables: Cable[], s: PowerItem): boolean => pluggedInto(cables, 'power-supply', s.id) >= (s.outlet_count ?? 0);
 
 /** What a power-supply's load becomes once a load declaring `usage` is cabled to it. */
 export interface Preview {

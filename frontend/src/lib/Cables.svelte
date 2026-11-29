@@ -1,0 +1,111 @@
+<script lang="ts">
+	// A consumer's power (DESIGN §8): its power_mode and declared power, on a power-supply
+	// its load and outlets, its cables, and a picker to plug one more. An object plugs into
+	// a power-supply with a free outlet or straight into a power-socket; a power-supply into
+	// a power-socket. The server holds the caps; the picker only offers what it would take.
+	import { api } from '#lib/api';
+	import { label, maxCables, outletsFull, pluggedInto, preview, providers, type Cable, type PowerItem } from '#lib/power';
+
+	let {
+		kind,
+		item,
+		cables,
+		supplies,
+		sockets,
+		run,
+		reload
+	}: {
+		kind: string; // consumer kind, e.g. 'server'
+		item: PowerItem;
+		cables: Cable[]; // every cable
+		supplies: PowerItem[]; // every power-supply
+		sockets: { id: number; name: string; shared_socket: boolean }[];
+		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
+		reload: () => Promise<void>; // after a plug or an unplug
+	} = $props();
+
+	let plugTo = $state(''); // "<provider kind>:<id>"
+	const mine = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === item.id));
+	const taken = $derived(mine.map((c) => `${c.provider_kind}:${c.provider_id}`));
+	const offers = $derived(providers(kind));
+	const supplyName = (sid: number) => supplies.find((s) => s.id === sid)?.name ?? `#${sid}`;
+	const socketOf = (sid: number) => sockets.find((s) => s.id === sid);
+	const onSocket = (sid: number) => pluggedInto(cables, 'power-socket', sid);
+	const target = $derived(supplies.find((s) => `power-supply:${s.id}` === plugTo));
+
+	function plug() {
+		const [provider_kind, pid] = plugTo.split(':');
+		run(async () => {
+			await api('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id: Number(pid) });
+			plugTo = '';
+			await reload();
+		});
+	}
+
+	function unplug(c: Cable) {
+		run(async () => {
+			await api('DELETE', `power-cables/${c.id}`);
+			await reload();
+		});
+	}
+</script>
+
+<span data-power>
+	Power: {item.power_mode ?? 'single'}{#if kind !== 'power-supply'}, usage {item.power_usage ? label(item.power_usage) : 'not declared'}{/if}.
+	{#if kind === 'power-supply'}
+		Max draw {item.maximum_draw ? label(item.maximum_draw) : 'not declared'};
+		load <span class="tabular">{item.load_watts} W</span>{#if item.maximum_watts !== null && item.maximum_watts !== undefined}{' / '}<span class="tabular">{item.maximum_watts} W</span>{/if}.
+		Outlets <span class="tabular">{pluggedInto(cables, 'power-supply', item.id)}/{item.outlet_count}</span>.
+		{#if item.power_alert}<strong data-power-alert>Power alert: {item.load_watts} W is over the {item.maximum_watts} W maximum draw.</strong>{/if}
+		{#if item.load_uncomputed}<em>No alert computed: {item.load_uncomputed}.</em>{/if}
+		{#if item.incomparable_loads?.length}
+			<em data-incomparable>Left out of the load ({item.incomparable_loads.length}, power_usage in V, no current to convert): {item.incomparable_loads.map((l) => `${l.kind} ${l.name}`).join(', ')}.</em>
+		{/if}
+	{/if}
+	Cables <span class="tabular">{mine.length}/{maxCables(item.power_mode)}</span>:
+	{#each mine as c (c.id)}
+		{#if c.provider_kind === 'power-supply'}
+			to power-supply {supplyName(c.provider_id)}
+		{:else}
+			to power-socket {socketOf(c.provider_id)?.name ?? c.provider_id}
+			{#if socketOf(c.provider_id)?.shared_socket}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
+		{/if}
+		<button onclick={() => unplug(c)}>Unplug</button>{' '}
+	{:else}none.
+	{/each}
+	{#if mine.length < maxCables(item.power_mode)}
+		<select aria-label="Plug {kind} {item.name} into" bind:value={plugTo}>
+			<option value="">plug into…</option>
+			{#if offers.includes('power-supply')}
+				<optgroup label="Power-supplies">
+					{#each supplies as s (s.id)}
+						{@const full = outletsFull(cables, s)}
+						<option value="power-supply:{s.id}" disabled={full || taken.includes(`power-supply:${s.id}`)}>power-supply {s.name}{full ? ` (all ${s.outlet_count} outlets taken)` : ''}</option>
+					{/each}
+				</optgroup>
+			{/if}
+			<optgroup label="Power-sockets">
+				{#each sockets as s (s.id)}
+					<option value="power-socket:{s.id}" disabled={taken.includes(`power-socket:${s.id}`)}>power-socket {s.name}{onSocket(s.id) ? ` (already has ${onSocket(s.id)} cable(s): shared)` : ''}</option>
+				{/each}
+			</optgroup>
+		</select>
+		<button disabled={!plugTo} onclick={plug}>Plug</button>
+		{#if target?.load_watts !== undefined}
+			{@const after = preview(target as Parameters<typeof preview>[0], item.power_usage)}
+			<span role="status">
+				{target.name} after: <span class="tabular">{after.watts} W</span>{#if target.maximum_watts !== null}{' / '}<span class="tabular">{target.maximum_watts} W</span>{/if}{after.skipped ? ` (this one adds nothing: ${after.skipped})` : ''}{after.alert ? ', over its maximum draw' : ''}.
+			</span>
+		{:else if plugTo.startsWith('power-socket:') && onSocket(Number(plugTo.split(':')[1]))}
+			<span role="status">That socket already has {onSocket(Number(plugTo.split(':')[1]))} cable(s): plugging this one too shares it (allowed, warned).</span>
+		{:else if plugTo.startsWith('power-socket:') && kind !== 'power-supply'}
+			<span role="status">Straight into the wall: counted in no power-supply's load.</span>
+		{/if}
+	{/if}
+</span>
+
+<style>
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+</style>

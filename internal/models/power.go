@@ -4,17 +4,20 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"gorm.io/gorm"
 )
 
-// Power model (DESIGN §8). A PowerCable plugs a consumer into a provider: a
-// server or equipment into a power-supply's outlet, or a power-supply into a
-// power-socket. A consumer's PowerMode caps its cables: 1 when single, 2 when
-// redundant. Two warnings are computed on read, never stored and never a
-// reason to refuse a write: a power-socket with 2+ power-supplies cabled to it
-// (SharedSocket) and a power-supply whose cabled loads exceed its
-// maximum_draw (PowerLoad.PowerAlert).
+// Power model (DESIGN §8). A PowerCable plugs a consumer into a provider: an
+// object (server, equipment, non-rack-equipment) into a power-supply's outlet
+// or straight into a power-socket, or a power-supply into a power-socket. A
+// consumer's PowerMode caps its cables, whatever they land on: 1 when single,
+// 2 when redundant. A power-supply's OutletCount caps the object cables into
+// it, independently of its own PowerMode. Two warnings are computed on read,
+// never stored and never a reason to refuse a write: a power-socket with 2+
+// cables of any kind on it (SharedSocket) and a power-supply whose cabled
+// loads exceed its maximum_draw (PowerLoad.PowerAlert).
 
 const KindPowerCable Kind = "power-cable"
 
@@ -65,7 +68,7 @@ func (p *Power) milliwatts() (mw int64, ok bool) {
 	return int64(math.Round(p.Value * f * 1000)), ok
 }
 
-// Powered is the power input of a server, equipment or power-supply. An
+// Powered is the power input of an object or a power-supply. An
 // empty PowerMode is taken as single.
 type Powered struct {
 	PowerMode string `gorm:"not null;default:single" json:"power_mode"`
@@ -103,8 +106,23 @@ func checkCables(tx *gorm.DB, m powered) error {
 	return err
 }
 
-// feeds maps each consumer kind to the one provider kind it draws from.
-var feeds = map[Kind]Kind{KindServer: KindPowerSupply, KindEquipment: KindPowerSupply, KindPowerSupply: KindPowerSocket}
+// checkOutlets refuses an outlet_count that the object cables into the
+// power-supply already exceed.
+func checkOutlets(tx *gorm.DB, p *PowerSupply) error {
+	n, err := count(tx.Model(&PowerCable{}).Where("provider_kind = ? AND provider_id = ?", KindPowerSupply, p.ID))
+	if err == nil && n > int64(p.OutletCount) {
+		err = fmt.Errorf("%w: power-supply %d has %d object cables, more than outlet_count %d allows: unplug one first", ErrConflict, p.ID, n, p.OutletCount)
+	}
+	return err
+}
+
+// consumers are the kinds a cable may start from; feeds maps each to the
+// provider kinds it may draw from.
+var (
+	consumers = []Kind{KindServer, KindEquipment, KindNonRackEquipment, KindPowerSupply}
+	object    = []Kind{KindPowerSupply, KindPowerSocket}
+	feeds     = map[Kind][]Kind{KindServer: object, KindEquipment: object, KindNonRackEquipment: object, KindPowerSupply: {KindPowerSocket}}
+)
 
 // PowerCable plugs consumer (ConsumerKind, ConsumerID) into provider
 // (ProviderKind, ProviderID). It has no update to speak of: it is replaced,
@@ -122,28 +140,31 @@ func (*PowerCable) Kind() Kind      { return KindPowerCable }
 func (c *PowerCable) GetID() uint   { return c.ID }
 func (c *PowerCable) SetID(id uint) { c.ID = id }
 
-// Validate checks the kinds only: a server or equipment draws from a
-// power-supply, a power-supply from a power-socket, nothing else.
+// Validate checks the kinds only: an object draws from a power-supply or a
+// power-socket, a power-supply from a power-socket, nothing else.
 func (c *PowerCable) Validate() error {
 	want, ok := feeds[c.ConsumerKind]
 	if !ok {
-		return invalid("consumer_kind must be one of %q, got %q", []Kind{KindServer, KindEquipment, KindPowerSupply}, c.ConsumerKind)
+		return invalid("consumer_kind must be one of %q, got %q", consumers, c.ConsumerKind)
 	}
-	if c.ProviderKind != want {
-		return invalid("a %s draws from a %s, not a %q", c.ConsumerKind, want, c.ProviderKind)
+	if !slices.Contains(want, c.ProviderKind) {
+		return invalid("a %s draws from %q, not %q", c.ConsumerKind, want, c.ProviderKind)
 	}
 	return nil
 }
 
 // Check refuses a cable to or from nothing, a second cable between the same
-// two ends, and one more cable than the consumer's power_mode allows. The
-// consumer's row is locked so concurrent cables to it are counted in turn.
+// two ends, one more cable than the consumer's power_mode allows, and one more
+// object cable into a power-supply than its outlet_count. The consumer's row,
+// then a power-supply provider's, is locked so concurrent cables are counted
+// in turn; locks always go consumer first, and nothing feeds an object, so
+// they cannot cross.
 func (c *PowerCable) Check(tx *gorm.DB) error {
-	consumer := New(c.ConsumerKind)
+	consumer, provider := New(c.ConsumerKind), New(c.ProviderKind)
 	for _, end := range []struct {
 		m  Model
 		id uint
-	}{{consumer, c.ConsumerID}, {New(c.ProviderKind), c.ProviderID}} {
+	}{{consumer, c.ConsumerID}, {provider, c.ProviderID}} {
 		if err := tx.First(end.m, end.id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return invalid("%s %d does not exist", end.m.Kind(), end.id)
 		} else if err != nil {
@@ -166,7 +187,18 @@ func (c *PowerCable) Check(tx *gorm.DB) error {
 	if len(others) >= p.maxCables() {
 		return fmt.Errorf("%w: %s %d is %s: it takes at most %d power cable(s) and already has %d", ErrConflict, c.ConsumerKind, c.ConsumerID, p.PowerMode, p.maxCables(), len(others))
 	}
-	return nil
+	psu, ok := provider.(*PowerSupply)
+	if !ok {
+		return nil
+	}
+	if err := Lock(tx, KindPowerSupply, psu.ID); err != nil {
+		return err
+	}
+	n, err := count(tx.Model(&PowerCable{}).Where("provider_kind = ? AND provider_id = ? AND id <> ?", KindPowerSupply, psu.ID, c.ID))
+	if err == nil && n >= int64(psu.OutletCount) {
+		err = fmt.Errorf("%w: power-supply %d has %d outlet(s), all taken", ErrConflict, psu.ID, psu.OutletCount)
+	}
+	return err
 }
 
 // deleteCables drops every cable with (k, id) at either end, once it is deleted.
@@ -197,8 +229,7 @@ const (
 type PowerLoad struct {
 	// PowerAlert: LoadWatts strictly exceeds MaximumWatts.
 	PowerAlert bool `json:"power_alert"`
-	// LoadWatts sums the power_usage of every server and equipment cabled to
-	// it, in watts (Mains for A). A redundant item counts in full on each of
+	// LoadWatts sums the power_usage of every object cabled to it, in watts (Mains for A). A redundant item counts in full on each of
 	// its power-supplies: either may have to carry it alone.
 	LoadWatts float64 `json:"load_watts"`
 	// MaximumWatts is maximum_draw in watts, null when no alert is computed.
@@ -241,19 +272,22 @@ func Load(max *Power, loads []Consumer) PowerLoad {
 	return l
 }
 
-// load is a server or equipment: what a power-supply feeds.
+// load is an object: what a power-supply feeds.
 type load interface {
 	Model
 	usage() *Power
 	displayName() string
 }
 
-func (s *Server) usage() *Power     { return s.PowerUsage }
-func (e *Equipment) usage() *Power  { return e.PowerUsage }
-func (b *Base) displayName() string { return b.Name }
+func (s *Server) usage() *Power           { return s.PowerUsage }
+func (e *Equipment) usage() *Power        { return e.PowerUsage }
+func (n *NonRackEquipment) usage() *Power { return n.PowerUsage }
+func (b *Base) displayName() string       { return b.Name }
 
 // annotatePower fills the read-only power fields of ms, all of one kind: a
-// power-socket's SharedSocket, a power-supply's PowerLoad.
+// power-socket's SharedSocket (every cable on it counts, from an object or a
+// power-supply), a power-supply's PowerLoad. An object cabled straight to a
+// socket is in no load: a socket has no maximum_draw.
 //
 // ponytail: one query per cabled load; batch per kind if racks get big.
 func annotatePower(tx *gorm.DB, ms []Model) error {

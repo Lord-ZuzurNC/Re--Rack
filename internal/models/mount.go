@@ -158,8 +158,11 @@ func (e *Equipment) Check(tx *gorm.DB) error {
 	return errors.Join(checkMount(tx, e), checkCables(tx, e))
 }
 func (p *PowerSupply) Check(tx *gorm.DB) error {
-	return errors.Join(checkMount(tx, p), checkCables(tx, p))
+	return errors.Join(checkMount(tx, p), checkCables(tx, p), checkOutlets(tx, p))
 }
+
+// NonRackEquipment is never mounted: only its cables are checked.
+func (n *NonRackEquipment) Check(tx *gorm.DB) error { return checkCables(tx, n) }
 
 // checkMount holds an item in a rack to the rack's shape and height and to the
 // rack's other occupants. It runs after ValidateParent, so the rack exists.

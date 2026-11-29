@@ -213,8 +213,8 @@ type StockArea struct {
 func (*StockArea) Kind() Kind        { return KindStockArea }
 func (s *StockArea) Validate() error { return errors.Join(s.Base.Validate(), s.validateCorners()) }
 
-// PowerSocket.SharedSocket is read-only: 2+ power-supplies are cabled to it
-// (a Y cable, DESIGN §8), a warning that never blocks a cable.
+// PowerSocket.SharedSocket is read-only: 2+ cables of any kind are on it
+// (DESIGN §8), a warning that never blocks a cable.
 type PowerSocket struct {
 	Base
 	InRoom

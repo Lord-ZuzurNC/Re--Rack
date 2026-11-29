@@ -40,8 +40,8 @@ func TestPowerCables(t *testing.T) {
 		code       int
 		msg        string
 	}{
-		{"server into a power-socket", cable("server", single, "power-socket", ws), 422, `a server draws from a power-supply, not a "power-socket"`},
-		{"power-supply into a power-supply", cable("power-supply", pdu1, "power-supply", pdu2), 422, `a power-supply draws from a power-socket`},
+		{"server into a stock-area", cable("server", single, "stock-area", stock), 422, `a server draws from ["power-supply" "power-socket"], not "stock-area"`},
+		{"power-supply into a power-supply", cable("power-supply", pdu1, "power-supply", pdu2), 422, `a power-supply draws from ["power-socket"], not "power-supply"`},
 		{"socket as consumer", cable("power-socket", ws, "power-supply", pdu1), 422, "consumer_kind must be one of"},
 		{"single server", cable("server", single, "power-supply", pdu1), 201, ""},
 		{"single server, 2nd cable", cable("server", single, "power-supply", pdu2), 409, "server 1 is single: it takes at most 1 power cable(s) and already has 1"},
@@ -107,4 +107,66 @@ func TestPowerCables(t *testing.T) {
 	if got := get("power-cables"); strings.Contains(got, fmt.Sprintf(`"provider_kind":"power-supply","provider_id":%d`, pdu2)) {
 		t.Errorf("cables = %s, want none left on pdu2", got)
 	}
+}
+
+// TestPowerCablesObjects is the widened §8 flow over HTTP: a non-rack-equipment
+// with its own power fields, an object straight into a power-socket, and
+// outlet_count capping a power-supply's object cables but not its own.
+func TestPowerCablesObjects(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	desk := a.create("tables", fmt.Sprintf(`{"name":"desk","room_id":%d}`, room))
+	ws := a.create("power-sockets", fmt.Sprintf(`{"name":"W1","room_id":%d,"type":"IEC 60320 C13"}`, room))
+	p := a.create("projects", `{"project_code":"P","project_name":"P"}`)
+	nre := func(name, extra string) int {
+		return a.create("non-rack-equipment", fmt.Sprintf(`{"name":%q,"parent_type":"table","parent_id":%d,"project_id":%d%s}`, name, desk, p, extra))
+	}
+	strip := a.create("power-supplies", fmt.Sprintf(`{"name":"strip","parent_type":"stock-area","parent_id":%d,"project_id":%d,"size_u":1,"outlet_count":1,"socket_type":"IEC 60320 C13","maximum_draw":{"value":100,"unit":"W"}}`, stock, p))
+	pc := nre("pc", `,"power_usage":{"value":120,"unit":"W"}`)
+	screen := nre("screen", `,"power_mode":"redundant","power_usage":{"value":30,"unit":"W"}`)
+
+	if got := a.must(200, "GET", fmt.Sprint("/api/v1/non-rack-equipment/", pc), "").body; !strings.Contains(got, `"power_mode":"single","power_usage":{"value":120,"unit":"W"}`) {
+		t.Errorf("pc = %s, want its power fields, single by default", got)
+	}
+	a.must(422, "POST", "/api/v1/non-rack-equipment", fmt.Sprintf(`{"name":"x","parent_type":"table","parent_id":%d,"project_id":%d,"power_mode":"dual"}`, desk, p))
+	a.must(422, "POST", "/api/v1/non-rack-equipment", fmt.Sprintf(`{"name":"x","parent_type":"table","parent_id":%d,"project_id":%d,"power_usage":{"value":0,"unit":"W"}}`, desk, p))
+
+	cable := func(ck string, cid int, pk string, pid int) string {
+		return fmt.Sprintf(`{"consumer_kind":%q,"consumer_id":%d,"provider_kind":%q,"provider_id":%d}`, ck, cid, pk, pid)
+	}
+	for _, tt := range []struct {
+		name, body string
+		code       int
+		msg        string
+	}{
+		{"pc into the strip", cable("non-rack-equipment", pc, "power-supply", strip), 201, ""},
+		{"screen into the full strip", cable("non-rack-equipment", screen, "power-supply", strip), 409, fmt.Sprintf("power-supply %d has 1 outlet(s), all taken", strip)},
+		{"pc into W1 too: single", cable("non-rack-equipment", pc, "power-socket", ws), 409, "non-rack-equipment 1 is single"},
+		{"screen straight into W1", cable("non-rack-equipment", screen, "power-socket", ws), 201, ""},
+		{"the full strip into W1: its own cap", cable("power-supply", strip, "power-socket", ws), 201, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := a.do("POST", "/api/v1/power-cables", tt.body)
+			if msg, _ := r.json["error"].(string); r.code != tt.code || !strings.Contains(msg, tt.msg) {
+				t.Errorf("code = %d %s, want %d %q", r.code, r.body, tt.code, tt.msg)
+			}
+		})
+	}
+	get := func(path string) string { return a.must(200, "GET", "/api/v1/"+path, "").body }
+	if got, want := get(fmt.Sprint("power-supplies/", strip)), `"power_alert":true,"load_watts":120,"maximum_watts":100`; !strings.Contains(got, want) {
+		t.Errorf("strip = %s, want %s: the non-rack-equipment counts", got, want)
+	}
+	if got := get(fmt.Sprint("power-sockets/", ws)); !strings.Contains(got, `"shared_socket":true`) {
+		t.Errorf("W1 with an object and a power-supply = %s, want shared_socket", got)
+	}
+
+	// Deleting the pc frees its outlet.
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/non-rack-equipment/", pc), "")
+	if got := get(fmt.Sprint("power-supplies/", strip)); !strings.Contains(got, `"power_alert":false,"load_watts":0`) {
+		t.Errorf("strip after deleting pc = %s, want its cable gone", got)
+	}
+	a.must(201, "POST", "/api/v1/power-cables", cable("non-rack-equipment", screen, "power-supply", strip))
 }

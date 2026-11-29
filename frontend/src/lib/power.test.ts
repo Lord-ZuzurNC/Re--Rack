@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { label, MAINS, maxCables, POWER_UNITS, powerFields, preview, watts, type Load, type Power } from './power';
+import { label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, watts, type Cable, type Load, type Power } from './power';
 
 const p = (value: number, unit: Power['unit']): Power => ({ value, unit });
 const load = (load_watts: number, maximum_watts: number | null): Load => ({
@@ -77,9 +77,57 @@ describe('powerFields', () => {
 	it('puts power_usage on a server or equipment, maximum_draw on a power-supply', () => {
 		expect(powerFields('server', 'redundant', 400, 'W')).toEqual({ power_mode: 'redundant', power_usage: { value: 400, unit: 'W' } });
 		expect(powerFields('equipment', 'single', 2, 'A')).toEqual({ power_mode: 'single', power_usage: { value: 2, unit: 'A' } });
+		expect(powerFields('non-rack-equipment', 'redundant', 60, 'W')).toEqual({ power_mode: 'redundant', power_usage: { value: 60, unit: 'W' } });
 		expect(powerFields('power-supply', 'single', 16, 'A')).toEqual({ power_mode: 'single', maximum_draw: { value: 16, unit: 'A' } });
 	});
 	it.each([null, undefined, 0])('leaves the power unset for %s', (value) => {
 		expect(powerFields('server', 'single', value, 'W')).toEqual({ power_mode: 'single', power_usage: null });
+	});
+});
+
+describe('providers', () => {
+	it.each<[string, string[]]>([
+		['server', ['power-supply', 'power-socket']],
+		['equipment', ['power-supply', 'power-socket']],
+		['non-rack-equipment', ['power-supply', 'power-socket']],
+		['power-supply', ['power-socket']]
+	])('%s draws from %o', (kind, want) => {
+		expect(providers(kind)).toEqual(want);
+	});
+});
+
+describe('cables on a provider', () => {
+	const c = (id: number, consumer_kind: string, provider_kind: Cable['provider_kind'], provider_id: number): Cable => ({
+		id,
+		consumer_kind,
+		consumer_id: id,
+		provider_kind,
+		provider_id
+	});
+	// psu 1 has 2 object cables and its own upstream one on socket 1, where a server is too.
+	const cables = [
+		c(1, 'server', 'power-supply', 1),
+		c(2, 'non-rack-equipment', 'power-supply', 1),
+		c(3, 'power-supply', 'power-socket', 1),
+		c(4, 'server', 'power-socket', 1),
+		c(5, 'equipment', 'power-supply', 2)
+	];
+	it('counts every cable on a socket, any kind, and only object cables on a power-supply', () => {
+		expect(pluggedInto(cables, 'power-socket', 1)).toBe(2);
+		expect(pluggedInto(cables, 'power-supply', 1)).toBe(2);
+		expect(pluggedInto(cables, 'power-supply', 2)).toBe(1);
+		expect(pluggedInto(cables, 'power-socket', 2)).toBe(0);
+		expect(pluggedInto([], 'power-supply', 1)).toBe(0);
+	});
+	it.each<[number, number | undefined, boolean]>([
+		[1, 2, true],
+		[1, 3, false],
+		[1, 1, true],
+		[2, 2, false],
+		[2, 1, true],
+		[3, 1, false],
+		[3, undefined, true]
+	])('power-supply %d with outlet_count %s full: %s', (id, outlet_count, want) => {
+		expect(outletsFull(cables, { id, name: 'p', outlet_count })).toBe(want);
 	});
 });

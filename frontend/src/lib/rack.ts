@@ -1,14 +1,12 @@
 // Rack contents as the rack page lists them (DESIGN §7). The placement rules themselves
 // are the server's; this only sorts what is already there.
-import type { Load, Power } from './power';
+import type { PowerItem } from './power';
 
 export type Kind = 'server' | 'equipment' | 'power-supply';
 export type Rail = 'front' | 'rear';
 
 /** A server, equipment or power-supply as the API returns it. */
-export interface Item extends Partial<Load> {
-	id: number;
-	name: string;
+export interface Item extends PowerItem {
 	parent_type: string;
 	parent_id: number;
 	u_position: number | null;
@@ -17,9 +15,6 @@ export interface Item extends Partial<Load> {
 	depth?: string; // server, equipment
 	rail?: Rail | null; // server, equipment
 	mount_mode?: string | null; // power-supply
-	power_mode?: string;
-	power_usage?: Power | null; // server, equipment
-	maximum_draw?: Power | null; // power-supply; the Load fields are its read-only load
 }
 
 export interface Placed {

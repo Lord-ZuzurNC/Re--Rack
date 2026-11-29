@@ -20,6 +20,8 @@
 	import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from '#lib/plan';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
+	import Cables from '#lib/Cables.svelte';
+	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
 
 	interface Entity {
 		id: number;
@@ -50,7 +52,11 @@
 		x: number | null;
 		y: number | null;
 		type: string;
-		shared_socket: boolean; // 2+ power-supplies cabled to it: a Y cable (DESIGN §8)
+		shared_socket: boolean; // 2+ cables on it, any kind (DESIGN §8)
+	}
+	interface NonRack extends PowerItem {
+		parent_type: string;
+		parent_id: number;
 	}
 
 	// ponytail: fixed zoom and plan size (10 px per 100 mm cell, 12 x 7 m). Add pan/zoom
@@ -91,6 +97,11 @@
 	let sockets = $state<Socket[]>([]);
 	let racks = $state<(Entity & { parent_type: string; parent_id: number })[]>([]);
 	let projects = $state<Project[]>([]);
+	let nonRack = $state<NonRack[]>([]);
+	let supplies = $state<PowerItem[]>([]);
+	let cables = $state<Cable[]>([]);
+	// Non-rack equipment form: it sits on a table and needs its own project.
+	let nre = $state({ table: null as number | null, name: '', owner: '', mode: 'single', value: null as number | null, unit: 'W' as Unit });
 
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
@@ -117,6 +128,9 @@
 		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', item, color: '#b8860b' }))
 	];
 	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
+	const roomTables = $derived(currentRoom ? inRoom(tables, currentRoom) : []);
+	const tableName = (id: number) => tables.find((t) => t.id === id)?.name ?? `#${id}`;
+	const roomNonRack = $derived(nonRack.filter((n) => n.parent_type === 'table' && roomTables.some((t) => t.id === n.parent_id)));
 	const wallIssues = $derived(validatePlan(walls));
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
@@ -143,7 +157,7 @@
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
 		const first = building === null;
-		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects] = await Promise.all([
+		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, nonRack, supplies, cables] = await Promise.all([
 			api<Building>('GET', `buildings/${id}`),
 			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
 			all<Room>('rooms'),
@@ -152,7 +166,10 @@
 			all<RackSpace>('rack-spaces'),
 			all<Socket>('power-sockets'),
 			all<Entity & { parent_type: string; parent_id: number }>('racks'),
-			all<Project>('projects')
+			all<Project>('projects'),
+			all<NonRack>('non-rack-equipment'),
+			all<PowerItem>('power-supplies'),
+			all<Cable>('power-cables')
 		]);
 		if (first) walls = building.walls ?? [];
 	}
@@ -272,6 +289,17 @@
 		});
 	};
 
+	function placeNonRack(e: SubmitEvent) {
+		e.preventDefault();
+		const body = { name: nre.name, parent_type: 'table', parent_id: nre.table, ...ownerFields(nre.owner), ...powerFields('non-rack-equipment', nre.mode, nre.value, nre.unit) };
+		run(async () => {
+			await create('non-rack-equipment', body);
+			nre.name = '';
+			nre.value = null;
+			await load();
+		});
+	}
+
 	function rotate(by: number) {
 		if (!rack) return;
 		rack.orientation = normalizeAngleDeg(rack.orientation + by);
@@ -388,7 +416,7 @@
 
 	{#if sharedSockets.length}
 		<p data-shared-sockets>
-			Shared power-sockets (2+ power-supplies, Y cable; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
+			Shared power-sockets (2+ cables on it, from objects or power-supplies; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
 		</p>
 	{/if}
 
@@ -430,7 +458,49 @@
 		</p>
 	{/if}
 
-	{#if currentRoom}<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)}</p>{/if}
+	{#if currentRoom}
+		<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)}</p>
+		<section aria-label="Non-rack equipment">
+			<h2>Non-rack equipment in {currentRoom.name}</h2>
+			<ul>
+				{#each roomNonRack as n (n.id)}
+					<li>
+						non-rack-equipment {n.name} on table {tableName(n.parent_id)}
+						<br />{@render owned('non-rack-equipment', n)}
+						<br /><Cables kind="non-rack-equipment" item={n} {cables} {supplies} {sockets} {run} reload={load} />
+					</li>
+				{:else}
+					<li>none</li>
+				{/each}
+			</ul>
+			{#if roomTables.length}
+				<form onsubmit={placeNonRack} aria-label="Place non-rack equipment">
+					<label>
+						Table
+						<select required bind:value={nre.table}>
+							<option value={null} disabled>pick a table</option>
+							{#each roomTables as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+						</select>
+					</label>
+					<label>Name <input required bind:value={nre.name} /></label>
+					<label>
+						Project
+						<select required bind:value={nre.owner}>
+							<option value="" disabled>pick a project</option>
+							{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+						</select>
+					</label>
+					<label>Power input <select bind:value={nre.mode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
+					<label>Power usage <input type="number" min="0" step="any" placeholder="optional" bind:value={nre.value} /></label>
+					<label>Unit <select bind:value={nre.unit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+					{#if nre.unit === 'V' && nre.value}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
+					<button>Place</button>
+				</form>
+			{:else}
+				<p>Add a table to this room to place non-rack equipment on it.</p>
+			{/if}
+		</section>
+	{/if}
 	{#if rack}
 		<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)}</p>
 		<p>

@@ -18,12 +18,15 @@ func TestPowerCableValidate(t *testing.T) {
 	}{
 		{KindServer, KindPowerSupply, ""},
 		{KindEquipment, KindPowerSupply, ""},
+		{KindNonRackEquipment, KindPowerSupply, ""},
+		{KindServer, KindPowerSocket, ""},
+		{KindEquipment, KindPowerSocket, ""},
+		{KindNonRackEquipment, KindPowerSocket, ""},
 		{KindPowerSupply, KindPowerSocket, ""},
-		{KindServer, KindPowerSocket, `a server draws from a power-supply, not a "power-socket"`},
-		{KindEquipment, KindPowerSocket, `a equipment draws from a power-supply, not a "power-socket"`},
-		{KindPowerSupply, KindPowerSupply, `a power-supply draws from a power-socket, not a "power-supply"`},
-		{KindServer, KindServer, "draws from a power-supply"},
-		{KindPowerSocket, KindPowerSupply, `consumer_kind must be one of ["server" "equipment" "power-supply"], got "power-socket"`},
+		{KindPowerSupply, KindPowerSupply, `a power-supply draws from ["power-socket"], not "power-supply"`},
+		{KindServer, KindServer, `a server draws from ["power-supply" "power-socket"], not "server"`},
+		{KindNonRackEquipment, KindTable, `a non-rack-equipment draws from ["power-supply" "power-socket"], not "table"`},
+		{KindPowerSocket, KindPowerSupply, `consumer_kind must be one of ["server" "equipment" "non-rack-equipment" "power-supply"], got "power-socket"`},
 		{KindRack, KindPowerSocket, "consumer_kind must be one of"},
 		{"", "", "consumer_kind must be one of"},
 	}
@@ -47,6 +50,9 @@ func TestPowerFieldsValidate(t *testing.T) {
 	eq := func(mode string, u *Power) *Equipment {
 		return &Equipment{Base: named("e"), Parent: Parent{KindStockArea, 1}, SizeU: 1, Depth: "front", Powered: Powered{mode}, PowerUsage: u}
 	}
+	nre := func(mode string, u *Power) *NonRackEquipment {
+		return &NonRackEquipment{Base: named("n"), Parent: Parent{KindTable, 1}, Powered: Powered{mode}, PowerUsage: u}
+	}
 	psu := func(mode string, max *Power) *PowerSupply {
 		return &PowerSupply{Base: named("p"), Parent: Parent{KindStockArea, 1}, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{mode}, MaximumDraw: max}
 	}
@@ -69,6 +75,11 @@ func TestPowerFieldsValidate(t *testing.T) {
 		{"equipment default single", eq("", pw(2, "A")), "", PowerSingle},
 		{"equipment bad mode", eq("both", nil), "power_mode must be one of", "both"},
 		{"equipment usage bad unit", eq("", pw(1, "w")), "power_usage.unit", PowerSingle},
+		{"non-rack-equipment default single", nre("", pw(60, "W")), "", PowerSingle},
+		{"non-rack-equipment redundant", nre(PowerRedundant, nil), "", PowerRedundant},
+		{"non-rack-equipment bad mode", nre("dual", nil), "power_mode must be one of", "dual"},
+		{"non-rack-equipment usage zero", nre("", pw(0, "W")), "power_usage.value must be positive, got 0", PowerSingle},
+		{"non-rack-equipment usage bad unit", nre("", pw(1, "mA")), "power_usage.unit", PowerSingle},
 		{"psu default single", psu("", pw(1, "kVA")), "", PowerSingle},
 		{"psu redundant", psu(PowerRedundant, nil), "", PowerRedundant},
 		{"psu bad mode", psu("x", nil), "power_mode must be one of", "x"},
@@ -150,9 +161,11 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// powerDB holds a stock-area, two power-sockets, two power-supplies and a
+// powerDB holds a stock-area, two power-sockets, three power-supplies and a
 // server, an equipment and a power-supply in each power_mode, ids in that
-// order per kind.
+// order per kind; then a table, pdu4 with outlet_count 2, two more servers
+// ("direct", "spare"), a second equipment and a non-rack-equipment in each
+// power_mode.
 func powerDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	tx := testDB(t)
@@ -168,6 +181,13 @@ func powerDB(t *testing.T) *gorm.DB {
 		&Server{Base: named("single"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerSingle}, PowerUsage: pw(400, "W")},
 		&Server{Base: named("redundant"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerRedundant}, PowerUsage: pw(3, "A")},
 		&Equipment{Base: named("eq"), Parent: stock, SizeU: 1, Depth: "front", Powered: Powered{PowerSingle}, PowerUsage: pw(12, "V")},
+		&Table{Base: named("desk"), InRoom: InRoom{1}},
+		&PowerSupply{Base: named("pdu4"), Parent: stock, OutletCount: 2, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{PowerSingle}},
+		&Server{Base: named("direct"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerSingle}, PowerUsage: pw(5000, "W")},
+		&Server{Base: named("spare"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerSingle}},
+		&Equipment{Base: named("eq2"), Parent: stock, SizeU: 1, Depth: "front", Powered: Powered{PowerSingle}},
+		&NonRackEquipment{Base: named("workstation"), Parent: Parent{KindTable, 1}, Powered: Powered{PowerSingle}, PowerUsage: pw(60, "W")},
+		&NonRackEquipment{Base: named("nas"), Parent: Parent{KindTable, 1}, Powered: Powered{PowerRedundant}, PowerUsage: pw(0.5, "A")},
 	} {
 		if err := tx.Create(m).Error; err != nil {
 			t.Fatal(err)
@@ -209,6 +229,17 @@ func TestPowerCableCheck(t *testing.T) {
 		{"... and its second", cable(KindPowerSupply, 2, KindPowerSocket, 2), nil, ""},
 		{"no such consumer", cable(KindServer, 99, KindPowerSupply, 1), ErrInvalid, "server 99 does not exist"},
 		{"no such provider", cable(KindServer, 1, KindPowerSupply, 99), ErrInvalid, "power-supply 99 does not exist"},
+		{"no such socket", cable(KindServer, 3, KindPowerSocket, 99), ErrInvalid, "power-socket 99 does not exist"},
+		{"server straight into a socket", cable(KindServer, 3, KindPowerSocket, 2), nil, ""},
+		{"single non-rack-equipment into a power-supply", cable(KindNonRackEquipment, 1, KindPowerSupply, 1), nil, ""},
+		{"... then into a socket: single counts both kinds", cable(KindNonRackEquipment, 1, KindPowerSocket, 2), ErrConflict, "non-rack-equipment 1 is single: it takes at most 1 power cable(s) and already has 1"},
+		{"redundant non-rack-equipment straight into a socket", cable(KindNonRackEquipment, 2, KindPowerSocket, 2), nil, ""},
+		{"... and into pdu4", cable(KindNonRackEquipment, 2, KindPowerSupply, 4), nil, ""},
+		{"... a 3rd, on another power-supply", cable(KindNonRackEquipment, 2, KindPowerSupply, 3), ErrConflict, "non-rack-equipment 2 is redundant: it takes at most 2 power cable(s) and already has 2"},
+		{"pdu4, 2nd of 2 outlets", cable(KindServer, 4, KindPowerSupply, 4), nil, ""},
+		{"pdu4, 3rd object cable", cable(KindEquipment, 2, KindPowerSupply, 4), ErrConflict, "power-supply 4 has 2 outlet(s), all taken"},
+		{"pdu4's own upstream cable, outlets full", cable(KindPowerSupply, 4, KindPowerSocket, 1), nil, ""},
+		{"a full power-supply's socket is no outlet", cable(KindEquipment, 2, KindPowerSocket, 1), nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -224,6 +255,11 @@ func TestPowerCableCheck(t *testing.T) {
 	tx.First(&c, 1)
 	if err := c.Check(tx); err != nil {
 		t.Errorf("re-check of cable 1 = %v, want nil", err)
+	}
+	// Nor towards a full power-supply's outlets.
+	tx.Where("consumer_kind = ? AND consumer_id = 4", KindServer).First(&c)
+	if err := c.Check(tx); err != nil {
+		t.Errorf("re-check of a cable into full pdu4 = %v, want nil", err)
 	}
 	broken := cable(KindServer, 1, KindPowerSupply, 1)
 	if err := tx.Callback().Query().Before("gorm:query").Register("fail", func(db *gorm.DB) { db.AddError(errors.New("boom")) }); err != nil {
@@ -262,6 +298,70 @@ func TestCheckCablesMode(t *testing.T) {
 	if err := errors.Join(e.Check(tx), p.Check(tx)); err != nil {
 		t.Errorf("uncabled equipment, power-supply: %v", err)
 	}
+
+	// A non-rack-equipment the same way.
+	for _, c := range []*PowerCable{cable(KindNonRackEquipment, 2, KindPowerSupply, 4), cable(KindNonRackEquipment, 2, KindPowerSocket, 1)} {
+		if err := plug(tx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n NonRackEquipment
+	tx.First(&n, 2)
+	if err := n.Check(tx); err != nil {
+		t.Fatalf("redundant non-rack-equipment with 2 cables: %v", err)
+	}
+	n.PowerMode = PowerSingle
+	if err := n.Check(tx); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `non-rack-equipment 2 has 2 power cables, more than power_mode "single" allows`) {
+		t.Errorf("turning single with 2 cables: %v, want conflict", err)
+	}
+
+	// pdu4 with 2 object cables and its own upstream one: outlet_count 2 holds
+	// (the upstream cable is no outlet), 1 is refused.
+	for _, c := range []*PowerCable{cable(KindServer, 4, KindPowerSupply, 4), cable(KindPowerSupply, 4, KindPowerSocket, 2)} {
+		if err := plug(tx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var p4 PowerSupply
+	tx.First(&p4, 4)
+	if err := p4.Check(tx); err != nil {
+		t.Fatalf("pdu4 at 2/2 outlets: %v", err)
+	}
+	p4.OutletCount = 1
+	if err := p4.Check(tx); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "power-supply 4 has 2 object cables, more than outlet_count 1 allows: unplug one first") {
+		t.Errorf("outlet_count below its cables: %v, want conflict", err)
+	}
+}
+
+// TestSharedSocketAnyCable: every cable on a socket counts towards shared,
+// from an object or a power-supply (DESIGN §8).
+func TestSharedSocketAnyCable(t *testing.T) {
+	tx := powerDB(t)
+	shared := func() (s [2]bool) {
+		var l []PowerSocket
+		tx.Order("id").Find(&l)
+		if err := Annotate(tx, &l[0], &l[1]); err != nil {
+			t.Fatal(err)
+		}
+		return [2]bool{l[0].SharedSocket, l[1].SharedSocket}
+	}
+	for _, step := range []struct {
+		name string
+		c    *PowerCable
+		want [2]bool
+	}{
+		{"1 object cable on ws1", cable(KindServer, 3, KindPowerSocket, 1), [2]bool{false, false}},
+		{"+ a power-supply on ws1", cable(KindPowerSupply, 1, KindPowerSocket, 1), [2]bool{true, false}},
+		{"1 object cable on ws2", cable(KindNonRackEquipment, 1, KindPowerSocket, 2), [2]bool{true, false}},
+		{"2 object cables on ws2, no power-supply", cable(KindNonRackEquipment, 2, KindPowerSocket, 2), [2]bool{true, true}},
+	} {
+		if err := plug(tx, step.c); err != nil {
+			t.Fatal(err)
+		}
+		if got := shared(); got != step.want {
+			t.Errorf("%s: shared = %v, want %v", step.name, got, step.want)
+		}
+	}
 }
 
 func TestAnnotatePower(t *testing.T) {
@@ -292,13 +392,17 @@ func TestAnnotatePower(t *testing.T) {
 		t.Errorf("2 cables on ws1: shared = %v %v, want true false", s[0].SharedSocket, s[1].SharedSocket)
 	}
 
-	for _, c := range []*PowerCable{cable(KindServer, 1, KindPowerSupply, 1), cable(KindServer, 2, KindPowerSupply, 1), cable(KindEquipment, 1, KindPowerSupply, 1), cable(KindServer, 2, KindPowerSupply, 2)} {
+	// The non-rack-equipment counts in pdu3's load; server "direct", 5000 W
+	// straight into ws1, in none.
+	for _, c := range []*PowerCable{cable(KindServer, 1, KindPowerSupply, 1), cable(KindServer, 2, KindPowerSupply, 1), cable(KindEquipment, 1, KindPowerSupply, 1), cable(KindServer, 2, KindPowerSupply, 2),
+		cable(KindNonRackEquipment, 1, KindPowerSupply, 3), cable(KindNonRackEquipment, 2, KindPowerSupply, 3), cable(KindServer, 3, KindPowerSocket, 1)} {
 		if err := plug(tx, c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var psus []PowerSupply
 	tx.Order("id").Find(&psus)
+	psus = psus[:3]
 	ms := []Model{&psus[0], &psus[1], &psus[2]}
 	if err := Annotate(tx, ms...); err != nil {
 		t.Fatal(err)
@@ -308,7 +412,8 @@ func TestAnnotatePower(t *testing.T) {
 		{PowerAlert: true, LoadWatts: 1090, MaximumWatts: f(1000), IncomparableLoads: []Ref{{KindEquipment, 1, "eq"}}},
 		// The redundant server counts in full here too.
 		{LoadWatts: 690, LoadUncomputed: NoMaximumDraw, IncomparableLoads: []Ref{}},
-		{LoadUncomputed: NoMaximumDraw, IncomparableLoads: []Ref{}},
+		// 60 W + 0.5 A x 230 V.
+		{LoadWatts: 175, LoadUncomputed: NoMaximumDraw, IncomparableLoads: []Ref{}},
 	}
 	for i := range psus {
 		if !reflect.DeepEqual(psus[i].PowerLoad, want[i]) {

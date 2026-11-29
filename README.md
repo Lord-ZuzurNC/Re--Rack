@@ -131,21 +131,27 @@ refuses deletion while it holds anything, and ignores these parameters.
 
 ### Power (DESIGN §8)
 
-`server`, `equipment` and `power-supply` carry `power_mode`, `single` (the default when
-left out) or `redundant`. `server`/`equipment` may declare `power_usage`, a `power-supply`
-`maximum_draw`, both `{"value": <positive>, "unit": "W|kW|VA|kVA|A|V"}` or `null`.
+`server`, `equipment`, `non-rack-equipment` and `power-supply` carry `power_mode`,
+`single` (the default when left out) or `redundant`. The three objects may declare
+`power_usage`, a `power-supply` `maximum_draw`, both
+`{"value": <positive>, "unit": "W|kW|VA|kVA|A|V"}` or `null`.
 
 A power cable is `{"consumer_kind","consumer_id","provider_kind","provider_id"}` under
-`/api/v1/power-cables`: a `server`/`equipment` into a `power-supply`, or a `power-supply`
-into a `power-socket` (`422` otherwise). A consumer takes 1 cable when `single`, 2 when
-`redundant`: one more, or a second cable between the same two ends, is `409`, and so is
-turning a consumer `single` while it has 2. Unplug with `DELETE /power-cables/{id}`;
-deleting either end drops its cables.
+`/api/v1/power-cables`: an object (`server`/`equipment`/`non-rack-equipment`) into a
+`power-supply` or straight into a `power-socket`, or a `power-supply` into a
+`power-socket` (`422` otherwise). A consumer takes 1 cable when `single`, 2 when
+`redundant`, whatever they land on: one more, or a second cable between the same two
+ends, is `409`, and so is turning a consumer `single` while it has 2. A `power-supply`
+takes at most `outlet_count` object cables: one more is `409`, and so is lowering
+`outlet_count` below them; its own cable to a socket is not an outlet. Unplug with
+`DELETE /power-cables/{id}`; deleting either end drops its cables.
 
 Read-only, computed on every read, never refusing a write:
 
-- `power-socket`: `shared_socket`, true with 2+ power-supplies cabled to it (Y cable).
-- `power-supply`: `load_watts` (the `power_usage` of everything cabled to it, in watts),
+- `power-socket`: `shared_socket`, true with 2+ cables on it, objects and power-supplies
+  alike.
+- `power-supply`: `load_watts` (the `power_usage` of every object cabled to it, in watts;
+  an object cabled straight to a socket is in no load),
   `maximum_watts` (`maximum_draw` in watts), `power_alert` (`load_watts` strictly over
   `maximum_watts`), `load_uncomputed` (why no alert is computed: no `maximum_draw`, or
   one in `V`; `""` otherwise) and `incomparable_loads` (`[{kind,id,name}]`: loads whose
@@ -268,7 +274,9 @@ Auth errors are `401` and `403`, see above.
   it to rotate it), add a rack-space, and power-socket line (pick a count and a type, click
   the two ends; one socket is created per point, both ends included). Apart from walls,
   every change is saved as soon as it is made. A selected rack-space links to its rack, or
-  offers a form to add one.
+  offers a form to add one. Below the plan, the current room's non-rack equipment (on its
+  tables) is listed with its cables, and a form places one on a table with its project,
+  power input and power usage.
 - `/rack/?id=<id>`: a rack's contents per rail (front, rear, off the U grid), a form to
   place a new server / equipment / power-supply, a move action per item (to another rack at
   a U position, to a stock-area, or a power-supply to a power-socket), moving the rack to
@@ -278,11 +286,13 @@ Auth errors are `401` and `403`, see above.
   take; anything else the API refuses is shown as it says it. The home page lists racks.
   Placing an item also sets its power input (`single`/`redundant`) and an optional
   power usage (maximum draw for a power-supply). Each item lists its cables with
-  **Unplug**, and while its mode allows another, a **Plug into** picker (power-supplies for
-  a server/equipment, power-sockets for a power-supply) previewing the power-supply's load
-  after the cable. A power-supply shows its load against its maximum draw, the power
-  alert, any load left out (in `V`), and a shared-socket warning on its socket cable. The
-  building plan rings a shared power-socket in red with a `Y`, and lists the floor's.
+  **Unplug**, and while its mode allows another, a **Plug into** picker (power-supplies and
+  power-sockets for an object, a full power-supply greyed out; power-sockets for a
+  power-supply) previewing the power-supply's load after the cable, or warning that the
+  socket is already in use. A power-supply shows its load against its maximum draw, its
+  outlets in use, the power alert, any load left out (in `V`), and a shared-socket warning
+  on a socket cable. The building plan rings a shared power-socket in red with a `Y`, and
+  lists the floor's.
 - Projects: the home page lists them and creates one (code, name, optional shared tags).
   The rack page (for the rack and each item in it) shows each object's project on one line
   (`Project: Acme (acme)` / `none (internal)`), its shared tags, and its relation tags

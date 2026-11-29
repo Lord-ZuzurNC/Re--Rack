@@ -92,12 +92,14 @@ type NonRackEquipment struct {
 	Owned
 	Parent
 	Reservation
+	Powered
+	PowerUsage *Power `gorm:"type:jsonb;serializer:json" json:"power_usage"`
 }
 
 func (*NonRackEquipment) Kind() Kind { return KindNonRackEquipment }
 
 func (n *NonRackEquipment) Validate() error {
-	return errors.Join(n.Base.Validate(), n.validateReservation())
+	return errors.Join(n.Base.Validate(), n.validateReservation(), n.validatePower(), n.PowerUsage.validate("power_usage"))
 }
 
 // PowerSupply.SizeU is its height in U, only read when it is mounted rack-u.
