@@ -18,7 +18,7 @@
 	<dt>Project</dt>
 	<dd data-info-project>{ownerLabel(item.project_id ?? null, projects)}</dd>
 	<dt>Color</dt>
-	<dd><span class="swatch" style="background: {projectColor(item.project_id)}"></span> {projectColor(item.project_id)}</dd>
+	<dd><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projects.find((p) => p.id === item.project_id)?.color ?? 'grey'} {projectColor(item.project_id, projects)}</dd>
 	<dt>Mount</dt>
 	<dd>
 		{#if kind === 'rack'}{item.height}U, {item.shape}

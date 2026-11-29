@@ -234,7 +234,7 @@ func TestMemberships(t *testing.T) {
 	a := newAPI(t)
 	tech := a.session("tech@example.com", models.RoleTech)
 	a.session("viewer@example.com", models.RoleViewer)
-	p := a.create("projects", `{"project_code":"P-1","project_name":"Net"}`)
+	p := a.create("projects", `{"project_code":"P-1","project_name":"Net","color":"red"}`)
 
 	member := func(account, project int, role string) string {
 		return fmt.Sprintf(`{"account_id":%d,"project_id":%d,"role":%q}`, account, project, role)

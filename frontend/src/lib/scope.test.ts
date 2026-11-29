@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from './ownership';
+import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
 	COLUMNS,
@@ -14,6 +14,7 @@ import {
 	matches,
 	OBJ_PATHS,
 	projectColor,
+	COLORS,
 	rackOf,
 	readFilter,
 	reservationStatus,
@@ -34,8 +35,8 @@ import {
 const obj = (id: number, fields: Partial<Obj> = {}): Obj => ({ id, name: `o${id}`, parent_type: 'stock-area', parent_id: 1, tags: [], ...fields });
 const e = (kind: ObjKind, item: Obj): Entry => ({ kind, item });
 const NONE: Filter = { project: '', tag: '', name: '', freeU: null, power: null, reservation: '' };
-const acme: Project = { id: 1, project_name: 'Acme', tag: 'acme', tags: ['noc'] };
-const vega: Project = { id: 2, project_name: 'Vega', tag: 'vega' };
+const acme: Project = { id: 1, project_name: 'Acme', tag: 'acme', color: 'red', tags: ['noc'] };
+const vega: Project = { id: 2, project_name: 'Vega', tag: 'vega', color: 'pink' };
 const projects = [acme, vega];
 const ctx: Ctx = { projects, free: new Map([[10, 4]]), today: '2026-06-15' };
 
@@ -305,13 +306,17 @@ describe('sortRows', () => {
 });
 
 describe('projectColor', () => {
-	it('is grey with no project, else stable per id over 8 colors', () => {
-		expect(projectColor(null)).toBe('#9e9e9e');
-		expect(projectColor(undefined)).toBe('#9e9e9e');
-		expect(projectColor(0)).toBe('#1f77b4');
-		expect(projectColor(9)).toBe('#d62728');
-		expect(new Set([0, 1, 2, 3, 4, 5, 6, 7].map(projectColor)).size).toBe(8);
-		expect([2, 3, 4, 5, 6, 7].map(projectColor)).toEqual(['#2ca02c', '#ff7f0e', '#17becf', '#8c564b', '#bcbd22', '#e377c2']);
+	const projects = PROJECT_COLORS.map((color, i) => ({ id: i + 1, project_name: color, tag: color, color }));
+	it("is the owning project's color, grey with no project or an unknown one", () => {
+		expect(projectColor(null, projects)).toBe('#9e9e9e');
+		expect(projectColor(undefined, projects)).toBe('#9e9e9e');
+		expect(projectColor(99, projects)).toBe('#9e9e9e');
+		expect(projectColor(1, projects)).toBe('#e53935');
+		expect(projects.map((p) => projectColor(p.id, projects))).toEqual(['#e53935', '#fbc02d', '#fb8c00', '#29b6f6', '#1565c0', '#7cb342', '#2e7d32', '#8e24aa', '#ec407a', '#8d5524']);
+	});
+	it('has one distinct hex per name, none of them grey', () => {
+		expect(Object.keys(COLORS)).toEqual([...PROJECT_COLORS]);
+		expect(new Set([...Object.values(COLORS), '#9e9e9e']).size).toBe(11);
 	});
 });
 

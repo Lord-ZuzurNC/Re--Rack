@@ -3,16 +3,19 @@
 	// global-visual hover preview: what columns() puts on each rail, at its U position, with
 	// its project's color as a stripe. Objects out of scope (`lit` given) are dimmed.
 	import { columns, heightU, type Placed } from '#lib/rack';
+	import type { Project } from '#lib/ownership';
 	import { freeU, gridRow, keyOf, projectColor, type Entry, type Obj } from '#lib/scope';
 
 	let {
 		rack,
 		contents,
+		projects,
 		lit = null,
 		onhover
 	}: {
 		rack: Obj;
 		contents: Placed[];
+		projects: Project[];
 		lit?: Set<string> | null; // keyOf of the objects in scope
 		onhover?: (e: Entry | null) => void;
 	} = $props();
@@ -29,7 +32,8 @@
 		class:out={lit && !lit.has(keyOf(e))}
 		data-item={e.item.name}
 		data-in-scope={!lit || lit.has(keyOf(e))}
-		style="{style}; border-left-color: {projectColor(e.item.project_id)}"
+		data-color={projectColor(e.item.project_id, projects)}
+		style="{style}; border-left-color: {projectColor(e.item.project_id, projects)}"
 		onmouseenter={hover(e)}
 		onfocus={hover(e)}
 		onmouseleave={hover(null)}

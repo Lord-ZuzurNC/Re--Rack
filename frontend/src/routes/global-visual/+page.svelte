@@ -23,7 +23,7 @@
 </script>
 
 <Views view="global-visual">
-	{#snippet children({ entries, places, scope })}
+	{#snippet children({ entries, places, projects, scope })}
 		{@const shown = entries.filter((e) => inScope(e, scope))}
 		{@const where = (e: Entry) => locate(e, entries, places)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
@@ -73,7 +73,7 @@
 		{/if}
 		{#if preview}
 			<div class="preview" role="tooltip" data-preview={preview.rack.item.name} style="left: {preview.x + 16}px; top: {preview.y + 16}px">
-				<RackFaces rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} />
+				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} />
 			</div>
 		{/if}
 	{/snippet}

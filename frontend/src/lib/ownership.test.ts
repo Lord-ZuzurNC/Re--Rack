@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ownerFields, ownerLabel, ownsProject, parseTags, splitTags, tagRefusal } from './ownership';
 
 const projects = [
-	{ id: 1, project_name: 'Acme', tag: 'acme' },
-	{ id: 2, project_name: 'Internal IT', tag: 'internal_it' }
+	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
+	{ id: 2, project_name: 'Internal IT', tag: 'internal_it', color: 'brown' }
 ];
 
 describe('ownerLabel', () => {

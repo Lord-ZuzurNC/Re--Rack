@@ -3,7 +3,7 @@
 // means the same racks and items on every view. Placement and power stay the server's:
 // this only reads what the API returns (u_position, load_watts...).
 import { heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './rack';
-import type { Owned, Project } from './ownership';
+import type { Owned, Project, ProjectColor } from './ownership';
 import { watts } from './power';
 
 /** The five object kinds (DESIGN §3), the rows of device-list. */
@@ -250,11 +250,22 @@ export function sortRows(rows: Row[], col: Column, desc: boolean): Row[] {
 	return desc ? up.reverse() : up;
 }
 
-// ponytail: projects have no color field; one is derived from the id. Add a stored
-// color when a project needs to choose its own (M9's milestone "breathing" may want it).
-const PALETTE = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#17becf', '#8c564b', '#bcbd22', '#e377c2'];
-/** A project's display color, grey for no project (internal). */
-export const projectColor = (id: number | null | undefined): string => (id == null ? '#9e9e9e' : PALETTE[id % PALETTE.length]);
+/** The hex each project color name (DESIGN §10) is drawn in. */
+export const COLORS: Record<ProjectColor, string> = {
+	red: '#e53935',
+	yellow: '#fbc02d',
+	orange: '#fb8c00',
+	'light-blue': '#29b6f6',
+	'dark-blue': '#1565c0',
+	'light-green': '#7cb342',
+	'dark-green': '#2e7d32',
+	purple: '#8e24aa',
+	pink: '#ec407a',
+	brown: '#8d5524'
+};
+/** An object's display color: its project's, grey for no project (internal). */
+export const projectColor = (id: number | null | undefined, projects: Project[]): string =>
+	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? '#9e9e9e';
 
 /** CSS grid-row of an item at U `u`, `h` U high, in a rack of `height` drawn top first, 2 rows per U. */
 export const gridRow = (height: number, u: number, h: number): string => `${2 * (height + 1 - u - h) + 1} / ${2 * (height + 1 - u) + 1}`;

@@ -2,10 +2,15 @@
 // apart from the shared and relation tags. Only an object has a project; a container
 // only has tags.
 
+/** The colors a project picks from, as the server names them (DESIGN §10). */
+export const PROJECT_COLORS = ['red', 'yellow', 'orange', 'light-blue', 'dark-blue', 'light-green', 'dark-green', 'purple', 'pink', 'brown'] as const;
+export type ProjectColor = (typeof PROJECT_COLORS)[number];
+
 export interface Project {
 	id: number;
 	project_name: string;
 	tag: string;
+	color: ProjectColor;
 	tags?: string[];
 }
 

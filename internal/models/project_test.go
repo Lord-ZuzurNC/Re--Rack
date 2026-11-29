@@ -21,19 +21,35 @@ func TestTagOf(t *testing.T) {
 
 func TestProjectValidate(t *testing.T) {
 	tests := []struct {
-		code, name string
-		valid      bool
+		code, name, color string
+		valid             bool
 	}{
-		{"P-001", "Alpha", true},
-		{"", "Alpha", false},
-		{"P-001", " ", false},
-		{"", "", false},
+		{"P-001", "Alpha", "red", true},
+		{"", "Alpha", "red", false},
+		{"P-001", " ", "red", false},
+		{"", "", "red", false},
+	}
+	// Exact names only: no black/white/grey, no other spelling or case.
+	for _, c := range []string{"", "black", "white", "grey", "gray", "blue", "green", "Red", "RED", " red", "light_blue", "lightblue", "#ff0000"} {
+		tests = append(tests, struct {
+			code, name, color string
+			valid             bool
+		}{"P-001", "Alpha", c, false})
+	}
+	for _, c := range Colors {
+		tests = append(tests, struct {
+			code, name, color string
+			valid             bool
+		}{"P-001", "Alpha", c, true})
 	}
 	for _, tt := range tests {
-		err := (&Project{ProjectCode: tt.code, ProjectName: tt.name}).Validate()
+		err := (&Project{ProjectCode: tt.code, ProjectName: tt.name, Color: tt.color}).Validate()
 		if tt.valid != (err == nil) || (err != nil && !errors.Is(err, ErrInvalid)) {
-			t.Errorf("Validate(%q, %q) = %v, want valid=%v", tt.code, tt.name, err, tt.valid)
+			t.Errorf("Validate(%q, %q, %q) = %v, want valid=%v", tt.code, tt.name, tt.color, err, tt.valid)
 		}
+	}
+	if len(Colors) != 10 {
+		t.Errorf("Colors = %q, want the 10 names", Colors)
 	}
 }
 

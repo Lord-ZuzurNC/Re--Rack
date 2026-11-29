@@ -60,8 +60,8 @@ func (a *api) site() site {
 	rs := func() int { return a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, r)) }
 	s := site{rs1: rs(), rs2: rs()}
 	held4, held2 := rs(), rs()
-	s.projA = a.create("projects", `{"project_code":"A1","project_name":"A"}`)
-	s.projB = a.create("projects", `{"project_code":"B1","project_name":"B"}`)
+	s.projA = a.create("projects", `{"project_code":"A1","project_name":"A","color":"red"}`)
+	s.projB = a.create("projects", `{"project_code":"B1","project_name":"B","color":"red"}`)
 	s.four = a.create("racks", fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, held4, s.projA))
 	s.two = a.create("racks", fmt.Sprintf(`{"name":"two","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"2-posts","tags":["internal"]}`, held2))
 	return s
@@ -681,7 +681,7 @@ func TestMoveGate(t *testing.T) {
 
 	// A broken store fails the move (500), never lets it through: the item's
 	// project gone from under it, then no memberships table.
-	c := uint(a.create("projects", `{"project_code":"C1","project_name":"C"}`))
+	c := uint(a.create("projects", `{"project_code":"C1","project_name":"C","color":"red"}`))
 	seC := a.user("se-c@example.com", models.RoleTech, map[uint]string{c: models.RoleSystemEngineer})
 	x := fmt.Sprint("/api/v1/servers/", a.create("servers", srv("x", s.four, 30, fmt.Sprintf(`,"project_id":%d`, c))))
 	a.gdb.Exec("PRAGMA foreign_keys = OFF")
