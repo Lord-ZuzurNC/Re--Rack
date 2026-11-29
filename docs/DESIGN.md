@@ -367,6 +367,35 @@ list view carries a **Created by** column.
   `project manager` role on a project (targets only that project's items). Recipients: a
   list of accounts that have logged in at least once.
 
+**Rules settled for the reports.**
+
+- **Scope.** A project's chapter shows exactly what the views show with the project filter
+  set (§10): its own objects, the objects carrying its `::srv`/`::vm` relation, and the racks
+  holding any of those. The building view is the plan of every floor holding something in
+  that scope (lit; the rest dimmed, as in global-visual), plus the front/rear elevation of
+  every rack in scope (out-of-scope contents dimmed, as in rack-view), in project colors.
+  The items list is name, kind, rack and owning project.
+- **In use vs. inventory only.** A project is in use when one of its own objects, or the
+  rack that object is mounted in, sits anywhere but a `stock-area`; otherwise (nothing, or
+  only stock) it is inventory only. A relation tag alone does not put a project in use.
+- **Ongoing alerts** are the §11 triggers true at generation time (all of them, or the
+  project's), with each one's message and project.
+- **Alert history.** Every time a §11 trigger becomes true, it is recorded once (trigger,
+  object, project, message, time), whoever it reached. A scheduled report bundles the last
+  `n` of these, or those fired from the `from` day to the `to` day (whole UTC days), of its
+  scope: all for the global scope, the project's otherwise.
+- **A schedule** has one scope (global, or one project) and bundles that scope's report
+  (`global-report` or `project-report`) with its alert window. Cadences run at midnight UTC:
+  `daily` every day, `weekly` on Sunday, `monthly` on the 1st. Each run stores a
+  `scheduled` report, created by whoever scheduled it, and mails each recipient where to
+  fetch it. A schedule is removed under the rule that created it.
+- **Recipients** are computed, never picked: the accounts allowed to view that scope's
+  report (every `admin`; for a project, every holder of a role on it) that have **logged
+  in at least once**: a completed MagicLink/OTP login, not a link sent.
+- **Visibility.** Any report, scheduled ones included, and any schedule is visible to whoever
+  may generate that scope's report: `admin`s for global, `admin`s and the project's role
+  holders for a project.
+
 ## 13. Navigation
 
 Collapsible left sidebar:
