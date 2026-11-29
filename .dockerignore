@@ -1,0 +1,6 @@
+.git
+.priv
+.env
+**/node_modules
+frontend/.svelte-kit
+frontend/build
