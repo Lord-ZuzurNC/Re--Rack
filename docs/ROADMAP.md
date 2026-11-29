@@ -117,7 +117,7 @@ calculation itself can land here; wiring it to push/webhook/mail waits on M9).
 **Done when:** an overloaded power-supply is flagged in the UI with the computed load
 shown, and the Y-cable case produces a non-blocking warning.
 
-## M8 — Views & Filtering `[ ]`
+## M8 — Views & Filtering `[~]`
 **Goal:** DESIGN §10 — the three consumption views.
 - `global-visual`: building tabs, floor sub-tabs, hover-to-preview a rack.
 - `rack-view`: all racks side by side (horizontal scroll), front + rear per rack, hover
