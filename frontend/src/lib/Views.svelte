@@ -7,15 +7,19 @@
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
+	import Bell from '#lib/Bell.svelte';
+	import { breathing, type Milestone } from '#lib/milestones';
 	import { inScope, OBJ_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 
-	let { view, children }: { view: string; children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string }]> } = $props();
+	let { view, children }: { view: string; children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number> }]> } = $props();
 
 	const VIEWS = { 'global-visual': 'Global visual', 'rack-view': 'Rack view', 'device-list': 'Device list' };
 	const PLACES = { building: 'buildings', floor: 'floors', room: 'rooms', 'rack-space': 'rack-spaces', table: 'tables', 'stock-area': 'stock-areas', 'power-socket': 'power-sockets' };
 	const today = new Date().toISOString().slice(0, 10);
 
 	let inv = $state<Inventory | null>(null);
+	// Projects in a milestone window today: their objects breathe on global-visual and rack-view.
+	let on = $state(new Set<number>());
 	let error = $state('');
 	const filter = $derived(readFilter(page.url.searchParams));
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
@@ -27,11 +31,13 @@
 		if (!getToken()) return void goto('/login/');
 		try {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
-			const [objs, places, projects] = await Promise.all([
+			const [objs, places, projects, events] = await Promise.all([
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
 				Promise.all(Object.entries(PLACES).map(async ([k, path]) => [k, await api('GET', path)])),
-				api<Project[]>('GET', 'projects')
+				api<Project[]>('GET', 'projects'),
+				api<Milestone[]>('GET', 'milestone-events')
 			]);
+			on = breathing(events, today);
 			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects };
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
@@ -55,7 +61,8 @@
 <svelte:head><title>{VIEWS[view as keyof typeof VIEWS]} - Re::Rack</title></svelte:head>
 
 <main>
-	<p><a href="/">Home</a></p>
+	<p><a href="/">Home</a> <a href="/calendar/">Calendar</a></p>
+	<Bell />
 	<nav aria-label="Views">
 		{#each Object.entries(VIEWS) as [v, label] (v)}
 			<a href="/{v}/{query ? `?${query}` : ''}" aria-current={v === view ? 'page' : undefined}>{label}</a>{' '}
@@ -91,7 +98,7 @@
 			In scope: <span class="tabular">{shown.filter((e) => e.kind === 'rack').length}</span> rack(s),
 			<span class="tabular">{shown.length}</span> object(s) in all.
 		</p>
-		{@render children({ ...inv, scope: s, filter, today })}
+		{@render children({ ...inv, scope: s, filter, today, breathing: on })}
 	{/if}
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>

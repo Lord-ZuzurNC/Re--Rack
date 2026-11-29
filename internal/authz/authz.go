@@ -62,6 +62,18 @@ func CanMove(a models.Account, memberships []models.ProjectMembership, projectID
 	if projectID == 0 {
 		return canWrite(a.GlobalRole)
 	}
+	return leads(a, memberships, projectID)
+}
+
+// CanPlan reports whether a may create, edit or delete a milestone-event of
+// projectID (DESIGN §11): as for any project-owned write, an admin, or a
+// system-engineer or project-manager of that project.
+func CanPlan(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	return a.GlobalRole == models.RoleAdmin || leads(a, memberships, projectID)
+}
+
+// leads is true for a system-engineer or project-manager of projectID.
+func leads(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	r := ProjectRole(a, memberships, projectID)
 	return r == models.RoleSystemEngineer || r == models.RoleProjectManager
 }
@@ -88,8 +100,7 @@ func CanTag(a models.Account, memberships []models.ProjectMembership, tag string
 		return false
 	}
 	if _, ok := models.Relation(tag); ok {
-		r := ProjectRole(a, memberships, named)
-		return r == models.RoleSystemEngineer || r == models.RoleProjectManager
+		return leads(a, memberships, named)
 	}
 	return canWrite(a.GlobalRole)
 }

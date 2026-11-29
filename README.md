@@ -256,6 +256,38 @@ approving a rejected one creates it as a first approval would. Any other decisio
 request that is not pending is a `409`, a project-manager's decision being final. Moving
 the resulting item is the ordinary move of any item.
 
+### Milestones and alerts (DESIGN §11)
+
+`milestone-events` (`{"project_id", "name", "from", "to", "advance_days"}`, RFC 3339 dates,
+both ends counted as whole UTC days, `to` not before `from`, `advance_days` at least 0)
+use the CRUD routes above. Writing one (create, update, delete) takes an `admin` or a
+`system-engineer` / `project-manager` of its project, of both projects when an update
+moves it (`403` otherwise); everyone reads them. A project with events cannot be deleted
+(`409`).
+
+A scheduler in the app checks every `ALERT_INTERVAL` (a Go duration, `5m` by default):
+
+| Trigger | True while |
+| ------- | ---------- |
+| `reservation-near-expiration` | `reservation_to` is today or within the next 7 days (`scheduler.NearExpirationDays`) |
+| `reservation-expired` | `reservation_to`'s day is past |
+| `power-alert` | a power-supply's `power_alert` (DESIGN §8) is set |
+| `milestone-advance` | from `advance_days` before a milestone's `from` to the end of its `to` |
+
+Each newly true trigger reaches every `admin` and every account holding a project role on
+the object's project (admins only for an `internal` rack or server), once per account: a
+tick that finds the same condition already alerted does not re-send it, and a condition
+that clears and comes back alerts again. Each recipient gets it in-app, by mail (the app
+log, until a mailer is wired), and as a `POST` of `{"trigger", "object_kind",
+"object_id", "project_id", "message"}` to the account's `webhook_url` when it has one (an
+`http`/`https` URL, set by an admin on `accounts`). A failed mail or webhook is logged,
+not retried.
+
+| Route | Who |
+| ----- | --- |
+| `GET /api/v1/notifications` | the logged-in account: its own in-app alerts, newest first |
+| `POST /api/v1/notifications/{id}/read` | the same, on one of its own (`404` for anyone else's) |
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field, container, placement, project or tag) or `409` (rack-space already holds a
 rack, an overlapping placement, deleting a container that still holds something or a
@@ -274,6 +306,11 @@ Auth errors are `401` and `403`, see above.
   rack-view puts the racks in scope side by side (front and rear), and hovering an object
   shows its details. device-list is a sortable table, and a row opens the rack page, or
   the building plan on the object's room. DESIGN §10 says what each filter means.
+- `/calendar/?month=YYYY-MM`: the month's milestone-events, each highlighted in its
+  project's color over its window, with a form to add one and a delete per event. While a
+  window is on today, global-visual and rack-view pulse that project's objects (and the
+  rack-spaces, tables and stock-areas holding them) in its color. The home page, the views
+  and the calendar show the in-app notifications, unread count first, each markable read.
 - `/building/?id=<id>&floor=<id>[&room=<id>]`: the plan editor. Floors are tabs. Tools: draw walls
   (click grid points, then **Save walls**), add a room / table / stock area (click to drop a
   default rectangle), move / deform (drag a corner freely, `Ctrl`+drag to resize keeping the

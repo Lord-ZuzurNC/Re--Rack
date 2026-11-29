@@ -10,7 +10,8 @@
 	import RackFaces from '#lib/RackFaces.svelte';
 	import type { Point } from '#lib/geometry/grid';
 	import type { RackSpace, Room, Shaped, Socket } from '#lib/plan';
-	import { contentsOf, inScope, litPlaces, locate, type Entry, type Place } from '#lib/scope';
+	import { contentsOf, inScope, litPlaces, locate, projectColor, type Entry, type Place } from '#lib/scope';
+	import { breathes, breathingPlaces } from '#lib/milestones';
 
 	let preview = $state<{ rack: Entry; x: number; y: number } | null>(null);
 	const pick = (key: string, id: number) => {
@@ -23,7 +24,7 @@
 </script>
 
 <Views view="global-visual">
-	{#snippet children({ entries, places, projects, scope })}
+	{#snippet children({ entries, places, projects, scope, breathing })}
 		{@const shown = entries.filter((e) => inScope(e, scope))}
 		{@const where = (e: Entry) => locate(e, entries, places)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
@@ -55,6 +56,7 @@
 				rackSpaces={places['rack-space'] as RackSpace[]}
 				sockets={places['power-socket'] as Socket[]}
 				lit={litPlaces(entries, scope)}
+				breathing={breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
 					const rack = rs && racks.find((r) => r.item.parent_type === 'rack-space' && r.item.parent_id === rs.id);
 					preview = rack ? { rack, x: e.evt.clientX, y: e.evt.clientY } : null;
@@ -64,7 +66,7 @@
 				<h2>In scope on {floor.name}</h2>
 				<ul>
 					{#each here as e (e.kind + e.item.id)}
-						<li data-scope={e.kind}>{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? ''}</li>
+						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? ''}</li>
 					{:else}
 						<li>nothing</li>
 					{/each}
@@ -73,7 +75,7 @@
 		{/if}
 		{#if preview}
 			<div class="preview" role="tooltip" data-preview={preview.rack.item.name} style="left: {preview.x + 16}px; top: {preview.y + 16}px">
-				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} />
+				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} />
 			</div>
 		{/if}
 	{/snippet}
@@ -91,5 +93,20 @@
 	}
 	.tabular {
 		font-variant-numeric: tabular-nums;
+	}
+	.breathing {
+		outline: 3px solid transparent;
+		animation: breathe 2.4s ease-in-out infinite;
+	}
+	@keyframes breathe {
+		50% {
+			outline-color: var(--breathe);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.breathing {
+			animation: none;
+			outline-color: var(--breathe);
+		}
 	}
 </style>

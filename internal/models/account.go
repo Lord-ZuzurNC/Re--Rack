@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -40,6 +41,8 @@ type Account struct {
 	ID         uint   `gorm:"primaryKey" json:"id"`
 	Email      string `gorm:"not null;uniqueIndex" json:"email"`
 	GlobalRole string `gorm:"not null" json:"global_role"`
+	// WebhookURL, when set, receives a POST for each alert (DESIGN §11).
+	WebhookURL string `gorm:"not null;default:''" json:"webhook_url"`
 }
 
 func (*Account) Kind() Kind      { return KindAccount }
@@ -51,7 +54,19 @@ func (a *Account) Validate() error {
 	if addr, err := mail.ParseAddress(a.Email); err != nil || addr.Address != a.Email {
 		bad = invalid("email must be a plain address, got %q", a.Email)
 	}
-	return errors.Join(bad, oneOf("global_role", a.GlobalRole, GlobalRoles))
+	return errors.Join(bad, oneOf("global_role", a.GlobalRole, GlobalRoles), validWebhook(a.WebhookURL))
+}
+
+// validWebhook accepts no URL, or an absolute http(s) one.
+func validWebhook(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return invalid("webhook_url must be an http or https URL, got %q", raw)
+	}
+	return nil
 }
 
 // BeforeSave stores the email lowercased so lookups and uniqueness ignore case.
@@ -139,7 +154,8 @@ type Session struct {
 
 // Tables lists every table to migrate: the entities plus the tag and auth-only tables.
 func Tables() []any {
-	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &Session{}, &Request{})
+	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &Session{}, &Request{},
+		&MilestoneEvent{}, &Notification{}, &AlertLog{})
 }
 
 // BootstrapAdmin creates an admin account for email when no account exists

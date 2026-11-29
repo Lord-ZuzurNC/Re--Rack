@@ -1,0 +1,521 @@
+package scheduler
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+)
+
+// now is the fixed clock of every test: mid-morning UTC.
+var now = time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+
+func days(n int) time.Time { return now.AddDate(0, 0, n) }
+
+func TestReservationTrigger(t *testing.T) {
+	est := time.FixedZone("EST", -5*3600)
+	for _, tt := range []struct {
+		name string
+		to   time.Time
+		want string
+	}{
+		{"8 days out", days(8), ""},
+		{"7 days out: the lead time", days(7), NearExpiration},
+		{"6 days out", days(6), NearExpiration},
+		{"7 days out, late that day", day(days(7)).Add(23 * time.Hour), NearExpiration},
+		{"today, earlier hour", now.Add(-9 * time.Hour), NearExpiration},
+		{"today, last minute", day(now).Add(24*time.Hour - time.Minute), NearExpiration},
+		{"yesterday, last minute", day(now).Add(-time.Minute), Expired},
+		{"long ago", days(-40), Expired},
+		// 23:30 EST on Dec 7 is Dec 8 in UTC, the app's day: 8 days out.
+		{"zone: Dec 7 local, Dec 8 UTC", time.Date(2026, 12, 7, 23, 30, 0, 0, est), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ReservationTrigger(now, tt.to); got != tt.want {
+				t.Errorf("ReservationTrigger(%v) = %q, want %q", tt.to, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDue(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		from, to int // days from now
+		advance  int
+		want     bool
+	}{
+		{"4 days before, advance 3", 4, 6, 3, false},
+		{"3 days before, advance 3", 3, 6, 3, true},
+		{"2 days before, advance 3", 2, 6, 3, true},
+		{"advance 0, the day before", 1, 2, 0, false},
+		{"advance 0, from today", 0, 2, 0, true},
+		{"ongoing", -2, 1, 3, true},
+		{"last day", -2, 0, 3, true},
+		{"over", -3, -1, 3, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ev := models.MilestoneEvent{From: days(tt.from), To: days(tt.to), AdvanceDays: tt.advance}
+			if got := Due(now, ev); got != tt.want {
+				t.Errorf("Due = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInterval(t *testing.T) {
+	for _, tt := range []struct {
+		env  string
+		want time.Duration
+		err  string
+	}{
+		{"", DefaultInterval, ""},
+		{"2s", 2 * time.Second, ""},
+		{"1ns", time.Nanosecond, ""},
+		{"0s", 0, `ALERT_INTERVAL "0s": must be positive`},
+		{"-1m", 0, "must be positive"},
+		{"soon", 0, `ALERT_INTERVAL "soon": time: invalid duration`},
+	} {
+		got, err := Interval(func(k string) string {
+			if k != "ALERT_INTERVAL" {
+				t.Errorf("read %s", k)
+			}
+			return tt.env
+		})
+		if got != tt.want || (err == nil) != (tt.err == "") || err != nil && !strings.Contains(err.Error(), tt.err) {
+			t.Errorf("Interval(%q) = %v, %v; want %v, %q", tt.env, got, err, tt.want, tt.err)
+		}
+	}
+	if DefaultInterval != 5*time.Minute {
+		t.Errorf("DefaultInterval = %v", DefaultInterval)
+	}
+}
+
+// TestRun ticks at once, then on every interval, logs a failed tick, and stops with ctx.
+func TestRun(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(io.Discard)
+	ctx, cancel := context.WithCancel(context.Background())
+	n := 0
+	done := make(chan struct{})
+	go func() {
+		Run(ctx, time.Millisecond, func(context.Context) error {
+			n++
+			if n == 3 {
+				cancel()
+			}
+			if n == 1 {
+				return errors.New("boom")
+			}
+			return nil
+		})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+	if n != 3 {
+		t.Errorf("ticks = %d, want 3", n)
+	}
+	if got := buf.String(); strings.Count(got, "scheduler: boom") != 1 || strings.Count(got, "scheduler:") != 1 {
+		t.Errorf("log = %q, want the one failure", got)
+	}
+	// The first tick runs before any interval: a long one still ticks once.
+	ctx, cancel = context.WithCancel(context.Background())
+	first := make(chan struct{})
+	go Run(ctx, time.Hour, func(context.Context) error { close(first); return nil })
+	select {
+	case <-first:
+	case <-time.After(5 * time.Second):
+		t.Error("no tick at start")
+	}
+	cancel()
+}
+
+type sent struct{ to, subject, body string }
+
+type fakeMailer struct {
+	mu   sync.Mutex
+	sent []sent
+	err  error
+}
+
+func (f *fakeMailer) Send(_ context.Context, to, subject, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, sent{to, subject, body})
+	return f.err
+}
+
+type hook struct {
+	mu     sync.Mutex
+	alerts []Alert
+	status int
+}
+
+func (h *hook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var a Alert
+	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&a) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	h.alerts = append(h.alerts, a)
+	if h.status != 0 {
+		w.WriteHeader(h.status)
+	}
+}
+
+type world struct {
+	t     *testing.T
+	db    *gorm.DB
+	mail  *fakeMailer
+	hook  *hook
+	url   string
+	al    Alerter
+	pa    uint
+	stock uint
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	gdb, err := gorm.Open(sqlite.Open("file::memory:?_pragma=foreign_keys(1)"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, _ := gdb.DB()
+	sqlDB.SetMaxOpenConns(1)
+	if err := gdb.AutoMigrate(models.Tables()...); err != nil {
+		t.Fatal(err)
+	}
+	h := &hook{}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	w := &world{t: t, db: gdb, mail: &fakeMailer{}, hook: h, url: srv.URL + "/hook"}
+	w.al = Alerter{DB: gdb, Mailer: w.mail, Client: srv.Client(), Now: func() time.Time { return now }}
+	pa := models.Project{ProjectCode: "A", ProjectName: "A", Color: "red"}
+	pb := models.Project{ProjectCode: "B", ProjectName: "B", Color: "pink"}
+	w.mustCreate(&pa, &pb)
+	w.pa = pa.ID
+	b := models.Building{Base: models.Base{Name: "b"}}
+	w.mustCreate(&b)
+	f := models.Floor{Base: models.Base{Name: "f"}, BuildingID: b.ID}
+	w.mustCreate(&f)
+	room := models.Room{Base: models.Base{Name: "r"}, FloorID: f.ID}
+	w.mustCreate(&room)
+	sa := models.StockArea{Base: models.Base{Name: "s"}, InRoom: models.InRoom{RoomID: room.ID}}
+	w.mustCreate(&sa)
+	w.stock = sa.ID
+	// Accounts: 1 admin (webhook), 2 engineer of A (webhook), 3 PM of B, 4 tech with no
+	// role, 5 admin (no webhook), 6 viewer.
+	for _, a := range []models.Account{
+		{Email: "admin@x.io", GlobalRole: models.RoleAdmin, WebhookURL: w.url},
+		{Email: "eng-a@x.io", GlobalRole: models.RoleTech, WebhookURL: w.url},
+		{Email: "pm-b@x.io", GlobalRole: models.RoleTech},
+		{Email: "tech@x.io", GlobalRole: models.RoleTech},
+		{Email: "admin2@x.io", GlobalRole: models.RoleAdmin},
+		{Email: "viewer@x.io", GlobalRole: models.RoleViewer},
+	} {
+		w.mustCreate(&a)
+	}
+	w.mustCreate(&models.ProjectMembership{AccountID: 2, ProjectID: pa.ID, Role: models.RoleEngineer},
+		&models.ProjectMembership{AccountID: 3, ProjectID: pb.ID, Role: models.RoleProjectManager})
+	// A viewer cannot hold a project role (the API refuses it); a row slipped in is
+	// still no recipient.
+	w.mustCreate(&models.ProjectMembership{AccountID: 6, ProjectID: pa.ID, Role: models.RoleEngineer})
+	return w
+}
+
+func (w *world) mustCreate(vs ...any) {
+	w.t.Helper()
+	for _, v := range vs {
+		if err := w.db.Create(v).Error; err != nil {
+			w.t.Fatal(err)
+		}
+	}
+}
+
+func (w *world) tick() error {
+	w.t.Helper()
+	return w.al.Tick(context.Background())
+}
+
+func (w *world) mustTick() {
+	w.t.Helper()
+	if err := w.tick(); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func pid(id uint) *uint { return &id }
+
+// server creates a server of project (nil: internal) in the stock-area.
+func (w *world) server(name string, project *uint, to *time.Time, usage *models.Power) *models.Server {
+	s := &models.Server{Base: models.Base{Name: name}, Owned: models.Owned{ProjectID: project},
+		Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock}, Size: 1, Depth: "front",
+		Reservation: models.Reservation{ReservationTo: to}, PowerUsage: usage}
+	w.mustCreate(s)
+	return s
+}
+
+// inbox is what each account got in-app, as "trigger kind:id" sorted.
+func (w *world) inbox() map[uint][]string {
+	var ns []models.Notification
+	w.db.Order("id").Find(&ns)
+	out := map[uint][]string{}
+	for _, n := range ns {
+		out[n.AccountID] = append(out[n.AccountID], n.Trigger+" "+string(n.ObjectKind)+":"+fmt.Sprint(n.ObjectID))
+	}
+	for _, l := range out {
+		slices.Sort(l)
+	}
+	return out
+}
+
+func same(a, b map[uint][]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if !slices.Equal(v, b[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+func ptime(t time.Time) *time.Time { return &t }
+
+// TestTick is the whole DESIGN §11 loop on reservations: who gets what, by
+// which channel, once, and again after the condition clears and comes back.
+func TestTick(t *testing.T) {
+	w := newWorld(t)
+	w.server("far", pid(w.pa), ptime(days(8)), nil)                                            // 1: nothing yet
+	w.server("near", pid(w.pa), ptime(days(7)), nil)                                           // 2: near-expiration
+	w.server("gone", pid(w.pa), ptime(days(-1)), nil)                                          // 3: expired
+	w.server("shared", nil, ptime(days(-2)), nil)                                              // 4: internal, expired: admins only
+	w.server("unreserved", pid(w.pa), nil, nil)                                                // 5: no window
+	rack := &models.Rack{Base: models.Base{Name: "r"}, Owned: models.Owned{ProjectID: pid(2)}, // project B
+		Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock}, Height: 42, Shape: "4-posts",
+		Reservation: models.Reservation{ReservationTo: ptime(days(3))}}
+	w.mustCreate(rack)
+	w.mustTick()
+
+	adminGets := []string{"reservation-expired server:3", "reservation-expired server:4", "reservation-near-expiration rack:1", "reservation-near-expiration server:2"}
+	want := map[uint][]string{
+		1: adminGets,
+		2: {"reservation-expired server:3", "reservation-near-expiration server:2"},
+		3: {"reservation-near-expiration rack:1"},
+		5: adminGets,
+	}
+	if got := w.inbox(); !same(got, want) {
+		t.Errorf("in-app after tick 1 = %v, want %v", got, want)
+	}
+	var mailed []string
+	for _, m := range w.mail.sent {
+		mailed = append(mailed, m.to+" "+m.subject)
+	}
+	slices.Sort(mailed)
+	wantMail := []string{
+		"admin2@x.io Re::Rack alert: reservation-expired", "admin2@x.io Re::Rack alert: reservation-expired",
+		"admin2@x.io Re::Rack alert: reservation-near-expiration", "admin2@x.io Re::Rack alert: reservation-near-expiration",
+		"admin@x.io Re::Rack alert: reservation-expired", "admin@x.io Re::Rack alert: reservation-expired",
+		"admin@x.io Re::Rack alert: reservation-near-expiration", "admin@x.io Re::Rack alert: reservation-near-expiration",
+		"eng-a@x.io Re::Rack alert: reservation-expired", "eng-a@x.io Re::Rack alert: reservation-near-expiration",
+		"pm-b@x.io Re::Rack alert: reservation-near-expiration",
+	}
+	if !slices.Equal(mailed, wantMail) {
+		t.Errorf("mail = %q, want %q", mailed, wantMail)
+	}
+	// Webhook: only accounts 1 and 2 have one: 4 + 2 POSTs.
+	if n := len(w.hook.alerts); n != 6 {
+		t.Errorf("webhook POSTs = %d, want 6", n)
+	}
+	wantHook := Alert{Trigger: NearExpiration, ObjectKind: models.KindServer, ObjectID: 2, ProjectID: w.pa, Message: `server "near": reservation ends 2026-12-07, in 7 day(s)`}
+	if !slices.Contains(w.hook.alerts, wantHook) {
+		t.Errorf("webhook bodies = %+v, want %+v among them", w.hook.alerts, wantHook)
+	}
+	var n models.Notification
+	w.db.Where("account_id = 2 AND object_id = 3").First(&n)
+	if n.Message != `server "gone": reservation expired on 2026-11-29` || n.Read {
+		t.Errorf("notification = %+v", n)
+	}
+	if !slices.ContainsFunc(w.mail.sent, func(s sent) bool { return s.body == `rack "r": reservation ends 2026-12-03, in 3 day(s)` }) {
+		t.Errorf("no mail body for the rack: %+v", w.mail.sent)
+	}
+
+	// Tick again at once: nothing new on any channel.
+	before := w.inbox()
+	mails, posts := len(w.mail.sent), len(w.hook.alerts)
+	w.mustTick()
+	if !same(w.inbox(), before) || len(w.mail.sent) != mails || len(w.hook.alerts) != posts {
+		t.Errorf("second tick re-sent: in-app %v, mail %d->%d, webhook %d->%d", w.inbox(), mails, len(w.mail.sent), posts, len(w.hook.alerts))
+	}
+
+	// "gone" is extended past expiry (the trigger stops), then expires again: it alerts again.
+	w.db.Model(&models.Server{}).Where("id = 3").Update("reservation_to", days(30))
+	w.mustTick()
+	var logs int64
+	w.db.Model(&models.AlertLog{}).Where("object_kind = ? AND object_id = 3", models.KindServer).Count(&logs)
+	if logs != 0 {
+		t.Errorf("log rows of the cleared trigger = %d, want 0", logs)
+	}
+	if !same(w.inbox(), before) {
+		t.Errorf("extension alerted: %v", w.inbox())
+	}
+	w.db.Model(&models.Server{}).Where("id = 3").Update("reservation_to", days(-1))
+	w.mustTick()
+	count := func(acc uint, what string) int {
+		return len(slices.DeleteFunc(slices.Clone(w.inbox()[acc]), func(s string) bool { return s != what }))
+	}
+	if count(2, "reservation-expired server:3") != 2 || count(1, "reservation-expired server:3") != 2 || count(3, "reservation-expired server:3") != 0 {
+		t.Errorf("re-trigger: %v", w.inbox())
+	}
+	// Other alerts still on kept their log: no repeat of server 2's.
+	if count(2, "reservation-near-expiration server:2") != 1 {
+		t.Errorf("server 2 repeated: %v", w.inbox())
+	}
+
+	// Near-expiration turning into expired is a new trigger: one more alert, the old log row goes.
+	w.db.Model(&models.Server{}).Where("id = 2").Update("reservation_to", days(-1))
+	w.mustTick()
+	if count(2, "reservation-expired server:2") != 1 || count(2, "reservation-near-expiration server:2") != 1 {
+		t.Errorf("near -> expired: %v", w.inbox())
+	}
+	w.db.Model(&models.AlertLog{}).Where("trigger = ? AND object_id = 2", NearExpiration).Count(&logs)
+	if logs != 0 {
+		t.Errorf("stale near-expiration log rows = %d", logs)
+	}
+	// A new member of A, while the conditions hold, is alerted once on the next tick.
+	w.mustCreate(&models.ProjectMembership{AccountID: 4, ProjectID: w.pa, Role: models.RoleSystemEngineer})
+	w.mustTick()
+	w.mustTick()
+	if got := w.inbox()[4]; !slices.Equal(got, []string{"reservation-expired server:2", "reservation-expired server:3"}) {
+		t.Errorf("new member got %v", got)
+	}
+}
+
+// TestPowerAndMilestone: power-alert fires when a power-supply's load newly
+// goes over its maximum (M7's computation as is), once; a milestone's advance
+// alert fires advance_days before from, not before, once.
+func TestPowerAndMilestone(t *testing.T) {
+	w := newWorld(t)
+	psu := &models.PowerSupply{Base: models.Base{Name: "pdu"}, Owned: models.Owned{ProjectID: pid(w.pa)},
+		Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock}, OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1,
+		MaximumDraw: &models.Power{Value: 1000, Unit: "W"}}
+	w.mustCreate(psu)
+	plug := func(s *models.Server) {
+		w.mustCreate(&models.PowerCable{ConsumerKind: models.KindServer, ConsumerID: s.ID, ProviderKind: models.KindPowerSupply, ProviderID: psu.ID})
+	}
+	plug(w.server("s1", pid(w.pa), nil, &models.Power{Value: 600, Unit: "W"}))
+	ev := &models.MilestoneEvent{ProjectID: w.pa, Name: "go-live", From: days(4), To: days(5), AdvanceDays: 3}
+	w.mustCreate(ev)
+	w.mustTick()
+	if got := w.inbox(); len(got) != 0 {
+		t.Errorf("600 of 1000 W, milestone 4 days out = %v, want nothing", got)
+	}
+	s2 := w.server("s2", pid(w.pa), nil, &models.Power{Value: 400, Unit: "W"})
+	plug(s2)
+	w.mustTick()
+	if got := w.inbox(); len(got) != 0 {
+		t.Errorf("exactly 1000 of 1000 W = %v, want nothing", got)
+	}
+	s2.PowerUsage = &models.Power{Value: 401, Unit: "W"}
+	w.db.Save(s2)
+	w.al.Now = func() time.Time { return days(1) } // the milestone is now 3 days out
+	w.mustTick()
+	w.mustTick()
+	want := []string{"milestone-advance milestone-event:1", "power-alert power-supply:1"}
+	if got := w.inbox(); !slices.Equal(got[1], want) || !slices.Equal(got[2], want) || len(got[3]) != 0 || len(got[4]) != 0 || len(got[6]) != 0 {
+		t.Errorf("in-app = %v, want %v for accounts 1, 2, 5 only", got, want)
+	}
+	var n models.Notification
+	w.db.Where("trigger = ?", PowerAlert).First(&n)
+	if n.Message != `power-supply "pdu": load 1001 W over its maximum 1000 W` {
+		t.Errorf("power message = %q", n.Message)
+	}
+	n = models.Notification{}
+	w.db.Where("trigger = ?", MilestoneDue).First(&n)
+	if n.Message != `milestone "go-live": 2026-12-04 to 2026-12-05, starts in 3 day(s)` {
+		t.Errorf("milestone message = %q", n.Message)
+	}
+	// Back under the maximum, then over again: alerts again. The milestone, still due, does not.
+	s2.PowerUsage = &models.Power{Value: 100, Unit: "W"}
+	w.db.Save(s2)
+	w.mustTick()
+	s2.PowerUsage = &models.Power{Value: 900, Unit: "W"}
+	w.db.Save(s2)
+	w.mustTick()
+	if got := w.inbox()[2]; !slices.Equal(got, []string{"milestone-advance milestone-event:1", "power-alert power-supply:1", "power-alert power-supply:1"}) {
+		t.Errorf("power re-trigger: %v", got)
+	}
+	// Once the milestone has started the message says so with 0 days, never negative.
+	w.al.Now = func() time.Time { return days(5) }
+	if a, _ := w.al.alerts(); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, "starts in 0 day(s)") }) {
+		t.Errorf("alerts on the last day = %+v", a)
+	}
+}
+
+// TestChannelFailures: a failed mail, a refused or unreachable webhook are
+// reported by Tick, not retried; the in-app notification is still written.
+func TestChannelFailures(t *testing.T) {
+	w := newWorld(t)
+	w.server("gone", pid(w.pa), ptime(days(-1)), nil)
+	w.hook.status = http.StatusInternalServerError
+	w.mail.err = errors.New("smtp down")
+	w.db.Model(&models.Account{}).Where("id = 5").Update("webhook_url", "http://127.0.0.1:1/nothing")
+	w.db.Model(&models.Account{}).Where("id = 3").Update("webhook_url", "http://bad host/")
+	w.mustCreate(&models.ProjectMembership{AccountID: 3, ProjectID: w.pa, Role: models.RoleEngineer})
+	err := w.tick()
+	for _, msg := range []string{"smtp down", "webhook " + w.url + ": 500 Internal Server Error", "webhook http://127.0.0.1:1/nothing:", `webhook http://bad host/: parse`} {
+		if err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("Tick error = %v, want %q in it", err, msg)
+		}
+	}
+	if got := w.inbox(); len(got[1]) != 1 || len(got[2]) != 1 || len(got[3]) != 1 || len(got[5]) != 1 {
+		t.Errorf("in-app = %v, want one each", got)
+	}
+	if err := w.tick(); err != nil {
+		t.Errorf("second tick = %v, want no retry", err)
+	}
+	// A 2xx other than 200 is fine.
+	w.hook.status = http.StatusNoContent
+	w.mail.err = nil
+	w.server("gone2", pid(w.pa), ptime(days(-1)), nil)
+	w.db.Model(&models.Account{}).Where("id IN (3, 5)").Update("webhook_url", "")
+	if err := w.tick(); err != nil {
+		t.Errorf("204 = %v", err)
+	}
+	// 300 is no success.
+	w.hook.status = http.StatusMultipleChoices
+	w.server("gone3", pid(w.pa), ptime(days(-1)), nil)
+	if err := w.tick(); err == nil || !strings.Contains(err.Error(), "300 Multiple Choices") {
+		t.Errorf("300 = %v", err)
+	}
+	// A database that is gone fails the tick.
+	sqlDB, _ := w.db.DB()
+	sqlDB.Close()
+	if err := w.tick(); err == nil {
+		t.Error("closed db: no error")
+	}
+}

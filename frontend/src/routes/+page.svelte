@@ -4,6 +4,7 @@
 	import { api, ApiError, clearToken, getToken } from '#lib/api';
 	import { parseTags, PROJECT_COLORS, type Project, type ProjectColor } from '#lib/ownership';
 	import { COLORS } from '#lib/scope';
+	import Bell from '#lib/Bell.svelte';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
 	let racks = $state<{ id: number; name: string; parent_type: string }[]>([]);
@@ -84,7 +85,8 @@
 	<h1>Re::Rack</h1>
 	<button onclick={logout}>Log out</button>
 	<nav aria-label="Views"><a href="/global-visual/">Global visual</a> <a href="/rack-view/">Rack view</a> <a href="/device-list/">Device list</a></nav>
-	<p><a href="/requests/">Reservation requests</a></p>
+	<p><a href="/requests/">Reservation requests</a> <a href="/calendar/">Calendar</a></p>
+	<Bell />
 	<h2>Buildings</h2>
 	<ul>
 		{#each buildings as b (b.id)}

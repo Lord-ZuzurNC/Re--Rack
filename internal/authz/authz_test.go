@@ -264,3 +264,29 @@ func TestRouteAllowed(t *testing.T) {
 		t.Error("an unknown global role may mutate")
 	}
 }
+
+// TestCanPlan: a milestone-event of A is written by an admin (no role needed),
+// or by a system-engineer or project-manager of A: never an engineer, a lead
+// of B, or a viewer whatever its memberships say.
+func TestCanPlan(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		role string
+		ms   []models.ProjectMembership
+		want bool
+	}{
+		{"admin, no role", models.RoleAdmin, nil, true},
+		{"tech, no role", models.RoleTech, nil, false},
+		{"engineer of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleEngineer)}, false},
+		{"system-engineer of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}, true},
+		{"project-manager of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)}, true},
+		{"project-manager of B", models.RoleTech, []models.ProjectMembership{member(self, projectB, models.RoleProjectManager)}, false},
+		{"viewer listed as project-manager of A", models.RoleViewer, []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CanPlan(models.Account{ID: self, GlobalRole: tt.role}, tt.ms, projectA); got != tt.want {
+				t.Errorf("CanPlan = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

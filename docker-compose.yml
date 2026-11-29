@@ -10,6 +10,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:-rerack}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ALERT_INTERVAL: ${ALERT_INTERVAL:-}
     depends_on:
       postgres:
         condition: service_healthy

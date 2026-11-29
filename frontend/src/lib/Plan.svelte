@@ -21,6 +21,7 @@
 		selected = null,
 		marker = null,
 		lit = null,
+		breathing = new Map(),
 		onstageclick,
 		oncornermove,
 		onshapeend,
@@ -39,6 +40,7 @@
 		selected?: number | null; // rack-space id
 		marker?: Point | null; // floor-plan point to circle
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
+		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		onstageclick?: (e: Ev) => void;
 		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
@@ -70,9 +72,20 @@
 		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: '#b8860b' }))
 	];
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
+
+	// The "breathing" outline's opacity, cycled while anything breathes; still with reduced motion.
+	let pulse = $state(1);
+	$effect(() => {
+		if (!breathing.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		let frame = requestAnimationFrame(function tick(t) {
+			pulse = 0.5 + 0.5 * Math.sin((t / 2400) * 2 * Math.PI);
+			frame = requestAnimationFrame(tick);
+		});
+		return () => cancelAnimationFrame(frame);
+	});
 </script>
 
-<div style="border: 1px solid #888; width: {WIDTH}px">
+<div style="border: 1px solid #888; width: {WIDTH}px" data-breathing={[...breathing.keys()].join(' ')}>
 	<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onstageclick}>
 		<Layer listening={false}>
 			<Rect width={PLAN_W} height={PLAN_H} fill="#fff" />
@@ -101,6 +114,9 @@
 							ondragend={() => onshapeend?.(path, item)}
 						/>
 						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / SCALE} fill={color} listening={false} />
+						{#if kind && breathing.has(`${kind}:${item.id}`)}
+							<Line points={flat(item.corners)} closed stroke={breathing.get(`${kind}:${item.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
+						{/if}
 					</Group>
 					{#if editable}
 						{#each item.corners as c, i (i)}
@@ -142,6 +158,9 @@
 							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : '#eee'} stroke={r.id === selected ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
 							<!-- Thick edge = front of the rack-space. -->
 							<Line points={[-300, -500, 300, -500]} stroke="#c00" strokeWidth={5} strokeScaleEnabled={false} />
+							{#if breathing.has(`rack-space:${r.id}`)}
+								<Rect x={-360} y={-560} width={720} height={1120} stroke={breathing.get(`rack-space:${r.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
+							{/if}
 							<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill="#333" />
 						</Group>
 					{/each}

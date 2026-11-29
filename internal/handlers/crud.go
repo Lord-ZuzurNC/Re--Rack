@@ -40,12 +40,14 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.PowerSupply](mux, db, "power-supplies")
 	Resource[models.Project](mux, db, "projects")
 	Resource[models.PowerCable](mux, db, "power-cables")
+	Resource[models.MilestoneEvent](mux, db, "milestone-events")
 	// DESIGN §5: the admin's account creation sends the first login link.
 	Resource[models.Account](mux, db, "accounts", func(ctx context.Context, tx *gorm.DB, a *models.Account) error {
 		return sendLink(ctx, tx, m, a)
 	})
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
 	Requests(mux, db)
+	Notifications(mux, db)
 
 	au := auth{db, m}
 	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))
@@ -76,6 +78,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		v.SetID(0)
 		return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
 			if err := validate(tx, v); err != nil {
+				return err
+			}
+			if err := checkPlan(tx, account(r), v); err != nil {
 				return err
 			}
 			if err := checkTags(tx, account(r), v); err != nil {
@@ -159,6 +164,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := checkMove(tx, account(r), old, v); err != nil {
 				return err
 			}
+			if err := checkPlan(tx, account(r), old, v); err != nil {
+				return err
+			}
 			if err := tx.Save(v).Error; err != nil {
 				return err
 			}
@@ -177,6 +185,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		return http.StatusNoContent, nil, db.Transaction(func(tx *gorm.DB) error {
 			v := P(new(T))
 			if err := find(tx, v, id); err != nil {
+				return err
+			}
+			if err := checkPlan(tx, account(r), v); err != nil {
 				return err
 			}
 			if _, ok := any(v).(*models.Rack); ok {
@@ -243,6 +254,26 @@ func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 			return fmt.Errorf("%w: only a system-engineer or project-manager of the project tagged %q, or an admin, may add or remove %q", errForbidden, prefix, tag)
 		}
 		return fmt.Errorf("%w: only an admin may add or remove the tag %q", errForbidden, tag)
+	}
+	return nil
+}
+
+// checkPlan refuses writing a milestone-event, as it is (ms[0]) and as it
+// becomes (ms[1], on an update), of a project a may not plan for
+// (authz.CanPlan). Any other entity passes.
+func checkPlan(tx *gorm.DB, a models.Account, ms ...models.Model) error {
+	for _, m := range ms {
+		ev, ok := m.(*models.MilestoneEvent)
+		if !ok {
+			return nil
+		}
+		roles, err := memberships(tx, a)
+		if err != nil {
+			return err
+		}
+		if !authz.CanPlan(a, roles, ev.ProjectID) {
+			return fmt.Errorf("%w: only a system-engineer or project-manager of project %d, or an admin, may write its milestone-events", errForbidden, ev.ProjectID)
+		}
 	}
 	return nil
 }

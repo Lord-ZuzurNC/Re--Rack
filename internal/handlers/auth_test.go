@@ -188,7 +188,7 @@ func TestGlobalRoles(t *testing.T) {
 func TestAccounts(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "POST", "/api/v1/accounts", `{"id":9,"email":"New@Example.com","global_role":"tech"}`)
-	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech"}`+"\n" {
+	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":""}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
 	// Creating an account sends its first login link.
@@ -197,7 +197,7 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("first link = %d %s", r.code, r.body)
 	}
 	list := a.must(200, "GET", "/api/v1/accounts", "").body
-	if list != `[{"id":1,"email":"admin@example.com","global_role":"admin"},{"id":2,"email":"new@example.com","global_role":"tech"}]`+"\n" {
+	if list != `[{"id":1,"email":"admin@example.com","global_role":"admin","webhook_url":""},{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":""}]`+"\n" {
 		t.Errorf("list = %s", list)
 	}
 

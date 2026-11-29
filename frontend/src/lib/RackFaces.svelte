@@ -5,18 +5,21 @@
 	import { columns, heightU, type Placed } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
 	import { freeU, gridRow, keyOf, projectColor, type Entry, type Obj } from '#lib/scope';
+	import { breathes } from '#lib/milestones';
 
 	let {
 		rack,
 		contents,
 		projects,
 		lit = null,
+		breathing = new Set(),
 		onhover
 	}: {
 		rack: Obj;
 		contents: Placed[];
 		projects: Project[];
 		lit?: Set<string> | null; // keyOf of the objects in scope
+		breathing?: Set<number>; // projects in a milestone window: their objects pulse
 		onhover?: (e: Entry | null) => void;
 	} = $props();
 
@@ -30,10 +33,12 @@
 		href="/rack/?id={rack.id}"
 		class="item"
 		class:out={lit && !lit.has(keyOf(e))}
+		class:breathing={breathes(e, breathing)}
+		data-breathing={breathes(e, breathing)}
 		data-item={e.item.name}
 		data-in-scope={!lit || lit.has(keyOf(e))}
 		data-color={projectColor(e.item.project_id, projects)}
-		style="{style}; border-left-color: {projectColor(e.item.project_id, projects)}"
+		style="{style}; border-left-color: {projectColor(e.item.project_id, projects)}; --breathe: {projectColor(e.item.project_id, projects)}"
 		onmouseenter={hover(e)}
 		onfocus={hover(e)}
 		onmouseleave={hover(null)}
@@ -41,7 +46,12 @@
 	>
 {/snippet}
 
-<figure data-rack={rack.name}>
+<figure
+	data-rack={rack.name}
+	class:breathing={breathes({ kind: 'rack', item: rack }, breathing)}
+	data-breathing={breathes({ kind: 'rack', item: rack }, breathing)}
+	style="--breathe: {projectColor(rack.project_id, projects)}"
+>
 	<figcaption>
 		<a href="/rack/?id={rack.id}" onmouseenter={hover({ kind: 'rack', item: rack })} onfocus={hover({ kind: 'rack', item: rack })} onmouseleave={hover(null)} onblur={hover(null)}>{rack.name}</a>
 		<span class="tabular">{height}U</span>, {rack.shape}, <span class="tabular" data-free-u>{freeU(height, contents)}</span> U free
@@ -95,6 +105,23 @@
 	}
 	.item.out {
 		opacity: 0.3;
+	}
+	/* DESIGN §10 "breathing": a slow pulse of the project's color around the object. */
+	.breathing {
+		outline: 3px solid transparent;
+		outline-offset: 1px;
+		animation: breathe 2.4s ease-in-out infinite;
+	}
+	@keyframes breathe {
+		50% {
+			outline-color: var(--breathe);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.breathing {
+			animation: none;
+			outline-color: var(--breathe);
+		}
 	}
 	.note {
 		position: absolute;

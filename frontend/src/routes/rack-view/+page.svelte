@@ -11,10 +11,10 @@
 </script>
 
 <Views view="rack-view">
-	{#snippet children({ entries, projects, scope, today })}
+	{#snippet children({ entries, projects, scope, today, breathing })}
 		<div class="racks" data-racks>
 			{#each entries.filter((e) => e.kind === 'rack' && inScope(e, scope)) as r (r.item.id)}
-				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} onhover={(e) => (hovered = e)} />
+				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} onhover={(e) => (hovered = e)} />
 			{:else}
 				<p>No rack in scope.</p>
 			{/each}

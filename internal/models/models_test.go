@@ -367,6 +367,12 @@ func TestAccountValidate(t *testing.T) {
 		{Account{Email: "ab.c", GlobalRole: RoleTech}, false},
 		{Account{Email: " a@b.c", GlobalRole: RoleTech}, false},
 		{Account{GlobalRole: RoleTech}, false},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http://hooks.local:9000/x"}, true},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "https://hooks.example.com/x"}, true},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "ftp://hooks.example.com/x"}, false},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http:///no-host"}, false},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "hooks.example.com/x"}, false},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http://[::1"}, false},
 	} {
 		if err := tt.a.Validate(); (err == nil) != tt.valid || (err != nil && !errors.Is(err, ErrInvalid)) {
 			t.Errorf("Validate(%+v) = %v, want valid %v", tt.a, err, tt.valid)
