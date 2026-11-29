@@ -320,10 +320,32 @@ in its owning project's color.
 
 ## 11. Alerts & Notifications
 
+- **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
+  Push/VAPID, no external push service.
 - **account**: creation, OTP, report, alert — by mail.
-- **reservation-alert**: near-expiration, expired — by push, webhook, mail.
+- **reservation-alert**: near-expiration, expired — by push, webhook, mail. "Near-
+  expiration" is a fixed lead time before `reservation_to` (a named constant in code,
+  not a per-reservation setting) — a tunable per-user/global setting would belong on the
+  M11 Settings page, not built here.
 - **power-alert**: computed power overload (see §8) — same channels, optional.
-- **milestone-event**: advance alert before a project milestone's `from` date.
+- **milestone-event**: a project-level entity — `project_id`, `from`, `to`, a name, and
+  an `advance_days` (how many days before `from` the advance alert fires, a field on the
+  event itself, not a global constant — each milestone may want its own lead time).
+  Advance alert fires once, `advance_days` before `from`, by push/webhook/mail like the
+  other alert types.
+- An alert fires once per account per trigger, not on every poll — a scheduler tick that
+  finds the same still-true condition it already alerted on does not re-send. A trigger
+  that stops and later becomes true again (e.g. a reservation extended past expiry, then
+  left to expire again) does alert again.
+- **Recipients**: every account holding a project role (any of `engineer`/`system
+  engineer`/`project manager`) on the affected project, plus every `admin`. A reservation/
+  power/milestone alert has no other audience — this is simpler than the M10 scheduled-
+  report recipient rule (§12), which is a separate, explicitly configured list.
+- **Channels, minimally**: mail uses the account's existing email. Webhook needs
+  somewhere to send to — an optional `webhook_url` on `account`, no URL means that
+  channel is skipped for that account. Push (in-app) has no configuration, every account
+  has it. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
+  don't build one here, just the plumbing each channel needs to fire at all.
 
 ## 12. Reports
 
