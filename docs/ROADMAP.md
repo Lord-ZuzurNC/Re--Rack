@@ -77,7 +77,7 @@ and reloading the page restores the exact layout.
 **Done when:** a rack can be fully populated front and rear, illegal placements are
 rejected client- and server-side, and every supported move works through the UI.
 
-## M5 — Projects, Tags & Relations `[ ]`
+## M5 — Projects, Tags & Relations `[~]`
 **Goal:** DESIGN §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
 - Shared tags (e.g. `internal`, with `it`/`noc` as project tags carrying it).
