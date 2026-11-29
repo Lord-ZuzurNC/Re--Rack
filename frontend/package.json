@@ -26,5 +26,9 @@
   "dependencies": {
     "konva": "^10.11.0",
     "svelte-konva": "^1.0.1"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1",
+    "qs": "^6.16.1"
   }
 }
