@@ -1,0 +1,178 @@
+# Re::Rack — Development Roadmap
+
+Milestone-based plan derived from `docs/DESIGN.md`. Each milestone is sequential unless
+noted otherwise, and each should end in a state that can be exercised end-to-end (API calls
+or UI), not just "code written".
+
+Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
+
+## M0 — Scaffolding & Infra
+**Goal:** a running skeleton, nothing functional yet.
+- Go module, project layout (handlers / models / db / scheduler packages).
+- PostgreSQL connection via GORM, migration mechanism.
+- `docker-compose.yml` with 2 services (app, postgres), multi-stage Dockerfile
+  (SvelteKit build stage → Go build stage → distroless runtime).
+- Empty SvelteKit shell built and served statically by the Go binary on `:2463`.
+- Health-check endpoint.
+
+**Depends on:** nothing.
+**Done when:** `docker-compose up` serves the empty SvelteKit shell through the Go binary,
+backed by a live Postgres connection.
+
+## M1 — Core Data Model & Entity CRUD
+**Goal:** every entity from DESIGN §2 exists and is reachable via API, genealogy enforced.
+- GORM models: building, floor, room, rack-space, rack, table, stock-area, equipment,
+  server, non-rack-equipment, power-socket, power-supply, project.
+- REST CRUD for all of them.
+- Parent-chain validation per DESIGN §3 (an item can't be created under an invalid
+  container — e.g. a server directly under a building).
+- No auth, no spatial coordinates, no UI polish yet — testable via API client.
+
+**Depends on:** M0.
+**Done when:** the full containment chain (building → floor → room → rack-space → rack →
+position) can be built and queried through the API, and invalid chains are rejected.
+
+## M2 — Accounts, Auth & Permissions
+**Goal:** MagicLink/OTP login and the full role model from DESIGN §5.
+- Account model, MagicLink/OTP flow (admin sends the first link, users self-serve after).
+- Global roles: `viewer`, `tech`, `admin`.
+- Project roles: `engineer`, `system engineer`, `project manager`, scoped to that
+  project's tagged items.
+- Permission middleware: non-members can file requests but never approve; `viewer` never
+  gets a project role and never mutates anything.
+- Minimal admin UI for account management (no design polish required yet).
+
+**Depends on:** M1.
+**Done when:** a request against another project's item is rejected unless made by a
+member of *that* project, and a `viewer` account is provably blocked from every mutation.
+
+## M3 — Spatial Canvas (Building → Room level)
+**Goal:** the visual editor for everything down to room contents, per DESIGN §6.
+- SvelteKit app shell + routing, Konva.js (`svelte-konva`) canvas.
+- Building plan: walls on the 100×100mm grid, angled walls allowed.
+- Floor plan as a sub-tab of building.
+- Deformable rectangles for room/table/stock-area (free corner drag, `Ctrl`-drag for
+  ratio-locked resize, `Shift`-drag for single-face resize).
+- rack-space placement (x/y + orientation), power-socket line placement with even
+  distribution of `n` sockets.
+
+**Depends on:** M1 (entities to draw), M2 (so edit rights can be gated as they land).
+**Done when:** a building can be fully drawn down to empty rack-spaces and power-sockets,
+and reloading the page restores the exact layout.
+
+## M4 — Rack Mounting & Placement Logic
+**Goal:** DESIGN §7 — getting equipment physically into racks.
+- U-position placement, half-U granularity, bottom-up numbering.
+- `2-posts` vs `4-posts` constraint: reject `front-to-rear` items on `2-posts` racks.
+- power-supply dual mount mode: rear U position, or `0U` on the frame.
+- Moves: rack → rack-space, item → another rack, item → stock-area.
+- Cascading deletion: move-to-stock-area (default) vs hard delete, on a non-empty
+  container.
+
+**Depends on:** M3.
+**Done when:** a rack can be fully populated front and rear, illegal placements are
+rejected client- and server-side, and every supported move works through the UI.
+
+## M5 — Projects, Tags & Relations
+**Goal:** DESIGN §4 — ownership and the non-owning relation tags.
+- Project CRUD with `project_code` + `project_name`, auto-generated tag.
+- Shared tags (e.g. `internal`, with `it`/`noc` as project tags carrying it).
+- `<tag>::vm` (server hosts another project's VMs) and `<tag>::srv` (rack hosts another
+  project's physical servers) relation tags.
+- Multi-tag support on a single item.
+
+**Depends on:** M1 (projects already exist as an entity) — can run in parallel with M3/M4
+once M1 is done, since it touches data model + a settings-style UI, not the canvas.
+**Done when:** an item can carry its owning project tag plus any number of shared/relation
+tags, and relation tags are distinguishable from ownership in the UI.
+
+## M6 — Reservations & Approval Workflow
+**Goal:** DESIGN §5 (request workflow) + §9.
+- `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
+  rack, server, equipment, non-rack-equipment, power-supply.
+- Request flow: pick specific U positions on an existing rack, or a rack-space of choice.
+- Approval flow per role: `engineer` files only, `system engineer` files + approves,
+  `project manager` approves + bypasses `system engineer` + can move items on a request.
+
+**Depends on:** M2 (roles), M4 (placement to request against).
+**Done when:** a full request → approval → placement cycle works for both request types,
+respecting the per-project approval scope from M2.
+
+## M7 — Power Model & Alerts
+**Goal:** DESIGN §8.
+- `single`/`redundant` power input mode on server/equipment/power-supply (redundant = 1-2
+  cables).
+- Multiple power-supplies on one power-socket: allowed, visual warning only.
+- Optional overload calculation: `maximum draw` vs declared `power-usage` → `power-alert`.
+
+**Depends on:** M4 (equipment placed and wired), M9 for the alert *delivery* channels (the
+calculation itself can land here; wiring it to push/webhook/mail waits on M9).
+**Done when:** an overloaded power-supply is flagged in the UI with the computed load
+shown, and the Y-cable case produces a non-blocking warning.
+
+## M8 — Views & Filtering
+**Goal:** DESIGN §10 — the three consumption views.
+- `global-visual`: building tabs, floor sub-tabs, hover-to-preview a rack.
+- `rack-view`: all racks side by side (horizontal scroll), front + rear per rack, hover
+  info.
+- `device-list`: sortable table, click-through to item detail.
+- Shared filter bar: project, tag, name, free-U, power-usage, reservation status.
+
+**Depends on:** M4 (placement), M5 (tags to filter on), M6 (reservation status to filter
+on).
+**Done when:** the same filter state produces consistent results across all three views.
+
+## M9 — Milestones, Alerts & Notifications
+**Goal:** DESIGN §11 — the event layer wired to delivery channels.
+- `milestone-event` entity (project-level `from`/`to`), advance alert before `from`.
+- Calendar view with milestone highlighting; "breathing" project-color effect on visual
+  views during the milestone window.
+- `reservation-alert` (near-expiration, expired).
+- Delivery channels: push, webhook, mail (reuses the mail setup from M2's MagicLink).
+- Wires in the `power-alert` from M7 to the same channels.
+
+**Depends on:** M6 (reservations), M7 (power alert calc), M8 (visual views to animate).
+**Done when:** every alert type fires on its trigger condition and reaches at least one
+real channel (mail at minimum); the breathing effect is visible on a live milestone.
+
+## M10 — Reports, PDF Pipeline & Scheduling
+**Goal:** DESIGN §12 end to end.
+- Server-side SVG renderer for building/rack-view (single source for both standalone SVG
+  export and PDF embedding).
+- PDF pipeline: `gpdf` vector SVG embed (`c.Image()`) + separate native text pass
+  (`c.Text()`) at matching coordinates for selectable/searchable labels — required because
+  `gpdf`'s SVG embed drops `<text>`.
+- `global-report` (admin-only) and `project-report` (scoped, role-gated, `viewer`
+  excluded), reports list with **Created by** column.
+- `scheduled` report type on `robfig/cron`: daily/weekly/monthly cadence, admin (any
+  scope) or `system engineer`/`project manager` (own project only), recipients limited to
+  accounts that have logged in at least once.
+
+**Depends on:** M8 (views to screenshot), M9 (alerts to bundle into scheduled reports).
+**Done when:** a `project-report` PDF renders with selectable text over a crisp vector
+plan, and a scheduled report fires on its cadence and reaches its recipient list.
+
+## M11 — Navigation, Settings, Hardening & Release
+**Goal:** tie the app together and make it deployable as-is.
+- Collapsible sidebar (Views / Report / Settings) per DESIGN §13.
+- Settings page: account management, alert preferences.
+- End-to-end pass on the permission matrix (M2) and the no-audit-trail/no-archive scope
+  decisions (DESIGN §1) — confirm deletions are truly final, nothing silently retained.
+- `docker-compose` production pass: env config, restart policy, image size check
+  (distroless).
+- README pass (usage, deployment) — keep DESIGN.md as the source of truth, README stays a
+  short pointer.
+
+**Depends on:** all prior milestones.
+**Done when:** a fresh `docker-compose up` on a clean environment reaches a usable,
+fully-navigable app with no placeholder screens left.
+
+## Open risk points to watch
+
+- **M10 PDF pipeline** is the most technically novel piece (dual SVG+native-text overlay
+  with coordinate matching) — budget extra time, consider a throwaway spike before
+  committing to the final renderer architecture.
+- **M2 permission matrix** (global roles × project roles × relation tags) is the most
+  bug-prone surface — worth a dedicated test matrix rather than ad hoc checks.
+- **M5 and M3/M4 can run in parallel** once M1 lands, if working with concurrent delegated
+  sessions; everything else is a strict chain.
