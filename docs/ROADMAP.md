@@ -32,7 +32,7 @@ backed by a live Postgres connection.
 **Done when:** the full containment chain (building → floor → room → rack-space → rack →
 position) can be built and queried through the API, and invalid chains are rejected.
 
-## M2 — Accounts, Auth & Permissions `[~]`
+## M2 — Accounts, Auth & Permissions `[x]`
 **Goal:** MagicLink/OTP login and the full role model from DESIGN §5.
 - Account model, MagicLink/OTP flow (admin sends the first link, users self-serve after).
 - Global roles: `viewer`, `tech`, `admin`.
