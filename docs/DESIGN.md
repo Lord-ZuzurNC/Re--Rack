@@ -208,3 +208,24 @@ Collapsible left sidebar:
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
 - **Settings**: account and alert settings.
+
+## 14. Technology Stack
+
+- **Backend**: Go. ORM: GORM. Database: PostgreSQL.
+- **Frontend**: SvelteKit, built as a static SPA served directly by the backend binary (no
+  separate web server container).
+- **Spatial views**: Konva.js (via `svelte-konva`) renders the interactive canvas described
+  in §6-§7 — deformable rectangles, drag/resize with ratio-lock and single-face modes, rack
+  front/rear views.
+- **Diagram export**: building and rack-view diagrams are rendered server-side as SVG — a
+  single source reused for (a) standalone SVG export and (b) the visual chapters of PDF
+  reports (§12), embedded as true vector graphics (PDF Form XObject) via `gpdf`. Text labels
+  (room/rack/item names) are drawn as a separate native PDF text pass at matching coordinates
+  rather than relying on SVG-embedded text, keeping labels selectable and searchable in the
+  exported PDF.
+- **PDF export**: available for all 3 views (§10) — `global-visual` and `rack-view` through
+  the SVG+text pipeline above, `device-list` as a native PDF table.
+- **Scheduling**: drives scheduled reports (§12) and reservation/milestone alerts (§11).
+- **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
+- **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
+  build (frontend build stage, then Go build stage) produces a single application image.
