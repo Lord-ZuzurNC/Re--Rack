@@ -30,3 +30,30 @@ export const roomOrigin = (corners: Quad): Point => corners[0];
 
 /** A floor-plan point in the frame of the room whose origin is `origin`. */
 export const toRoom = (p: Point, origin: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
+
+// Plan entities as the API returns them (coordinates in mm, see roomOrigin).
+interface Named {
+	id: number;
+	name: string;
+}
+export interface Room extends Named {
+	floor_id: number;
+	corners: Quad | null;
+}
+export interface InRoom extends Named {
+	room_id: number;
+}
+export interface Shaped extends InRoom {
+	corners: Quad | null;
+}
+export interface RackSpace extends InRoom {
+	x: number | null;
+	y: number | null;
+	orientation: number;
+}
+export interface Socket extends InRoom {
+	x: number | null;
+	y: number | null;
+	type: string;
+	shared_socket: boolean; // 2+ cables on it, any kind (DESIGN §8)
+}

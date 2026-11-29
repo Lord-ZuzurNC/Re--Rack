@@ -1,0 +1,95 @@
+<script lang="ts">
+	// global-visual (DESIGN §10): one tab per building, one sub-tab per floor, the floor's
+	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
+	// Hovering a rack-space that holds a rack previews that rack, front and rear.
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import type { KonvaEventObject } from 'konva/lib/Node';
+	import Views from '#lib/Views.svelte';
+	import Plan from '#lib/Plan.svelte';
+	import RackFaces from '#lib/RackFaces.svelte';
+	import type { Point } from '#lib/geometry/grid';
+	import type { RackSpace, Room, Shaped, Socket } from '#lib/plan';
+	import { contentsOf, inScope, litPlaces, locate, type Entry, type Place } from '#lib/scope';
+
+	let preview = $state<{ rack: Entry; x: number; y: number } | null>(null);
+	const pick = (key: string, id: number) => {
+		const q = new URLSearchParams(page.url.searchParams);
+		q.set(key, String(id));
+		if (key === 'building') q.delete('floor');
+		goto(`?${q}`, { replaceState: true, keepFocus: true, noScroll: true });
+	};
+	const param = (k: string) => Number(page.url.searchParams.get(k));
+</script>
+
+<Views view="global-visual">
+	{#snippet children({ entries, places, scope })}
+		{@const shown = entries.filter((e) => inScope(e, scope))}
+		{@const where = (e: Entry) => locate(e, entries, places)}
+		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
+		{@const floors = places.floor.filter((f) => f.building_id === building?.id)}
+		{@const floor = floors.find((f) => f.id === param('floor')) ?? floors[0]}
+		{@const here = shown.filter((e) => e.item.parent_type !== 'rack' && where(e).floor?.id === floor?.id)}
+		{@const racks = entries.filter((e) => e.kind === 'rack')}
+		<nav aria-label="Buildings">
+			{#each places.building as b (b.id)}
+				{@const n = shown.filter((e) => e.kind === 'rack' && where(e).building?.id === b.id).length}
+				<button aria-current={b.id === building?.id ? 'page' : undefined} onclick={() => pick('building', b.id)}>{b.name} <span class="tabular">({n})</span></button>
+			{/each}
+		</nav>
+		{#if building}
+			<nav aria-label="Floors">
+				{#each floors as f (f.id)}
+					<button aria-current={f.id === floor?.id ? 'page' : undefined} onclick={() => pick('floor', f.id)}>{f.name}</button>
+				{:else}
+					No floor in {building.name}.
+				{/each}
+			</nav>
+		{/if}
+		{#if floor}
+			<Plan
+				walls={(building as Place & { walls: Point[] | null }).walls ?? []}
+				rooms={(places.room as Room[]).filter((r) => r.floor_id === floor.id)}
+				tables={places.table as Shaped[]}
+				stockAreas={places['stock-area'] as Shaped[]}
+				rackSpaces={places['rack-space'] as RackSpace[]}
+				sockets={places['power-socket'] as Socket[]}
+				lit={litPlaces(entries, scope)}
+				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
+					const rack = rs && racks.find((r) => r.item.parent_type === 'rack-space' && r.item.parent_id === rs.id);
+					preview = rack ? { rack, x: e.evt.clientX, y: e.evt.clientY } : null;
+				}}
+			/>
+			<section aria-label="In scope on this floor">
+				<h2>In scope on {floor.name}</h2>
+				<ul>
+					{#each here as e (e.kind + e.item.id)}
+						<li data-scope={e.kind}>{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? ''}</li>
+					{:else}
+						<li>nothing</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+		{#if preview}
+			<div class="preview" role="tooltip" data-preview={preview.rack.item.name} style="left: {preview.x + 16}px; top: {preview.y + 16}px">
+				<RackFaces rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} />
+			</div>
+		{/if}
+	{/snippet}
+</Views>
+
+<style>
+	.preview {
+		position: fixed;
+		z-index: 1;
+		padding: 0.5em;
+		background: #fff;
+		border: 1px solid #888;
+		box-shadow: 0 2px 8px #0003;
+		pointer-events: none;
+	}
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+</style>

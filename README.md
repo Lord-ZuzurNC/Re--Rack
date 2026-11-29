@@ -267,7 +267,14 @@ Auth errors are `401` and `403`, see above.
 - `/login/`: request a login token for an email, paste the token from the app log, log in.
   The session token is kept in `localStorage` and sent as `Authorization: Bearer` on every
   API call; a `401` drops it and goes back to the login page.
-- `/building/?id=<id>&floor=<id>`: the plan editor. Floors are tabs. Tools: draw walls
+- `/global-visual/`, `/rack-view/`, `/device-list/`: the three views of DESIGN §10, linked
+  from the home page, sharing one filter bar (project, tag, name, free U, power, reservation
+  status) kept in the URL. global-visual has building tabs and floor sub-tabs over the
+  read-only plan, with what is in scope lit, and hovering a rack-space previews its rack.
+  rack-view puts the racks in scope side by side (front and rear), and hovering an object
+  shows its details. device-list is a sortable table, and a row opens the rack page, or
+  the building plan on the object's room. DESIGN §10 says what each filter means.
+- `/building/?id=<id>&floor=<id>[&room=<id>]`: the plan editor. Floors are tabs. Tools: draw walls
   (click grid points, then **Save walls**), add a room / table / stock area (click to drop a
   default rectangle), move / deform (drag a corner freely, `Ctrl`+drag to resize keeping the
   ratio around the opposite corner, `Shift`+drag to move one face; drag a rack-space, click

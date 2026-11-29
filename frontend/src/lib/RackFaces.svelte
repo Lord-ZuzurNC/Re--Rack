@@ -1,0 +1,105 @@
+<script lang="ts">
+	// A rack's front and rear views (DESIGN §7, §10), shared by rack-view and the
+	// global-visual hover preview: what columns() puts on each rail, at its U position, with
+	// its project's color as a stripe. Objects out of scope (`lit` given) are dimmed.
+	import { columns, heightU, type Placed } from '#lib/rack';
+	import { freeU, gridRow, keyOf, projectColor, type Entry, type Obj } from '#lib/scope';
+
+	let {
+		rack,
+		contents,
+		lit = null,
+		onhover
+	}: {
+		rack: Obj;
+		contents: Placed[];
+		lit?: Set<string> | null; // keyOf of the objects in scope
+		onhover?: (e: Entry | null) => void;
+	} = $props();
+
+	const height = $derived(rack.height as number);
+	const cols = $derived(columns(contents));
+	const hover = (e: Entry | null) => () => onhover?.(e);
+</script>
+
+{#snippet thing(e: Entry, style: string)}
+	<a
+		href="/rack/?id={rack.id}"
+		class="item"
+		class:out={lit && !lit.has(keyOf(e))}
+		data-item={e.item.name}
+		data-in-scope={!lit || lit.has(keyOf(e))}
+		style="{style}; border-left-color: {projectColor(e.item.project_id)}"
+		onmouseenter={hover(e)}
+		onfocus={hover(e)}
+		onmouseleave={hover(null)}
+		onblur={hover(null)}>{e.item.name}</a
+	>
+{/snippet}
+
+<figure data-rack={rack.name}>
+	<figcaption>
+		<a href="/rack/?id={rack.id}" onmouseenter={hover({ kind: 'rack', item: rack })} onfocus={hover({ kind: 'rack', item: rack })} onmouseleave={hover(null)} onblur={hover(null)}>{rack.name}</a>
+		<span class="tabular">{height}U</span>, {rack.shape}, <span class="tabular" data-free-u>{freeU(height, contents)}</span> U free
+	</figcaption>
+	<div class="faces">
+		{#each ['front', 'rear'] as const as face (face)}
+			<div>
+				<div>{face === 'front' ? 'Front' : 'Rear'}</div>
+				<div class="face" data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)">
+					{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
+					{#each cols[face] as p (keyOf(p))}
+						{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`)}
+					{/each}
+				</div>
+			</div>
+		{/each}
+	</div>
+	{#if cols.off.length}
+		<div>0U: {#each cols.off as p (keyOf(p))}{@render thing(p, 'display: inline-block')}{' '}{/each}</div>
+	{/if}
+</figure>
+
+<style>
+	figure {
+		margin: 0;
+		flex: none;
+	}
+	.faces {
+		display: flex;
+		gap: 0.5em;
+	}
+	.face {
+		display: grid;
+		width: 9em;
+		border: 2px solid #555;
+		background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px);
+		position: relative;
+	}
+	.item {
+		grid-column: 1;
+		overflow: hidden;
+		font-size: 10px;
+		line-height: 1;
+		padding: 0 2px;
+		background: #f2f2f2;
+		border: 1px solid #888;
+		border-left: 6px solid;
+		color: #111;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.item.out {
+		opacity: 0.3;
+	}
+	.note {
+		position: absolute;
+		inset: 40% 0 auto;
+		text-align: center;
+		font-size: 10px;
+		color: #666;
+	}
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+</style>

@@ -1,0 +1,106 @@
+<script lang="ts">
+	// The shell of the three views (DESIGN §10): loads every object and container once,
+	// shows the shared filter bar and hands the view the in-scope set from scope(). The
+	// filter lives in the URL, so it carries over from one view to the next.
+	import { onMount, type Snippet } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api, ApiError, getToken } from '#lib/api';
+	import type { Project } from '#lib/ownership';
+	import { inScope, OBJ_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+
+	let { view, children }: { view: string; children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string }]> } = $props();
+
+	const VIEWS = { 'global-visual': 'Global visual', 'rack-view': 'Rack view', 'device-list': 'Device list' };
+	const PLACES = { building: 'buildings', floor: 'floors', room: 'rooms', 'rack-space': 'rack-spaces', table: 'tables', 'stock-area': 'stock-areas', 'power-socket': 'power-sockets' };
+	const today = new Date().toISOString().slice(0, 10);
+
+	let inv = $state<Inventory | null>(null);
+	let error = $state('');
+	const filter = $derived(readFilter(page.url.searchParams));
+	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
+	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
+	const shown = $derived(inv && s ? inv.entries.filter((e) => inScope(e, s)) : []);
+	const query = $derived(withFilter(new URLSearchParams(), filter).toString());
+
+	onMount(async () => {
+		if (!getToken()) return void goto('/login/');
+		try {
+			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
+			const [objs, places, projects] = await Promise.all([
+				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
+				Promise.all(Object.entries(PLACES).map(async ([k, path]) => [k, await api('GET', path)])),
+				api<Project[]>('GET', 'projects')
+			]);
+			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects };
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
+			error = String(err);
+		}
+	});
+
+	function apply(e: Event) {
+		e.preventDefault();
+		const form = (e.target as HTMLElement).closest('form') as HTMLFormElement;
+		const f = readFilter(new URLSearchParams(new FormData(form) as unknown as Record<string, string>));
+		goto(`?${withFilter(page.url.searchParams, f)}`, { replaceState: true, keepFocus: true, noScroll: true });
+	}
+	const clear = (e: Event) => {
+		const form = (e.target as HTMLElement).closest('form') as HTMLFormElement;
+		for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) el.value = '';
+		apply(e);
+	};
+</script>
+
+<svelte:head><title>{VIEWS[view as keyof typeof VIEWS]} - Re::Rack</title></svelte:head>
+
+<main>
+	<p><a href="/">Home</a></p>
+	<nav aria-label="Views">
+		{#each Object.entries(VIEWS) as [v, label] (v)}
+			<a href="/{v}/{query ? `?${query}` : ''}" aria-current={v === view ? 'page' : undefined}>{label}</a>{' '}
+		{/each}
+	</nav>
+	<h1>{VIEWS[view as keyof typeof VIEWS]}</h1>
+
+	{#if inv && s}
+		<form aria-label="Filter" onchange={apply} onsubmit={apply}>
+			<label>
+				Project
+				<select name="project" value={filter.project}>
+					<option value="">any</option>
+					{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+				</select>
+			</label>
+			<label>Tag <input name="tag" list="filter-tags" value={filter.tag} /></label>
+			<datalist id="filter-tags">{#each tags as t (t)}<option value={t}></option>{/each}</datalist>
+			<label>Name <input name="name" type="search" value={filter.name} /></label>
+			<label>Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
+			<label>Power at least (W) <input name="power" type="number" min="0" step="any" value={filter.power ?? ''} /></label>
+			<label>
+				Reservation
+				<select name="reservation" value={filter.reservation}>
+					<option value="">any</option>
+					{#each RESERVATIONS as r (r)}<option>{r}</option>{/each}
+				</select>
+			</label>
+			<button>Apply</button>
+			<button type="button" onclick={clear}>Clear</button>
+		</form>
+		<p role="status" data-scope-count>
+			In scope: <span class="tabular">{shown.filter((e) => e.kind === 'rack').length}</span> rack(s),
+			<span class="tabular">{shown.length}</span> object(s) in all.
+		</p>
+		{@render children({ ...inv, scope: s, filter, today })}
+	{/if}
+	{#if error}<p role="alert">{error}</p>{/if}
+</main>
+
+<style>
+	form label {
+		margin-right: 1em;
+	}
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+</style>

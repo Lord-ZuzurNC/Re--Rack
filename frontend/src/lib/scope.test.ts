@@ -1,0 +1,327 @@
+import { describe, expect, it } from 'vitest';
+import type { Project } from './ownership';
+import type { Placed } from './rack';
+import {
+	COLUMNS,
+	contentsOf,
+	freeU,
+	gridRow,
+	hrefOf,
+	inScope,
+	litPlaces,
+	keyOf,
+	locate,
+	matches,
+	OBJ_PATHS,
+	projectColor,
+	rackOf,
+	readFilter,
+	reservationStatus,
+	rowOf,
+	scope,
+	sortRows,
+	wattsOf,
+	withFilter,
+	type Ctx,
+	type Entry,
+	type Filter,
+	type Obj,
+	type ObjKind,
+	type Places,
+	type Row
+} from './scope';
+
+const obj = (id: number, fields: Partial<Obj> = {}): Obj => ({ id, name: `o${id}`, parent_type: 'stock-area', parent_id: 1, tags: [], ...fields });
+const e = (kind: ObjKind, item: Obj): Entry => ({ kind, item });
+const NONE: Filter = { project: '', tag: '', name: '', freeU: null, power: null, reservation: '' };
+const acme: Project = { id: 1, project_name: 'Acme', tag: 'acme', tags: ['noc'] };
+const vega: Project = { id: 2, project_name: 'Vega', tag: 'vega' };
+const projects = [acme, vega];
+const ctx: Ctx = { projects, free: new Map([[10, 4]]), today: '2026-06-15' };
+
+describe('OBJ_PATHS', () => {
+	it('maps the five object kinds to API resources', () => {
+		expect(OBJ_PATHS).toEqual({ rack: 'racks', server: 'servers', equipment: 'equipment', 'power-supply': 'power-supplies', 'non-rack-equipment': 'non-rack-equipment' });
+	});
+});
+
+describe('keyOf', () => {
+	it('is kind:id', () => expect(keyOf(e('server', obj(3)))).toBe('server:3'));
+});
+
+describe('readFilter', () => {
+	it('reads every field', () => {
+		const q = new URLSearchParams('project=2&tag=+noc+&name=+Db+&free_u=4&power=0&reservation=active');
+		expect(readFilter(q)).toEqual({ project: '2', tag: 'noc', name: 'Db', freeU: 4, power: 0, reservation: 'active' });
+	});
+	it('reads missing, empty and invalid as no filter', () => {
+		expect(readFilter(new URLSearchParams())).toEqual(NONE);
+		expect(readFilter(new URLSearchParams('free_u=&power=abc&reservation=soon'))).toEqual(NONE);
+	});
+	it.each(['none', 'upcoming', 'active', 'expired'])('reservation %s', (r) => {
+		expect(readFilter(new URLSearchParams({ reservation: r })).reservation).toBe(r);
+	});
+});
+
+describe('withFilter', () => {
+	it('writes set fields, drops empty ones, keeps other parameters', () => {
+		const q = new URLSearchParams('building=1&floor=2&tag=old&name=x&power=7');
+		const f: Filter = { ...NONE, project: '3', freeU: 0, reservation: 'none' };
+		expect(withFilter(q, f).toString()).toBe('building=1&floor=2&project=3&free_u=0&reservation=none');
+		expect(withFilter(q, { ...f, power: 100.5 }).get('power')).toBe('100.5');
+		expect(q.toString()).toBe('building=1&floor=2&tag=old&name=x&power=7');
+	});
+	it('round-trips through readFilter', () => {
+		const f: Filter = { project: '1', tag: 'noc', name: 'db', freeU: 2.5, power: 10, reservation: 'expired' };
+		expect(readFilter(withFilter(new URLSearchParams(), f))).toEqual(f);
+	});
+});
+
+describe('reservationStatus', () => {
+	const T = '2026-06-15';
+	it.each<[string, Partial<Obj>, string]>([
+		['no window', {}, 'none'],
+		['from alone is no window', { reservation_from: '2026-01-01T00:00:00Z' }, 'none'],
+		['to alone, ahead', { reservation_to: '2026-06-15T00:00:00Z' }, 'active'],
+		['to alone, passed', { reservation_to: '2026-06-14T23:59:59Z' }, 'expired'],
+		['from tomorrow', { reservation_from: '2026-06-16T00:00:00Z', reservation_to: '2026-07-01T00:00:00Z' }, 'upcoming'],
+		['from today', { reservation_from: '2026-06-15T23:00:00Z', reservation_to: '2026-07-01T00:00:00Z' }, 'active'],
+		['to yesterday', { reservation_from: '2026-01-01T00:00:00Z', reservation_to: '2026-06-14T00:00:00Z' }, 'expired']
+	])('%s', (_, fields, want) => {
+		expect(reservationStatus(obj(1, fields), T)).toBe(want);
+	});
+});
+
+describe('wattsOf', () => {
+	it.each<[string, Entry, number | null]>([
+		['power-supply: its load', e('power-supply', obj(1, { load_watts: 120, power_usage: { value: 1, unit: 'W' } })), 120],
+		['power-supply without a load', e('power-supply', obj(1)), null],
+		['server: its usage in W', e('server', obj(1, { power_usage: { value: 2, unit: 'A' }, load_watts: 5 })), 460],
+		['usage in V', e('equipment', obj(1, { power_usage: { value: 230, unit: 'V' } })), null],
+		['no usage', e('non-rack-equipment', obj(1)), null],
+		['rack', e('rack', obj(1)), null]
+	])('%s', (_, entry, want) => {
+		expect(wattsOf(entry)).toBe(want);
+	});
+});
+
+describe('rackOf', () => {
+	it.each<[string, Entry, number | null]>([
+		['a rack is its own', e('rack', obj(7, { parent_type: 'rack-space', parent_id: 3 })), 7],
+		['mounted', e('server', obj(1, { parent_type: 'rack', parent_id: 9 })), 9],
+		['in stock', e('server', obj(1)), null]
+	])('%s', (_, entry, want) => {
+		expect(rackOf(entry)).toBe(want);
+	});
+});
+
+describe('contentsOf', () => {
+	it('lists what is mounted in that rack only', () => {
+		const a = e('server', obj(1, { parent_type: 'rack', parent_id: 9 }));
+		const b = e('equipment', obj(2, { parent_type: 'rack', parent_id: 8 }));
+		const c = e('server', obj(3, { parent_type: 'stock-area', parent_id: 9 }));
+		const r = e('rack', obj(9, { parent_type: 'rack-space' }));
+		expect(contentsOf([a, b, c, r], 9)).toEqual([a]);
+	});
+});
+
+describe('freeU', () => {
+	const p = (kind: Placed['kind'], fields: Partial<Obj>) => ({ kind, item: obj(1, { parent_type: 'rack', ...fields }) }) as Placed;
+	it('is the height when empty', () => expect(freeU(12, [])).toBe(12));
+	it('takes out every U covered on any rail, overlaps once, half U included', () => {
+		const contents = [
+			p('server', { u_position: 1, size: 2, depth: 'front', rail: 'front' }), // U1-2
+			p('equipment', { u_position: 2, size_u: 1, depth: 'front', rail: 'rear' }), // U2, overlaps on the other rail
+			p('power-supply', { u_position: 5.5, size_u: 1, mount_mode: 'rack-u' }), // U5.5-6.5
+			p('power-supply', { u_position: null, size_u: 3, mount_mode: '0u' }) // 0U: no U
+		];
+		expect(freeU(12, contents)).toBe(12 - 2 - 1);
+	});
+});
+
+describe('matches', () => {
+	const m = (entry: Entry, f: Partial<Filter>, c = ctx) => matches(entry, { ...NONE, ...f }, c);
+	const mine = e('server', obj(1, { name: 'DB-01', project_id: 1, parent_type: 'rack', parent_id: 10 }));
+
+	it('passes anything with no filter', () => {
+		expect(m(mine, {})).toBe(true);
+		expect(m(e('rack', obj(2, { project_id: null, tags: ['internal'] })), {})).toBe(true);
+	});
+
+	it.each<[string, Entry, string, boolean]>([
+		['owned', mine, '1', true],
+		['owned by another', mine, '2', false],
+		['unknown project', e('rack', obj(2, { project_id: null })), '99', false],
+		['internal, with a relation to it', e('rack', obj(2, { project_id: null, tags: ['internal', 'acme::srv'] })), '1', true],
+		['internal, a relation to another', e('rack', obj(2, { project_id: null, tags: ['internal', 'vega::srv'] })), '1', false],
+		['a tag only starting with its tag', e('server', obj(2, { project_id: null, tags: ['acme'] })), '1', false],
+		['internal, nothing to it', e('server', obj(2, { project_id: null, tags: ['internal'] })), '1', false]
+	])('project: %s', (_, entry, project, want) => {
+		expect(m(entry, { project })).toBe(want);
+	});
+
+	it.each<[string, Entry, string, boolean]>([
+		['own tag', e('server', obj(2, { project_id: 2, tags: ['noc'] })), 'noc', true],
+		["its project's tag", mine, 'acme', true],
+		["a tag of its project", mine, 'noc', true],
+		['neither', mine, 'vega', false],
+		['project without tags', e('server', obj(2, { project_id: 2 })), 'noc', false],
+		['no project', e('server', obj(2, { project_id: null, tags: ['internal'] })), 'noc', false]
+	])('tag: %s', (_, entry, tag, want) => {
+		expect(m(entry, { tag })).toBe(want);
+	});
+
+	it.each<[string, boolean]>([
+		['db', true],
+		['B-0', true],
+		['DB-02', false]
+	])('name %s', (name, want) => {
+		expect(m(mine, { name })).toBe(want);
+	});
+
+	it.each<[string, Entry, number, boolean]>([
+		['mounted, enough', mine, 4, true],
+		['mounted, not enough', mine, 4.5, false],
+		['the rack itself', e('rack', obj(10)), 0, true],
+		['outside any rack', e('server', obj(3)), 0, false]
+	])('free U: %s', (_, entry, freeU, want) => {
+		expect(m(entry, { freeU })).toBe(want);
+	});
+
+	it.each<[string, Entry, number, boolean]>([
+		['at the bound', e('server', obj(3, { power_usage: { value: 100, unit: 'W' } })), 100, true],
+		['under', e('server', obj(3, { power_usage: { value: 99, unit: 'W' } })), 100, false],
+		['none declared, bound 0', e('server', obj(3)), 0, false],
+		['power-supply load', e('power-supply', obj(3, { load_watts: 0 })), 0, true]
+	])('power: %s', (_, entry, power, want) => {
+		expect(m(entry, { power })).toBe(want);
+	});
+
+	it.each<[string, boolean]>([
+		['none', false],
+		['upcoming', true]
+	])('reservation %s', (reservation, want) => {
+		const entry = e('server', obj(3, { reservation_from: '2027-01-01', reservation_to: '2027-02-01' }));
+		expect(m(entry, { reservation: reservation as Filter['reservation'] })).toBe(want);
+	});
+
+	it('needs every dimension to pass', () => {
+		expect(m(mine, { project: '1', name: 'db', tag: 'noc', freeU: 1 })).toBe(true);
+		expect(m(mine, { project: '1', name: 'zz' })).toBe(false);
+		expect(m(mine, { project: '2', name: 'db' })).toBe(false);
+		expect(m(mine, { name: 'db', tag: 'x' })).toBe(false);
+		expect(m(mine, { name: 'db', freeU: 99 })).toBe(false);
+		expect(m(mine, { name: 'db', power: 0 })).toBe(false);
+		expect(m(mine, { name: 'db', reservation: 'active' })).toBe(false);
+	});
+});
+
+describe('scope', () => {
+	const rack = (id: number, project_id: number | null, height = 10) => e('rack', obj(id, { project_id, height, parent_type: 'rack-space', parent_id: id }));
+	const srv = (id: number, rackId: number, project_id: number, u: number) =>
+		e('server', obj(id, { project_id, parent_type: 'rack', parent_id: rackId, u_position: u, size: 2, depth: 'front-to-rear', rail: null }));
+	const entries = [rack(1, 1), rack(2, 2), rack(3, 2, 6), srv(11, 2, 1, 1), srv(12, 1, 2, 1), e('non-rack-equipment', obj(20, { project_id: 1 }))];
+
+	it('keeps the racks passing, and those holding an object that passes', () => {
+		const s = scope(entries, projects, { ...NONE, project: '1' }, '2026-01-01');
+		expect([...s.items].sort()).toEqual(['non-rack-equipment:20', 'rack:1', 'server:11']);
+		expect([...s.racks].sort()).toEqual([1, 2]);
+	});
+	it('puts in scope a passing object, or a rack holding one; lights where they sit', () => {
+		const s = scope(entries, projects, { ...NONE, project: '1' }, '2026-01-01');
+		expect(entries.filter((x) => inScope(x, s)).map(keyOf)).toEqual(['rack:1', 'rack:2', 'server:11', 'non-rack-equipment:20']);
+		expect(litPlaces(entries, s)).toEqual(new Set(['rack-space:1', 'rack-space:2', 'rack:2', 'stock-area:1']));
+	});
+	it('computes free U per rack from its contents', () => {
+		const s = scope(entries, projects, { ...NONE, freeU: 7 }, '2026-01-01');
+		expect(s.free).toEqual(new Map([[1, 8], [2, 8], [3, 6]]));
+		expect([...s.racks].sort()).toEqual([1, 2]);
+		expect([...s.items].sort()).toEqual(['rack:1', 'rack:2', 'server:11', 'server:12']);
+	});
+	it('passes the date on', () => {
+		const dated = [e('server', obj(1, { reservation_to: '2026-03-01' }))];
+		expect(scope(dated, projects, { ...NONE, reservation: 'expired' }, '2026-03-02').items.size).toBe(1);
+		expect(scope(dated, projects, { ...NONE, reservation: 'expired' }, '2026-03-01').items.size).toBe(0);
+	});
+});
+
+describe('locate, hrefOf, rowOf', () => {
+	const places: Places = {
+		building: [{ id: 1, name: 'HQ' }],
+		floor: [{ id: 2, name: 'F0', building_id: 1 }],
+		room: [{ id: 3, name: 'R1', floor_id: 2 }],
+		'rack-space': [{ id: 4, name: 'RS1', room_id: 3 }],
+		'stock-area': [{ id: 5, name: 'S1', room_id: 3 }],
+		table: [{ id: 6, name: 'T1', room_id: 3 }]
+	};
+	const rack = e('rack', obj(9, { name: 'r9', height: 42, parent_type: 'rack-space', parent_id: 4, project_id: 1 }));
+	const mounted = e('server', obj(1, { name: 'db', parent_type: 'rack', parent_id: 9, u_position: 12.5, project_id: 2 }));
+	const zeroU = e('power-supply', obj(2, { name: 'pdu', parent_type: 'rack', parent_id: 9, u_position: null }));
+	const onTable = e('non-rack-equipment', obj(3, { name: 'ws', parent_type: 'table', parent_id: 6, project_id: 1 }));
+	const lost = e('server', obj(4, { name: 'lost', parent_type: 'rack', parent_id: 77, project_id: 99 }));
+	const entries = [e('equipment', obj(9)), rack, mounted, zeroU, onTable]; // ids repeat across kinds
+	const [hq, f0, r1, rs1, t1] = [places.building[0], places.floor[0], places.room[0], places['rack-space'][0], places.table[0]];
+
+	it('walks a mounted object up through its rack', () => {
+		expect(locate(mounted, entries, places)).toEqual({ rack: rack.item, rackSpace: rs1, holder: rs1, room: r1, floor: f0, building: hq });
+		expect(locate(rack, entries, places)).toEqual({ rack: rack.item, rackSpace: rs1, holder: rs1, room: r1, floor: f0, building: hq });
+	});
+	it('walks a non-rack object up from its table, no rack-space', () => {
+		expect(locate(onTable, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: t1, room: r1, floor: f0, building: hq });
+	});
+	it('stops where the chain breaks', () => {
+		expect(locate(lost, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: undefined, room: undefined, floor: undefined, building: undefined });
+	});
+	it('links to the rack page, else the building plan on the room, else nowhere', () => {
+		expect(hrefOf(locate(mounted, entries, places))).toBe('/rack/?id=9');
+		expect(hrefOf(locate(onTable, entries, places))).toBe('/building/?id=1&floor=2&room=3');
+		expect(hrefOf({})).toBe('');
+	});
+	it('fills the device-list columns', () => {
+		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects);
+		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', height: '42U', rackSpace: 'RS1', room: 'R1', building: 'HQ', project: 'Acme' });
+		expect(row(mounted)).toMatchObject({ rack: 'r9', height: 'U12.5', project: 'Vega' });
+		expect(row(zeroU)).toMatchObject({ height: '0U', project: 'none (internal)' });
+		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/building/?id=1&floor=2&room=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', room: 'R1', building: 'HQ', project: 'Acme' });
+		expect(row(lost)).toMatchObject({ rack: '', height: '', room: '', building: '', href: '' });
+	});
+});
+
+describe('sortRows', () => {
+	const r = (name: string, height: string) => ({ name, height }) as Row;
+	const rows = [r('b', 'U10'), r('a', 'U9'), r('c', '')];
+	it('keeps ties in their order', () => {
+		expect(sortRows([r('x', 'U1'), r('y', 'U1'), r('z', 'U1')], 'height', false).map((x) => x.name)).toEqual(['x', 'y', 'z']);
+	});
+	it('sorts text, numbers in numeric order, either way, without touching the input', () => {
+		expect(sortRows(rows, 'height', false).map((x) => x.height)).toEqual(['', 'U9', 'U10']);
+		expect(sortRows(rows, 'height', true).map((x) => x.height)).toEqual(['U10', 'U9', '']);
+		expect(sortRows(rows, 'name', false).map((x) => x.name)).toEqual(['a', 'b', 'c']);
+		expect(rows.map((x) => x.name)).toEqual(['b', 'a', 'c']);
+	});
+	it('lists the device-list columns', () => {
+		expect(COLUMNS).toEqual(['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project']);
+	});
+});
+
+describe('projectColor', () => {
+	it('is grey with no project, else stable per id over 8 colors', () => {
+		expect(projectColor(null)).toBe('#9e9e9e');
+		expect(projectColor(undefined)).toBe('#9e9e9e');
+		expect(projectColor(0)).toBe('#1f77b4');
+		expect(projectColor(9)).toBe('#d62728');
+		expect(new Set([0, 1, 2, 3, 4, 5, 6, 7].map(projectColor)).size).toBe(8);
+		expect([2, 3, 4, 5, 6, 7].map(projectColor)).toEqual(['#2ca02c', '#ff7f0e', '#17becf', '#8c564b', '#bcbd22', '#e377c2']);
+	});
+});
+
+describe('gridRow', () => {
+	it.each<[number, number, number, string]>([
+		[42, 42, 1, '1 / 3'],
+		[42, 1, 1, '83 / 85'],
+		[10, 1.5, 1, '18 / 20'],
+		[10, 1, 10, '1 / 21']
+	])('rack %iU, at U%s, %iU high', (height, u, h, want) => {
+		expect(gridRow(height, u, h)).toBe(want);
+	});
+});

@@ -8,16 +8,16 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Stage, Layer, Line, Circle, Group, Rect, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { GRID_SIZE_MM, snapToGrid, type Point } from '#lib/geometry/grid';
+	import { snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, validatePlan } from '#lib/geometry/wall';
 	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from '#lib/plan';
+	import { modifierOf, offset, rectQuad, roomOrigin, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
+	import Plan from '#lib/Plan.svelte';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
@@ -33,40 +33,11 @@
 	interface Floor extends Entity {
 		building_id: number;
 	}
-	interface Room extends Entity {
-		floor_id: number;
-		corners: Quad | null;
-	}
-	interface InRoom extends Entity {
-		room_id: number;
-	}
-	interface Shaped extends InRoom {
-		corners: Quad | null;
-	}
-	interface RackSpace extends InRoom {
-		x: number | null;
-		y: number | null;
-		orientation: number;
-	}
-	interface Socket extends InRoom {
-		x: number | null;
-		y: number | null;
-		type: string;
-		shared_socket: boolean; // 2+ cables on it, any kind (DESIGN §8)
-	}
 	interface NonRack extends PowerItem {
 		parent_type: string;
 		parent_id: number;
 	}
 
-	// ponytail: fixed zoom and plan size (10 px per 100 mm cell, 12 x 7 m). Add pan/zoom
-	// when a real building does not fit.
-	const SCALE = 0.1;
-	const WIDTH = 1200;
-	const HEIGHT = 700;
-	const PLAN_W = WIDTH / SCALE;
-	const PLAN_H = HEIGHT / SCALE;
-	const HANDLE = 6 / SCALE;
 	// Same list as models.SocketTypes on the server.
 	const SOCKET_TYPES = [
 		'IEC 60320 C13',
@@ -120,13 +91,8 @@
 	const placedRooms = $derived(
 		floorRooms.filter((r): r is Room & { corners: Quad } => r.corners !== null)
 	);
-	const ROOM_COLOR = '#3b6ea5';
 	const sharedSockets = $derived(sockets.filter((s) => s.shared_socket && floorRooms.some((r) => r.id === s.room_id)));
 	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
-	const roomShapes = (r: Room) => [
-		...inRoom(tables, r).map((item) => ({ path: 'tables', item, color: '#2e8b57' })),
-		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', item, color: '#b8860b' }))
-	];
 	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
 	const roomTables = $derived(currentRoom ? inRoom(tables, currentRoom) : []);
 	const tableName = (id: number) => tables.find((t) => t.id === id)?.name ?? `#${id}`;
@@ -135,10 +101,6 @@
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
-	const gridLines = [
-		...Array.from({ length: PLAN_W / GRID_SIZE_MM + 1 }, (_, i) => [i * GRID_SIZE_MM, 0, i * GRID_SIZE_MM, PLAN_H]),
-		...Array.from({ length: PLAN_H / GRID_SIZE_MM + 1 }, (_, i) => [0, i * GRID_SIZE_MM, PLAN_W, i * GRID_SIZE_MM])
-	];
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -171,7 +133,11 @@
 			all<PowerItem>('power-supplies'),
 			all<Cable>('power-cables')
 		]);
-		if (first) walls = building.walls ?? [];
+		if (first) {
+			walls = building.walls ?? [];
+			// ?room= (a link from device-list) picks the room; otherwise the floor's first.
+			roomId = Number(page.url.searchParams.get('room')) || roomId;
+		}
 	}
 
 	onMount(() => {
@@ -336,83 +302,23 @@
 		{/each}
 	</fieldset>
 
-	<div style="border: 1px solid #888; width: {WIDTH}px">
-		<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onStageClick}>
-			<Layer listening={false}>
-				<Rect width={PLAN_W} height={PLAN_H} fill="#fff" />
-				{#each gridLines as points, i (i)}
-					<Line {points} stroke="#e4e4e4" strokeWidth={1} strokeScaleEnabled={false} />
-				{/each}
-				<Line points={flat(walls)} stroke="#222" strokeWidth={4} strokeScaleEnabled={false} />
-				{#each walls as p, i (i)}
-					<Circle x={p.x} y={p.y} radius={3 / SCALE} fill="#222" />
-				{/each}
-				{#if lineStart && currentRoom}<Circle {...offset(lineStart, roomOrigin(currentRoom.corners))} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
-			</Layer>
-			<Layer>
-				{#snippet quad(path: string, item: { id: number; name: string; corners: Quad | null }, color: string)}
-					{#if item.corners}
-						<Line
-							points={flat(item.corners)}
-							closed
-							fill={color + '33'}
-							stroke={color}
-							strokeWidth={2}
-							strokeScaleEnabled={false}
-							draggable={mode === 'edit'}
-							ondragmove={(e) => onBodyMove(item, e)}
-							ondragend={() => onCornerEnd(path, item)}
-						/>
-						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / SCALE} fill={color} listening={false} />
-						{#if mode === 'edit'}
-							{#each item.corners as c, i (i)}
-								<Circle
-									x={c.x}
-									y={c.y}
-									radius={HANDLE}
-									fill={color}
-									draggable
-									ondragmove={(e) => onCornerMove(item, i, e)}
-									ondragend={() => onCornerEnd(path, item)}
-								/>
-							{/each}
-						{/if}
-					{/if}
-				{/snippet}
-				<!-- Every room first, so no room is drawn over another room's contents. -->
-				{#each floorRooms as r (r.id)}{@render quad('rooms', r, ROOM_COLOR)}{/each}
-				{#each placedRooms as room (room.id)}
-					{@const o = roomOrigin(room.corners)}
-					<Group x={o.x} y={o.y}>
-						{#each roomShapes(room) as { path, item, color } (path + item.id)}{@render quad(path, item, color)}{/each}
-						{#each inRoom(rackSpaces, room).filter((r) => r.x !== null && r.y !== null) as r (r.id)}
-							<Group
-								x={r.x!}
-								y={r.y!}
-								rotation={r.orientation}
-								draggable={mode === 'edit'}
-								ondragend={(e) => onRackEnd(r, e)}
-								onclick={(e) => {
-									if (mode !== 'edit') return;
-									e.cancelBubble = true;
-									selectedRack = r.id;
-								}}
-							>
-								<Rect x={-300} y={-500} width={600} height={1000} fill="#eee" stroke={r.id === selectedRack ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
-								<!-- Thick edge = front of the rack-space. -->
-								<Line points={[-300, -500, 300, -500]} stroke="#c00" strokeWidth={5} strokeScaleEnabled={false} />
-								<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill="#333" />
-							</Group>
-						{/each}
-						{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
-							<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke={s.shared_socket ? '#c00' : '#000'} strokeWidth={s.shared_socket ? 4 : 1} strokeScaleEnabled={false} />
-							{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#c00" listening={false} />{/if}
-						{/each}
-					</Group>
-				{/each}
-			</Layer>
-		</Stage>
-	</div>
+	<Plan
+		{walls}
+		rooms={floorRooms}
+		{tables}
+		{stockAreas}
+		{rackSpaces}
+		{sockets}
+		editable={mode === 'edit'}
+		selected={selectedRack}
+		marker={lineStart && currentRoom ? offset(lineStart, roomOrigin(currentRoom.corners)) : null}
+		onstageclick={onStageClick}
+		oncornermove={onCornerMove}
+		onshapeend={onCornerEnd}
+		onbodymove={onBodyMove}
+		onrackend={onRackEnd}
+		onrackclick={(r) => (selectedRack = r.id)}
+	/>
 
 	{#if sharedSockets.length}
 		<p data-shared-sockets>

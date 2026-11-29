@@ -64,6 +64,7 @@
 <main>
 	<h1>Re::Rack</h1>
 	<button onclick={logout}>Log out</button>
+	<nav aria-label="Views"><a href="/global-visual/">Global visual</a> <a href="/rack-view/">Rack view</a> <a href="/device-list/">Device list</a></nav>
 	<p><a href="/requests/">Reservation requests</a></p>
 	<h2>Buildings</h2>
 	<ul>

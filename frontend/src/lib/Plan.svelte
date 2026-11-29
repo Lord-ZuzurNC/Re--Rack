@@ -1,0 +1,156 @@
+<script lang="ts">
+	// One floor's plan (DESIGN §6): walls, rooms and what sits in them, drawn by the building
+	// editor (editable, with its handlers) and by global-visual (read-only, with `lit` and a
+	// rack-space hover). Every coordinate is in millimetres; whatever sits in a room is drawn
+	// in a Group placed at the room's origin, so it moves with the room.
+	import { Stage, Layer, Line, Circle, Group, Rect, Text } from 'svelte-konva';
+	import type { KonvaEventObject } from 'konva/lib/Node';
+	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
+	import { flat, roomOrigin, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
+	import type { Quad } from '#lib/geometry/deformableQuad';
+
+	type Ev<T = MouseEvent> = KonvaEventObject<T>;
+	let {
+		walls,
+		rooms,
+		tables,
+		stockAreas,
+		rackSpaces,
+		sockets,
+		editable = false,
+		selected = null,
+		marker = null,
+		lit = null,
+		onstageclick,
+		oncornermove,
+		onshapeend,
+		onbodymove,
+		onrackend,
+		onrackclick,
+		onrackhover
+	}: {
+		walls: readonly Point[];
+		rooms: Room[]; // this floor's
+		tables: Shaped[];
+		stockAreas: Shaped[];
+		rackSpaces: RackSpace[];
+		sockets: Socket[];
+		editable?: boolean; // drag bodies, corners and rack-spaces
+		selected?: number | null; // rack-space id
+		marker?: Point | null; // floor-plan point to circle
+		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
+		onstageclick?: (e: Ev) => void;
+		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
+		onshapeend?: (path: string, item: { id: number; name: string }) => void;
+		onbodymove?: (item: { corners: Quad | null }, e: Ev<DragEvent>) => void;
+		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
+		onrackclick?: (r: RackSpace) => void;
+		onrackhover?: (r: RackSpace | null, e: Ev) => void;
+	} = $props();
+
+	// ponytail: fixed zoom and plan size (10 px per 100 mm cell, 12 x 7 m). Add pan/zoom
+	// when a real building does not fit.
+	const SCALE = 0.1;
+	const WIDTH = 1200;
+	const HEIGHT = 700;
+	const PLAN_W = WIDTH / SCALE;
+	const PLAN_H = HEIGHT / SCALE;
+	const HANDLE = 6 / SCALE;
+	const ROOM_COLOR = '#3b6ea5';
+	const gridLines = [
+		...Array.from({ length: PLAN_W / GRID_SIZE_MM + 1 }, (_, i) => [i * GRID_SIZE_MM, 0, i * GRID_SIZE_MM, PLAN_H]),
+		...Array.from({ length: PLAN_H / GRID_SIZE_MM + 1 }, (_, i) => [0, i * GRID_SIZE_MM, PLAN_W, i * GRID_SIZE_MM])
+	];
+
+	// Rooms without corners have no origin, so their contents cannot be drawn yet.
+	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Quad } => r.corners !== null));
+	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
+	const roomShapes = (r: Room) => [
+		...inRoom(tables, r).map((item) => ({ path: 'tables', kind: 'table', item, color: '#2e8b57' })),
+		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: '#b8860b' }))
+	];
+	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
+</script>
+
+<div style="border: 1px solid #888; width: {WIDTH}px">
+	<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onstageclick}>
+		<Layer listening={false}>
+			<Rect width={PLAN_W} height={PLAN_H} fill="#fff" />
+			{#each gridLines as points, i (i)}
+				<Line {points} stroke="#e4e4e4" strokeWidth={1} strokeScaleEnabled={false} />
+			{/each}
+			<Line points={flat(walls)} stroke="#222" strokeWidth={4} strokeScaleEnabled={false} />
+			{#each walls as p, i (i)}
+				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill="#222" />
+			{/each}
+			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
+		</Layer>
+		<Layer>
+			{#snippet quad(path: string, kind: string | null, item: { id: number; name: string; corners: Quad | null }, color: string)}
+				{#if item.corners}
+					<Group opacity={kind ? opacity(kind, item.id) : 1}>
+						<Line
+							points={flat(item.corners)}
+							closed
+							fill={color + '33'}
+							stroke={color}
+							strokeWidth={2}
+							strokeScaleEnabled={false}
+							draggable={editable}
+							ondragmove={(e) => onbodymove?.(item, e)}
+							ondragend={() => onshapeend?.(path, item)}
+						/>
+						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / SCALE} fill={color} listening={false} />
+					</Group>
+					{#if editable}
+						{#each item.corners as c, i (i)}
+							<Circle
+								x={c.x}
+								y={c.y}
+								radius={HANDLE}
+								fill={color}
+								draggable
+								ondragmove={(e) => oncornermove?.(item, i, e)}
+								ondragend={() => onshapeend?.(path, item)}
+							/>
+						{/each}
+					{/if}
+				{/if}
+			{/snippet}
+			<!-- Every room first, so no room is drawn over another room's contents. -->
+			{#each rooms as r (r.id)}{@render quad('rooms', null, r, ROOM_COLOR)}{/each}
+			{#each placedRooms as room (room.id)}
+				{@const o = roomOrigin(room.corners)}
+				<Group x={o.x} y={o.y}>
+					{#each roomShapes(room) as { path, kind, item, color } (path + item.id)}{@render quad(path, kind, item, color)}{/each}
+					{#each inRoom(rackSpaces, room).filter((r) => r.x !== null && r.y !== null) as r (r.id)}
+						<Group
+							x={r.x!}
+							y={r.y!}
+							rotation={r.orientation}
+							opacity={opacity('rack-space', r.id)}
+							draggable={editable}
+							ondragend={(e) => onrackend?.(r, e)}
+							onclick={(e) => {
+								if (!editable || !onrackclick) return;
+								e.cancelBubble = true;
+								onrackclick(r);
+							}}
+							onmouseenter={(e) => onrackhover?.(r, e)}
+							onmouseleave={(e) => onrackhover?.(null, e)}
+						>
+							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : '#eee'} stroke={r.id === selected ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
+							<!-- Thick edge = front of the rack-space. -->
+							<Line points={[-300, -500, 300, -500]} stroke="#c00" strokeWidth={5} strokeScaleEnabled={false} />
+							<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill="#333" />
+						</Group>
+					{/each}
+					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
+						<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke={s.shared_socket ? '#c00' : '#000'} strokeWidth={s.shared_socket ? 4 : 1} strokeScaleEnabled={false} />
+						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#c00" listening={false} />{/if}
+					{/each}
+				</Group>
+			{/each}
+		</Layer>
+	</Stage>
+</div>

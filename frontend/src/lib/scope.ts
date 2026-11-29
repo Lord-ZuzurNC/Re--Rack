@@ -1,0 +1,260 @@
+// The shared filter of DESIGN §10 and what it puts in scope. global-visual, rack-view
+// and device-list all read their in-scope set from scope() here, so one filter selection
+// means the same racks and items on every view. Placement and power stay the server's:
+// this only reads what the API returns (u_position, load_watts...).
+import { heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './rack';
+import type { Owned, Project } from './ownership';
+import { watts } from './power';
+
+/** The five object kinds (DESIGN §3), the rows of device-list. */
+export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
+export const OBJ_PATHS: Record<ObjKind, string> = { rack: 'racks', ...PATHS, 'non-rack-equipment': 'non-rack-equipment' };
+
+/** Any object as the API returns it; a rack adds height and shape, no U position. */
+export interface Obj extends Omit<Item, 'u_position'>, Owned {
+	u_position?: number | null;
+	height?: number;
+	shape?: string;
+	reservation_from?: string | null;
+	reservation_to?: string | null;
+}
+export interface Entry {
+	kind: ObjKind;
+	item: Obj;
+}
+export const keyOf = ({ kind, item }: Entry): string => `${kind}:${item.id}`;
+
+/** A container (rack-space, table, stock-area, power-socket, room, floor, building). */
+export interface Place {
+	id: number;
+	name: string;
+	room_id?: number;
+	floor_id?: number;
+	building_id?: number;
+}
+/** Containers by kind, as the parent_type values name them. */
+export type Places = Record<string, Place[]>;
+
+export const RESERVATIONS = ['none', 'upcoming', 'active', 'expired'] as const;
+export type ReservationStatus = (typeof RESERVATIONS)[number];
+
+/** Every field empty / null is no filter. Dimensions combine with AND. */
+export interface Filter {
+	project: string; // a project id
+	tag: string;
+	name: string;
+	freeU: number | null; // at least this many free U
+	power: number | null; // at least this many W
+	reservation: ReservationStatus | '';
+}
+
+// Filter fields and their URL parameter, so the filter survives moving between views.
+const KEYS: [keyof Filter, string][] = [
+	['project', 'project'],
+	['tag', 'tag'],
+	['name', 'name'],
+	['freeU', 'free_u'],
+	['power', 'power'],
+	['reservation', 'reservation']
+];
+
+export function readFilter(q: URLSearchParams): Filter {
+	const num = (k: string) => {
+		const v = Number(q.get(k) || NaN);
+		return Number.isNaN(v) ? null : v;
+	};
+	const r = q.get('reservation') as ReservationStatus;
+	return {
+		project: q.get('project') ?? '',
+		tag: (q.get('tag') ?? '').trim(),
+		name: (q.get('name') ?? '').trim(),
+		freeU: num('free_u'),
+		power: num('power'),
+		reservation: RESERVATIONS.includes(r) ? r : ''
+	};
+}
+
+/** `q` with `f` written in, empty fields dropped; any other parameter (building, floor) kept. */
+export function withFilter(q: URLSearchParams, f: Filter): URLSearchParams {
+	const out = new URLSearchParams(q);
+	for (const [field, key] of KEYS) {
+		const v = f[field];
+		if (v === '' || v === null) out.delete(key);
+		else out.set(key, String(v));
+	}
+	return out;
+}
+
+/**
+ * An item's reservation window against `today` (YYYY-MM-DD), both ends inclusive days:
+ * `none` without one, `upcoming` before its reservation date, `expired` after its
+ * release date, `active` in between. A window always has a release date (DESIGN §9).
+ */
+export function reservationStatus(o: Obj, today: string): ReservationStatus {
+	if (!o.reservation_to) return 'none';
+	// A timestamp compares as its day against a bare date for `<`, not for `>`.
+	if (o.reservation_from && o.reservation_from.slice(0, 10) > today) return 'upcoming';
+	return o.reservation_to < today ? 'expired' : 'active';
+}
+
+/**
+ * An object's power in W: a power-supply's computed load, anyone else's declared
+ * power_usage. Null when there is none, or in V (no current, no watts); a rack has none.
+ */
+export function wattsOf({ kind, item }: Entry): number | null {
+	if (kind === 'power-supply') return item.load_watts ?? null;
+	return item.power_usage ? watts(item.power_usage) : null;
+}
+
+/** The rack an object is about: itself for a rack, the one it is mounted in, else none. */
+export const rackOf = ({ kind, item }: Entry): number | null =>
+	kind === 'rack' ? item.id : item.parent_type === 'rack' ? item.parent_id : null;
+
+/** What is mounted in rack `rackId`. */
+export const contentsOf = (entries: Entry[], rackId: number): Placed[] =>
+	entries.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === rackId) as Placed[];
+
+/**
+ * Free U of a rack of `height`: the half-U slots no item covers on any rail, in U. A U
+ * with only a rear item in it is not free (it would refuse a front-to-rear one). Counted
+ * in total, not as one contiguous block.
+ */
+export function freeU(height: number, contents: Placed[]): number {
+	const taken = new Set<number>();
+	for (const p of contents) {
+		if (!railsOf(p).length) continue;
+		const u = p.item.u_position as number;
+		for (let s = u * 2; s < (u + heightU(p)) * 2; s++) taken.add(s);
+	}
+	return height - taken.size / 2;
+}
+
+export interface Ctx {
+	projects: Project[];
+	free: Map<number, number>; // rack id -> free U
+	today: string;
+}
+
+/**
+ * Whether one object passes `f`. Project: owned by it, or carrying its relation tag
+ * (`<tag>::srv`/`::vm`, shared infrastructure it uses). Tag: on the object, or the tag or
+ * a tag of its owning project. Name: a case-insensitive substring. Free U: its rack (itself
+ * or the one it is mounted in) has that many; nothing outside a rack passes. Power: wattsOf
+ * at least that. Reservation: reservationStatus equal.
+ */
+export function matches(e: Entry, f: Filter, ctx: Ctx): boolean {
+	const { item } = e;
+	const own = ctx.projects.find((p) => p.id === item.project_id);
+	const wanted = ctx.projects.find((p) => String(p.id) === f.project);
+	const w = wattsOf(e);
+	return (
+		(!f.project || (!!wanted && (own === wanted || item.tags.some((t) => t.startsWith(`${wanted.tag}::`))))) &&
+		(!f.tag || item.tags.includes(f.tag) || own?.tag === f.tag || !!own?.tags?.includes(f.tag)) &&
+		item.name.toLowerCase().includes(f.name.toLowerCase()) &&
+		(f.freeU === null || (ctx.free.get(rackOf(e) as number) ?? -Infinity) >= f.freeU) &&
+		(f.power === null || (w !== null && w >= f.power)) &&
+		(!f.reservation || reservationStatus(item, ctx.today) === f.reservation)
+	);
+}
+
+export interface Scope {
+	items: Set<string>; // keyOf of every object passing the filter
+	racks: Set<number>; // racks passing it themselves or holding an object that does
+	free: Map<number, number>;
+}
+
+/** The one in-scope set every view shows. */
+export function scope(entries: Entry[], projects: Project[], f: Filter, today: string): Scope {
+	const free = new Map(entries.filter((e) => e.kind === 'rack').map((r) => [r.item.id, freeU(r.item.height as number, contentsOf(entries, r.item.id))]));
+	const hits = entries.filter((e) => matches(e, f, { projects, free, today }));
+	return { items: new Set(hits.map(keyOf)), racks: new Set(hits.map(rackOf).filter((r) => r !== null)), free };
+}
+
+/**
+ * In scope, the same on all three views: an object passing the filter, or a rack holding
+ * one (a rack with no passing content and failing itself is out).
+ */
+export const inScope = (e: Entry, s: Scope): boolean => (e.kind === 'rack' ? s.racks.has(e.item.id) : s.items.has(keyOf(e)));
+
+/** "<parent_type>:<parent_id>" of everything in scope: the rack-spaces, tables and stock-areas to light on a plan. */
+export const litPlaces = (entries: Entry[], s: Scope): Set<string> =>
+	new Set(entries.filter((e) => inScope(e, s)).map((e) => `${e.item.parent_type}:${e.item.parent_id}`));
+
+/** Everything loaded for a view. */
+export interface Inventory {
+	entries: Entry[];
+	projects: Project[];
+	places: Places;
+}
+
+export interface Location {
+	rack?: Obj;
+	rackSpace?: Place;
+	holder?: Place; // what the object, or its rack, sits in or on
+	room?: Place;
+	floor?: Place;
+	building?: Place;
+}
+
+/** Where an object is, up its container chain (through its rack when mounted). */
+export function locate(e: Entry, entries: Entry[], places: Places): Location {
+	const find = (kind: string, id: number | undefined) => places[kind]?.find((p) => p.id === id);
+	const id = rackOf(e);
+	const rack = entries.find((x) => x.kind === 'rack' && x.item.id === id)?.item;
+	const at = rack ?? e.item;
+	const holder = find(at.parent_type, at.parent_id);
+	const room = find('room', holder?.room_id);
+	const floor = find('floor', room?.floor_id);
+	const building = find('building', floor?.building_id);
+	return { rack, rackSpace: at.parent_type === 'rack-space' ? holder : undefined, holder, room, floor, building };
+}
+
+/**
+ * The existing page showing an object's detail: its rack's page for a rack or anything in
+ * one, else the building plan on its room; '' when it sits nowhere on a plan.
+ */
+export function hrefOf(l: Location): string {
+	if (l.rack) return `/rack/?id=${l.rack.id}`;
+	return l.building ? `/building/?id=${l.building.id}&floor=${l.floor!.id}&room=${l.room!.id}` : '';
+}
+
+export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
+export type Column = (typeof COLUMNS)[number];
+export type Row = Record<Column, string> & { key: string; href: string };
+
+/**
+ * One device-list row. Rack height: a rack's own height, a mounted object's U position
+ * (`0U` on the frame), empty for anything outside a rack.
+ */
+export function rowOf(e: Entry, l: Location, projects: Project[]): Row {
+	const { kind, item } = e;
+	const p = projects.find((p) => p.id === item.project_id);
+	const height = kind === 'rack' ? `${item.height}U` : l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '';
+	return {
+		key: keyOf(e),
+		href: hrefOf(l),
+		name: item.name,
+		kind,
+		rack: l.rack?.name ?? '',
+		height,
+		rackSpace: l.rackSpace?.name ?? '',
+		room: l.room?.name ?? '',
+		building: l.building?.name ?? '',
+		project: p ? p.project_name : 'none (internal)'
+	};
+}
+
+/** Rows sorted on `col`, numbers inside text in numeric order (U9 before U10). */
+export function sortRows(rows: Row[], col: Column, desc: boolean): Row[] {
+	const up = [...rows].sort((a, b) => a[col].localeCompare(b[col], undefined, { numeric: true }));
+	return desc ? up.reverse() : up;
+}
+
+// ponytail: projects have no color field; one is derived from the id. Add a stored
+// color when a project needs to choose its own (M9's milestone "breathing" may want it).
+const PALETTE = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#17becf', '#8c564b', '#bcbd22', '#e377c2'];
+/** A project's display color, grey for no project (internal). */
+export const projectColor = (id: number | null | undefined): string => (id == null ? '#9e9e9e' : PALETTE[id % PALETTE.length]);
+
+/** CSS grid-row of an item at U `u`, `h` U high, in a rack of `height` drawn top first, 2 rows per U. */
+export const gridRow = (height: number, u: number, h: number): string => `${2 * (height + 1 - u - h) + 1} / ${2 * (height + 1 - u) + 1}`;
