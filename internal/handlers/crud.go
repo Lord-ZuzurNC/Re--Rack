@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
@@ -18,8 +20,9 @@ var (
 	errNotFound   = errors.New("not found")
 )
 
-// API registers the CRUD routes of every entity under /api/v1.
-func API(mux *http.ServeMux, db *gorm.DB) {
+// API registers the auth routes and the CRUD routes of every entity under
+// /api/v1. Wrap the mux in RequireSession to enforce login and roles.
+func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.Building](mux, db, "buildings")
 	Resource[models.Floor](mux, db, "floors")
 	Resource[models.Room](mux, db, "rooms")
@@ -33,6 +36,15 @@ func API(mux *http.ServeMux, db *gorm.DB) {
 	Resource[models.NonRackEquipment](mux, db, "non-rack-equipment")
 	Resource[models.PowerSupply](mux, db, "power-supplies")
 	Resource[models.Project](mux, db, "projects")
+	// DESIGN §5: the admin's account creation sends the first login link.
+	Resource[models.Account](mux, db, "accounts", func(ctx context.Context, tx *gorm.DB, a *models.Account) error {
+		return sendLink(ctx, tx, m, a)
+	})
+	Resource[models.ProjectMembership](mux, db, "project-memberships")
+
+	au := auth{db, m}
+	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))
+	mux.Handle("POST /api/v1/auth/verify", serve(au.verify))
 }
 
 type entity[T any] interface {
@@ -42,8 +54,9 @@ type entity[T any] interface {
 
 // Resource registers POST/GET list, GET/PUT/DELETE by id for T under
 // /api/v1/<path>. PUT replaces the whole entity. DELETE refuses a container
-// that still holds anything.
-func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string) {
+// that still holds anything. Each created hook runs in the create transaction
+// after the insert; an error rolls the creation back.
+func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, created ...func(context.Context, *gorm.DB, P) error) {
 	base := "/api/v1/" + path
 
 	mux.Handle("POST "+base, serve(func(r *http.Request) (int, any, error) {
@@ -56,7 +69,15 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string) 
 			if err := validate(tx, v); err != nil {
 				return err
 			}
-			return tx.Create(v).Error
+			if err := tx.Create(v).Error; err != nil {
+				return err
+			}
+			for _, hook := range created {
+				if err := hook(r.Context(), tx, v); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 	}))
 
@@ -125,7 +146,13 @@ func validate(tx *gorm.DB, m models.Model) error {
 	if err := m.Validate(); err != nil {
 		return err
 	}
-	return models.ValidateParent(tx, m)
+	if err := models.ValidateParent(tx, m); err != nil {
+		return err
+	}
+	if c, ok := m.(models.Checker); ok {
+		return c.Check(tx)
+	}
+	return nil
 }
 
 func find(tx *gorm.DB, v any, id uint) error {
@@ -183,7 +210,13 @@ func errorStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, models.ErrInvalid):
 		return http.StatusUnprocessableEntity
-	case errors.Is(err, models.ErrConflict):
+	case errors.Is(err, errUnauthorized):
+		return http.StatusUnauthorized
+	case errors.Is(err, errForbidden):
+		return http.StatusForbidden
+	case errors.Is(err, models.ErrConflict),
+		errors.Is(err, gorm.ErrDuplicatedKey),
+		errors.Is(err, gorm.ErrForeignKeyViolated):
 		return http.StatusConflict
 	}
 	return http.StatusInternalServerError

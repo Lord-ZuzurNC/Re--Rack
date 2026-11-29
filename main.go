@@ -10,6 +10,7 @@ import (
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/db"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/handlers"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
@@ -20,8 +21,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := db.Migrate(gdb, models.All...); err != nil {
+	if err := db.Migrate(gdb, models.Tables()...); err != nil {
 		log.Fatalf("db: migrate: %v", err)
+	}
+	if email := os.Getenv("ADMIN_BOOTSTRAP_EMAIL"); email != "" {
+		created, err := models.BootstrapAdmin(gdb, email)
+		if err != nil {
+			log.Fatalf("bootstrap admin: %v", err)
+		}
+		if created {
+			log.Printf("created admin account %s; log in via POST /api/v1/auth/request-link", email)
+		}
 	}
 	sqlDB, err := gdb.DB()
 	if err != nil {
@@ -35,10 +45,10 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handlers.Healthz(sqlDB.PingContext))
-	handlers.API(mux, gdb)
+	handlers.API(mux, gdb, mail.LogMailer{})
 	mux.Handle("GET /", http.FileServer(http.Dir(staticDir)))
 
-	srv := &http.Server{Addr: ":2463", Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: ":2463", Handler: handlers.RequireSession(gdb, mux), ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("listening on %s, serving %s", srv.Addr, staticDir)
 	log.Fatal(srv.ListenAndServe())
 }

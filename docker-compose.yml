@@ -9,6 +9,7 @@ services:
       PGUSER: ${POSTGRES_USER:-rerack}
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:-rerack}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
     depends_on:
       postgres:
         condition: service_healthy

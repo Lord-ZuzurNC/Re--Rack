@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -17,25 +19,61 @@ import (
 )
 
 type api struct {
-	t   *testing.T
-	h   http.Handler
-	gdb *gorm.DB
+	t     *testing.T
+	h     http.Handler
+	gdb   *gorm.DB
+	mail  *fakeMailer
+	token string // session of the default admin, sent by do and must
 }
 
+// newAPI serves the full API, session middleware included, on an in-memory
+// database holding one admin account whose session do and must use.
 func newAPI(t *testing.T) *api {
 	t.Helper()
-	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	gdb, err := gorm.Open(sqlite.Open("file::memory:?_pragma=foreign_keys(1)"),
+		&gorm.Config{Logger: logger.Discard, TranslateError: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, _ := gdb.DB()
 	sqlDB.SetMaxOpenConns(1) // every connection to :memory: is a separate database
-	if err := gdb.AutoMigrate(models.All...); err != nil {
+	if err := gdb.AutoMigrate(models.Tables()...); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	API(mux, gdb)
-	return &api{t, mux, gdb}
+	m := &fakeMailer{}
+	API(mux, gdb, m)
+	a := &api{t: t, h: RequireSession(gdb, mux), gdb: gdb, mail: m}
+	a.token = a.session("admin@example.com", models.RoleAdmin)
+	return a
+}
+
+// session creates an account with role and returns a live session token for it.
+func (a *api) session(email, role string) string {
+	a.t.Helper()
+	acc := &models.Account{Email: email, GlobalRole: role}
+	if err := a.gdb.Create(acc).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	raw, hash := newToken()
+	s := &models.Session{TokenHash: hash, AccountID: acc.ID, ExpiresAt: time.Now().Add(time.Hour)}
+	if err := a.gdb.Create(s).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	return raw
+}
+
+type fakeMailer struct {
+	to, bodies []string
+	err        error
+}
+
+func (f *fakeMailer) Send(_ context.Context, to, _, body string) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.to, f.bodies = append(f.to, to), append(f.bodies, body)
+	return nil
 }
 
 type response struct {
@@ -46,8 +84,18 @@ type response struct {
 
 func (a *api) do(method, path, body string) response {
 	a.t.Helper()
+	return a.as(a.token, method, path, body)
+}
+
+// as performs the request with the session token (none when empty).
+func (a *api) as(token, method, path, body string) response {
+	a.t.Helper()
 	rec := httptest.NewRecorder()
-	a.h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	a.h.ServeHTTP(rec, req)
 	r := response{code: rec.Code, body: rec.Body.String()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &r.json)
 	return r
@@ -344,7 +392,12 @@ func TestErrorStatus(t *testing.T) {
 		errNotFound:        404,
 		models.ErrInvalid:  422,
 		models.ErrConflict: 409,
-		errors.New("boom"): 500,
+		errUnauthorized:    401,
+		errForbidden:       403,
+
+		gorm.ErrDuplicatedKey:      409,
+		gorm.ErrForeignKeyViolated: 409,
+		errors.New("boom"):         500,
 	} {
 		if got := errorStatus(fmt.Errorf("wrapped: %w", err)); got != want {
 			t.Errorf("errorStatus(%v) = %d, want %d", err, got, want)
@@ -355,7 +408,12 @@ func TestErrorStatus(t *testing.T) {
 func TestResponseContentType(t *testing.T) {
 	a := newAPI(t)
 	rec := httptest.NewRecorder()
-	a.h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/buildings", nil))
+	req := httptest.NewRequest("GET", "/api/v1/buildings", nil)
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	a.h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Errorf("code = %d", rec.Code)
+	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q", ct)
 	}
