@@ -237,6 +237,21 @@ func Annotate(tx *gorm.DB, ms ...Model) error {
 	return nil
 }
 
+// ProjectOf is m's effective project, 0 when it has none or cannot have one.
+func ProjectOf(tx *gorm.DB, m Model) (uint, error) {
+	o, ok := m.(owned)
+	if !ok {
+		return 0, nil
+	}
+	if err := Annotate(tx, m); err != nil {
+		return 0, err
+	}
+	if p := o.base().EffectiveProject; p != nil {
+		return p.ProjectID, nil
+	}
+	return 0, nil
+}
+
 func loadTags(tx *gorm.DB, ms []Model) error {
 	byID := map[uint]*[]string{}
 	for _, m := range ms {

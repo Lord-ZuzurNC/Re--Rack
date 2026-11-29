@@ -26,6 +26,7 @@ type Parent struct {
 }
 
 func (p *Parent) ParentRef() (Kind, uint) { return p.ParentType, p.ParentID }
+func (p *Parent) at() Parent              { return *p }
 
 type Rack struct {
 	Base

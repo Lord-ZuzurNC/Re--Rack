@@ -524,3 +524,84 @@ func TestOverride(t *testing.T) {
 		t.Errorf("after the refused override = %v", got)
 	}
 }
+
+// TestMoveGate: a PUT that moves an item (new container or new mount) needs
+// authz.CanMove on the item's effective project, explicit or inherited; an
+// unowned item, or any other edit, only the generic tech/admin write.
+func TestMoveGate(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	A, B := uint(s.projA), uint(s.projB)
+	ownedRack := a.create("racks", fmt.Sprintf(`{"name":"a","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs1, A))
+	srv := func(name string, rack int, u float64, extra string) string {
+		return fmt.Sprintf(`{"name":%q,"parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":%v,"rail":"front"%s}`, name, rack, u, extra)
+	}
+	type item struct {
+		path       string
+		rack       int
+		name, more string
+	}
+	items := []item{
+		{"", s.four, "own", fmt.Sprintf(`,"project_id":%d`, A)}, // owned by A itself
+		{"", ownedRack, "inh", ""},                               // inherits A from its rack
+		{"", s.four, "free", ""},                                 // no project up the chain
+	}
+	for i, it := range items {
+		items[i].path = fmt.Sprint("/api/v1/servers/", a.create("servers", srv(it.name, it.rack, float64(10*i+1), it.more)))
+	}
+	at := func(i int, u float64) string { return srv(items[i].name, items[i].rack, u, items[i].more) }
+	type codes struct{ own, inh, free int }
+	for _, tt := range []struct {
+		u    user
+		move codes
+		edit int // a rename, no move, on each item
+	}{
+		{a.user("admin2@example.com", models.RoleAdmin, nil), codes{200, 200, 200}, 200},
+		{a.user("tech@example.com", models.RoleTech, nil), codes{403, 403, 200}, 200},
+		{a.user("viewer@example.com", models.RoleViewer, map[uint]string{A: models.RoleSystemEngineer}), codes{403, 403, 403}, 403},
+		{a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer}), codes{403, 403, 200}, 200},
+		{a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer}), codes{200, 200, 200}, 200},
+		{a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager}), codes{200, 200, 200}, 200},
+		{a.user("se-b@example.com", models.RoleTech, map[uint]string{B: models.RoleSystemEngineer}), codes{403, 403, 200}, 200},
+		{a.user("pm-b@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer, B: models.RoleProjectManager}), codes{403, 403, 200}, 200},
+	} {
+		for i, want := range []int{tt.move.own, tt.move.inh, tt.move.free} {
+			home := float64(10*i + 1)
+			r := a.asUser(tt.u, want, "PUT", items[i].path, at(i, home+2))
+			if want == 403 && tt.u.acc.GlobalRole != models.RoleViewer &&
+				!strings.Contains(r.body, fmt.Sprintf(`only a system-engineer or project-manager of project %d \"A\" may move server`, A)) {
+				t.Errorf("%s: refusal %s", tt.u.acc.Email, r.body)
+			}
+			got := a.must(200, "GET", items[i].path, "").json["u_position"]
+			if wantU := map[bool]float64{true: home + 2, false: home}[want == 200]; got != wantU {
+				t.Errorf("%s moving %s: u_position %v, want %v", tt.u.acc.Email, items[i].name, got, wantU)
+			}
+			a.must(200, "PUT", items[i].path, at(i, home))
+			// Same place, other fields: no move, the generic write rule only.
+			a.asUser(tt.u, tt.edit, "PUT", items[i].path, strings.Replace(at(i, home), `"size":1`, `"size":2`, 1))
+			a.must(200, "PUT", items[i].path, at(i, home))
+		}
+	}
+
+	// Re-parenting is a move too, for an item and for a rack.
+	tech, se := a.user("tech2@example.com", models.RoleTech, nil), a.user("se2@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	a.asUser(tech, 403, "PUT", items[0].path, srv("own", s.two, 5, items[0].more))
+	a.asUser(se, 200, "PUT", items[0].path, srv("own", s.two, 5, items[0].more))
+	rackPath := fmt.Sprint("/api/v1/racks/", ownedRack)
+	rack := func(rs int, height int) string {
+		return fmt.Sprintf(`{"name":"a","parent_type":"rack-space","parent_id":%d,"height":%d,"shape":"4-posts","project_id":%d}`, rs, height, A)
+	}
+	a.asUser(tech, 200, "PUT", rackPath, rack(s.rs1, 40))
+	a.asUser(tech, 403, "PUT", rackPath, rack(s.rs2, 40))
+	a.asUser(se, 200, "PUT", rackPath, rack(s.rs2, 40))
+	// The gate judges where the item is now: what fails validation is a 422 first.
+	a.asUser(tech, 422, "PUT", items[1].path, srv("inh", ownedRack, 99, ""))
+
+	// A broken store fails the move (500), never lets it through: a container
+	// gone from under the item, then no memberships table.
+	x := fmt.Sprint("/api/v1/servers/", a.create("servers", srv("x", s.two, 1, "")))
+	a.gdb.Exec("DELETE FROM racks WHERE id = ?", s.two)
+	a.must(500, "PUT", x, srv("x", s.four, 30, ""))
+	a.gdb.Migrator().DropTable(&models.ProjectMembership{})
+	a.must(500, "PUT", items[2].path, at(2, 30))
+}

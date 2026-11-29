@@ -56,7 +56,8 @@ type entity[T any] interface {
 
 // Resource registers POST/GET list, GET/PUT/DELETE by id for T under
 // /api/v1/<path>. PUT replaces the whole entity, except tags when the body
-// leaves them out (see models.Tagged). DELETE refuses a container
+// leaves them out (see models.Tagged); a PUT that moves an item is gated by
+// checkMove. DELETE refuses a container
 // that still holds anything, except a rack told what to do with its contents
 // (see emptyRack). Each created hook runs in the create transaction
 // after the insert; an error rolls the creation back.
@@ -131,13 +132,17 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		}
 		v.SetID(id)
 		return http.StatusOK, v, db.Transaction(func(tx *gorm.DB) error {
-			if err := find(tx, P(new(T)), id); err != nil {
+			old := P(new(T))
+			if err := find(tx, old, id); err != nil {
 				return err
 			}
 			if err := checkTags(tx, account(r), v); err != nil {
 				return err
 			}
 			if err := validate(tx, v); err != nil {
+				return err
+			}
+			if err := checkMove(tx, account(r), old, v); err != nil {
 				return err
 			}
 			if err := tx.Save(v).Error; err != nil {
@@ -207,6 +212,29 @@ func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 		}
 	}
 	return err
+}
+
+// checkMove refuses moving m, stored as old (models.Moved), unless
+// authz.CanMove allows it on the project owning old where it sits now. Any
+// other edit passes.
+func checkMove(tx *gorm.DB, a models.Account, old, m models.Model) error {
+	if !models.Moved(old, m) {
+		return nil
+	}
+	project, err := models.ProjectOf(tx, old)
+	if err != nil {
+		return err
+	}
+	ms, err := memberships(tx, a)
+	if err != nil {
+		return err
+	}
+	if authz.CanMove(a, ms, project) {
+		return nil
+	}
+	var p models.Project
+	tx.First(&p, project) // only names it in the refusal: a failed lookup leaves the name blank
+	return fmt.Errorf("%w: only a system-engineer or project-manager of project %d %q may move %s %d", errForbidden, project, p.ProjectName, m.Kind(), m.GetID())
 }
 
 // ponytail: validation and write share a transaction but no row lock, so two

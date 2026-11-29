@@ -281,6 +281,19 @@ func TestAnnotate(t *testing.T) {
 	if err := Annotate(gdb, &Server{Base: named("x"), Parent: inRack(99)}); err == nil {
 		t.Error("missing rack: want an error")
 	}
+
+	// ProjectOf: the effective project's id, 0 for none or a kind no project owns.
+	for _, tt := range []struct {
+		m    Model
+		want uint
+	}{{&Server{Base: Base{ID: s1.ID}, Parent: inRack(rack.ID)}, p1.ID}, {&list[1], p2.ID}, {bb, 0}, {acc, 0}} {
+		if got, err := ProjectOf(gdb, tt.m); got != tt.want || err != nil {
+			t.Errorf("ProjectOf %s = %d, %v, want %d", tt.m.Kind(), got, err, tt.want)
+		}
+	}
+	if _, err := ProjectOf(gdb, &Server{Base: named("x"), Parent: inRack(99)}); err == nil {
+		t.Error("ProjectOf, missing rack: want an error")
+	}
 	gdb.Migrator().DropTable(&Tag{})
 	if err := Annotate(gdb, &Server{Base: named("x"), Parent: inRack(rack.ID)}); err == nil {
 		t.Error("missing tags table: want an error")

@@ -279,3 +279,52 @@ func TestEmptyRack(t *testing.T) {
 		}
 	}
 }
+
+// TestMoved: a new container or a new mount is a move; any other field change,
+// or re-parenting a non-item, is not.
+func TestMoved(t *testing.T) {
+	srv := func(p Parent, m Mount) *Server {
+		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: "front", Mount: m}
+	}
+	psu := func(p Parent, mode *string, u *float64) *PowerSupply {
+		return &PowerSupply{Base: named("p"), Parent: p, SizeU: 1, MountMode: mode, UPosition: u}
+	}
+	at := Mount{f(3), s("front")}
+	renamed := srv(inRack(1), at)
+	renamed.Name, renamed.Size, renamed.Depth = "other", 2, "front-to-rear"
+	pid := uint(4)
+	owned := srv(inRack(1), at)
+	owned.ProjectID = &pid
+	eq := &Equipment{Base: named("e"), Parent: inRack(1), SizeU: 1, Mount: at}
+	eqMoved := *eq
+	eqMoved.Rail = s("rear")
+	for _, tt := range []struct {
+		name string
+		a, b Model
+		want bool
+	}{
+		{"same", srv(inRack(1), at), srv(inRack(1), Mount{f(3), s("front")}), false},
+		{"renamed, resized, owned", srv(inRack(1), at), renamed, false},
+		{"project set", srv(inRack(1), at), owned, false},
+		{"other rack", srv(inRack(1), at), srv(inRack(2), at), true},
+		{"to stock", srv(inRack(1), at), srv(Parent{KindStockArea, 1}, Mount{}), true},
+		{"same id, other kind", srv(Parent{KindStockArea, 1}, Mount{}), srv(inRack(1), Mount{}), true},
+		{"other U", srv(inRack(1), at), srv(inRack(1), Mount{f(4), s("front")}), true},
+		{"other rail", srv(inRack(1), at), srv(inRack(1), Mount{f(3), s("rear")}), true},
+		{"rail cleared", srv(inRack(1), at), srv(inRack(1), Mount{f(3), nil}), true},
+		{"equipment, same", eq, &Equipment{Base: named("x"), Parent: inRack(1), SizeU: 3, Mount: at}, false},
+		{"equipment, other rail", eq, &eqMoved, true},
+		{"psu, same", psu(inRack(1), s(MountRackU), f(2)), psu(inRack(1), s(MountRackU), f(2)), false},
+		{"psu, to 0U", psu(inRack(1), s(MountRackU), f(2)), psu(inRack(1), s(Mount0U), nil), true},
+		{"psu, other U", psu(inRack(1), s(MountRackU), f(2)), psu(inRack(1), s(MountRackU), f(3)), true},
+		{"psu, to a socket", psu(inRack(1), s(Mount0U), nil), psu(Parent{KindPowerSocket, 1}, nil, nil), true},
+		{"rack, other rack-space", &Rack{Parent: Parent{KindRackSpace, 1}}, &Rack{Parent: Parent{KindRackSpace, 2}}, true},
+		{"rack, resized", &Rack{Parent: Parent{KindRackSpace, 1}, Height: 12}, &Rack{Parent: Parent{KindRackSpace, 1}, Height: 42}, false},
+		{"non-rack-equipment, other table", &NonRackEquipment{Parent: Parent{KindTable, 1}}, &NonRackEquipment{Parent: Parent{KindTable, 2}}, true},
+		{"room, other floor: not an item", &Room{FloorID: 1}, &Room{FloorID: 2}, false},
+	} {
+		if got := Moved(tt.a, tt.b); got != tt.want {
+			t.Errorf("%s: Moved = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

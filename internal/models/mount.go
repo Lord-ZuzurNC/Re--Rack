@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"gorm.io/gorm"
 
@@ -88,6 +89,30 @@ func (p *PowerSupply) occupant() *placement.Occupant {
 	}
 	o := placement.PowerSupplyAt(halfU(*p.UPosition), placement.HalfU(p.SizeU)*placement.U)
 	return &o
+}
+
+// Moved reports whether b, a new version of the stored item a, sits elsewhere
+// than a: another container, or another mount in its rack. A change to any
+// other field is no move, nor is re-parenting a non-item (a floor, a room...).
+// Both are already normalized by Validate.
+func Moved(a, b Model) bool { return !reflect.DeepEqual(place(a), place(b)) }
+
+// place is where m sits: its container and its mount fields. nil for a non-item.
+func place(m Model) []any {
+	p, ok := m.(interface{ at() Parent })
+	if !ok {
+		return nil
+	}
+	out := []any{p.at()}
+	switch v := m.(type) {
+	case *Server:
+		out = append(out, v.Mount)
+	case *Equipment:
+		out = append(out, v.Mount)
+	case *PowerSupply:
+		out = append(out, v.MountMode, v.UPosition)
+	}
+	return out
 }
 
 // halfU converts a U position that checkUPosition accepted when it was written.

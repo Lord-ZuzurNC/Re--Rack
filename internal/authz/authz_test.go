@@ -66,6 +66,9 @@ func TestEngine(t *testing.T) {
 				if role != models.RoleTech && role != models.RoleAdmin {
 					w = want{} // a viewer (or a role the engine does not know) gets nothing
 				}
+				if role == models.RoleAdmin {
+					w.a.move, w.b.move = true, true // an admin moves anything, roles or not
+				}
 				check := func(p uint) on {
 					return on{
 						CanApprove(a, m.ms, p, other), CanApprove(a, m.ms, p, self),
@@ -81,6 +84,21 @@ func TestEngine(t *testing.T) {
 					t.Errorf("got %+v, want %+v", got, w)
 				}
 			})
+		}
+	}
+}
+
+// TestCanMoveUnowned: an item no project owns (project 0) is moved by whoever
+// may write, project roles aside; never by a viewer or an unknown role.
+func TestCanMoveUnowned(t *testing.T) {
+	ms := []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}
+	for role, want := range map[string]bool{models.RoleViewer: false, models.RoleTech: true, models.RoleAdmin: true, "": false, "root": false} {
+		a := models.Account{ID: self, GlobalRole: role}
+		if got := CanMove(a, nil, 0); got != want {
+			t.Errorf("%q, no role: CanMove unowned = %v, want %v", role, got, want)
+		}
+		if got := CanMove(a, ms, 0); got != want {
+			t.Errorf("%q, system-engineer elsewhere: CanMove unowned = %v, want %v", role, got, want)
 		}
 	}
 }

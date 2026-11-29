@@ -56,9 +56,17 @@ func CanDecide(a models.Account, memberships []models.ProjectMembership, req *mo
 	return CanOverride(a, memberships, req.ProjectID, req.DecidedByRole)
 }
 
-// CanMove reports whether a may move an item of projectID: a system-engineer
-// or project-manager of that project, whoever moved it last.
+// CanMove reports whether a may move an item whose effective project is
+// projectID (0: none): an admin always; else a system-engineer or
+// project-manager of that project, whoever moved it last; an item no project
+// owns, anyone who may write.
 func CanMove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	if a.GlobalRole == models.RoleAdmin {
+		return true
+	}
+	if projectID == 0 {
+		return canWrite(a.GlobalRole)
+	}
 	r := ProjectRole(a, memberships, projectID)
 	return r == models.RoleSystemEngineer || r == models.RoleProjectManager
 }

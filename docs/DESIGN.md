@@ -110,6 +110,10 @@ any item in stock:              building → floor → room → stock-area
 - **Approval scope:** only a `system engineer` or `project manager` **of the targeted
   project** may approve or reject — never a member of a different project, `admin`
   included.
+- **Move scope:** moving an item (a new container, or a new U position, rail or mount
+  mode) takes a `system engineer` or `project manager` of the item's effective project.
+  An `admin` may move anything. An item no project owns, up its whole chain, may be moved
+  by any `tech`. Editing an item's other fields is no move: any `tech` may.
 
 **Request workflow (tech):**
 - Request a specific set of U positions on an existing rack belonging to a project the
