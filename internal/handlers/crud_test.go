@@ -302,6 +302,24 @@ func TestInvalidChains(t *testing.T) {
 	}
 }
 
+func TestProjectTag(t *testing.T) {
+	a := newAPI(t)
+	r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-001","project_name":"Network Ops","tag":"forged"}`)
+	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops"}`+"\n" {
+		t.Errorf("create = %s", r.body)
+	}
+	r = a.must(200, "PUT", "/api/v1/projects/1", `{"project_code":"P-001","project_name":"Client Rack","tag":"network_ops"}`)
+	if r.json["tag"] != "client_rack" {
+		t.Errorf("update = %s", r.body)
+	}
+	if r := a.must(200, "GET", "/api/v1/projects/1", ""); r.json["tag"] != "client_rack" {
+		t.Errorf("stored tag = %s", r.body)
+	}
+	a.must(422, "POST", "/api/v1/projects", `{"project_name":"No code"}`)
+	a.must(422, "PUT", "/api/v1/projects/1", `{"project_code":"P-001"}`)
+	a.must(204, "DELETE", "/api/v1/projects/1", "")
+}
+
 func TestInternalError(t *testing.T) {
 	a := newAPI(t)
 	sqlDB, _ := a.gdb.DB()

@@ -32,6 +32,7 @@ func API(mux *http.ServeMux, db *gorm.DB) {
 	Resource[models.Equipment](mux, db, "equipment")
 	Resource[models.NonRackEquipment](mux, db, "non-rack-equipment")
 	Resource[models.PowerSupply](mux, db, "power-supplies")
+	Resource[models.Project](mux, db, "projects")
 }
 
 type entity[T any] interface {

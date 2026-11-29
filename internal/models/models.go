@@ -49,6 +49,7 @@ var All = []any{
 	&Building{}, &Floor{}, &Room{},
 	&RackSpace{}, &Table{}, &StockArea{}, &PowerSocket{},
 	&Rack{}, &Server{}, &Equipment{}, &NonRackEquipment{}, &PowerSupply{},
+	&Project{},
 }
 
 // Base holds the fields shared by every named entity.
