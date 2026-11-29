@@ -6,7 +6,7 @@ or UI), not just "code written".
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 
-## M0 — Scaffolding & Infra
+## M0 — Scaffolding & Infra `[~]`
 **Goal:** a running skeleton, nothing functional yet.
 - Go module, project layout (handlers / models / db / scheduler packages).
 - PostgreSQL connection via GORM, migration mechanism.
@@ -19,7 +19,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 **Done when:** `docker-compose up` serves the empty SvelteKit shell through the Go binary,
 backed by a live Postgres connection.
 
-## M1 — Core Data Model & Entity CRUD
+## M1 — Core Data Model & Entity CRUD `[ ]`
 **Goal:** every entity from DESIGN §2 exists and is reachable via API, genealogy enforced.
 - GORM models: building, floor, room, rack-space, rack, table, stock-area, equipment,
   server, non-rack-equipment, power-socket, power-supply, project.
@@ -32,7 +32,7 @@ backed by a live Postgres connection.
 **Done when:** the full containment chain (building → floor → room → rack-space → rack →
 position) can be built and queried through the API, and invalid chains are rejected.
 
-## M2 — Accounts, Auth & Permissions
+## M2 — Accounts, Auth & Permissions `[ ]`
 **Goal:** MagicLink/OTP login and the full role model from DESIGN §5.
 - Account model, MagicLink/OTP flow (admin sends the first link, users self-serve after).
 - Global roles: `viewer`, `tech`, `admin`.
@@ -46,7 +46,7 @@ position) can be built and queried through the API, and invalid chains are rejec
 **Done when:** a request against another project's item is rejected unless made by a
 member of *that* project, and a `viewer` account is provably blocked from every mutation.
 
-## M3 — Spatial Canvas (Building → Room level)
+## M3 — Spatial Canvas (Building → Room level) `[ ]`
 **Goal:** the visual editor for everything down to room contents, per DESIGN §6.
 - SvelteKit app shell + routing, Konva.js (`svelte-konva`) canvas.
 - Building plan: walls on the 100×100mm grid, angled walls allowed.
@@ -60,7 +60,7 @@ member of *that* project, and a `viewer` account is provably blocked from every 
 **Done when:** a building can be fully drawn down to empty rack-spaces and power-sockets,
 and reloading the page restores the exact layout.
 
-## M4 — Rack Mounting & Placement Logic
+## M4 — Rack Mounting & Placement Logic `[ ]`
 **Goal:** DESIGN §7 — getting equipment physically into racks.
 - U-position placement, half-U granularity, bottom-up numbering.
 - `2-posts` vs `4-posts` constraint: reject `front-to-rear` items on `2-posts` racks.
@@ -73,7 +73,7 @@ and reloading the page restores the exact layout.
 **Done when:** a rack can be fully populated front and rear, illegal placements are
 rejected client- and server-side, and every supported move works through the UI.
 
-## M5 — Projects, Tags & Relations
+## M5 — Projects, Tags & Relations `[ ]`
 **Goal:** DESIGN §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
 - Shared tags (e.g. `internal`, with `it`/`noc` as project tags carrying it).
@@ -86,7 +86,7 @@ once M1 is done, since it touches data model + a settings-style UI, not the canv
 **Done when:** an item can carry its owning project tag plus any number of shared/relation
 tags, and relation tags are distinguishable from ownership in the UI.
 
-## M6 — Reservations & Approval Workflow
+## M6 — Reservations & Approval Workflow `[ ]`
 **Goal:** DESIGN §5 (request workflow) + §9.
 - `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
   rack, server, equipment, non-rack-equipment, power-supply.
@@ -98,7 +98,7 @@ tags, and relation tags are distinguishable from ownership in the UI.
 **Done when:** a full request → approval → placement cycle works for both request types,
 respecting the per-project approval scope from M2.
 
-## M7 — Power Model & Alerts
+## M7 — Power Model & Alerts `[ ]`
 **Goal:** DESIGN §8.
 - `single`/`redundant` power input mode on server/equipment/power-supply (redundant = 1-2
   cables).
@@ -110,7 +110,7 @@ calculation itself can land here; wiring it to push/webhook/mail waits on M9).
 **Done when:** an overloaded power-supply is flagged in the UI with the computed load
 shown, and the Y-cable case produces a non-blocking warning.
 
-## M8 — Views & Filtering
+## M8 — Views & Filtering `[ ]`
 **Goal:** DESIGN §10 — the three consumption views.
 - `global-visual`: building tabs, floor sub-tabs, hover-to-preview a rack.
 - `rack-view`: all racks side by side (horizontal scroll), front + rear per rack, hover
@@ -122,7 +122,7 @@ shown, and the Y-cable case produces a non-blocking warning.
 on).
 **Done when:** the same filter state produces consistent results across all three views.
 
-## M9 — Milestones, Alerts & Notifications
+## M9 — Milestones, Alerts & Notifications `[ ]`
 **Goal:** DESIGN §11 — the event layer wired to delivery channels.
 - `milestone-event` entity (project-level `from`/`to`), advance alert before `from`.
 - Calendar view with milestone highlighting; "breathing" project-color effect on visual
@@ -135,7 +135,7 @@ on).
 **Done when:** every alert type fires on its trigger condition and reaches at least one
 real channel (mail at minimum); the breathing effect is visible on a live milestone.
 
-## M10 — Reports, PDF Pipeline & Scheduling
+## M10 — Reports, PDF Pipeline & Scheduling `[ ]`
 **Goal:** DESIGN §12 end to end.
 - Server-side SVG renderer for building/rack-view (single source for both standalone SVG
   export and PDF embedding).
@@ -152,7 +152,7 @@ real channel (mail at minimum); the breathing effect is visible on a live milest
 **Done when:** a `project-report` PDF renders with selectable text over a crisp vector
 plan, and a scheduled report fires on its cadence and reaches its recipient list.
 
-## M11 — Navigation, Settings, Hardening & Release
+## M11 — Navigation, Settings, Hardening & Release `[ ]`
 **Goal:** tie the app together and make it deployable as-is.
 - Collapsible sidebar (Views / Report / Settings) per DESIGN §13.
 - Settings page: account management, alert preferences.
