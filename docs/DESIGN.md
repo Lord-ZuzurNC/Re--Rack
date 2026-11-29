@@ -45,10 +45,24 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 
 ## 3. Item Genealogy
 
-An item inherits by default the project of the container that holds it along this chain,
-unless explicitly assigned at a given level.
+**Ownership lives only on the five "object" kinds** — `rack`, `server`, `equipment`,
+`non-rack-equipment`, `power-supply`. `building`, `floor`, `room`, `rack-space`, `table`,
+`stock-area`, `power-socket` are pure spatial containers and never carry a `project_id`,
+explicit or otherwise.
 
-**Containers:**
+- **A project is mandatory on every object** — `rack`/`server` excepted when tagged
+  `internal` (§4: that tag means "belongs to no project" by construction, the one
+  deliberate exception). `equipment`/`non-rack-equipment`/`power-supply` have no such
+  exception: they always belong to a real project, no matter what they sit in or on.
+- An object left without an explicit `project_id` at creation **inherits its mounting
+  rack's** project, if any — the only inheritance link in the whole model, and it only
+  ever runs rack → the object mounted in it. A `rack` has nothing above it to inherit
+  from (rack-space never owns anything), so a rack always needs its own explicit
+  `project_id`, or the `internal` tag. `non-rack-equipment` sits on a `table`/
+  `stock-area`, neither of which owns anything either, so it always needs its own
+  explicit `project_id` too — there is nothing to inherit there.
+
+**Containers (never own anything):**
 
 ```text
 building → floor → room
@@ -56,16 +70,14 @@ room → rack-space | table | stock-area | power-socket
 rack-space → rack
 ```
 
-**Items:**
+**Objects (always own a project, or inherit one from the rack, or are `internal`):**
 
 ```text
-server/equipment in rack:      building → floor → room → rack-space → rack → position
-                                (front | front-to-rear) → height (U position)
-power-supply in rack:          building → floor → room → rack-space → rack → position
-                                (rear | 0U) → (if not 0U) → height (U position)
-power-supply out of rack:      building → floor → room → power-socket
-non-rack-equipment on table:    building → floor → room → table
-any item in stock:              building → floor → room → stock-area
+server/equipment in rack:      rack → position (front | front-to-rear) → height (U)
+power-supply in rack:          rack → position (rear | 0U) → (if not 0U) → height (U)
+power-supply out of rack:      power-socket (own project required, no inheritance)
+non-rack-equipment on table:   table (own project required, no inheritance)
+any item in stock:             stock-area (own project required, no inheritance)
 ```
 
 ## 4. Projects, Tags & Relations
