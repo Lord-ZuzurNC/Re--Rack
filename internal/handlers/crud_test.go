@@ -124,19 +124,19 @@ func TestCRUDLifecycle(t *testing.T) {
 	}
 
 	r := a.must(201, "POST", "/api/v1/buildings", `{"id":42,"name":"HQ"}`)
-	if r.body != `{"id":1,"name":"HQ"}`+"\n" {
+	if r.body != `{"id":1,"name":"HQ","walls":null}`+"\n" {
 		t.Errorf("create body = %q (client id must be ignored)", r.body)
 	}
 	if ct := a.do("GET", "/api/v1/buildings/1", "").code; ct != 200 {
 		t.Errorf("get = %d", ct)
 	}
 	a.create("buildings", `{"name":"Annex"}`)
-	if r := a.must(200, "GET", "/api/v1/buildings", ""); r.body != `[{"id":1,"name":"HQ"},{"id":2,"name":"Annex"}]`+"\n" {
+	if r := a.must(200, "GET", "/api/v1/buildings", ""); r.body != `[{"id":1,"name":"HQ","walls":null},{"id":2,"name":"Annex","walls":null}]`+"\n" {
 		t.Errorf("list = %q", r.body)
 	}
 
 	r = a.must(200, "PUT", "/api/v1/buildings/1", `{"id":99,"name":"Head office"}`)
-	if r.body != `{"id":1,"name":"Head office"}`+"\n" {
+	if r.body != `{"id":1,"name":"Head office","walls":null}`+"\n" {
 		t.Errorf("update body = %q (path id must win)", r.body)
 	}
 	if r := a.must(200, "GET", "/api/v1/buildings/1", ""); r.json["name"] != "Head office" {
@@ -417,4 +417,43 @@ func TestResponseContentType(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q", ct)
 	}
+}
+
+// TestSpatialRoundTrip proves the M3 plan fields survive a write and a read
+// back, and that clearing them stores null again.
+func TestSpatialRoundTrip(t *testing.T) {
+	a := newAPI(t)
+	walls := `[{"x":0,"y":0},{"x":1000,"y":0},{"x":1500,"y":700}]`
+	b := a.create("buildings", `{"name":"HQ","walls":`+walls+`}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	corners := `[{"x":0,"y":0},{"x":400,"y":0},{"x":450,"y":300},{"x":-20.5,"y":310}]`
+	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d,"corners":%s}`, f, corners))
+	tests := []struct{ path, body, want string }{
+		{fmt.Sprint("buildings/", b), "", `{"id":1,"name":"HQ","walls":` + walls + `}`},
+		{fmt.Sprint("rooms/", room), "", `{"id":1,"name":"R1","corners":` + corners + `,"floor_id":1}`},
+		{"tables", `{"name":"T","room_id":1,"corners":` + corners + `}`,
+			`{"id":1,"name":"T","room_id":1,"corners":` + corners + `}`},
+		{"stock-areas", `{"name":"S","room_id":1}`, `{"id":1,"name":"S","room_id":1,"corners":null}`},
+		{"rack-spaces", `{"name":"RS","room_id":1,"x":1200.5,"y":300,"orientation":90}`,
+			`{"id":1,"name":"RS","room_id":1,"x":1200.5,"y":300,"orientation":90}`},
+		{"rack-spaces", `{"name":"empty","room_id":1}`,
+			`{"id":2,"name":"empty","room_id":1,"x":null,"y":null,"orientation":0}`},
+		{"power-sockets", `{"name":"P","room_id":1,"type":"IEC 60320 C13","x":0,"y":50}`,
+			`{"id":1,"name":"P","room_id":1,"x":0,"y":50,"type":"IEC 60320 C13"}`},
+	}
+	for _, tt := range tests {
+		path := tt.path
+		if tt.body != "" {
+			path = fmt.Sprint(tt.path, "/", a.create(tt.path, tt.body))
+		}
+		if r := a.must(200, "GET", "/api/v1/"+path, ""); r.body != tt.want+"\n" {
+			t.Errorf("GET %s = %s, want %s", path, r.body, tt.want)
+		}
+	}
+	r := a.must(200, "PUT", fmt.Sprint("/api/v1/buildings/", b), `{"name":"HQ","walls":null}`)
+	if got := a.must(200, "GET", fmt.Sprint("/api/v1/buildings/", b), "").body; got != r.body {
+		t.Errorf("cleared walls: got %s, want %s", got, r.body)
+	}
+	a.must(422, "POST", "/api/v1/rooms", `{"name":"R2","floor_id":1,"corners":[{"x":0,"y":0}]}`)
+	a.must(422, "PUT", "/api/v1/buildings/1", `{"name":"HQ","walls":[{"x":0,"y":0},{"x":150,"y":0}]}`)
 }

@@ -73,6 +73,13 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/buildings -d '{"name":"HQ"}'
 curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_id":1}'
 ```
 
+Plan fields (DESIGN §6) are in millimetres on one floor-plan coordinate system and are
+`null` until the thing is drawn: a building's `walls` (ordered `[{"x","y"}, ...]`, at least
+2 points, all on the 100 mm grid, no point repeating the previous one), the `corners` of a
+room, table or stock-area (exactly 4 points), and the `x`/`y` of a rack-space or
+power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
+default `0`.
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field or container) or `409` (rack-space already holds a rack, deleting a
 container that still holds something, or a duplicate). Auth errors are `401` and `403`, see

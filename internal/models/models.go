@@ -4,6 +4,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -82,9 +83,68 @@ var SocketTypes = []string{
 	"IEC 60309 32/30 4+E",
 }
 
-type Building struct{ Base }
+// GridMM is the side of one plan grid cell in millimetres (DESIGN §6).
+const GridMM = 100
+
+// Point is a plan position in millimetres.
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Building.Walls is an ordered polyline of grid points, null until drawn.
+type Building struct {
+	Base
+	Walls []Point `gorm:"type:jsonb;serializer:json" json:"walls"`
+}
 
 func (*Building) Kind() Kind { return KindBuilding }
+
+// Validate also checks a drawn plan the way the frontend's validatePlan does:
+// at least 2 points, all on the grid, no two consecutive points equal.
+func (b *Building) Validate() error {
+	if b.Walls == nil {
+		return b.Base.Validate()
+	}
+	errs := []error{b.Base.Validate()}
+	if len(b.Walls) < 2 {
+		errs = append(errs, invalid("walls need at least 2 points"))
+	}
+	for i, p := range b.Walls {
+		if math.Mod(p.X, GridMM) != 0 || math.Mod(p.Y, GridMM) != 0 {
+			errs = append(errs, invalid("wall point %d is not on the %d mm grid", i, GridMM))
+		}
+		if i > 0 && p == b.Walls[i-1] {
+			errs = append(errs, invalid("wall point %d repeats the previous one", i))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Shape holds the 4 corners of a deformable quad, null until placed.
+type Shape struct {
+	Corners []Point `gorm:"type:jsonb;serializer:json" json:"corners"`
+}
+
+func (s *Shape) validateCorners() error {
+	if s.Corners != nil && len(s.Corners) != 4 {
+		return invalid("corners must be exactly 4 points, got %d", len(s.Corners))
+	}
+	return nil
+}
+
+// Position is an optional x/y on the room plan, in millimetres: both set or both null.
+type Position struct {
+	X *float64 `json:"x"`
+	Y *float64 `json:"y"`
+}
+
+func (p *Position) validatePosition() error {
+	if (p.X == nil) != (p.Y == nil) {
+		return invalid("x and y must be set together")
+	}
+	return nil
+}
 
 type Floor struct {
 	Base
@@ -96,10 +156,12 @@ func (f *Floor) ParentRef() (Kind, uint) { return KindBuilding, f.BuildingID }
 
 type Room struct {
 	Base
+	Shape
 	FloorID uint `gorm:"not null" json:"floor_id"`
 }
 
 func (*Room) Kind() Kind                { return KindRoom }
+func (r *Room) Validate() error         { return errors.Join(r.Base.Validate(), r.validateCorners()) }
 func (r *Room) ParentRef() (Kind, uint) { return KindFloor, r.FloorID }
 
 // InRoom is the parent reference of the containers that sit in a room.
@@ -109,37 +171,53 @@ type InRoom struct {
 
 func (r *InRoom) ParentRef() (Kind, uint) { return KindRoom, r.RoomID }
 
+// RackSpace.Orientation is in degrees, in [0, 360).
 type RackSpace struct {
 	Base
 	InRoom
+	Position
+	Orientation float64 `gorm:"not null;default:0" json:"orientation"`
 }
 
 func (*RackSpace) Kind() Kind { return KindRackSpace }
 
+func (r *RackSpace) Validate() error {
+	var bad error
+	if r.Orientation < 0 || r.Orientation >= 360 {
+		bad = invalid("orientation must be in [0, 360), got %v", r.Orientation)
+	}
+	return errors.Join(r.Base.Validate(), r.validatePosition(), bad)
+}
+
 type Table struct {
 	Base
 	InRoom
+	Shape
 }
 
-func (*Table) Kind() Kind { return KindTable }
+func (*Table) Kind() Kind        { return KindTable }
+func (t *Table) Validate() error { return errors.Join(t.Base.Validate(), t.validateCorners()) }
 
 type StockArea struct {
 	Base
 	InRoom
+	Shape
 }
 
-func (*StockArea) Kind() Kind { return KindStockArea }
+func (*StockArea) Kind() Kind        { return KindStockArea }
+func (s *StockArea) Validate() error { return errors.Join(s.Base.Validate(), s.validateCorners()) }
 
 type PowerSocket struct {
 	Base
 	InRoom
+	Position
 	Type string `gorm:"not null" json:"type"`
 }
 
 func (*PowerSocket) Kind() Kind { return KindPowerSocket }
 
 func (p *PowerSocket) Validate() error {
-	return errors.Join(p.Base.Validate(), oneOf("type", p.Type, SocketTypes))
+	return errors.Join(p.Base.Validate(), oneOf("type", p.Type, SocketTypes), p.validatePosition())
 }
 
 func invalid(format string, args ...any) error {

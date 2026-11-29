@@ -25,6 +25,14 @@ func testDB(t *testing.T) *gorm.DB {
 
 func named(name string) Base { return Base{Name: name} }
 
+func pt(x, y float64) Point    { return Point{x, y} }
+func f(v float64) *float64     { return &v }
+func at(x, y float64) Position { return Position{f(x), f(y)} }
+func building(walls ...Point) *Building {
+	return &Building{Base: named("b"), Walls: append([]Point{}, walls...)}
+}
+func quad(n int) Shape { return Shape{Corners: make([]Point, n)} }
+
 func TestValidate(t *testing.T) {
 	sock := func(typ string) *PowerSocket { return &PowerSocket{Base: named("s"), Type: typ} }
 	rack := func(h int, shape string) *Rack { return &Rack{Base: named("r"), Height: h, Shape: shape} }
@@ -37,9 +45,39 @@ func TestValidate(t *testing.T) {
 		m     Model
 		valid bool
 	}{
-		{"building", &Building{named("HQ")}, true},
-		{"building blank name", &Building{named(" \t")}, false},
+		{"building", &Building{Base: named("HQ")}, true},
+		{"building blank name", &Building{Base: named(" \t")}, false},
 		{"building empty name", &Building{}, false},
+		{"building walls", building(pt(0, 0), pt(100, 0), pt(-300, 700), pt(0, 0)), true},
+		{"building walls blank name", &Building{Walls: []Point{pt(0, 0), pt(100, 0)}}, false},
+		{"building walls empty", building(), false},
+		{"building walls 1 point", building(pt(0, 0)), false},
+		{"building walls off-grid x", building(pt(0, 0), pt(150, 0)), false},
+		{"building walls off-grid y", building(pt(0, 0), pt(100, 0.5)), false},
+		{"building walls repeated point", building(pt(0, 0), pt(100, 0), pt(100, 0)), false},
+		{"building walls same x only", building(pt(0, 0), pt(0, 100)), true},
+		{"building walls same y only", building(pt(0, 100), pt(100, 100)), true},
+		{"room no corners", &Room{Base: named("r")}, true},
+		{"room 4 corners", &Room{Base: named("r"), Shape: quad(4)}, true},
+		{"room 3 corners", &Room{Base: named("r"), Shape: quad(3)}, false},
+		{"room 5 corners", &Room{Base: named("r"), Shape: quad(5)}, false},
+		{"room empty corners", &Room{Base: named("r"), Shape: quad(0)}, false},
+		{"room blank name", &Room{Shape: quad(4)}, false},
+		{"table 4 corners", &Table{Base: named("t"), Shape: quad(4)}, true},
+		{"table 3 corners", &Table{Base: named("t"), Shape: quad(3)}, false},
+		{"table blank name", &Table{Shape: quad(4)}, false},
+		{"stock-area 4 corners", &StockArea{Base: named("s"), Shape: quad(4)}, true},
+		{"stock-area 3 corners", &StockArea{Base: named("s"), Shape: quad(3)}, false},
+		{"stock-area blank name", &StockArea{Shape: quad(4)}, false},
+		{"rack-space unplaced", &RackSpace{Base: named("rs")}, true},
+		{"rack-space placed", &RackSpace{Base: named("rs"), Position: at(1, 2), Orientation: 359.9}, true},
+		{"rack-space x only", &RackSpace{Base: named("rs"), Position: Position{X: f(1)}}, false},
+		{"rack-space y only", &RackSpace{Base: named("rs"), Position: Position{Y: f(1)}}, false},
+		{"rack-space orientation 360", &RackSpace{Base: named("rs"), Orientation: 360}, false},
+		{"rack-space orientation negative", &RackSpace{Base: named("rs"), Orientation: -0.1}, false},
+		{"rack-space blank name", &RackSpace{}, false},
+		{"socket placed", &PowerSocket{Base: named("s"), Type: "IEC 60320 C13", Position: at(0, 0)}, true},
+		{"socket x only", &PowerSocket{Base: named("s"), Type: "IEC 60320 C13", Position: Position{X: f(0)}}, false},
 		{"floor blank name", &Floor{Base: named("")}, false},
 		{"socket C13", sock("IEC 60320 C13"), true},
 		{"socket C19", sock("IEC 60320 C19"), true},
@@ -160,7 +198,7 @@ func TestCheckParent(t *testing.T) {
 
 func TestValidateParentAndFirstChild(t *testing.T) {
 	gdb := testDB(t)
-	b := &Building{named("HQ")}
+	b := &Building{Base: named("HQ")}
 	gdb.Create(b)
 	f := &Floor{Base: named("F1"), BuildingID: b.ID}
 
