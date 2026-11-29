@@ -12,6 +12,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/handlers"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/scheduler"
 )
 
@@ -50,6 +51,9 @@ func main() {
 	}
 	alerter := scheduler.Alerter{DB: gdb, Mailer: mail.LogMailer{}, Client: &http.Client{Timeout: 10 * time.Second}, Now: time.Now}
 	go scheduler.Run(ctx, interval, alerter.Tick)
+	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mail.LogMailer{}, Now: time.Now}, report.Specs(os.Getenv)); err != nil {
+		log.Fatal(err)
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handlers.Healthz(sqlDB.PingContext))

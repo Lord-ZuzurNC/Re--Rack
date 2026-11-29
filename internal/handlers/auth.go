@@ -114,7 +114,12 @@ func (au auth) verify(r *http.Request) (int, any, error) {
 			return fmt.Errorf("%w: invalid or expired token", errUnauthorized)
 		}
 		s.AccountID = t.AccountID
-		return tx.Create(&s).Error
+		if err := tx.Create(&s).Error; err != nil {
+			return err
+		}
+		// A completed login, not a link sent: what a scheduled report's
+		// recipients need (DESIGN §12). The column is read-only to GORM.
+		return tx.Exec("UPDATE accounts SET last_login_at = ? WHERE id = ?", time.Now(), t.AccountID).Error
 	})
 	body := map[string]any{"token": raw, "expires_at": s.ExpiresAt}
 	return http.StatusOK, body, err

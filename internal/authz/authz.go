@@ -72,6 +72,20 @@ func CanPlan(a models.Account, memberships []models.ProjectMembership, projectID
 	return a.GlobalRole == models.RoleAdmin || leads(a, memberships, projectID)
 }
 
+// CanReport reports whether a may generate, and view, a report of projectID
+// (DESIGN §12; 0: the global scope): an admin always; else, on a project only,
+// a holder of any role on it. A viewer holds none, so never.
+func CanReport(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	return a.GlobalRole == models.RoleAdmin || ProjectRole(a, memberships, projectID) != ""
+}
+
+// CanSchedule reports whether a may schedule, or unschedule, a report of
+// projectID (0: global): an admin any scope, a system-engineer or
+// project-manager their own project only.
+func CanSchedule(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	return CanPlan(a, memberships, projectID)
+}
+
 // leads is true for a system-engineer or project-manager of projectID.
 func leads(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	r := ProjectRole(a, memberships, projectID)

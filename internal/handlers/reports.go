@@ -1,0 +1,198 @@
+package handlers
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
+)
+
+// Reports registers DESIGN §12 under /api/v1:
+//
+//   - POST reports {"type": "global-report"} or {"type": "project-report",
+//     "project_id": n} generates one now (authz.CanReport); GET reports lists
+//     the ones the account may view, scheduled ones included, newest first;
+//     GET reports/{id}/pdf downloads one.
+//   - GET reports/allowed: the project ids (0: global) the account may report
+//     on and schedule, so the UI only offers those.
+//   - GET, POST scheduled-reports and DELETE scheduled-reports/{id}
+//     (authz.CanSchedule to write, CanReport to see). Recipients are computed,
+//     never given (report.Recipients).
+func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
+	mux.Handle("POST /api/v1/reports", serve(func(r *http.Request) (int, any, error) {
+		var in struct {
+			Type      string `json:"type"`
+			ProjectID *uint  `json:"project_id"`
+		}
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		switch {
+		case in.Type == models.ReportGlobal && in.ProjectID != nil:
+			return 0, nil, fmt.Errorf("%w: a global-report has no project_id", models.ErrInvalid)
+		case in.Type == models.ReportProject && in.ProjectID == nil:
+			return 0, nil, fmt.Errorf("%w: a project-report needs a project_id", models.ErrInvalid)
+		case in.Type != models.ReportGlobal && in.Type != models.ReportProject:
+			return 0, nil, fmt.Errorf("%w: type must be %q or %q, got %q", models.ErrInvalid, models.ReportGlobal, models.ReportProject, in.Type)
+		}
+		a, project := account(r), deref(in.ProjectID)
+		if err := mayReport(db, a, project); err != nil {
+			return 0, nil, err
+		}
+		b, err := report.Generate(db, now(), project, nil, a.Email)
+		if err != nil {
+			return 0, nil, err
+		}
+		rep := models.Report{Type: in.Type, ProjectID: in.ProjectID, CreatedBy: a.Email, PDF: b}
+		return http.StatusCreated, &rep, db.Create(&rep).Error
+	}))
+
+	mux.Handle("GET /api/v1/reports", serve(func(r *http.Request) (int, any, error) {
+		var all []models.Report
+		if err := db.Omit("pdf").Order("id DESC").Find(&all).Error; err != nil {
+			return 0, nil, err
+		}
+		return visible(db, account(r), all, func(x models.Report) *uint { return x.ProjectID })
+	}))
+
+	mux.Handle("GET /api/v1/reports/{id}/pdf", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rep models.Report
+		id, err := pathID(r)
+		if err == nil {
+			err = find(db, &rep, id)
+		}
+		if err == nil {
+			err = mayReport(db, account(r), deref(rep.ProjectID))
+		}
+		if err != nil {
+			serve(func(*http.Request) (int, any, error) { return 0, nil, err })(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="rerack-report-%d.pdf"`, rep.ID))
+		_, _ = w.Write(rep.PDF)
+	}))
+
+	mux.Handle("GET /api/v1/reports/allowed", serve(func(r *http.Request) (int, any, error) {
+		a := account(r)
+		ms, err := memberships(db, a)
+		if err != nil {
+			return 0, nil, err
+		}
+		var ids []uint
+		if err := db.Model(&models.Project{}).Order("id").Pluck("id", &ids).Error; err != nil {
+			return 0, nil, err
+		}
+		out := map[string][]uint{"report": {}, "schedule": {}}
+		for _, id := range append([]uint{0}, ids...) {
+			if authz.CanReport(a, ms, id) {
+				out["report"] = append(out["report"], id)
+			}
+			if authz.CanSchedule(a, ms, id) {
+				out["schedule"] = append(out["schedule"], id)
+			}
+		}
+		return http.StatusOK, out, nil
+	}))
+
+	mux.Handle("GET /api/v1/scheduled-reports", serve(func(r *http.Request) (int, any, error) {
+		var all []models.ScheduledReport
+		if err := db.Order("id").Find(&all).Error; err != nil {
+			return 0, nil, err
+		}
+		for i := range all {
+			if err := recipients(db, &all[i]); err != nil {
+				return 0, nil, err
+			}
+		}
+		return visible(db, account(r), all, func(x models.ScheduledReport) *uint { return x.ProjectID })
+	}))
+
+	mux.Handle("POST /api/v1/scheduled-reports", serve(func(r *http.Request) (int, any, error) {
+		var s models.ScheduledReport
+		if err := decode(r, &s); err != nil {
+			return 0, nil, err
+		}
+		a := account(r)
+		s = models.ScheduledReport{ProjectID: s.ProjectID, Cadence: s.Cadence, LastAlerts: s.LastAlerts, AlertsFrom: s.AlertsFrom, AlertsTo: s.AlertsTo, CreatedBy: a.Email}
+		if err := validate(db, &s); err != nil {
+			return 0, nil, err
+		}
+		if err := maySchedule(db, a, deref(s.ProjectID)); err != nil {
+			return 0, nil, err
+		}
+		if err := db.Create(&s).Error; err != nil {
+			return 0, nil, err
+		}
+		return http.StatusCreated, &s, recipients(db, &s)
+	}))
+
+	mux.Handle("DELETE /api/v1/scheduled-reports/{id}", serve(func(r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		var s models.ScheduledReport
+		if err := find(db, &s, id); err != nil {
+			return 0, nil, err
+		}
+		if err := maySchedule(db, account(r), deref(s.ProjectID)); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusNoContent, nil, db.Delete(&s).Error
+	}))
+}
+
+func deref(p *uint) uint {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// mayReport refuses a report of project (0: global) a may not generate or view.
+func mayReport(db *gorm.DB, a models.Account, project uint) error {
+	ms, err := memberships(db, a)
+	if err != nil || authz.CanReport(a, ms, project) {
+		return err
+	}
+	if project == 0 {
+		return fmt.Errorf("%w: only an admin may generate or view a global-report", errForbidden)
+	}
+	return fmt.Errorf("%w: only an admin or a holder of a role on project %d may generate or view its reports", errForbidden, project)
+}
+
+// maySchedule refuses a schedule of project (0: global) a may not write.
+func maySchedule(db *gorm.DB, a models.Account, project uint) error {
+	ms, err := memberships(db, a)
+	if err != nil || authz.CanSchedule(a, ms, project) {
+		return err
+	}
+	return fmt.Errorf("%w: only an admin, or a system-engineer or project-manager of the project for its own, may schedule reports", errForbidden)
+}
+
+// visible keeps the rows of all whose scope (project of: nil global) a may view.
+func visible[T any](db *gorm.DB, a models.Account, all []T, project func(T) *uint) (int, any, error) {
+	ms, err := memberships(db, a)
+	out := []T{}
+	for _, x := range all {
+		if authz.CanReport(a, ms, deref(project(x))) {
+			out = append(out, x)
+		}
+	}
+	return http.StatusOK, out, err
+}
+
+func recipients(db *gorm.DB, s *models.ScheduledReport) error {
+	to, err := report.Recipients(db, deref(s.ProjectID))
+	s.Recipients = []string{}
+	for _, a := range to {
+		s.Recipients = append(s.Recipients, a.Email)
+	}
+	return err
+}

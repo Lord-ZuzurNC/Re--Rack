@@ -43,6 +43,9 @@ type Account struct {
 	GlobalRole string `gorm:"not null" json:"global_role"`
 	// WebhookURL, when set, receives a POST for each alert (DESIGN §11).
 	WebhookURL string `gorm:"not null;default:''" json:"webhook_url"`
+	// LastLoginAt is read-only: set by a completed login (auth/verify), never
+	// by a create or an update; null until the first one (DESIGN §12).
+	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
 }
 
 func (*Account) Kind() Kind      { return KindAccount }
@@ -155,7 +158,7 @@ type Session struct {
 // Tables lists every table to migrate: the entities plus the tag and auth-only tables.
 func Tables() []any {
 	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &Session{}, &Request{},
-		&MilestoneEvent{}, &Notification{}, &AlertLog{})
+		&MilestoneEvent{}, &Notification{}, &AlertLog{}, &Report{}, &ScheduledReport{}, &FiredAlert{})
 }
 
 // BootstrapAdmin creates an admin account for email when no account exists

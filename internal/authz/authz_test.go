@@ -290,3 +290,37 @@ func TestCanPlan(t *testing.T) {
 		})
 	}
 }
+
+// TestReports is DESIGN §12's matrix: a global report is the admins' alone; a
+// project-report anyone's with a role on that project, plus the admins; a
+// viewer none; scheduling takes a system-engineer or project-manager of the
+// project, or an admin, who alone schedules the global scope.
+func TestReports(t *testing.T) {
+	const global = 0
+	for _, tt := range []struct {
+		name                         string
+		role                         string
+		ms                           []models.ProjectMembership
+		globalOK, projectOK, otherOK bool // CanReport on global, projectA, projectB
+		scheduleGlobal, scheduleA    bool
+	}{
+		{"admin, no role", models.RoleAdmin, nil, true, true, true, true, true},
+		{"tech, no role", models.RoleTech, nil, false, false, false, false, false},
+		{"engineer of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleEngineer)}, false, true, false, false, false},
+		{"system-engineer of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}, false, true, false, false, true},
+		{"project-manager of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)}, false, true, false, false, true},
+		{"project-manager of B", models.RoleTech, []models.ProjectMembership{member(self, projectB, models.RoleProjectManager)}, false, false, true, false, false},
+		{"someone else's role on A", models.RoleTech, []models.ProjectMembership{member(other, projectA, models.RoleProjectManager)}, false, false, false, false, false},
+		{"viewer listed as project-manager of A", models.RoleViewer, []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)}, false, false, false, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := models.Account{ID: self, GlobalRole: tt.role}
+			if got := [3]bool{CanReport(a, tt.ms, global), CanReport(a, tt.ms, projectA), CanReport(a, tt.ms, projectB)}; got != [3]bool{tt.globalOK, tt.projectOK, tt.otherOK} {
+				t.Errorf("CanReport global/A/B = %v", got)
+			}
+			if got := [2]bool{CanSchedule(a, tt.ms, global), CanSchedule(a, tt.ms, projectA)}; got != [2]bool{tt.scheduleGlobal, tt.scheduleA} {
+				t.Errorf("CanSchedule global/A = %v", got)
+			}
+		})
+	}
+}

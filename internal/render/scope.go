@@ -1,0 +1,268 @@
+// Package render is the server-side half of the views (DESIGN §10, §14): the
+// shared filter and its in-scope set, ported from frontend/src/lib/scope.ts so
+// a report agrees with the live views on what is in scope, and the SVG
+// drawings of a floor plan and a rack elevation. It reads plain values and
+// touches no database. If DESIGN §10's filter changes, change scope.ts and
+// this file together.
+package render
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+)
+
+// Obj is one object (DESIGN §3: rack, server, equipment, non-rack-equipment,
+// power-supply) as the views see it.
+type Obj struct {
+	Kind       models.Kind
+	ID         uint
+	Name       string
+	ParentType models.Kind
+	ParentID   uint
+	ProjectID  uint // 0: none (internal)
+	Tags       []string
+	// Rack only.
+	Height int
+	Shape  string
+	// Mounted only: UPosition nil is 0U, or never placed. Rails are the rails
+	// it takes (none off the U grid), SizeU its height in U.
+	UPosition *float64
+	SizeU     int
+	Rails     []string
+	// Watts is a power-supply's computed load, anyone else's declared
+	// power_usage in W; nil when there is none or it is in V (WattsOf).
+	Watts                          *float64
+	ReservationFrom, ReservationTo *time.Time
+}
+
+// Key is the "<kind>:<id>" identity of o, ids repeating across kinds.
+func (o Obj) Key() string { return fmt.Sprintf("%s:%d", o.Kind, o.ID) }
+
+// RailsOf are the rails a mounted object takes: a front-to-rear one both, a
+// U-mounted power-supply the rear one, else its own rail; none without a U
+// position (scope.ts railsOf).
+func RailsOf(k models.Kind, u *float64, depth string, rail *string) []string {
+	switch {
+	case u == nil:
+		return nil
+	case k == models.KindPowerSupply:
+		return []string{"rear"}
+	case depth == "front-to-rear":
+		return []string{"front", "rear"}
+	}
+	return []string{*rail}
+}
+
+// WattsOf is an object's power: a power-supply's load, anyone else's declared
+// usage converted to W, nil without one or in V (scope.ts wattsOf).
+func WattsOf(k models.Kind, load float64, usage *models.Power) *float64 {
+	if k == models.KindPowerSupply {
+		return &load
+	}
+	if usage == nil {
+		return nil
+	}
+	if w, ok := usage.Watts(); ok {
+		return &w
+	}
+	return nil
+}
+
+// Reservation statuses (DESIGN §10).
+const (
+	ResNone     = "none"
+	ResUpcoming = "upcoming"
+	ResActive   = "active"
+	ResExpired  = "expired"
+)
+
+func dayOf(t time.Time) string { return t.UTC().Format(time.DateOnly) }
+
+// ReservationStatus is o's window against today (YYYY-MM-DD), both ends whole
+// days.
+func ReservationStatus(o Obj, today string) string {
+	switch {
+	case o.ReservationTo == nil:
+		return ResNone
+	case o.ReservationFrom != nil && dayOf(*o.ReservationFrom) > today:
+		return ResUpcoming
+	case dayOf(*o.ReservationTo) < today:
+		return ResExpired
+	}
+	return ResActive
+}
+
+// RackOf is the rack o is about: itself, the one it is mounted in, else 0.
+func RackOf(o Obj) uint {
+	if o.Kind == models.KindRack {
+		return o.ID
+	}
+	if o.ParentType == models.KindRack {
+		return o.ParentID
+	}
+	return 0
+}
+
+// ContentsOf is what is mounted in rack id.
+func ContentsOf(objs []Obj, id uint) []Obj {
+	var out []Obj
+	for _, o := range objs {
+		if o.Kind != models.KindRack && o.ParentType == models.KindRack && o.ParentID == id {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// FreeU of a rack of height: its half-U slots no content covers on any rail,
+// in U, counted in total.
+func FreeU(height int, contents []Obj) float64 {
+	taken := map[int]bool{}
+	for _, c := range contents {
+		if len(c.Rails) == 0 {
+			continue
+		}
+		start := int(*c.UPosition * 2)
+		for s := start; s < start+2*c.SizeU; s++ {
+			taken[s] = true
+		}
+	}
+	return float64(height) - float64(len(taken))/2
+}
+
+// Filter is the shared filter; zero fields filter nothing, the rest combine
+// with AND.
+type Filter struct {
+	Project     uint
+	Tag         string
+	Name        string
+	FreeU       *float64
+	Power       *float64
+	Reservation string
+}
+
+// Project is what the filter needs of a project.
+type Project struct {
+	ID    uint
+	Tag   string
+	Tags  []string
+	Color string
+}
+
+// Matches reports whether o passes f (scope.ts matches). free maps a rack id to
+// its free U.
+func Matches(o Obj, f Filter, projects []Project, free map[uint]float64, today string) bool {
+	var own, wanted *Project
+	for i, p := range projects {
+		if p.ID == o.ProjectID {
+			own = &projects[i]
+		}
+		if p.ID == f.Project {
+			wanted = &projects[i]
+		}
+	}
+	if f.Project != 0 && (wanted == nil || own != wanted && !hasPrefix(o.Tags, wanted.Tag+"::")) {
+		return false
+	}
+	if f.Tag != "" && !has(o.Tags, f.Tag) && (own == nil || own.Tag != f.Tag && !has(own.Tags, f.Tag)) {
+		return false
+	}
+	if !strings.Contains(strings.ToLower(o.Name), strings.ToLower(f.Name)) {
+		return false
+	}
+	if fu, ok := free[RackOf(o)]; f.FreeU != nil && (!ok || fu < *f.FreeU) {
+		return false
+	}
+	if f.Power != nil && (o.Watts == nil || *o.Watts < *f.Power) {
+		return false
+	}
+	return f.Reservation == "" || ReservationStatus(o, today) == f.Reservation
+}
+
+func has(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPrefix(list []string, p string) bool {
+	for _, x := range list {
+		if strings.HasPrefix(x, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// Scope is the in-scope set every view shows.
+type Scope struct {
+	Items map[string]bool // Key of every object passing the filter
+	Racks map[uint]bool   // racks passing it, or holding an object that does
+	Free  map[uint]float64
+}
+
+// ScopeOf is the one in-scope set of objs under f (scope.ts scope).
+func ScopeOf(objs []Obj, projects []Project, f Filter, today string) Scope {
+	s := Scope{Items: map[string]bool{}, Racks: map[uint]bool{}, Free: map[uint]float64{}}
+	for _, o := range objs {
+		if o.Kind == models.KindRack {
+			s.Free[o.ID] = FreeU(o.Height, ContentsOf(objs, o.ID))
+		}
+	}
+	for _, o := range objs {
+		if Matches(o, f, projects, s.Free, today) {
+			s.Items[o.Key()] = true
+			if r := RackOf(o); r != 0 {
+				s.Racks[r] = true
+			}
+		}
+	}
+	return s
+}
+
+// In reports whether o is in scope: a passing object, or a rack holding one.
+func (s Scope) In(o Obj) bool {
+	if o.Kind == models.KindRack {
+		return s.Racks[o.ID]
+	}
+	return s.Items[o.Key()]
+}
+
+// Lit is "<parent_type>:<parent_id>" of everything in scope: the places a plan
+// lights.
+func (s Scope) Lit(objs []Obj) map[string]bool {
+	lit := map[string]bool{}
+	for _, o := range objs {
+		if s.In(o) {
+			lit[fmt.Sprintf("%s:%d", o.ParentType, o.ParentID)] = true
+		}
+	}
+	return lit
+}
+
+// Colors are the hex of each project color name (DESIGN §10).
+var Colors = map[string]string{
+	"red": "#e53935", "yellow": "#fbc02d", "orange": "#fb8c00", "light-blue": "#29b6f6", "dark-blue": "#1565c0",
+	"light-green": "#7cb342", "dark-green": "#2e7d32", "purple": "#8e24aa", "pink": "#ec407a", "brown": "#8d5524",
+}
+
+// NoProject is the grey of an object with no project.
+const NoProject = "#9e9e9e"
+
+// ColorOf is the display color of project id: its color, grey for none.
+func ColorOf(id uint, projects []Project) string {
+	for _, p := range projects {
+		if p.ID == id {
+			if c, ok := Colors[p.Color]; ok {
+				return c
+			}
+		}
+	}
+	return NoProject
+}

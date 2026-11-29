@@ -68,6 +68,12 @@ func (p *Power) milliwatts() (mw int64, ok bool) {
 	return int64(math.Round(p.Value * f * 1000)), ok
 }
 
+// Watts is p in W (DESIGN §8 conversion); ok is false in V.
+func (p *Power) Watts() (w float64, ok bool) {
+	mw, ok := p.milliwatts()
+	return float64(mw) / 1000, ok
+}
+
 // Powered is the power input of an object or a power-supply. An
 // empty PowerMode is taken as single.
 type Powered struct {

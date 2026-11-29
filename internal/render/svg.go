@@ -1,0 +1,291 @@
+package render
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+)
+
+// A Drawing is an SVG with no text in it (gpdf drops SVG text, DESIGN §14) and
+// the labels to draw over it as native text. Its viewBox is "0 0 W H" and it
+// has no width/height, so its intrinsic size is the viewBox: a label at user
+// units (u, v) lands at x0 + u·k, y0 + v·k on a page where it is drawn
+// k points per unit from (x0, y0).
+type Drawing struct {
+	SVG    []byte
+	W, H   float64
+	Labels []Label
+}
+
+// Label is a text to centre in the box X, Y, W, H, in the drawing's units.
+type Label struct {
+	Text       string
+	X, Y, W, H float64
+}
+
+type svg struct {
+	b strings.Builder
+}
+
+func (s *svg) f(format string, args ...any) { fmt.Fprintf(&s.b, format, args...) }
+
+func (s *svg) done(w, h float64, labels []Label) Drawing {
+	return Drawing{SVG: fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %g %g">%s</svg>`, w, h, s.b.String()), W: w, H: h, Labels: labels}
+}
+
+// Plan is what one floor's plan draws (global-visual, DESIGN §6, §10), in
+// millimetres: room corners on the floor plan, anything in a room relative to
+// the room's first corner.
+type Plan struct {
+	Walls      []models.Point
+	Rooms      []models.Room
+	Tables     []models.Table
+	StockAreas []models.StockArea
+	RackSpaces []models.RackSpace
+	Sockets    []models.PowerSocket
+	// Lit is "<kind>:<id>" of the tables, stock-areas and rack-spaces holding
+	// something in scope (Scope.Lit); the others are dimmed.
+	Lit map[string]bool
+	// RackIn names the rack in a rack-space, by rack-space id: its label.
+	RackIn map[uint]string
+}
+
+// The plan's colors and sizes, those of Plan.svelte.
+const (
+	planMargin = 300.0
+	rsW, rsH   = 600.0, 1000.0
+	dimmed     = 0.25
+)
+
+// FloorPlan draws p: grid, walls, rooms, and in each room its tables,
+// stock-areas, rack-spaces (front edge red) and power-sockets. Labels name
+// the rooms (top of the room), tables and stock-areas (centred) and the
+// rack-spaces (their rack's name, else their own, in a centred 600 mm square
+// that stays inside whatever the rotation).
+func FloorPlan(p Plan) Drawing {
+	origin := map[uint]models.Point{}
+	var pts []models.Point
+	pts = append(pts, p.Walls...)
+	for _, r := range p.Rooms {
+		if len(r.Corners) == 4 {
+			origin[r.ID] = r.Corners[0]
+			pts = append(pts, r.Corners...)
+		}
+	}
+	shapes := func(corners []models.Point, room uint) []models.Point {
+		o, ok := origin[room]
+		if !ok || len(corners) != 4 {
+			return nil
+		}
+		out := make([]models.Point, 4)
+		for i, c := range corners {
+			out[i] = models.Point{X: c.X + o.X, Y: c.Y + o.Y}
+		}
+		return out
+	}
+	type quad struct {
+		kind    string
+		id      uint
+		name    string
+		corners []models.Point
+		color   string
+	}
+	var quads []quad
+	for _, t := range p.Tables {
+		if c := shapes(t.Corners, t.RoomID); c != nil {
+			quads = append(quads, quad{"table", t.ID, t.Name, c, "#2e8b57"})
+			pts = append(pts, c...)
+		}
+	}
+	for _, s := range p.StockAreas {
+		if c := shapes(s.Corners, s.RoomID); c != nil {
+			quads = append(quads, quad{"stock-area", s.ID, s.Name, c, "#b8860b"})
+			pts = append(pts, c...)
+		}
+	}
+	at := func(room uint, x, y *float64) (models.Point, bool) {
+		o, ok := origin[room]
+		if !ok || x == nil || y == nil {
+			return models.Point{}, false
+		}
+		return models.Point{X: o.X + *x, Y: o.Y + *y}, true
+	}
+	for _, r := range p.RackSpaces {
+		if c, ok := at(r.RoomID, r.X, r.Y); ok {
+			pts = append(pts, models.Point{X: c.X - rsH/2, Y: c.Y - rsH/2}, models.Point{X: c.X + rsH/2, Y: c.Y + rsH/2})
+		}
+	}
+	if len(pts) == 0 {
+		pts = []models.Point{{}}
+	}
+	lo, hi := bounds(pts)
+	// The grid stays on the plan's 100 mm grid: the origin is a multiple of it.
+	x0 := math.Floor((lo.X-planMargin)/models.GridMM) * models.GridMM
+	y0 := math.Floor((lo.Y-planMargin)/models.GridMM) * models.GridMM
+	w, h := hi.X+planMargin-x0, hi.Y+planMargin-y0
+	opacity := func(key string) float64 {
+		if p.Lit[key] {
+			return 1
+		}
+		return dimmed
+	}
+
+	var s svg
+	var labels []Label
+	s.f(`<rect width="%g" height="%g" fill="#fff"/>`, w, h)
+	for x := 0.0; x <= w; x += models.GridMM {
+		s.f(`<line x1="%g" y1="0" x2="%g" y2="%g" stroke="#e4e4e4" stroke-width="5"/>`, x, x, h)
+	}
+	for y := 0.0; y <= h; y += models.GridMM {
+		s.f(`<line x1="0" y1="%g" x2="%g" y2="%g" stroke="#e4e4e4" stroke-width="5"/>`, y, w, y)
+	}
+	s.f(`<g transform="translate(%g %g)">`, -x0, -y0)
+	if len(p.Walls) > 0 {
+		s.f(`<polyline points="%s" fill="none" stroke="#222" stroke-width="40"/>`, points(p.Walls))
+		for _, pt := range p.Walls {
+			s.f(`<circle cx="%g" cy="%g" r="30" fill="#222"/>`, pt.X, pt.Y)
+		}
+	}
+	for _, r := range p.Rooms {
+		if len(r.Corners) != 4 {
+			continue
+		}
+		s.f(`<polygon points="%s" fill="#3b6ea5" fill-opacity="0.2" stroke="#3b6ea5" stroke-width="20"/>`, points(r.Corners))
+		a, b := bounds(r.Corners)
+		labels = append(labels, Label{r.Name, a.X + 50 - x0, a.Y + 50 - y0, b.X - a.X - 100, 300})
+	}
+	for _, q := range quads {
+		key := fmt.Sprintf("%s:%d", q.kind, q.id)
+		s.f(`<polygon points="%s" fill="%s" fill-opacity="0.2" stroke="%s" stroke-width="20" opacity="%g"/>`, points(q.corners), q.color, q.color, opacity(key))
+		a, b := bounds(q.corners)
+		labels = append(labels, Label{q.name, a.X - x0, a.Y - y0, b.X - a.X, b.Y - a.Y})
+	}
+	for _, r := range p.RackSpaces {
+		c, ok := at(r.RoomID, r.X, r.Y)
+		if !ok {
+			continue
+		}
+		key := fmt.Sprintf("rack-space:%d", r.ID)
+		fill := "#eee"
+		if p.Lit[key] {
+			fill = "#ffe08a"
+		}
+		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, opacity(key))
+		s.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="20"/>`, -rsW/2, -rsH/2, rsW, rsH, fill)
+		s.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#c00" stroke-width="50"/></g>`, -rsW/2, -rsH/2, rsW/2, -rsH/2)
+		name := r.Name
+		if rack, ok := p.RackIn[r.ID]; ok {
+			name = rack
+		}
+		labels = append(labels, Label{name, c.X - rsW/2 - x0, c.Y - rsW/2 - y0, rsW, rsW})
+	}
+	for _, k := range p.Sockets {
+		c, ok := at(k.RoomID, k.X, k.Y)
+		if !ok {
+			continue
+		}
+		stroke, sw := "#000", 10
+		if k.SharedSocket {
+			stroke, sw = "#c00", 40
+		}
+		s.f(`<circle cx="%g" cy="%g" r="60" fill="#c60" stroke="%s" stroke-width="%d"/>`, c.X, c.Y, stroke, sw)
+	}
+	s.f(`</g>`)
+	return s.done(w, h, labels)
+}
+
+func bounds(pts []models.Point) (lo, hi models.Point) {
+	lo, hi = pts[0], pts[0]
+	for _, p := range pts[1:] {
+		lo.X, lo.Y = min(lo.X, p.X), min(lo.Y, p.Y)
+		hi.X, hi.Y = max(hi.X, p.X), max(hi.Y, p.Y)
+	}
+	return lo, hi
+}
+
+func points(pts []models.Point) string {
+	s := make([]string, len(pts))
+	for i, p := range pts {
+		s[i] = fmt.Sprintf("%g,%g", p.X, p.Y)
+	}
+	return strings.Join(s, " ")
+}
+
+// A rack elevation's geometry, in drawing units: U is one rack unit high, a
+// face FaceW wide, the rear face Gap right of the front one, below a header
+// and the face titles.
+const (
+	U       = 20.0
+	FaceW   = 160.0
+	Gap     = 30.0
+	Header  = 30.0
+	Titles  = 20.0
+	Stripe  = 12.0
+	ZeroU   = 30.0
+	outside = 0.3
+)
+
+// RackW is a rack elevation's width: two faces and the gap.
+const RackW = 2*FaceW + Gap
+
+// Rack draws rack's front and rear faces (rack-view, DESIGN §7, §10): every
+// content at its U position on the rails it takes, its project's color as a
+// stripe, dimmed when out of scope s; 0U contents in a strip below. Labels:
+// the header, the face titles, every content's name in its box, the 2-posts
+// note on the rear face.
+func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
+	top := Header + Titles
+	faceH := float64(rack.Height) * U
+	var off []Obj
+	for _, c := range contents {
+		if len(c.Rails) == 0 {
+			off = append(off, c)
+		}
+	}
+	h := top + faceH + 10
+	if len(off) > 0 {
+		h += ZeroU + 10
+	}
+	var d svg
+	labels := []Label{
+		{fmt.Sprintf("%s: %dU, %s, %g U free", rack.Name, rack.Height, rack.Shape, FreeU(rack.Height, contents)), 0, 0, RackW, Header},
+		{"Front", 0, Header, FaceW, Titles},
+		{"Rear", FaceW + Gap, Header, FaceW, Titles},
+	}
+	d.f(`<rect width="%g" height="%g" fill="#fff"/>`, RackW, h)
+	item := func(c Obj, x, y, w, ih float64) {
+		op := 1.0
+		if !s.In(c) {
+			op = outside
+		}
+		d.f(`<g opacity="%g"><rect x="%g" y="%g" width="%g" height="%g" fill="#f2f2f2" stroke="#888" stroke-width="1"/>`, op, x, y, w, ih)
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s"/></g>`, x, y, Stripe, ih, ColorOf(c.ProjectID, projects))
+		labels = append(labels, Label{c.Name, x + Stripe, y, w - Stripe, ih})
+	}
+	for i, face := range []string{"front", "rear"} {
+		x := float64(i) * (FaceW + Gap)
+		fill := "#fff"
+		if face == "rear" && rack.Shape == "2-posts" {
+			fill = "#f4f4f4"
+			labels = append(labels, Label{"2-posts: no rear rails", x, top + faceH*0.4, FaceW, Titles})
+		}
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="2"/>`, x, top, FaceW, faceH, fill)
+		for u := 1; u < rack.Height; u++ {
+			y := top + float64(u)*U
+			d.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#ddd" stroke-width="0.5"/>`, x, y, x+FaceW, y)
+		}
+		for _, c := range contents {
+			if has(c.Rails, face) {
+				y := top + (float64(rack.Height)+1-*c.UPosition-float64(c.SizeU))*U
+				item(c, x, y, FaceW, float64(c.SizeU)*U)
+			}
+		}
+	}
+	for i, c := range off {
+		w := RackW / float64(len(off))
+		item(c, float64(i)*w, top+faceH+10, w, ZeroU)
+	}
+	return d.done(RackW, h, labels)
+}

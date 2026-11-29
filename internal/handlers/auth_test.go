@@ -61,10 +61,33 @@ func TestLoginFlow(t *testing.T) {
 		t.Errorf("mails = %v, want only the one to tech", a.mail.to)
 	}
 
+	lastLogin := func(email string) *time.Time {
+		var acc models.Account
+		a.gdb.Where("email = ?", email).First(&acc)
+		return acc.LastLoginAt
+	}
+	if lastLogin("tech@example.com") != nil {
+		t.Error("a link sent is no login: last_login_at set")
+	}
 	r := a.as("", "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q}`, tok))
 	if r.code != 200 {
 		t.Fatalf("verify = %d %s", r.code, r.body)
 	}
+	if at := lastLogin("tech@example.com"); at == nil || time.Since(*at) > time.Minute {
+		t.Errorf("last_login_at after verify = %v", at)
+	}
+	// Read-only: neither a create nor an update writes it.
+	id := a.create("accounts", `{"email":"new@example.com","global_role":"tech","last_login_at":"2020-01-01T00:00:00Z"}`)
+	if lastLogin("new@example.com") != nil {
+		t.Error("a create set last_login_at")
+	}
+	var tech models.Account
+	a.gdb.Where("email = ?", "tech@example.com").First(&tech)
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/accounts/%d", tech.ID), `{"email":"tech@example.com","global_role":"tech"}`)
+	if lastLogin("tech@example.com") == nil {
+		t.Error("an update cleared last_login_at")
+	}
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", id), "")
 	session, _ := r.json["token"].(string)
 	exp, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r.json["expires_at"]))
 	if !tokenRe.MatchString(session) || session == tok {
@@ -188,7 +211,7 @@ func TestGlobalRoles(t *testing.T) {
 func TestAccounts(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "POST", "/api/v1/accounts", `{"id":9,"email":"New@Example.com","global_role":"tech"}`)
-	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":""}`+"\n" {
+	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":"","last_login_at":null}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
 	// Creating an account sends its first login link.
@@ -197,7 +220,8 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("first link = %d %s", r.code, r.body)
 	}
 	list := a.must(200, "GET", "/api/v1/accounts", "").body
-	if list != `[{"id":1,"email":"admin@example.com","global_role":"admin","webhook_url":""},{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":""}]`+"\n" {
+	// The admin's session was made without a login; the new account just logged in.
+	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","webhook_url":"","last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":"","last_login_at":"`) {
 		t.Errorf("list = %s", list)
 	}
 

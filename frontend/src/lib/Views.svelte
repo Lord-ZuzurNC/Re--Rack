@@ -61,7 +61,7 @@
 <svelte:head><title>{VIEWS[view as keyof typeof VIEWS]} - Re::Rack</title></svelte:head>
 
 <main>
-	<p><a href="/">Home</a> <a href="/calendar/">Calendar</a></p>
+	<p><a href="/">Home</a> <a href="/calendar/">Calendar</a> <a href="/reports/">Reports</a></p>
 	<Bell />
 	<nav aria-label="Views">
 		{#each Object.entries(VIEWS) as [v, label] (v)}

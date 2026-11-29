@@ -116,19 +116,25 @@ type Alerter struct {
 	Now    func() time.Time
 }
 
-// Tick runs one check: every alert true now reaches each recipient that was
-// not already alerted on it, then the log forgets the alerts no longer true,
+// Tick runs one check: every alert true now that has just become true goes to
+// the history (models.FiredAlert), and reaches each recipient that was not
+// already alerted on it, then the log forgets the alerts no longer true,
 // so they alert again if they come back. A failed mail or webhook is
 // reported in the error, not retried: the alert counts as sent.
 func (al Alerter) Tick(ctx context.Context) error {
-	alerts, err := al.alerts()
+	now := al.Now()
+	alerts, err := Current(al.DB, now)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	on := map[models.AlertLog]bool{}
 	for _, a := range alerts {
-		on[models.AlertLog{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID}] = true
+		key := models.AlertLog{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID}
+		on[key] = true
+		if err := al.record(key, a, now); err != nil {
+			return err
+		}
 		to, err := recipients(al.DB, a.ProjectID)
 		if err != nil {
 			return err
@@ -147,6 +153,16 @@ func (al Alerter) Tick(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// record adds a to the alert history when it has just become true: no
+// account has been alerted on it yet (no log row for its key).
+func (al Alerter) record(key models.AlertLog, a Alert, now time.Time) error {
+	var n int64
+	if err := al.DB.Model(&models.AlertLog{}).Where(&key).Count(&n).Error; err != nil || n > 0 {
+		return err
+	}
+	return al.DB.Create(&models.FiredAlert{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, ProjectID: a.ProjectID, Message: a.Message, FiredAt: now}).Error
 }
 
 // recipients are every admin plus every holder of a project role on project
@@ -205,9 +221,8 @@ func (al Alerter) webhook(ctx context.Context, url string, a Alert) error {
 // reserved are the kinds with a reservation window (DESIGN §9).
 var reserved = []models.Model{&models.Rack{}, &models.Server{}, &models.Equipment{}, &models.NonRackEquipment{}, &models.PowerSupply{}}
 
-// alerts lists every trigger true now.
-func (al Alerter) alerts() ([]Alert, error) {
-	now := al.Now()
+// Current lists every trigger true at now: the ongoing alerts.
+func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 	var out []Alert
 	for _, m := range reserved {
 		var rows []struct {
@@ -216,7 +231,7 @@ func (al Alerter) alerts() ([]Alert, error) {
 			ProjectID     *uint
 			ReservationTo time.Time
 		}
-		if err := al.DB.Model(m).Where("reservation_to IS NOT NULL").Order("id").Find(&rows).Error; err != nil {
+		if err := tx.Model(m).Where("reservation_to IS NOT NULL").Order("id").Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
@@ -233,14 +248,14 @@ func (al Alerter) alerts() ([]Alert, error) {
 	}
 
 	var psus []models.PowerSupply
-	if err := al.DB.Order("id").Find(&psus).Error; err != nil {
+	if err := tx.Order("id").Find(&psus).Error; err != nil {
 		return nil, err
 	}
 	ms := make([]models.Model, len(psus))
 	for i := range psus {
 		ms[i] = &psus[i]
 	}
-	if err := models.Annotate(al.DB, ms...); err != nil {
+	if err := models.Annotate(tx, ms...); err != nil {
 		return nil, err
 	}
 	for _, p := range psus {
@@ -251,7 +266,7 @@ func (al Alerter) alerts() ([]Alert, error) {
 	}
 
 	var events []models.MilestoneEvent
-	if err := al.DB.Order("id").Find(&events).Error; err != nil {
+	if err := tx.Order("id").Find(&events).Error; err != nil {
 		return nil, err
 	}
 	for _, ev := range events {

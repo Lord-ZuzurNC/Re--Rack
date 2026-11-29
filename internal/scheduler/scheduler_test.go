@@ -413,6 +413,24 @@ func TestTick(t *testing.T) {
 	if got := w.inbox()[4]; !slices.Equal(got, []string{"reservation-expired server:2", "reservation-expired server:3"}) {
 		t.Errorf("new member got %v", got)
 	}
+
+	// The history has one row per time a trigger became true: 4 on the first
+	// tick, server 3 expiring again, server 2 turning expired; a new recipient
+	// of a still-true alert is no new firing.
+	var fired []models.FiredAlert
+	w.db.Order("id").Find(&fired)
+	var got []string
+	for _, f := range fired {
+		got = append(got, fmt.Sprintf("%s %s:%d p%d", f.Trigger, f.ObjectKind, f.ObjectID, f.ProjectID))
+	}
+	wantFired := []string{"reservation-near-expiration rack:1 p2", "reservation-near-expiration server:2 p1", "reservation-expired server:3 p1",
+		"reservation-expired server:4 p0", "reservation-expired server:3 p1", "reservation-expired server:2 p1"}
+	if !slices.Equal(got, wantFired) {
+		t.Errorf("history = %q, want %q", got, wantFired)
+	}
+	if f := fired[2]; f.Message != `server "gone": reservation expired on 2026-11-29` || !f.FiredAt.Equal(now) {
+		t.Errorf("fired = %+v", f)
+	}
 }
 
 // TestPowerAndMilestone: power-alert fires when a power-supply's load newly
@@ -471,7 +489,7 @@ func TestPowerAndMilestone(t *testing.T) {
 	}
 	// Once the milestone has started the message says so with 0 days, never negative.
 	w.al.Now = func() time.Time { return days(5) }
-	if a, _ := w.al.alerts(); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, "starts in 0 day(s)") }) {
+	if a, _ := Current(w.al.DB, w.al.Now()); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, "starts in 0 day(s)") }) {
 		t.Errorf("alerts on the last day = %+v", a)
 	}
 }

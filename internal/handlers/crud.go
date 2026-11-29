@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -48,6 +49,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
 	Requests(mux, db)
 	Notifications(mux, db)
+	Reports(mux, db, time.Now)
 
 	au := auth{db, m}
 	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))

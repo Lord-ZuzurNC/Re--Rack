@@ -288,6 +288,31 @@ not retried.
 | `GET /api/v1/notifications` | the logged-in account: its own in-app alerts, newest first |
 | `POST /api/v1/notifications/{id}/read` | the same, on one of its own (`404` for anyone else's) |
 
+### Reports (DESIGN §12)
+
+A report is a PDF: a summary (projects in use vs. inventory only, ongoing alerts), then a
+chapter per project in scope with its items, its milestones, a plan of each floor holding
+something in its scope and an elevation of each rack in it. Plans and elevations are
+vector SVG drawn server-side, with their labels as real, selectable PDF text.
+
+| Route | Who |
+| ----- | --- |
+| `POST /api/v1/reports` `{"type": "global-report"}` | an `admin` |
+| `POST /api/v1/reports` `{"type": "project-report", "project_id"}` | an `admin`, or any role on that project |
+| `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by` |
+| `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
+| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule |
+| `GET /api/v1/scheduled-reports` | everyone: the schedules they may view, each with its computed `recipients` |
+| `POST /api/v1/scheduled-reports` `{"project_id", "cadence", "last_alerts"}` or `{..., "alerts_from", "alerts_to"}` | an `admin` (any scope, `project_id` null for global), a `system-engineer` / `project-manager` (their project) |
+| `DELETE /api/v1/scheduled-reports/{id}` | the same as scheduling it |
+
+A viewer generates and schedules nothing. `cadence` is `daily` (midnight UTC), `weekly`
+(Sunday) or `monthly` (the 1st). A run stores a `scheduled` report of the schedule's scope,
+bundling the last `last_alerts` alerts or those fired from `alerts_from`'s day to
+`alerts_to`'s, and mails each recipient where to fetch it. Recipients are never given:
+they are the accounts that may view the report and have logged in at least once
+(`last_login_at` on `accounts`, set by `auth/verify`).
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field, container, placement, project or tag) or `409` (rack-space already holds a
 rack, an overlapping placement, deleting a container that still holds something or a
@@ -311,6 +336,9 @@ Auth errors are `401` and `403`, see above.
   window is on today, global-visual and rack-view pulse that project's objects (and the
   rack-spaces, tables and stock-areas holding them) in its color. The home page, the views
   and the calendar show the in-app notifications, unread count first, each markable read.
+- `/reports/`: generate a global-report or a project-report (only what the account may),
+  every report it may view with who created it, each opened as a PDF; the scheduled
+  reports with their computed recipients, and a form to schedule one.
 - `/building/?id=<id>&floor=<id>[&room=<id>]`: the plan editor. Floors are tabs. Tools: draw walls
   (click grid points, then **Save walls**), add a room / table / stock area (click to drop a
   default rectangle), move / deform (drag a corner freely, `Ctrl`+drag to resize keeping the
@@ -363,6 +391,10 @@ cd frontend
 npm test                # Vitest
 npm run test:mutation   # Stryker on src/lib/**/*.ts; fails below 100%
 ```
+
+`internal/pdf`'s test renders a report and measures it with `pdftoppm` and `pdftotext`
+(poppler-utils): every label's glyph box must sit centred in its box, every rack item's
+color where the layout puts it. Without those tools it is skipped.
 
 Gremlins only mutates code covered by tests, so its "Not covered" mutants point at code
 without unit tests. CI (`.github/workflows/ci.yml`) runs both targets and the frontend
