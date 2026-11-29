@@ -59,7 +59,7 @@ Every entity of DESIGN §2 has the same JSON CRUD routes under `/api/v1/<resourc
 
 Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas`,
 `power-sockets`, `racks`, `servers`, `equipment`, `non-rack-equipment`, `power-supplies`,
-`projects`.
+`projects`, `power-cables`.
 
 Containers with a single possible parent reference it by id (`building_id`, `floor_id`,
 `room_id`). Items that can sit in several kinds of container use `parent_type` +
@@ -128,6 +128,36 @@ project must be the item's own too, or the rack is tagged `internal` and carries
 A rack-space holding a rack is emptied by moving or deleting that rack first. Every other
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
 refuses deletion while it holds anything, and ignores these parameters.
+
+### Power (DESIGN §8)
+
+`server`, `equipment` and `power-supply` carry `power_mode`, `single` (the default when
+left out) or `redundant`. `server`/`equipment` may declare `power_usage`, a `power-supply`
+`maximum_draw`, both `{"value": <positive>, "unit": "W|kW|VA|kVA|A|V"}` or `null`.
+
+A power cable is `{"consumer_kind","consumer_id","provider_kind","provider_id"}` under
+`/api/v1/power-cables`: a `server`/`equipment` into a `power-supply`, or a `power-supply`
+into a `power-socket` (`422` otherwise). A consumer takes 1 cable when `single`, 2 when
+`redundant`: one more, or a second cable between the same two ends, is `409`, and so is
+turning a consumer `single` while it has 2. Unplug with `DELETE /power-cables/{id}`;
+deleting either end drops its cables.
+
+Read-only, computed on every read, never refusing a write:
+
+- `power-socket`: `shared_socket`, true with 2+ power-supplies cabled to it (Y cable).
+- `power-supply`: `load_watts` (the `power_usage` of everything cabled to it, in watts),
+  `maximum_watts` (`maximum_draw` in watts), `power_alert` (`load_watts` strictly over
+  `maximum_watts`), `load_uncomputed` (why no alert is computed: no `maximum_draw`, or
+  one in `V`; `""` otherwise) and `incomparable_loads` (`[{kind,id,name}]`: loads whose
+  `power_usage` is in `V`, left out of `load_watts`).
+
+Conversion assumes **230 V single-phase mains, always** (`A` × 230), `VA` = `W`, and treats
+`V` as not convertible: see DESIGN §8.
+
+```sh
+curl -H "$AUTH" -X POST localhost:2463/api/v1/power-cables \
+  -d '{"consumer_kind":"server","consumer_id":4,"provider_kind":"power-supply","provider_id":2}'
+```
 
 ### Projects, ownership and tags (DESIGN §3-4)
 
@@ -246,6 +276,13 @@ Auth errors are `401` and `403`, see above.
   contents to a stock-area, pre-selected when its room has exactly one, or delete
   everything). The form keeps to the U range and greys out what a `2-posts` rack cannot
   take; anything else the API refuses is shown as it says it. The home page lists racks.
+  Placing an item also sets its power input (`single`/`redundant`) and an optional
+  power usage (maximum draw for a power-supply). Each item lists its cables with
+  **Unplug**, and while its mode allows another, a **Plug into** picker (power-supplies for
+  a server/equipment, power-sockets for a power-supply) previewing the power-supply's load
+  after the cable. A power-supply shows its load against its maximum draw, the power
+  alert, any load left out (in `V`), and a shared-socket warning on its socket cable. The
+  building plan rings a shared power-socket in red with a `Y`, and lists the floor's.
 - Projects: the home page lists them and creates one (code, name, optional shared tags).
   The rack page (for the rack and each item in it) shows each object's project on one line
   (`Project: Acme (acme)` / `none (internal)`), its shared tags, and its relation tags

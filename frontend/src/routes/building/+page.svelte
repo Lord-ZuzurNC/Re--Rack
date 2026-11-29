@@ -50,6 +50,7 @@
 		x: number | null;
 		y: number | null;
 		type: string;
+		shared_socket: boolean; // 2+ power-supplies cabled to it: a Y cable (DESIGN §8)
 	}
 
 	// ponytail: fixed zoom and plan size (10 px per 100 mm cell, 12 x 7 m). Add pan/zoom
@@ -109,6 +110,7 @@
 		floorRooms.filter((r): r is Room & { corners: Quad } => r.corners !== null)
 	);
 	const ROOM_COLOR = '#3b6ea5';
+	const sharedSockets = $derived(sockets.filter((s) => s.shared_socket && floorRooms.some((r) => r.id === s.room_id)));
 	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const roomShapes = (r: Room) => [
 		...inRoom(tables, r).map((item) => ({ path: 'tables', item, color: '#2e8b57' })),
@@ -375,13 +377,20 @@
 							</Group>
 						{/each}
 						{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
-							<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke="#000" strokeWidth={1} strokeScaleEnabled={false} />
+							<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke={s.shared_socket ? '#c00' : '#000'} strokeWidth={s.shared_socket ? 4 : 1} strokeScaleEnabled={false} />
+							{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#c00" listening={false} />{/if}
 						{/each}
 					</Group>
 				{/each}
 			</Layer>
 		</Stage>
 	</div>
+
+	{#if sharedSockets.length}
+		<p data-shared-sockets>
+			Shared power-sockets (2+ power-supplies, Y cable; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
+		</p>
+	{/if}
 
 	<!-- Below the canvas so switching tools never moves it. -->
 	{#if mode === 'walls'}

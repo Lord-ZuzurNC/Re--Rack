@@ -198,6 +198,43 @@ any item in stock:             stock-area (own project required, no inheritance)
   (`W`/`V`/`A`/`kVA`/`kW`) and connected items have a declared `power-usage`, the app
   computes the load and can raise a `power-alert`.
 
+**Model.**
+
+- A **power cable** links a consumer to a provider, of exactly two kinds:
+  `server`/`equipment` → `power-supply` (a load in one of its outlets), and
+  `power-supply` → `power-socket` (the PDU/UPS drawing from the wall). Any other pairing
+  is refused, as is a second cable between the same two ends. A cable has no update: it
+  is unplugged and replaced. It is deleted with either end, and stays when either end
+  moves. Placing a `power-supply` *at* a `power-socket` (§3) is where it sits, not a
+  cable: only cables count for power.
+- **`power_mode`** (`single` | `redundant`, `single` when left out) is on every consumer:
+  `server`, `equipment`, `power-supply`. A consumer takes at most 1 cable when `single`,
+  2 when `redundant`; a third cable, or turning `single` while 2 are plugged, is refused.
+- **`power_usage`** (`server`/`equipment`) and **`maximum_draw`** (`power-supply`) are
+  optional: a positive value and a unit, `W`, `kW`, `VA`, `kVA`, `A` or `V`.
+
+**The two warnings** are computed on every read, never stored, and never refuse a write:
+
+- **Shared socket**: a `power-socket` with 2+ `power-supply` cables on it (`shared_socket`).
+- **Power alert**: a `power-supply`'s load is the sum of the `power_usage` of every
+  `server`/`equipment` cabled to it, in watts. `power_alert` is set when the load is
+  **strictly** over its `maximum_draw` in watts; exactly at the maximum is no alert.
+  A `redundant` item counts in full on each of its power-supplies: either may have to
+  carry it alone.
+
+**Unit conversion**, to watts, with fixed assumptions — constants of the model, not
+settings:
+
+- **Mains is always 230 V, single-phase.** `A` → `× 230` W. There is no per-site or
+  per-socket voltage.
+- `kW`/`kVA` → `× 1000`. **`VA` counts as `W`** (apparent power taken as real power,
+  power factor 1): an overestimate of the load, the safe side for an overload check.
+- **`V` does not convert**: a voltage with no current is no power. A `power_usage` in `V`
+  is left out of the sum and listed as incomparable; a `maximum_draw` in `V` means no
+  alert is computed for that power-supply at all, and the response says so.
+- A connected item with no `power_usage` adds nothing (missing data is no overload).
+- Values are summed and compared in whole milliwatts, so decimal inputs add up exactly.
+
 ## 9. Reservations & Dates
 
 - `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if

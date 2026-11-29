@@ -443,7 +443,7 @@ func TestSpatialRoundTrip(t *testing.T) {
 		{"rack-spaces", `{"name":"empty","room_id":1}`,
 			`{"id":2,"name":"empty","tags":[],"room_id":1,"x":null,"y":null,"orientation":0}`},
 		{"power-sockets", `{"name":"P","room_id":1,"type":"IEC 60320 C13","x":0,"y":50}`,
-			`{"id":1,"name":"P","tags":[],"room_id":1,"x":0,"y":50,"type":"IEC 60320 C13"}`},
+			`{"id":1,"name":"P","tags":[],"room_id":1,"x":0,"y":50,"type":"IEC 60320 C13","shared_socket":false}`},
 	}
 	for _, tt := range tests {
 		path := tt.path

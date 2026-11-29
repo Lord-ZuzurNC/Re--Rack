@@ -153,9 +153,13 @@ type mounted interface {
 
 func (b *Base) label() string { return fmt.Sprintf("%d %q", b.ID, b.Name) }
 
-func (s *Server) Check(tx *gorm.DB) error      { return checkMount(tx, s) }
-func (e *Equipment) Check(tx *gorm.DB) error   { return checkMount(tx, e) }
-func (p *PowerSupply) Check(tx *gorm.DB) error { return checkMount(tx, p) }
+func (s *Server) Check(tx *gorm.DB) error { return errors.Join(checkMount(tx, s), checkCables(tx, s)) }
+func (e *Equipment) Check(tx *gorm.DB) error {
+	return errors.Join(checkMount(tx, e), checkCables(tx, e))
+}
+func (p *PowerSupply) Check(tx *gorm.DB) error {
+	return errors.Join(checkMount(tx, p), checkCables(tx, p))
+}
 
 // checkMount holds an item in a rack to the rack's shape and height and to the
 // rack's other occupants. It runs after ValidateParent, so the rack exists.
@@ -260,7 +264,7 @@ func (r *Rack) halfUHeight() placement.HalfU { return placement.HalfU(r.Height) 
 
 // EmptyRack clears rack id before its deletion (DESIGN §7). With a stock-area
 // it moves every item in the rack there and unmounts it; without one it
-// deletes every item in the rack, and their tags. A rack only holds servers, equipment and
+// deletes every item in the rack, and their tags and power cables. A rack only holds servers, equipment and
 // power-supplies, none of which contain anything.
 func EmptyRack(tx *gorm.DB, id uint, toStockArea *uint) error {
 	if toStockArea != nil {
@@ -281,7 +285,8 @@ func EmptyRack(tx *gorm.DB, id uint, toStockArea *uint) error {
 		var err error
 		if toStockArea == nil {
 			in := tx.Model(m).Select("id").Where("parent_type = ? AND parent_id = ?", KindRack, id)
-			err = tx.Where("kind = ? AND item_id IN (?)", m.(Model).Kind(), in).Delete(&Tag{}).Error
+			err = errors.Join(tx.Where("kind = ? AND item_id IN (?)", m.(Model).Kind(), in).Delete(&Tag{}).Error,
+				deleteCables(tx, m.(Model).Kind(), in))
 			if err == nil {
 				err = q.Delete(m).Error
 			}

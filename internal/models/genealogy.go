@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -98,8 +99,8 @@ func FirstChild(tx *gorm.DB, k Kind, id uint) (Kind, error) {
 	return "", nil
 }
 
-// Delete deletes m, already loaded, and its tags, refusing while it still
-// contains anything.
+// Delete deletes m, already loaded, its tags and its power cables, refusing
+// while it still contains anything.
 func Delete(tx *gorm.DB, m Model) error {
 	child, err := FirstChild(tx, m.Kind(), m.GetID())
 	if err != nil {
@@ -111,7 +112,7 @@ func Delete(tx *gorm.DB, m Model) error {
 	if err := tx.Delete(m).Error; err != nil {
 		return err
 	}
-	return DeleteTags(tx, m.Kind(), m.GetID())
+	return errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), deleteCables(tx, m.Kind(), m.GetID()))
 }
 
 // New returns an empty model of kind k.

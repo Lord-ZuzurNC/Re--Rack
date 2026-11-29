@@ -60,6 +60,7 @@ var All = []any{
 	&Rack{}, &Server{}, &Equipment{}, &NonRackEquipment{}, &PowerSupply{},
 	&Project{},
 	&Account{}, &ProjectMembership{},
+	&PowerCable{},
 }
 
 // Base holds the fields shared by every named entity, container or object.
@@ -212,11 +213,14 @@ type StockArea struct {
 func (*StockArea) Kind() Kind        { return KindStockArea }
 func (s *StockArea) Validate() error { return errors.Join(s.Base.Validate(), s.validateCorners()) }
 
+// PowerSocket.SharedSocket is read-only: 2+ power-supplies are cabled to it
+// (a Y cable, DESIGN §8), a warning that never blocks a cable.
 type PowerSocket struct {
 	Base
 	InRoom
 	Position
-	Type string `gorm:"not null" json:"type"`
+	Type         string `gorm:"not null" json:"type"`
+	SharedSocket bool   `gorm:"-" json:"shared_socket"`
 }
 
 func (*PowerSocket) Kind() Kind { return KindPowerSocket }

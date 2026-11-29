@@ -268,7 +268,8 @@ func DeleteTags(tx *gorm.DB, k Kind, id uint) error {
 	return tx.Where("kind = ? AND item_id = ?", k, id).Delete(&Tag{}).Error
 }
 
-// Annotate fills the read-only tags of ms, all of one kind.
+// Annotate fills the read-only fields of ms, all of one kind: tags and, on a
+// power-socket or power-supply, the power warnings.
 func Annotate(tx *gorm.DB, ms ...Model) error {
 	if len(ms) == 0 {
 		return nil
@@ -276,7 +277,7 @@ func Annotate(tx *gorm.DB, ms ...Model) error {
 	if _, ok := ms[0].(tagged); !ok {
 		return nil
 	}
-	return loadTags(tx, ms)
+	return errors.Join(loadTags(tx, ms), annotatePower(tx, ms))
 }
 
 func loadTags(tx *gorm.DB, ms []Model) error {

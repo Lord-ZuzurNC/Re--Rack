@@ -15,13 +15,13 @@ func inRack(id uint) Parent { return Parent{KindRack, id} }
 
 func TestMountNormalize(t *testing.T) {
 	srv := func(p Parent, depth string, m Mount) *Server {
-		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: depth, Mount: m}
+		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: depth, Mount: m, Powered: Powered{PowerSingle}}
 	}
 	eq := func(p Parent, depth string, m Mount) *Equipment {
-		return &Equipment{Base: named("e"), Parent: p, SizeU: 1, Depth: depth, Mount: m}
+		return &Equipment{Base: named("e"), Parent: p, SizeU: 1, Depth: depth, Mount: m, Powered: Powered{PowerSingle}}
 	}
 	psu := func(p Parent, mode *string, u *float64) *PowerSupply {
-		return &PowerSupply{Base: named("p"), Parent: p, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, MountMode: mode, UPosition: u}
+		return &PowerSupply{Base: named("p"), Parent: p, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, MountMode: mode, UPosition: u, Powered: Powered{PowerSingle}}
 	}
 	stock := Parent{KindStockArea, 1}
 	tests := []struct {
@@ -287,7 +287,7 @@ func TestMoved(t *testing.T) {
 		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: "front", Mount: m}
 	}
 	psu := func(p Parent, mode *string, u *float64) *PowerSupply {
-		return &PowerSupply{Base: named("p"), Parent: p, SizeU: 1, MountMode: mode, UPosition: u}
+		return &PowerSupply{Base: named("p"), Parent: p, SizeU: 1, MountMode: mode, UPosition: u, Powered: Powered{PowerSingle}}
 	}
 	at := Mount{f(3), s("front")}
 	renamed := srv(inRack(1), at)

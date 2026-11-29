@@ -39,6 +39,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.NonRackEquipment](mux, db, "non-rack-equipment")
 	Resource[models.PowerSupply](mux, db, "power-supplies")
 	Resource[models.Project](mux, db, "projects")
+	Resource[models.PowerCable](mux, db, "power-cables")
 	// DESIGN §5: the admin's account creation sends the first login link.
 	Resource[models.Account](mux, db, "accounts", func(ctx context.Context, tx *gorm.DB, a *models.Account) error {
 		return sendLink(ctx, tx, m, a)

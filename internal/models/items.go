@@ -53,13 +53,15 @@ type Server struct {
 	Depth string `gorm:"not null" json:"depth"`
 	Mount
 	Reservation
+	Powered
+	PowerUsage *Power `gorm:"type:jsonb;serializer:json" json:"power_usage"`
 }
 
 func (*Server) Kind() Kind { return KindServer }
 
 func (s *Server) Validate() error {
 	return errors.Join(s.Base.Validate(), inRange("size", s.Size, 1, 5), oneOf("depth", s.Depth, Depths),
-		s.Mount.normalize(s.Parent, s.Depth), s.validateReservation())
+		s.Mount.normalize(s.Parent, s.Depth), s.validateReservation(), s.validatePower(), s.PowerUsage.validate("power_usage"))
 }
 
 // Equipment.SizeU is its height in U. The default only serves rows created
@@ -72,13 +74,15 @@ type Equipment struct {
 	Depth string `gorm:"not null" json:"depth"`
 	Mount
 	Reservation
+	Powered
+	PowerUsage *Power `gorm:"type:jsonb;serializer:json" json:"power_usage"`
 }
 
 func (*Equipment) Kind() Kind { return KindEquipment }
 
 func (e *Equipment) Validate() error {
 	return errors.Join(e.Base.Validate(), atLeast("size_u", e.SizeU, 1), oneOf("depth", e.Depth, Depths),
-		e.Mount.normalize(e.Parent, e.Depth), e.validateReservation())
+		e.Mount.normalize(e.Parent, e.Depth), e.validateReservation(), e.validatePower(), e.PowerUsage.validate("power_usage"))
 }
 
 // NonRackEquipment's reservation window is a plain field: no request type
@@ -99,7 +103,8 @@ func (n *NonRackEquipment) Validate() error {
 // PowerSupply.SizeU is its height in U, only read when it is mounted rack-u.
 // In a rack, MountMode is rack-u (at UPosition, on the rear rail, which is
 // implied: it has no rail field) or 0u (on the frame, no UPosition). Outside a
-// rack both are null; Validate clears them.
+// rack both are null; Validate clears them. PowerLoad is read-only, computed
+// on every read from the cables plugged into it.
 type PowerSupply struct {
 	Base
 	Owned
@@ -110,13 +115,16 @@ type PowerSupply struct {
 	MountMode   *string  `json:"mount_mode"`
 	UPosition   *float64 `json:"u_position"`
 	Reservation
+	Powered
+	MaximumDraw *Power `gorm:"type:jsonb;serializer:json" json:"maximum_draw"`
+	PowerLoad   `gorm:"-"`
 }
 
 func (*PowerSupply) Kind() Kind { return KindPowerSupply }
 
 func (p *PowerSupply) Validate() error {
 	return errors.Join(p.Base.Validate(), atLeast("outlet_count", p.OutletCount, 1), oneOf("socket_type", p.SocketType, SocketTypes),
-		atLeast("size_u", p.SizeU, 1), p.normalizeMount(), p.validateReservation())
+		atLeast("size_u", p.SizeU, 1), p.normalizeMount(), p.validateReservation(), p.validatePower(), p.MaximumDraw.validate("maximum_draw"))
 }
 
 func inRange(field string, v, lo, hi int) error {
