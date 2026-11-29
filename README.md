@@ -85,12 +85,31 @@ Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown 
 container that still holds something, or a duplicate). Auth errors are `401` and `403`, see
 above.
 
+## Frontend
+
+- `/login/`: request a login token for an email, paste the token from the app log, log in.
+  The session token is kept in `localStorage` and sent as `Authorization: Bearer` on every
+  API call; a `401` drops it and goes back to the login page.
+- `/building/?id=<id>&floor=<id>`: the plan editor. Floors are tabs. Tools: draw walls
+  (click grid points, then **Save walls**), add a room / table / stock area (click to drop a
+  default rectangle), move / deform (drag a corner freely, `Ctrl`+drag to resize keeping the
+  ratio around the opposite corner, `Shift`+drag to move one face; drag a rack-space, click
+  it to rotate it), add a rack-space, and power-socket line (pick a count and a type, click
+  the two ends; one socket is created per point, both ends included). Apart from walls,
+  every change is saved as soon as it is made.
+
+`npm run dev` in `frontend/` proxies `/api` to a backend on `:2463`.
+
 ## Testing
 
 ```sh
 make test            # go vet + unit tests with coverage
 make tools           # installs Gremlins v0.6.0 (github.com/go-gremlins/gremlins)
 make test-mutation   # gremlins unleash; fails if any covered mutant lives
+
+cd frontend
+npm test                # Vitest
+npm run test:mutation   # Stryker on src/lib/**/*.ts; fails below 100%
 ```
 
 Gremlins only mutates code covered by tests, so its "Not covered" mutants point at code

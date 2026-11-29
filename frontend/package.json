@@ -2,6 +2,10 @@
   "name": "rerack-frontend",
   "private": true,
   "type": "module",
+  "imports": {
+    "#lib": "./src/lib",
+    "#lib/*": "./src/lib/*"
+  },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -18,5 +22,9 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "konva": "^10.11.0",
+    "svelte-konva": "^1.0.1"
   }
 }
