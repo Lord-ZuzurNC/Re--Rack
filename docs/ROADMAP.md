@@ -105,7 +105,7 @@ is what resolves approval scope — without it M2's engine has nothing to check 
 **Done when:** a full request → approval → placement cycle works for both request types,
 respecting the per-project approval scope from M2.
 
-## M7 — Power Model & Alerts `[x]`
+## M7 — Power Model & Alerts `[~]`
 **Goal:** DESIGN §8.
 - `single`/`redundant` power input mode on server/equipment/power-supply (redundant = 1-2
   cables).

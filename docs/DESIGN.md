@@ -200,27 +200,41 @@ any item in stock:             stock-area (own project required, no inheritance)
 
 **Model.**
 
-- A **power cable** links a consumer to a provider, of exactly two kinds:
-  `server`/`equipment` → `power-supply` (a load in one of its outlets), and
-  `power-supply` → `power-socket` (the PDU/UPS drawing from the wall). Any other pairing
-  is refused, as is a second cable between the same two ends. A cable has no update: it
-  is unplugged and replaced. It is deleted with either end, and stays when either end
-  moves. Placing a `power-supply` *at* a `power-socket` (§3) is where it sits, not a
-  cable: only cables count for power.
+- A **power cable** links a consumer to a provider:
+  - `server`/`equipment`/`non-rack-equipment` → `power-supply` **or** `power-socket`
+    directly (a workstation on a table plugged straight into a room's wall socket is as
+    valid as one plugged into a rack's PDU — the user's call, the app doesn't force a
+    PDU in between).
+  - `power-supply` → `power-socket` (the PDU/UPS drawing from the wall).
+  - Any other pairing is refused, as is a second cable between the same two ends. A
+    cable has no update: it is unplugged and replaced. It is deleted with either end, and
+    stays when either end moves. Placing a `power-supply` *at* a `power-socket` (§3) is
+    where it sits, not a cable: only cables count for power.
+- **`outlet_count`** caps a `power-supply`'s cables **from objects** (`server`/
+  `equipment`/`non-rack-equipment`): at most `outlet_count` such cables at once. Its own
+  upstream cable to a `power-socket` is governed by its `power_mode`, not by
+  `outlet_count` — the two caps are independent. `power-socket` has no count field, so
+  nothing caps how many cables (from objects and/or power-supplies, any mix) land on one;
+  that's the shared-socket case below, a warning only.
 - **`power_mode`** (`single` | `redundant`, `single` when left out) is on every consumer:
-  `server`, `equipment`, `power-supply`. A consumer takes at most 1 cable when `single`,
-  2 when `redundant`; a third cable, or turning `single` while 2 are plugged, is refused.
-- **`power_usage`** (`server`/`equipment`) and **`maximum_draw`** (`power-supply`) are
-  optional: a positive value and a unit, `W`, `kW`, `VA`, `kVA`, `A` or `V`.
+  `server`, `equipment`, `non-rack-equipment`, `power-supply`. A consumer takes at most 1
+  cable when `single`, 2 when `redundant` — counting ALL its cables regardless of which
+  kind of provider they land on; a third cable, or turning `single` while 2 are plugged,
+  is refused.
+- **`power_usage`** (`server`/`equipment`/`non-rack-equipment`) and **`maximum_draw`**
+  (`power-supply`) are optional: a positive value and a unit, `W`, `kW`, `VA`, `kVA`, `A`
+  or `V`.
 
 **The two warnings** are computed on every read, never stored, and never refuse a write:
 
-- **Shared socket**: a `power-socket` with 2+ `power-supply` cables on it (`shared_socket`).
+- **Shared socket**: a `power-socket` with 2+ cables on it, **of any kind** (object and/or
+  power-supply, any mix) — `shared_socket`.
 - **Power alert**: a `power-supply`'s load is the sum of the `power_usage` of every
-  `server`/`equipment` cabled to it, in watts. `power_alert` is set when the load is
-  **strictly** over its `maximum_draw` in watts; exactly at the maximum is no alert.
-  A `redundant` item counts in full on each of its power-supplies: either may have to
-  carry it alone.
+  `server`/`equipment`/`non-rack-equipment` cabled to it, in watts. `power_alert` is set
+  when the load is **strictly** over its `maximum_draw` in watts; exactly at the maximum is
+  no alert. A `redundant` item counts in full on each of its power-supplies: either may
+  have to carry it alone. An object cabled directly to a `power-socket` contributes to no
+  alert — sockets have no `maximum_draw` to check against.
 
 **Unit conversion**, to watts, with fixed assumptions — constants of the model, not
 settings:
