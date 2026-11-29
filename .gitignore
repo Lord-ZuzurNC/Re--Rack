@@ -41,3 +41,7 @@ gremlins-report.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Mutation testing (frontend)
+frontend/.stryker-tmp/
+frontend/reports/
