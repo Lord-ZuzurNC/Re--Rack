@@ -74,9 +74,9 @@ any item in stock:              building → floor → room → stock-area
 - A shared `internal` tag applies to internally-owned projects (e.g. `it`, `noc`, `soc`).
   Tagging a *project* `internal` is unrestricted, like any other tag.
 - Tagging a **rack** `internal` is restricted: only an `admin` may do it, and only on a
-  rack (not on any other entity kind). This is what makes a rack part of shared
-  infrastructure rather than a project's own; see §5 for how it affects who may file a
-  request against that rack's project.
+  rack (not on any other entity kind). This marks the rack as shared infrastructure for
+  organizational/filtering purposes; it does not by itself change who may file a request
+  (that's governed by the project's own tag, §5).
 - **Non-owning relations**, expressed as tag suffixes:
   - `<project_tag>::vm` on a **server**: this server hosts VMs belonging to that project,
     without being owned by it (e.g. an internal IT server hosting a client project's VMs).
