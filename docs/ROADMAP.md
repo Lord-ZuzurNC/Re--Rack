@@ -6,7 +6,7 @@ or UI), not just "code written".
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 
-## M0 — Scaffolding & Infra `[~]`
+## M0 — Scaffolding & Infra `[x]`
 **Goal:** a running skeleton, nothing functional yet.
 - Go module, project layout (handlers / models / db / scheduler packages).
 - PostgreSQL connection via GORM, migration mechanism.
