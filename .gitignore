@@ -1,1 +1,43 @@
+# Private notes
 .priv/
+
+# Go
+/bin/
+/Re--Rack
+/rerack
+*.exe
+*.test
+*.out
+coverage.*
+go.work
+go.work.sum
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Node / SvelteKit
+node_modules/
+.svelte-kit/
+frontend/build/
+frontend/dist/
+npm-debug.log*
+.vite/
+
+# Docker local overrides
+docker-compose.override.yml
+compose.override.yml
+
+# Mutation testing
+gremlins-report.json
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
