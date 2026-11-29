@@ -32,7 +32,7 @@ backed by a live Postgres connection.
 **Done when:** the full containment chain (building → floor → room → rack-space → rack →
 position) can be built and queried through the API, and invalid chains are rejected.
 
-## M2 — Accounts, Auth & Permissions `[x]`
+## M2 — Accounts, Auth & Permissions `[~]`
 **Goal:** MagicLink/OTP login and the full role model from DESIGN §5.
 - Account model, MagicLink/OTP flow (admin sends the first link, users self-serve after).
 - Global roles: `viewer`, `tech`, `admin`.
@@ -77,7 +77,7 @@ and reloading the page restores the exact layout.
 **Done when:** a rack can be fully populated front and rear, illegal placements are
 rejected client- and server-side, and every supported move works through the UI.
 
-## M5 — Projects, Tags & Relations `[x]`
+## M5 — Projects, Tags & Relations `[~]`
 **Goal:** DESIGN §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
 - Shared tags (e.g. `internal`, with `it`/`noc` as project tags carrying it).
@@ -90,7 +90,7 @@ once M1 is done, since it touches data model + a settings-style UI, not the canv
 **Done when:** an item can carry its owning project tag plus any number of shared/relation
 tags, and relation tags are distinguishable from ownership in the UI.
 
-## M6 — Reservations & Approval Workflow `[x]`
+## M6 — Reservations & Approval Workflow `[~]`
 **Goal:** DESIGN §5 (request workflow) + §9.
 - `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
   rack, server, equipment, non-rack-equipment, power-supply.
