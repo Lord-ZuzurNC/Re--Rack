@@ -40,7 +40,7 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 - **power-supply**: a PDU/UPS connected to one or more power-socket(s), feeding equipment.
   Carries an outlet count + socket type (to track fill level).
 - **project**: the owning entity. Carries a `project_code` (internal alpha-numeric code,
-  free manual entry) and a `project_name`. Automatically generates a tag
+  free manual entry), a `project_name` and a `color` (§10). Automatically generates a tag
   (lowercase name, spaces → `_`).
 
 ## 3. Item Genealogy
@@ -289,6 +289,22 @@ any rack. device-list has one row per object in scope. Its *rack height* column 
 rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
 rack page for a rack or anything in one, and otherwise the building plan on the object's
 room.
+
+**Project color.** Every project has a `color`, required at creation and editable
+afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
+casing included, is invalid), drawn in these values:
+
+| name | hex | name | hex |
+|---|---|---|---|
+| `red` | `#e53935` | `light-green` | `#7cb342` |
+| `yellow` | `#fbc02d` | `dark-green` | `#2e7d32` |
+| `orange` | `#fb8c00` | `purple` | `#8e24aa` |
+| `light-blue` | `#29b6f6` | `pink` | `#ec407a` |
+| `dark-blue` | `#1565c0` | `brown` | `#8d5524` |
+
+Black, white and grey are not project colors: they stay for neutral UI states. An object
+with no project (`internal` or unowned) is drawn grey (`#9e9e9e`). The views draw an object
+in its owning project's color.
 
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
   showing room, rack-space, power-socket. Hovering a rack expands a quick preview
