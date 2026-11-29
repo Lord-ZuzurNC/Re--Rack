@@ -71,6 +71,17 @@ func CanMove(a models.Account, memberships []models.ProjectMembership, projectID
 	return r == models.RoleSystemEngineer || r == models.RoleProjectManager
 }
 
+// CanLand reports whether an item of project p may be moved into a container
+// of kind k whose effective project is destProject (0: none), tagged
+// destProjectTags, the container itself tagged destTags: a container of p
+// itself; else only a rack of a project tagged internal carrying the relation
+// tag "<p's tag>::srv" (DESIGN §4). No other container kind has a landing
+// relation.
+func CanLand(p models.Project, k models.Kind, destProject uint, destProjectTags, destTags []string) bool {
+	return destProject == p.ID || k == models.KindRack &&
+		slices.Contains(destProjectTags, TagInternal) && slices.Contains(destTags, p.Tag+"::srv")
+}
+
 // CanTag reports whether a may add tag to an item of kind k: anyone who may
 // write, except that only an admin tags a rack internal (DESIGN §4).
 func CanTag(a models.Account, k models.Kind, tag string) bool {

@@ -103,6 +103,35 @@ func TestCanMoveUnowned(t *testing.T) {
 	}
 }
 
+// TestCanLand: an item lands in its own project's containers; elsewhere only
+// in an internal project's rack carrying exactly "<its tag>::srv".
+func TestCanLand(t *testing.T) {
+	p := models.Project{ID: projectA, Tag: "a"}
+	in := []string{"b", TagInternal}
+	for _, tt := range []struct {
+		name        string
+		k           models.Kind
+		dest        uint
+		pTags, tags []string
+		want        bool
+	}{
+		{"own rack", models.KindRack, projectA, nil, nil, true},
+		{"own stock-area", models.KindStockArea, projectA, nil, nil, true},
+		{"other rack", models.KindRack, 9, nil, nil, false},
+		{"unowned rack", models.KindRack, 0, nil, nil, false},
+		{"internal rack with a::srv", models.KindRack, 9, in, []string{"x", "a::srv"}, true},
+		{"internal rack, other relation", models.KindRack, 9, in, []string{"b::srv", "a::vm", "a"}, false},
+		{"a::srv, project not internal", models.KindRack, 9, []string{"b"}, []string{"a::srv"}, false},
+		{"a::srv, only the rack internal", models.KindRack, 9, nil, []string{TagInternal, "a::srv"}, false},
+		{"internal stock-area with a::srv", models.KindStockArea, 9, in, []string{"a::srv"}, false},
+		{"internal rack-space with a::srv", models.KindRackSpace, 9, in, []string{"a::srv"}, false},
+	} {
+		if got := CanLand(p, tt.k, tt.dest, tt.pTags, tt.tags); got != tt.want {
+			t.Errorf("%s: CanLand = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
 // TestCanFileTags: only the exact tag internal opens a project to non-members.
 func TestCanFileTags(t *testing.T) {
 	a := models.Account{ID: self, GlobalRole: models.RoleTech}

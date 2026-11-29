@@ -543,8 +543,8 @@ func TestMoveGate(t *testing.T) {
 	}
 	items := []item{
 		{"", s.four, "own", fmt.Sprintf(`,"project_id":%d`, A)}, // owned by A itself
-		{"", ownedRack, "inh", ""},                               // inherits A from its rack
-		{"", s.four, "free", ""},                                 // no project up the chain
+		{"", ownedRack, "inh", ""},                              // inherits A from its rack
+		{"", s.four, "free", ""},                                // no project up the chain
 	}
 	for i, it := range items {
 		items[i].path = fmt.Sprint("/api/v1/servers/", a.create("servers", srv(it.name, it.rack, float64(10*i+1), it.more)))
@@ -583,17 +583,91 @@ func TestMoveGate(t *testing.T) {
 		}
 	}
 
-	// Re-parenting is a move too, for an item and for a rack.
+	// Re-parenting is a move too, for an item and for a rack, and so is a new
+	// project; neither the mover's role elsewhere nor the new project helps.
 	tech, se := a.user("tech2@example.com", models.RoleTech, nil), a.user("se2@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
-	a.asUser(tech, 403, "PUT", items[0].path, srv("own", s.two, 5, items[0].more))
-	a.asUser(se, 200, "PUT", items[0].path, srv("own", s.two, 5, items[0].more))
+	seB := a.user("se3@example.com", models.RoleTech, map[uint]string{B: models.RoleSystemEngineer})
+	home := srv("own", s.four, 1, items[0].more)
+	owner := func(p uint) string { return srv("own", s.four, 1, fmt.Sprintf(`,"project_id":%d`, p)) }
+	a.asUser(tech, 403, "PUT", items[0].path, owner(B))
+	a.asUser(seB, 403, "PUT", items[0].path, owner(B))
+	a.asUser(se, 200, "PUT", items[0].path, owner(B)) // a bare reassignment lands nowhere new
+	a.asUser(se, 403, "PUT", items[0].path, home)     // now B's: out of se's hands
+	a.must(200, "PUT", items[0].path, home)
+
+	// Where it lands (DESIGN §4-5): a container of the item's own project, or a
+	// rack of an internal project carrying "a::srv". Other kinds have no shortcut.
+	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
+	C := uint(a.create("projects", `{"project_code":"C1","project_name":"C","tags":["internal"]}`))
+	D := uint(a.create("projects", `{"project_code":"D1","project_name":"D"}`))
+	newRack := func(p uint, tags string) int {
+		rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d,"tags":[%s]}`, rs, p, tags))
+	}
+	stock := func(p uint) int {
+		return a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d,"project_id":%d}`, room, p))
+	}
+	toStock := func(id int) string {
+		return fmt.Sprintf(`{"name":"own","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, id, items[0].more)
+	}
+	refusal := func(k string, id int, of string) string {
+		return fmt.Sprintf(`server %s of project %d \"A\" may not move into %s %d of %s: only into a container of project %d, or an internal project's rack tagged \"a::srv\"`,
+			items[0].path[len("/api/v1/servers/"):], A, k, id, of, A)
+	}
+	cSrv := newRack(C, `"a::srv"`)
+	for _, tt := range []struct {
+		name, body, k string
+		id            int
+		of            string // the destination's project, "" when allowed
+	}{
+		{"own project's rack", srv("own", ownedRack, 5, items[0].more), "rack", ownedRack, ""},
+		{"internal project's rack with a::srv", srv("own", cSrv, 5, items[0].more), "rack", cSrv, ""},
+		{"own project's stock-area", toStock(stock(A)), "stock-area", 0, ""},
+		{"unowned rack", srv("own", s.two, 5, items[0].more), "rack", s.two, "no project"},
+		{"other project's rack", "", "rack", newRack(B, ""), fmt.Sprintf(`project %d \"B\"`, B)},
+		{"internal project's rack, b::srv only", "", "rack", newRack(C, `"b::srv","a"`), fmt.Sprintf(`project %d \"C\"`, C)},
+		{"a::srv, project not internal", "", "rack", newRack(D, `"a::srv"`), fmt.Sprintf(`project %d \"D\"`, D)},
+		{"a::srv on a rack tagged internal itself", "", "rack", newRack(D, `"internal","a::srv"`), fmt.Sprintf(`project %d \"D\"`, D)},
+		{"internal project's stock-area", "", "stock-area", stock(C), fmt.Sprintf(`project %d \"C\"`, C)},
+	} {
+		body := tt.body
+		if body == "" && tt.k == "rack" {
+			body = srv("own", tt.id, 5, items[0].more)
+		} else if body == "" {
+			body = toStock(tt.id)
+		}
+		if tt.of == "" {
+			a.asUser(se, 200, "PUT", items[0].path, body)
+		} else if r := a.asUser(se, 403, "PUT", items[0].path, body); !strings.Contains(r.body, refusal(tt.k, tt.id, tt.of)) {
+			t.Errorf("%s: refusal %s", tt.name, r.body)
+		}
+		a.must(200, "PUT", items[0].path, home)
+	}
+	bRack := newRack(B, "")
+	a.asUser(se, 403, "PUT", items[0].path, srv("own", bRack, 5, fmt.Sprintf(`,"project_id":%d`, B))) // judged as A's, not as B's to be
+	a.must(200, "PUT", items[0].path, srv("own", bRack, 5, items[0].more))                            // an admin lands anywhere
+	a.must(200, "PUT", items[0].path, home)
+	a.asUser(tech, 200, "PUT", items[2].path, srv("free", bRack, 7, "")) // an unowned item: no landing rule
+	a.must(200, "PUT", items[2].path, at(2, 21))
+	// Inside a foreign rack it landed in legitimately, a new U is no landing.
+	a.asUser(se, 200, "PUT", items[0].path, srv("own", cSrv, 5, items[0].more))
+	a.asUser(se, 200, "PUT", items[0].path, srv("own", cSrv, 9, items[0].more))
+	a.must(200, "PUT", items[0].path, home)
+
 	rackPath := fmt.Sprint("/api/v1/racks/", ownedRack)
 	rack := func(rs int, height int) string {
 		return fmt.Sprintf(`{"name":"a","parent_type":"rack-space","parent_id":%d,"height":%d,"shape":"4-posts","project_id":%d}`, rs, height, A)
 	}
+	aSpace := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d,"project_id":%d}`, room, A))
 	a.asUser(tech, 200, "PUT", rackPath, rack(s.rs1, 40))
-	a.asUser(tech, 403, "PUT", rackPath, rack(s.rs2, 40))
-	a.asUser(se, 200, "PUT", rackPath, rack(s.rs2, 40))
+	a.asUser(tech, 403, "PUT", rackPath, rack(aSpace, 40))
+	a.asUser(se, 403, "PUT", rackPath, rack(s.rs2, 40)) // an unowned rack-space
+	a.asUser(se, 200, "PUT", rackPath, rack(aSpace, 40))
+	// Broken landing data fails the move (500): the destination's chain, then the item's project.
+	brokenRs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+	broken := a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, brokenRs))
+	a.gdb.Exec("DELETE FROM rack_spaces WHERE id = ?", brokenRs)
+	a.asUser(se, 500, "PUT", items[0].path, srv("own", broken, 5, items[0].more))
 	// The gate judges where the item is now: what fails validation is a 422 first.
 	a.asUser(tech, 422, "PUT", items[1].path, srv("inh", ownedRack, 99, ""))
 

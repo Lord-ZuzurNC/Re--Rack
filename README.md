@@ -102,10 +102,13 @@ U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is
 (`409`) when something it holds would no longer fit.
 
 **Moves** are plain `PUT`s of the item with a new parent (and, into a rack, a new mount).
-A `PUT` that changes an item's parent or mount (`u_position`, `rail`, `mount_mode`) is a
-move: it takes a `system-engineer` or `project-manager` of the project the item belongs to
-where it is now (its `effective_project`), else `403`. An `admin` may move anything, and
-any `tech` may move an item no project owns. Other edits only need `tech`.
+A `PUT` that changes an item's parent, mount (`u_position`, `rail`, `mount_mode`) or
+`project_id` is a move: it takes a `system-engineer` or `project-manager` of the project the
+item belongs to where it is now (its `effective_project`), else `403`. Into a new container,
+that container's effective project must be the item's own too, or the container is a rack of
+an `internal`-tagged project carrying `<item's project tag>::srv`; else `403` naming both
+projects. An `admin` may move anything anywhere, and any `tech` may move an item no project
+owns, anywhere. Other edits only need `tech`.
 
 | Move                                   | Request                                                             |
 | -------------------------------------- | ------------------------------------------------------------------- |

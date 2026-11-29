@@ -280,8 +280,8 @@ func TestEmptyRack(t *testing.T) {
 	}
 }
 
-// TestMoved: a new container or a new mount is a move; any other field change,
-// or re-parenting a non-item, is not.
+// TestMoved: a new container, a new mount or a new explicit project is a move;
+// any other field change, or re-parenting a non-item, is not.
 func TestMoved(t *testing.T) {
 	srv := func(p Parent, m Mount) *Server {
 		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: "front", Mount: m}
@@ -295,6 +295,9 @@ func TestMoved(t *testing.T) {
 	pid := uint(4)
 	owned := srv(inRack(1), at)
 	owned.ProjectID = &pid
+	pid2, pid4 := uint(5), uint(4) // other pointers: the value is compared
+	otherOwner, sameOwner := srv(inRack(1), at), srv(inRack(1), at)
+	otherOwner.ProjectID, sameOwner.ProjectID = &pid2, &pid4
 	eq := &Equipment{Base: named("e"), Parent: inRack(1), SizeU: 1, Mount: at}
 	eqMoved := *eq
 	eqMoved.Rail = s("rear")
@@ -305,7 +308,10 @@ func TestMoved(t *testing.T) {
 	}{
 		{"same", srv(inRack(1), at), srv(inRack(1), Mount{f(3), s("front")}), false},
 		{"renamed, resized, owned", srv(inRack(1), at), renamed, false},
-		{"project set", srv(inRack(1), at), owned, false},
+		{"project set", srv(inRack(1), at), owned, true},
+		{"project cleared", owned, srv(inRack(1), at), true},
+		{"project changed", owned, otherOwner, true},
+		{"same project", owned, sameOwner, false},
 		{"other rack", srv(inRack(1), at), srv(inRack(2), at), true},
 		{"to stock", srv(inRack(1), at), srv(Parent{KindStockArea, 1}, Mount{}), true},
 		{"same id, other kind", srv(Parent{KindStockArea, 1}, Mount{}), srv(inRack(1), Mount{}), true},

@@ -92,18 +92,20 @@ func (p *PowerSupply) occupant() *placement.Occupant {
 }
 
 // Moved reports whether b, a new version of the stored item a, sits elsewhere
-// than a: another container, or another mount in its rack. A change to any
-// other field is no move, nor is re-parenting a non-item (a floor, a room...).
-// Both are already normalized by Validate.
+// than a or belongs elsewhere: another container, another mount in its rack,
+// or another explicit project. A change to any other field is no move, nor is
+// re-parenting or reassigning a non-item (a floor, a room...). Both are
+// already normalized by Validate.
 func Moved(a, b Model) bool { return !reflect.DeepEqual(place(a), place(b)) }
 
-// place is where m sits: its container and its mount fields. nil for a non-item.
+// place is where m sits and whose it is: its container, its explicit project
+// and its mount fields. nil for a non-item. Every item embeds Base.
 func place(m Model) []any {
 	p, ok := m.(interface{ at() Parent })
 	if !ok {
 		return nil
 	}
-	out := []any{p.at()}
+	out := []any{p.at(), m.(owned).base().ProjectID}
 	switch v := m.(type) {
 	case *Server:
 		out = append(out, v.Mount)
