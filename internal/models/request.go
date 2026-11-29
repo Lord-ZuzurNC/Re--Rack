@@ -55,7 +55,9 @@ var requestKinds = map[string][]Kind{
 // request's reservation window. ItemID is that item once created.
 //
 // AccountID (the requester), Status and the decision fields are set by the
-// server, never by the client. DecidedBy approved or rejected it, per Status.
+// server, never by the client. DecidedBy approved or rejected it, per Status,
+// acting as DecidedByRole (its project role then): a project-manager may redo
+// a system-engineer's decision, never another project-manager's.
 type Request struct {
 	ID        uint   `gorm:"primaryKey" json:"id"`
 	AccountID uint   `gorm:"not null;index" json:"account_id"`
@@ -70,8 +72,11 @@ type Request struct {
 	ItemID      *uint           `json:"item_id"`
 	DecidedBy   *uint           `json:"decided_by"`
 	DecidedAt   *time.Time      `json:"decided_at"`
-	CreatedAt   time.Time       `json:"created_at"`
-	// CanApprove is read-only: whether the account reading it may decide it now.
+	// DecidedByRole is "" while pending.
+	DecidedByRole string    `gorm:"not null;default:''" json:"decided_by_role"`
+	CreatedAt     time.Time `json:"created_at"`
+	// CanApprove is read-only: whether the account reading it may decide it now,
+	// a decided request included when it may override that decision.
 	CanApprove bool `gorm:"-" json:"can_approve"`
 }
 

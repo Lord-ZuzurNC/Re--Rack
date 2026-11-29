@@ -19,31 +19,44 @@ func member(account, project uint, role string) models.ProjectMembership {
 }
 
 // TestEngine is the DESIGN §5 matrix: every global role crossed with every
-// membership shape, checked on the member's project (A) and on another (B).
+// membership shape, checked on the member's project (A) and on another (B):
+// filing with B untagged and tagged internal, deciding a request filed by
+// someone else or by the decider itself, overriding a system-engineer's or a
+// project-manager's decision, and moving.
 func TestEngine(t *testing.T) {
-	type want struct{ file, approveA, moveA, approveB, moveB bool }
+	type on struct{ approve, approveOwn, overrideSE, overridePM, move bool }
+	type want struct {
+		fileA, fileB, fileInternalB bool
+		a, b                        on
+	}
+	var (
+		none     on
+		se       = on{approve: true, move: true}
+		pm       = on{approve: true, approveOwn: true, overrideSE: true, move: true}
+		internal = []string{"b", TagInternal}
+	)
 	memberships := []struct {
 		name string
 		ms   []models.ProjectMembership
 		// what a tech or admin gets with these memberships
 		want want
 	}{
-		{"no membership", nil, want{true, false, false, false, false}},
+		{"no membership", nil, want{false, false, true, none, none}},
 		{"engineer on A", []models.ProjectMembership{member(self, projectA, models.RoleEngineer)},
-			want{true, false, false, false, false}},
+			want{true, false, true, none, none}},
 		{"system-engineer on A", []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)},
-			want{true, true, false, false, false}},
+			want{true, false, true, se, none}},
 		{"project-manager on A", []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)},
-			want{true, true, true, false, false}},
+			want{true, false, true, pm, none}},
 		{"project-manager on A, engineer on B", []models.ProjectMembership{
 			member(self, projectA, models.RoleProjectManager), member(self, projectB, models.RoleEngineer)},
-			want{true, true, true, false, false}},
+			want{true, true, true, pm, none}},
 		{"system-engineer on B only", []models.ProjectMembership{member(self, projectB, models.RoleSystemEngineer)},
-			want{true, false, false, true, false}},
+			want{false, true, true, none, se}},
 		{"another account is project-manager on A", []models.ProjectMembership{member(other, projectA, models.RoleProjectManager)},
-			want{true, false, false, false, false}},
+			want{false, false, true, none, none}},
 		{"unknown project role on A", []models.ProjectMembership{member(self, projectA, "owner")},
-			want{true, false, false, false, false}},
+			want{false, false, true, none, none}},
 	}
 	for _, role := range []string{models.RoleViewer, models.RoleTech, models.RoleAdmin, "", "root"} {
 		for _, m := range memberships {
@@ -53,15 +66,100 @@ func TestEngine(t *testing.T) {
 				if role != models.RoleTech && role != models.RoleAdmin {
 					w = want{} // a viewer (or a role the engine does not know) gets nothing
 				}
+				check := func(p uint) on {
+					return on{
+						CanApprove(a, m.ms, p, other), CanApprove(a, m.ms, p, self),
+						CanOverride(a, m.ms, p, models.RoleSystemEngineer), CanOverride(a, m.ms, p, models.RoleProjectManager),
+						CanMove(a, m.ms, p),
+					}
+				}
 				got := want{
-					CanFile(a),
-					CanApprove(a, m.ms, projectA), CanMove(a, m.ms, projectA),
-					CanApprove(a, m.ms, projectB), CanMove(a, m.ms, projectB),
+					CanFile(a, m.ms, projectA, nil), CanFile(a, m.ms, projectB, nil), CanFile(a, m.ms, projectB, internal),
+					check(projectA), check(projectB),
 				}
 				if got != w {
 					t.Errorf("got %+v, want %+v", got, w)
 				}
 			})
+		}
+	}
+}
+
+// TestCanFileTags: only the exact tag internal opens a project to non-members.
+func TestCanFileTags(t *testing.T) {
+	a := models.Account{ID: self, GlobalRole: models.RoleTech}
+	for _, tags := range [][]string{nil, {}, {"Internal"}, {"internal::vm"}, {" internal"}, {"it", "noc"}} {
+		if CanFile(a, nil, projectA, tags) {
+			t.Errorf("tags %q let a non-member file", tags)
+		}
+	}
+}
+
+// TestCanOverrideRoles: only a system-engineer's decision can be redone; one
+// recorded with no or another role cannot.
+func TestCanOverrideRoles(t *testing.T) {
+	a := models.Account{ID: self, GlobalRole: models.RoleTech}
+	ms := []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)}
+	for _, by := range []string{"", models.RoleEngineer, models.RoleProjectManager, "owner"} {
+		if CanOverride(a, ms, projectA, by) {
+			t.Errorf("a project-manager may override a decision by %q", by)
+		}
+	}
+}
+
+// TestCanDecide: CanApprove for a pending request, CanOverride once decided.
+func TestCanDecide(t *testing.T) {
+	ms := []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer), member(other, projectA, models.RoleProjectManager)}
+	seAcc := models.Account{ID: self, GlobalRole: models.RoleTech}
+	pmAcc := models.Account{ID: other, GlobalRole: models.RoleTech}
+	req := func(status string, requester uint, by string) *models.Request {
+		return &models.Request{ProjectID: projectA, AccountID: requester, Status: status, DecidedByRole: by}
+	}
+	for _, tt := range []struct {
+		name   string
+		req    *models.Request
+		se, pm bool
+	}{
+		{"pending, filed by a third", req(models.StatusPending, 9, ""), true, true},
+		{"pending, filed by the system-engineer", req(models.StatusPending, self, ""), false, true},
+		{"pending, filed by the project-manager", req(models.StatusPending, other, ""), true, true},
+		{"approved by a system-engineer", req(models.StatusApproved, 9, models.RoleSystemEngineer), false, true},
+		{"rejected by a system-engineer", req(models.StatusRejected, 9, models.RoleSystemEngineer), false, true},
+		{"approved by a project-manager", req(models.StatusApproved, 9, models.RoleProjectManager), false, false},
+		{"rejected by a project-manager", req(models.StatusRejected, 9, models.RoleProjectManager), false, false},
+		{"pending on another project", &models.Request{ProjectID: projectB, AccountID: 9, Status: models.StatusPending}, false, false},
+	} {
+		if se, pm := CanDecide(seAcc, ms, tt.req), CanDecide(pmAcc, ms, tt.req); se != tt.se || pm != tt.pm {
+			t.Errorf("%s: system-engineer %v, project-manager %v, want %v, %v", tt.name, se, pm, tt.se, tt.pm)
+		}
+	}
+}
+
+// TestCanTag: internal on a rack is admin-only; every other (kind, tag) is
+// open to whoever may write.
+func TestCanTag(t *testing.T) {
+	type want struct{ viewer, tech, admin, unknown bool }
+	open := want{false, true, true, false}
+	for _, tt := range []struct {
+		kind models.Kind
+		tag  string
+		want want
+	}{
+		{models.KindRack, TagInternal, want{false, false, true, false}},
+		{models.KindRack, "noc", open},
+		{models.KindRack, "acme::srv", open},
+		{models.KindProject, TagInternal, open},
+		{models.KindServer, TagInternal, open},
+		{models.KindRackSpace, TagInternal, open},
+		{models.KindRoom, TagInternal, open},
+	} {
+		acc := func(role string) models.Account { return models.Account{ID: self, GlobalRole: role} }
+		got := want{
+			CanTag(acc(models.RoleViewer), tt.kind, tt.tag), CanTag(acc(models.RoleTech), tt.kind, tt.tag),
+			CanTag(acc(models.RoleAdmin), tt.kind, tt.tag), CanTag(acc("root"), tt.kind, tt.tag),
+		}
+		if got != tt.want {
+			t.Errorf("%s %q: got %+v, want %+v", tt.kind, tt.tag, got, tt.want)
 		}
 	}
 }

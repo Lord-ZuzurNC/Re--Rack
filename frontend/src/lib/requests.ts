@@ -1,5 +1,6 @@
 // Reservation requests (DESIGN §5, §9) as the API takes and returns them. Who may file or
-// decide is the server's call; `can_approve` carries it for the reader.
+// decide is the server's call; `can_approve` carries it for the reader, a project-manager's
+// override of a system-engineer's decision included.
 import { mountFields, type Kind, type MountForm } from './rack';
 
 export interface Request {
@@ -14,6 +15,7 @@ export interface Request {
 	item: { name?: string };
 	item_id: number | null;
 	decided_by: number | null;
+	decided_by_role: '' | 'system-engineer' | 'project-manager';
 	reservation_from: string | null;
 	reservation_to: string | null;
 	can_approve: boolean;
@@ -62,3 +64,10 @@ export const splitRequests = (list: Request[], me: number) => ({
 	mine: list.filter((r) => r.account_id === me),
 	toDecide: list.filter((r) => r.can_approve)
 });
+
+/** The verbs the reader may use on `r` now: both while pending, the other outcome when overriding. */
+export const decisions = (r: Request): ('approve' | 'reject')[] => {
+	if (!r.can_approve) return [];
+	if (r.status === 'pending') return ['approve', 'reject'];
+	return r.status === 'approved' ? ['reject'] : ['approve'];
+};

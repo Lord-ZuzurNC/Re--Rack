@@ -13,6 +13,7 @@ export interface Project {
 	id: number;
 	project_name: string;
 	tag: string;
+	tags?: string[];
 }
 
 /** The fields every ownable item carries. */
@@ -42,3 +43,13 @@ export const parseTags = (input: string): string[] =>
 		.split(',')
 		.map((t) => t.trim())
 		.filter((t) => t !== '');
+
+/**
+ * Why an account of `globalRole` may not save `tags` on an item of API resource `path`
+ * that carried `had`, '' when it may. Mirrors the server: only an admin adds `internal`
+ * to a rack (DESIGN §4); a rack already internal stays editable.
+ */
+export const tagRefusal = (path: string, globalRole: string, had: string[], tags: string[]): string =>
+	path === 'racks' && globalRole !== 'admin' && tags.includes('internal') && !had.includes('internal')
+		? 'Only an admin may tag a rack internal.'
+		: '';

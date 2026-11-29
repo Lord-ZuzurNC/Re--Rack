@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -39,13 +40,11 @@ type requests struct {
 	now func() time.Time
 }
 
-// file stores a new pending request from the logged-in account, once its
-// placeholder passes every rule it will be held to on approval.
+// file stores a new pending request from the logged-in account against a
+// project it may file against (authz.CanFile), once its placeholder passes
+// every rule it will be held to on approval.
 func (rq requests) file(r *http.Request) (int, any, error) {
 	a := account(r)
-	if !authz.CanFile(a) {
-		return 0, nil, fmt.Errorf("%w: a %s account cannot file a request", errForbidden, a.GlobalRole)
-	}
 	var req models.Request
 	if err := decode(r, &req); err != nil {
 		return 0, nil, err
@@ -56,6 +55,17 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 		ItemKind: req.ItemKind, Item: req.Item,
 	}
 	return http.StatusCreated, &req, rq.db.Transaction(func(tx *gorm.DB) error {
+		ms, err := memberships(tx, a)
+		if err != nil {
+			return err
+		}
+		var tags []string
+		if err := tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindProject, req.ProjectID).Pluck("tag", &tags).Error; err != nil {
+			return err
+		}
+		if !authz.CanFile(a, ms, req.ProjectID, tags) {
+			return fmt.Errorf("%w: a request may only be filed against a project you hold a role on, or one tagged %q", errForbidden, authz.TagInternal)
+		}
 		if err := req.Validate(rq.now()); err != nil {
 			return err
 		}
@@ -107,7 +117,7 @@ func (rq requests) get(r *http.Request) (int, any, error) {
 func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Request) error {
 	ms, err := memberships(tx, a)
 	for _, req := range reqs {
-		req.CanApprove = req.Status == models.StatusPending && authz.CanApprove(a, ms, req.ProjectID)
+		req.CanApprove = authz.CanDecide(a, ms, req)
 	}
 	return err
 }
@@ -117,11 +127,11 @@ func memberships(tx *gorm.DB, a models.Account) ([]models.ProjectMembership, err
 	return ms, tx.Where("account_id = ?", a.ID).Find(&ms).Error
 }
 
-// decide approves or rejects a pending request. Only a system-engineer or
-// project-manager of the request's project may (authz.CanApprove), either
-// one alone: DESIGN §5's "project manager bypasses system engineer" means no
-// sign-off chain, not a second step. Approving first re-checks the
-// placeholder against the target's current contents, then creates it.
+// decide approves or rejects a request (authz.CanDecide): a pending one, or,
+// as a project-manager of its project, one a system-engineer decided. Either
+// decider alone suffices, there is no sign-off chain. Approving re-checks the
+// placeholder against the target's current contents, then creates it;
+// overriding an approval deletes it again, refused while it holds anything.
 func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 	return func(r *http.Request) (int, any, error) {
 		id, err := pathID(r)
@@ -138,23 +148,40 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			if err != nil {
 				return err
 			}
-			if !authz.CanApprove(a, ms, req.ProjectID) {
-				return fmt.Errorf("%w: only a system-engineer or project-manager of project %d may decide request %d", errForbidden, req.ProjectID, id)
+			if !authz.CanDecide(a, ms, &req) {
+				return refusal(a, ms, &req)
 			}
-			if req.Status != models.StatusPending {
-				return fmt.Errorf("%w: request %d is %s, not pending", models.ErrConflict, id, req.Status)
+			if req.Status == status {
+				return fmt.Errorf("%w: request %d is already %s", models.ErrConflict, id, status)
 			}
 			if status == models.StatusApproved {
-				if err := approve(tx, &req); err != nil {
-					return fmt.Errorf("request %d cannot be approved: %w", id, err)
-				}
+				err = approve(tx, &req)
+			} else {
+				err = unapprove(tx, &req)
 			}
-			// Decided, it is no longer pending: CanApprove stays false.
+			if err != nil {
+				return fmt.Errorf("request %d cannot be %s: %w", id, status, err)
+			}
+			// CanApprove stays false: the decider cannot override their own decision.
 			now := rq.now()
 			req.Status, req.DecidedBy, req.DecidedAt = status, &a.ID, &now
+			req.DecidedByRole = authz.ProjectRole(a, ms, req.ProjectID)
 			return tx.Save(&req).Error
 		})
 	}
+}
+
+// refusal says why a may not decide req.
+func refusal(a models.Account, ms []models.ProjectMembership, req *models.Request) error {
+	switch {
+	case !authz.CanApprove(a, ms, req.ProjectID, 0): // requester 0 is no account: the role alone decides
+		return fmt.Errorf("%w: only a system-engineer or project-manager of project %d may decide request %d", errForbidden, req.ProjectID, req.ID)
+	case req.Status == models.StatusPending:
+		return fmt.Errorf("%w: a system-engineer may not decide request %d, which they filed", errForbidden, req.ID)
+	case req.DecidedByRole == models.RoleProjectManager:
+		return fmt.Errorf("%w: request %d is %s by a project-manager, final", models.ErrConflict, req.ID, req.Status)
+	}
+	return fmt.Errorf("%w: request %d is %s, not pending", models.ErrConflict, req.ID, req.Status)
 }
 
 // approve creates req's placeholder item, after locking its container row so
@@ -173,5 +200,28 @@ func approve(tx *gorm.DB, req *models.Request) error {
 	}
 	itemID := item.GetID()
 	req.ItemID = &itemID
+	return nil
+}
+
+// unapprove deletes the placeholder an approval of req created, if any and
+// still there, as a plain DELETE would: refused while it contains anything.
+func unapprove(tx *gorm.DB, req *models.Request) error {
+	if req.ItemID == nil {
+		return nil
+	}
+	item := models.New(req.ItemKind)
+	if err := models.Lock(tx, req.ItemKind, *req.ItemID); err != nil {
+		return err
+	}
+	switch err := find(tx, item, *req.ItemID); {
+	case errors.Is(err, errNotFound): // deleted since: nothing left to undo
+	case err != nil:
+		return err
+	default:
+		if err := models.Delete(tx, item); err != nil {
+			return err
+		}
+	}
+	req.ItemID = nil
 	return nil
 }

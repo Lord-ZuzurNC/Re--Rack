@@ -3,14 +3,22 @@ package authz
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// CanFile reports whether a may file a request. Any non-viewer may, against
-// any project, member or not.
-func CanFile(a models.Account) bool { return canWrite(a.GlobalRole) }
+// TagInternal is the shared tag of internally-owned projects (DESIGN §4).
+const TagInternal = "internal"
+
+// CanFile reports whether a may file a request against projectID, whose tags
+// are projectTags: never a viewer; else a holder of any project role on it, or
+// anyone when that project is tagged internal.
+func CanFile(a models.Account, memberships []models.ProjectMembership, projectID uint, projectTags []string) bool {
+	return slices.Contains(models.ProjectRoles, ProjectRole(a, memberships, projectID)) ||
+		canWrite(a.GlobalRole) && slices.Contains(projectTags, TagInternal)
+}
 
 // canWrite is true for the global roles that may change anything: every role
 // but viewer, listed explicitly so an unknown role fails closed.
@@ -18,24 +26,56 @@ func canWrite(globalRole string) bool {
 	return globalRole == models.RoleTech || globalRole == models.RoleAdmin
 }
 
-// CanApprove reports whether a may approve a request on projectID: only a
-// system-engineer or project-manager of that very project. No global role,
-// admin included, overrides this.
-func CanApprove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
-	r := projectRole(a, memberships, projectID)
+// CanApprove reports whether a may decide a pending request on projectID filed
+// by requester: a project-manager of that very project, or one of its
+// system-engineers unless a filed it. No global role, admin included,
+// overrides this.
+func CanApprove(a models.Account, memberships []models.ProjectMembership, projectID, requester uint) bool {
+	switch ProjectRole(a, memberships, projectID) {
+	case models.RoleProjectManager:
+		return true
+	case models.RoleSystemEngineer:
+		return requester != a.ID
+	}
+	return false
+}
+
+// CanOverride reports whether a may redo a decision on projectID taken by an
+// account acting as decidedByRole: only a project-manager of that project,
+// over a system-engineer's decision. A project-manager's decision is final.
+func CanOverride(a models.Account, memberships []models.ProjectMembership, projectID uint, decidedByRole string) bool {
+	return decidedByRole == models.RoleSystemEngineer && ProjectRole(a, memberships, projectID) == models.RoleProjectManager
+}
+
+// CanDecide reports whether a may approve or reject req now: per CanApprove
+// while it is pending, per CanOverride once decided.
+func CanDecide(a models.Account, memberships []models.ProjectMembership, req *models.Request) bool {
+	if req.Status == models.StatusPending {
+		return CanApprove(a, memberships, req.ProjectID, req.AccountID)
+	}
+	return CanOverride(a, memberships, req.ProjectID, req.DecidedByRole)
+}
+
+// CanMove reports whether a may move an item of projectID: a system-engineer
+// or project-manager of that project, whoever moved it last.
+func CanMove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	r := ProjectRole(a, memberships, projectID)
 	return r == models.RoleSystemEngineer || r == models.RoleProjectManager
 }
 
-// CanMove reports whether a may modify a request on projectID (move items):
-// only a project-manager of that project.
-func CanMove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
-	return projectRole(a, memberships, projectID) == models.RoleProjectManager
+// CanTag reports whether a may add tag to an item of kind k: anyone who may
+// write, except that only an admin tags a rack internal (DESIGN §4).
+func CanTag(a models.Account, k models.Kind, tag string) bool {
+	if k == models.KindRack && tag == TagInternal {
+		return a.GlobalRole == models.RoleAdmin
+	}
+	return canWrite(a.GlobalRole)
 }
 
-// projectRole is a's role on projectID, or "" when it has none. A viewer has
+// ProjectRole is a's role on projectID, or "" when it has none. A viewer has
 // none whatever the memberships say.
-func projectRole(a models.Account, memberships []models.ProjectMembership, projectID uint) string {
-	if !CanFile(a) {
+func ProjectRole(a models.Account, memberships []models.ProjectMembership, projectID uint) string {
+	if !canWrite(a.GlobalRole) {
 		return ""
 	}
 	for _, m := range memberships {

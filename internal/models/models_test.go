@@ -2,6 +2,8 @@ package models
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -431,5 +433,42 @@ func TestMembershipChecks(t *testing.T) {
 	}
 	if err := (&Account{ID: tech.ID, GlobalRole: RoleViewer}).Check(gdb); err == nil || errors.Is(err, ErrConflict) {
 		t.Errorf("closed db: account Check = %v", err)
+	}
+}
+
+func TestDeleteAndNew(t *testing.T) {
+	gdb := testDB(t)
+	if a, b := New(KindRack), New(KindRack); a == b || a.Kind() != KindRack || a.GetID() != 0 {
+		t.Errorf("New(rack) = %#v, %#v, want two distinct empty racks", a, b)
+	}
+	full, empty := &Rack{Base: named("full")}, &Rack{Base: named("empty")}
+	gdb.Create(full)
+	gdb.Create(empty)
+	gdb.Create(&Server{Base: named("s"), Parent: inRack(full.ID)})
+	gdb.Create(&Tag{KindRack, empty.ID, "x"})
+	gdb.Create(&Tag{KindRack, full.ID, "x"})
+	if err := Delete(gdb, full); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), fmt.Sprintf("rack %d still contains a server", full.ID)) {
+		t.Errorf("deleting a non-empty rack = %v", err)
+	}
+	if err := Delete(gdb, empty); err != nil {
+		t.Fatal(err)
+	}
+	var racks, tags int64
+	gdb.Model(&Rack{}).Count(&racks)
+	gdb.Model(&Tag{}).Count(&tags)
+	if racks != 1 || tags != 1 {
+		t.Errorf("%d rack(s), %d tag(s) left, want the full rack's", racks, tags)
+	}
+	// A delete hook's refusal is returned.
+	p := &Project{ProjectCode: "A", ProjectName: "A"}
+	gdb.Create(p)
+	gdb.Model(full).Update("project_id", p.ID)
+	if err := Delete(gdb, p); !errors.Is(err, ErrConflict) {
+		t.Errorf("deleting a referenced project = %v", err)
+	}
+	sqlDB, _ := gdb.DB()
+	sqlDB.Close()
+	if err := Delete(gdb, empty); err == nil || errors.Is(err, ErrConflict) {
+		t.Errorf("query error = %v", err)
 	}
 }

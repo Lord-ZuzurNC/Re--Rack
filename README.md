@@ -136,7 +136,9 @@ from `project_name`.
 
 Tags are written with the item: `tags` in a `POST`/`PUT` replaces the stored list (`[]`
 clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`, e.g. `internal`)
-is accepted anywhere. A relation tag points at another project without being owned by it,
+is accepted anywhere, with one exception: only an `admin` may add `internal` to a `rack`
+(`403` otherwise; a rack already tagged `internal` can still be saved by anyone who may
+write). A relation tag points at another project without being owned by it,
 and is checked (`422` otherwise):
 
 - `<project tag>::vm` only on a `server` (it hosts that project's VMs),
@@ -179,9 +181,9 @@ Both also take `project_id`, `reservation_from` (not in the past) and `reservati
 
 | Route | Who |
 | ----- | --- |
-| `POST /api/v1/requests` | any `tech` / `admin`, for any project, member or not |
-| `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now |
-| `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included) |
+| `POST /api/v1/requests` | a `tech` / `admin` holding any role on the target project, or anyone but a `viewer` when that project is tagged `internal` |
+| `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now (an override included) |
+| `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `GET /api/v1/me` | everyone: the logged-in account |
 
 Filing checks the placeholder exactly as a `POST` of it would (fields, container,
@@ -189,8 +191,13 @@ project, placement against the rack's current contents), so an impossible reques
 refused at once (`422` / `409`). A pending request occupies nothing: two may ask for the
 same slot. Approving re-checks against the current contents; the first approved wins and
 the other's approval is a `409` naming the item in the way (it stays pending, to be
-rejected). Deciding a request that is not pending is a `409`. Either role decides alone;
-there is no sign-off chain. Moving the resulting item is the ordinary move of any item.
+rejected). Either role decides alone; there is no sign-off chain. The decision records
+`decided_by`, `decided_at` and `decided_by_role`. A `project-manager` of the project may
+redo a decision whose `decided_by_role` is `system-engineer`: rejecting an approved request
+deletes its placeholder (a `409` if anything was placed in it since, and nothing changes),
+approving a rejected one creates it as a first approval would. Any other decision on a
+request that is not pending is a `409`, a project-manager's decision being final. Moving
+the resulting item is the ordinary move of any item.
 
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field, container, placement, project or tag) or `409` (rack-space already holds a
@@ -224,8 +231,8 @@ Auth errors are `401` and `403`, see above.
   (`Project: Acme (acme), inherited from rack 4` / `..., set here` / `unowned`), its shared
   tags, and its relation tags apart (`Hosts for: acme::vm`). **Edit project/tags** sets or
   clears the explicit project and replaces the tags (comma-separated).
-- `/requests/` (linked from the home page): requests to decide (Approve / Reject), the
-  reader's own, and all of them; a form per request type (rack positions on an existing
+- `/requests/` (linked from the home page): requests to decide (Approve / Reject, or
+  Override: Approve / Override: Reject on a system-engineer's decision), the reader's own, and all of them; a form per request type (rack positions on an existing
   rack, a new rack in an empty rack-space).
 
 `npm run dev` in `frontend/` proxies `/api` to a backend on `:2463`.

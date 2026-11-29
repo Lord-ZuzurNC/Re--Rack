@@ -668,3 +668,47 @@ func TestOwnershipAndTags(t *testing.T) {
 		t.Errorf("deleted server still has %d tag(s)", n)
 	}
 }
+
+// TestRackInternalTag: only an admin may tag a rack internal (DESIGN §4);
+// every other (kind, tag) stays open to a tech, and a rack already tagged
+// internal may still be saved by one.
+func TestRackInternalTag(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"b"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"f","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"r","floor_id":%d}`, f))
+	rs1 := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+	rs2 := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+	tech := a.session("tech@example.com", models.RoleTech)
+	rack := func(rs int, tags string) string {
+		return fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":%s}`, rs, tags)
+	}
+	expect := func(token string, code int, method, path, body, msg string) response {
+		t.Helper()
+		r := a.as(token, method, path, body)
+		if r.code != code || !strings.Contains(r.body, msg) {
+			t.Fatalf("%s %s %s = %d %s, want %d %q", method, path, body, r.code, r.body, code, msg)
+		}
+		return r
+	}
+	const refused = `only an admin may tag a rack \"internal\"`
+	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, `["noc","internal"]`), refused)
+	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, `["noc"]`), "").json["id"].(float64))
+	path := fmt.Sprint("/api/v1/racks/", id)
+	expect(tech, 403, "PUT", path, rack(rs1, `["noc","internal"]`), refused)
+	if got := fmt.Sprint(a.must(200, "GET", path, "").json["tags"]); got != "[noc]" {
+		t.Errorf("tags after a refused PUT = %s", got)
+	}
+	a.must(200, "PUT", path, rack(rs1, `["internal"]`))
+	// Already internal: a tech may save it as is, or with more tags, or untag it.
+	expect(tech, 200, "PUT", path, rack(rs1, `["internal","noc"]`), "")
+	expect(tech, 200, "PUT", path, strings.Replace(rack(rs1, `null`), `"name":"R"`, `"name":"R2"`, 1), "")
+	expect(tech, 200, "PUT", path, rack(rs1, `[]`), "")
+	a.must(201, "POST", "/api/v1/racks", rack(rs2, `["internal"]`))
+
+	// Not a rack: internal is a plain tag.
+	expect(tech, 201, "POST", "/api/v1/projects", `{"project_code":"I","project_name":"IT","tags":["internal"]}`, "")
+	expect(tech, 201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, f), "")
+	expect(tech, 201, "POST", "/api/v1/servers",
+		fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":["internal"]}`, id), "")
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownerLabel, parseTags, splitTags } from './ownership';
+import { ownerLabel, parseTags, splitTags, tagRefusal } from './ownership';
 
 const projects = [
 	{ id: 1, project_name: 'Acme', tag: 'acme' },
@@ -37,5 +37,22 @@ describe('parseTags', () => {
 		[' internal , acme::vm,,x y ', ['internal', 'acme::vm', 'x y']]
 	])('%j -> %j', (input, want) => {
 		expect(parseTags(input)).toEqual(want);
+	});
+});
+
+describe('tagRefusal', () => {
+	const no = 'Only an admin may tag a rack internal.';
+	it.each([
+		['racks', 'tech', [], ['internal'], no],
+		['racks', 'tech', ['noc'], ['noc', 'internal'], no],
+		['racks', 'viewer', [], ['internal'], no],
+		['racks', 'admin', [], ['internal'], ''],
+		['racks', 'tech', ['internal'], ['internal', 'noc'], ''],
+		['racks', 'tech', ['internal'], [], ''],
+		['racks', 'tech', [], ['noc'], ''],
+		['servers', 'tech', [], ['internal'], ''],
+		['projects', 'tech', [], ['internal'], '']
+	])('%s as %s, had %j, saving %j', (path, role, had, tags, want) => {
+		expect(tagRefusal(path, role, had, tags)).toBe(want);
 	});
 });

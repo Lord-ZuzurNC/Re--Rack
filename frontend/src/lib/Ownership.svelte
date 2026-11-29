@@ -1,9 +1,10 @@
 <script lang="ts">
 	// An item's owning project and its tags (DESIGN §3-4), shown apart: one owner line,
 	// then shared-tag and relation-tag chips. "Edit" sets or clears the explicit project
-	// and replaces the tags, through a PUT of the whole item; the server checks the tags.
+	// and replaces the tags, through a PUT of the whole item; the server checks the tags,
+	// and the form says up front what it would refuse for the reader's role (tagRefusal).
 	import { api } from '#lib/api';
-	import { ownerLabel, parseTags, splitTags, type Owned, type Project } from '#lib/ownership';
+	import { ownerLabel, parseTags, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 
 	let {
 		path,
@@ -22,12 +23,18 @@
 	let editing = $state(false);
 	let projectId = $state('');
 	let tagInput = $state('');
+	let globalRole = $state('');
 	const split = $derived(splitTags(item.tags ?? []));
+	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], parseTags(tagInput)));
 
 	function edit() {
 		projectId = item.project_id === null ? '' : String(item.project_id);
 		tagInput = (item.tags ?? []).join(', ');
 		editing = true;
+		if (!globalRole)
+			run(async () => {
+				globalRole = (await api<{ global_role: string }>('GET', 'me')).global_role;
+			});
 	}
 
 	function save(e: SubmitEvent) {
@@ -55,8 +62,9 @@
 				{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
 			</select>
 		</label>
-		<label>Tags <input placeholder="internal, acme::vm" bind:value={tagInput} /></label>
-		<button>Save</button>
+		<label>Tags <input placeholder="internal, acme::vm" aria-describedby={refusal ? `tag-refusal-${item.id}` : undefined} bind:value={tagInput} /></label>
+		<button disabled={refusal !== ''}>Save</button>
 		<button type="button" onclick={() => (editing = false)}>Cancel</button>
+		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form>
 {/if}

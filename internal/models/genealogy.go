@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -95,6 +96,27 @@ func FirstChild(tx *gorm.DB, k Kind, id uint) (Kind, error) {
 		}
 	}
 	return "", nil
+}
+
+// Delete deletes m, already loaded, and its tags, refusing while it still
+// contains anything.
+func Delete(tx *gorm.DB, m Model) error {
+	child, err := FirstChild(tx, m.Kind(), m.GetID())
+	if err != nil {
+		return err
+	}
+	if child != "" {
+		return fmt.Errorf("%w: %s %d still contains a %s", ErrConflict, m.Kind(), m.GetID(), child)
+	}
+	if err := tx.Delete(m).Error; err != nil {
+		return err
+	}
+	return DeleteTags(tx, m.Kind(), m.GetID())
+}
+
+// New returns an empty model of kind k.
+func New(k Kind) Model {
+	return reflect.New(reflect.TypeOf(proto(k)).Elem()).Interface().(Model)
 }
 
 // Lock takes a row lock on (k, id) until tx ends, so writers checking that

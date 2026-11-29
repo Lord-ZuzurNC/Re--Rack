@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -69,6 +70,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		}
 		v.SetID(0)
 		return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
+			if err := checkTags(tx, account(r), v); err != nil {
+				return err
+			}
 			if err := validate(tx, v); err != nil {
 				return err
 			}
@@ -130,6 +134,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := find(tx, P(new(T)), id); err != nil {
 				return err
 			}
+			if err := checkTags(tx, account(r), v); err != nil {
+				return err
+			}
 			if err := validate(tx, v); err != nil {
 				return err
 			}
@@ -158,17 +165,7 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 					return err
 				}
 			}
-			child, err := models.FirstChild(tx, v.Kind(), id)
-			if err != nil {
-				return err
-			}
-			if child != "" {
-				return fmt.Errorf("%w: %s %d still contains a %s", models.ErrConflict, v.Kind(), id, child)
-			}
-			if err := tx.Delete(v).Error; err != nil {
-				return err
-			}
-			return models.DeleteTags(tx, v.Kind(), id)
+			return models.Delete(tx, v)
 		})
 	}))
 }
@@ -198,6 +195,18 @@ func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
 		return fmt.Errorf("%w: cascade must be true, got %q", errBadRequest, cascade)
 	}
 	return models.EmptyRack(tx, id, nil)
+}
+
+// checkTags refuses a tag a may not add to m (authz.CanTag). Tags m already
+// carries stay, whoever saves it.
+func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
+	added, err := models.AddedTags(tx, m)
+	for _, tag := range added {
+		if !authz.CanTag(a, m.Kind(), tag) {
+			return fmt.Errorf("%w: only an admin may tag a %s %q", errForbidden, m.Kind(), tag)
+		}
+	}
+	return err
 }
 
 // ponytail: validation and write share a transaction but no row lock, so two

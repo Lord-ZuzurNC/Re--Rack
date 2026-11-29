@@ -4,7 +4,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
 	import { SOCKET_TYPES, type Kind } from '#lib/rack';
-	import { rackPositionRequest, rackSpaceRequest, splitRequests, toDate, type Filing, type Request } from '#lib/requests';
+	import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, toDate, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
 
@@ -88,12 +88,13 @@
 							<td>{r.type === 'rack-space' ? `rack-space ${r.rack_space_id}` : `rack ${r.rack_id}`}</td>
 							<td>{r.item_kind} {r.item.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}</td>
 							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
-							<td>{r.status}</td>
+							<td>{r.status}{#if r.decided_by_role}&nbsp;by {r.decided_by_role}{/if}</td>
 							<td>
-								{#if r.can_approve}
-									<button onclick={() => decide(r, 'approve')}>Approve</button>
-									<button onclick={() => decide(r, 'reject')}>Reject</button>
-								{/if}
+								{#each decisions(r) as verb (verb)}
+									<button onclick={() => decide(r, verb)}>
+										{r.status === 'pending' ? '' : 'Override: '}{verb === 'approve' ? 'Approve' : 'Reject'}
+									</button>
+								{/each}
 							</td>
 						</tr>
 					{/each}
@@ -110,9 +111,10 @@
 		For project
 		<select required bind:value={filing.projectId}>
 			<option value={0} disabled>pick a project</option>
-			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}{p.tags?.includes('internal') ? ' (internal)' : ''}</option>{/each}
 		</select>
 	</label>
+	<p>You may file against a project you hold a role on, or any project tagged internal.</p>
 	<label>Item name <input required bind:value={filing.name} /></label>
 	<label>Reserved from <input type="date" bind:value={filing.from} /></label>
 	<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>

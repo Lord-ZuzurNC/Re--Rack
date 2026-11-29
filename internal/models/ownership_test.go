@@ -385,3 +385,31 @@ func TestEmptyRackDropsTags(t *testing.T) {
 		t.Errorf("tags left = %v, want %v", left, want)
 	}
 }
+
+func TestAddedTags(t *testing.T) {
+	gdb := testDB(t)
+	s := &Server{Base: named("s")}
+	gdb.Create(s)
+	gdb.Create(&Tag{KindServer, s.ID, "a"})
+	gdb.Create(&Tag{KindRack, s.ID, "c"}) // same id, other kind
+	for _, tt := range []struct {
+		name string
+		m    Model
+		want []string
+	}{
+		{"untagged kind", &Account{ID: s.ID}, nil},
+		{"tags left out", &Server{Base: Base{ID: s.ID}}, nil},
+		{"new item", &Server{Base: Base{Tagged: Tagged{[]string{"a", "b"}}}}, []string{"a", "b"}},
+		{"stored item", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{"a", "c"}}}}, []string{"c"}},
+		{"cleared", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{}}}}, nil},
+	} {
+		if got, err := AddedTags(gdb, tt.m); err != nil || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %q, %v, want %q", tt.name, got, err, tt.want)
+		}
+	}
+	sqlDB, _ := gdb.DB()
+	sqlDB.Close()
+	if _, err := AddedTags(gdb, &Server{Base: Base{Tagged: Tagged{[]string{"a"}}}}); err == nil {
+		t.Error("query error swallowed")
+	}
+}

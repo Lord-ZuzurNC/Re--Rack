@@ -151,6 +151,24 @@ func ValidateRefs(tx *gorm.DB, m Model) error {
 	return errors.Join(errs...)
 }
 
+// AddedTags lists the tags in m's list that it does not carry yet: all of them
+// for a new m, none when the list is nil (tags left as they are).
+func AddedTags(tx *gorm.DB, m Model) ([]string, error) {
+	t, ok := m.(tagged)
+	if !ok || *t.tagList() == nil {
+		return nil, nil
+	}
+	var had []string
+	err := tx.Model(&Tag{}).Where("kind = ? AND item_id = ?", m.Kind(), m.GetID()).Pluck("tag", &had).Error
+	var added []string
+	for _, tag := range *t.tagList() {
+		if !slices.Contains(had, tag) {
+			added = append(added, tag)
+		}
+	}
+	return added, err
+}
+
 // WriteTags replaces m's stored tags with its list, already validated by
 // ValidateRefs. A nil list leaves them as they are.
 func WriteTags(tx *gorm.DB, m Model) error {

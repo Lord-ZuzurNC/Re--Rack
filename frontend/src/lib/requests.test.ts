@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rackPositionRequest, rackSpaceRequest, splitRequests, toDate, toTimestamp, type Request } from './requests';
+import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, toDate, toTimestamp, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -55,5 +55,19 @@ describe('splitRequests', () => {
 	it('splits by filer and by what may be decided', () => {
 		const list = [r(1, 5, false), r(2, 6, true), r(3, 5, true), r(4, 6, false)];
 		expect(splitRequests(list, 5)).toEqual({ mine: [list[0], list[2]], toDecide: [list[1], list[2]] });
+	});
+});
+
+describe('decisions', () => {
+	const r = (status: Request['status'], can_approve: boolean) => ({ status, can_approve }) as Request;
+	it.each([
+		['pending', true, ['approve', 'reject']],
+		['approved', true, ['reject']],
+		['rejected', true, ['approve']],
+		['pending', false, []],
+		['approved', false, []],
+		['rejected', false, []]
+	] as const)('%s, can_approve %s -> %j', (status, can, want) => {
+		expect(decisions(r(status, can))).toEqual(want);
 	});
 });
