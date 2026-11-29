@@ -525,7 +525,9 @@ func TestRackMounting(t *testing.T) {
 	a.must(200, "PUT", "/api/v1/servers/2", srv(four, "front", `,"u_position":3.5,"rail":"front"`))
 	a.must(409, "PUT", "/api/v1/servers/2", srv(four, "front", `,"u_position":1,"rail":"front"`))
 	// Item to another rack, then to a stock-area: the mount is dropped.
-	a.must(200, "PUT", "/api/v1/servers/2", srv(two, "front", `,"u_position":1,"rail":"front"`))
+	// Left out on a move to another rack, the project is cleared, not inherited.
+	a.must(422, "PUT", "/api/v1/servers/2", srv(two, "front", `,"u_position":1,"rail":"front"`))
+	a.must(200, "PUT", "/api/v1/servers/2", srv(two, "front", fmt.Sprintf(`,"u_position":1,"rail":"front","project_id":%d`, p)))
 	r := a.must(200, "PUT", "/api/v1/servers/2", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front","u_position":1,"rail":"front","project_id":%d}`, stock, p))
 	if !strings.Contains(r.body, `"u_position":null,"rail":null`) || get("servers/2") != r.body {
 		t.Errorf("server in stock = %s, want unmounted", r.body)
@@ -607,7 +609,7 @@ func TestOwnershipAndTags(t *testing.T) {
 	// Tags: PUT and POST, with dedupe; left out on PUT = kept. internal and a
 	// project of the item's own exclude each other, whichever comes second.
 	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, it)))
-	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":["internal","acme::vm","internal"]`))
+	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"project_id":null,"tags":["internal","acme::vm","internal"]`))
 	if fmt.Sprint(r.json["tags"]) != "[acme::vm internal]" || r.json["project_id"] != nil {
 		t.Errorf("internal server in an owned rack = %s, want no project inherited", r.body)
 	}
@@ -619,9 +621,9 @@ func TestOwnershipAndTags(t *testing.T) {
 		t.Errorf("after PUT without tags = %v, want internal kept, no project", got)
 	}
 	for _, tt := range []struct{ path, body string }{
-		{fmt.Sprint("racks/", rack), rackBody(`,"tags":["internal","acme::vm"]`)},
-		{fmt.Sprint("racks/", rack), rackBody(`,"tags":["acme::srv"]`)},
-		{fmt.Sprint("racks/", rack), rackBody(`,"tags":[]`)}, // neither a project nor internal
+		{fmt.Sprint("racks/", rack), rackBody(`,"project_id":null,"tags":["internal","acme::vm"]`)},
+		{fmt.Sprint("racks/", rack), rackBody(`,"project_id":null,"tags":["acme::srv"]`)},
+		{fmt.Sprint("racks/", rack), rackBody(`,"project_id":null,"tags":[]`)}, // neither a project nor internal
 		{fmt.Sprint("servers/", srv), server(`,"tags":["internal","doesnotexist::vm"]`)},
 		{fmt.Sprint("servers/", srv), server(`,"tags":["internal","acme::srv"]`)},
 		{fmt.Sprint("servers/", srv), server(`,"tags":["acme::vm"]`)}, // a relation outlives no internal
@@ -638,7 +640,7 @@ func TestOwnershipAndTags(t *testing.T) {
 		t.Errorf("POST bad tag = %d %s, want 422", r.code, r.body)
 	}
 	srv2 := a.create("servers", strings.Replace(server(fmt.Sprintf(`,"project_id":%d,"tags":["noc"]`, it)), `"u_position":1`, `"u_position":2`, 1))
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"tags":["internal_it::srv","acme::srv","internal"]`))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"project_id":null,"tags":["internal_it::srv","acme::srv","internal"]`))
 	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["noc"]}`)
 	a.must(201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["noc"]}`, fl))
 
@@ -756,11 +758,12 @@ func TestInternalAndRelationTags(t *testing.T) {
 	expect(tech, 422, "POST", "/api/v1/racks", rack(rs1, tags(`["noc"]`)), `a rack needs a project_id, or the tag \"internal\"`)
 	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), "").json["id"].(float64))
 	path := fmt.Sprint("/api/v1/racks/", id)
-	expect(se, 403, "PUT", path, rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
+	expect(se, 403, "PUT", path, rack(rs1, `,"project_id":null`+tags(`["noc","internal"]`)), onlyAdmin)
 	if got := fmt.Sprint(a.must(200, "GET", path, "").json["tags"]); got != "[noc]" {
 		t.Errorf("tags after a refused PUT = %s", got)
 	}
-	a.must(200, "PUT", path, rack(rs1, tags(`["internal"]`)))
+	expect(tech, 422, "PUT", path, rack(rs1, tags(`["internal"]`)), fmt.Sprintf("clear project %d or the tag first", A)) // left out: kept
+	a.must(200, "PUT", path, rack(rs1, `,"project_id":null`+tags(`["internal"]`)))
 	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","noc"]`)), "")
 	expect(tech, 200, "PUT", path, strings.Replace(rack(rs1, ""), `"name":"R"`, `"name":"R2"`, 1), "")
 	expect(tech, 403, "PUT", path, rack(rs1, ownA(`["noc"]`)), onlyAdmin)
@@ -848,4 +851,35 @@ func TestCheckTagsErrors(t *testing.T) {
 	a.gdb.Exec("ALTER TABLE gone RENAME TO projects")
 	a.gdb.Migrator().DropTable(&models.Tag{})
 	a.must(500, "PUT", path, rack(`["internal","x"]`))
+}
+
+// TestPutKeepsProject: rack inheritance runs only at creation. A PUT leaving
+// project_id out keeps the stored one, whether inherited or reassigned since;
+// an explicit null clears it, refused unless the item turns internal.
+func TestPutKeepsProject(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	body := func(name, extra string) string {
+		return fmt.Sprintf(`{"name":%q,"parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":3,"rail":"front"%s}`, name, s.four, extra)
+	}
+	path := fmt.Sprint("/api/v1/servers/", a.create("servers", body("s", "")))
+	project := func() any { return a.must(200, "GET", path, "").json["project_id"] }
+	if got := project(); got != float64(s.projA) {
+		t.Fatalf("created in A's rack: project %v, want %d", got, s.projA)
+	}
+	a.must(200, "PUT", path, body("renamed", ""))
+	if got := project(); got != float64(s.projA) {
+		t.Errorf("after a rename: project %v, want the inherited %d", got, s.projA)
+	}
+	a.must(200, "PUT", path, body("renamed", fmt.Sprintf(`,"project_id":%d`, s.projB)))
+	a.must(200, "PUT", path, body("again", ""))
+	if got := project(); got != float64(s.projB) {
+		t.Errorf("reassigned to B, then renamed: project %v, want %d, not the rack's %d", got, s.projB, s.projA)
+	}
+	a.must(422, "PUT", path, body("again", `,"project_id":null`))
+	a.must(200, "PUT", path, body("again", `,"project_id":null,"tags":["internal"]`))
+	if got := project(); got != nil {
+		t.Errorf("cleared as internal: project %v, want none", got)
+	}
+	a.must(400, "PUT", path, body("big", `,"tags":["`+strings.Repeat("x", 1<<20)+`"]`))
 }

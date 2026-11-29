@@ -383,7 +383,7 @@ func TestFileScope(t *testing.T) {
 	admin := a.user("admin2@example.com", models.RoleAdmin, nil)
 	// An internal rack serving B changes nothing for anyone not on B.
 	four := fmt.Sprint("/api/v1/racks/", s.four)
-	a.must(200, "PUT", four, fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%v,"height":42,"shape":"4-posts","tags":["internal","b::srv"]}`, a.must(200, "GET", four, "").json["parent_id"]))
+	a.must(200, "PUT", four, fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%v,"height":42,"shape":"4-posts","project_id":null,"tags":["internal","b::srv"]}`, a.must(200, "GET", four, "").json["parent_id"]))
 	for _, u := range []user{eng, se, pm, nobody, admin} {
 		for _, body := range []string{spaceReq(s.projB, s.rs1), posReq(s.projB, s.four, srv5)} {
 			r := a.asUser(u, 403, "POST", "/api/v1/requests", body)
@@ -601,15 +601,15 @@ func TestMoveGate(t *testing.T) {
 	a.asUser(se, 200, "PUT", items[0].path, owner(B)) // a bare reassignment lands nowhere new
 	a.asUser(se, 403, "PUT", items[0].path, home)     // now B's: out of se's hands
 	a.must(200, "PUT", items[0].path, home)
-	// Left out on a PUT in its rack, the project is the rack's again: B's
-	// server in A's rack, saved without one, is a reassignment to A.
+	// Left out on a PUT in its rack, the project is kept, never the rack's
+	// again: B's server in A's rack, saved without one, stays B's, no move.
 	a.must(200, "PUT", items[0].path, owner(B))
-	a.asUser(tech, 403, "PUT", items[0].path, srv("own", s.four, 1, ""))
-	a.asUser(se, 403, "PUT", items[0].path, srv("own", s.four, 1, ""))  // A's own rack, but B's item
-	a.asUser(seB, 200, "PUT", items[0].path, srv("own", s.four, 1, "")) // B's role on B's item
-	if got := a.must(200, "GET", items[0].path, "").json["project_id"]; got != float64(A) {
-		t.Errorf("project left out in A's rack = %v, want %d", got, A)
+	a.asUser(tech, 200, "PUT", items[0].path, strings.Replace(srv("own", s.four, 1, ""), `"size":1`, `"size":2`, 1))
+	if got := a.must(200, "GET", items[0].path, "").json["project_id"]; got != float64(B) {
+		t.Errorf("project left out in A's rack = %v, want %d", got, B)
 	}
+	a.asUser(se, 403, "PUT", items[0].path, owner(A))  // A's own rack, but B's item
+	a.asUser(seB, 200, "PUT", items[0].path, owner(A)) // B's role on B's item
 
 	// Where it lands (DESIGN §4-5): a rack of the item's own project, or one
 	// tagged internal carrying "a::srv"; any other container, freely.
@@ -656,7 +656,7 @@ func TestMoveGate(t *testing.T) {
 	}
 	bRack := newRack(B, "")
 	a.asUser(se, 403, "PUT", items[0].path, srv("own", bRack, 5, fmt.Sprintf(`,"project_id":%d`, B))) // judged as A's, not as B's to be
-	a.asUser(se, 403, "PUT", items[0].path, srv("own", bRack, 5, ""))                                 // ... nor as inheriting B there
+	a.asUser(se, 422, "PUT", items[0].path, srv("own", bRack, 5, ""))                                 // ... nor inherits B there: cleared
 	a.must(200, "PUT", items[0].path, srv("own", bRack, 5, items[0].more))                            // an admin lands anywhere
 	a.must(200, "PUT", items[0].path, home)
 	a.asUser(tech, 200, "PUT", items[2].path, srv("free", bRack, 7, items[2].more)) // an internal server: no landing rule
@@ -686,7 +686,7 @@ func TestMoveGate(t *testing.T) {
 	x := fmt.Sprint("/api/v1/servers/", a.create("servers", srv("x", s.four, 30, fmt.Sprintf(`,"project_id":%d`, c))))
 	a.gdb.Exec("PRAGMA foreign_keys = OFF")
 	a.gdb.Exec("DELETE FROM projects WHERE id = ?", c)
-	a.asUser(seC, 500, "PUT", x, srv("x", ownedRack, 30, "")) // into A's rack, inheriting A: a move off C
+	a.asUser(seC, 500, "PUT", x, srv("x", ownedRack, 30, fmt.Sprintf(`,"project_id":%d`, A))) // into A's rack as A's: a move off C
 	a.gdb.Migrator().DropTable(&models.ProjectMembership{})
 	a.must(500, "PUT", items[2].path, at(2, 35))
 }

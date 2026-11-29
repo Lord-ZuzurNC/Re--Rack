@@ -13,8 +13,8 @@ import (
 // Ownership and tags (DESIGN §3-4). Only an object (rack, server, equipment,
 // non-rack-equipment, power-supply) embeds Owned: its project, mandatory except
 // on a rack or server tagged TagInternal, and the only inheritance there is,
-// set once on write: an object mounted in a rack, left without a project and
-// not internal, gets the rack's. Besides that one owner an entity carries any
+// set once at creation: an object created in a rack, left without a project
+// and not internal, gets the rack's; an update leaving it out keeps it. Besides that one owner an entity carries any
 // number of free-form tags: a shared tag (no "::"), the special TagInternal,
 // or a non-owning relation tag "<project tag>::vm" (server only) or
 // "<project tag>::srv" (rack only), each allowed only on an item tagged
@@ -150,7 +150,7 @@ func checkTag(k Kind, tag string, internal bool, isProject func(string) (bool, e
 
 // ValidateRefs checks m's references to projects. Its tag list is sorted and
 // deduped in place; left out on an object, the stored tags stand in for it.
-// An object mounted in a rack with no project and not internal gets the
+// A new object mounted in a rack with no project and not internal gets the
 // rack's first (DESIGN §3), then its project must exist and its tags pass
 // CheckTags.
 func ValidateRefs(tx *gorm.DB, m Model) error {
@@ -193,17 +193,31 @@ func ValidateRefs(tx *gorm.DB, m Model) error {
 }
 
 // inheritRack sets o, the project of m, to that of the rack m is mounted in,
-// when m has none and is not tagged internal. The rack exists: ValidateParent
-// ran first.
+// when m is new (no id yet), has none and is not tagged internal: an update
+// never inherits (see KeepProject). The rack exists: ValidateParent ran first.
 func inheritRack(tx *gorm.DB, m Model, o *Owned, tags []string) error {
 	k, id := m.(Child).ParentRef()
-	if o.ProjectID != nil || k != KindRack || slices.Contains(tags, TagInternal) {
+	if m.GetID() != 0 || o.ProjectID != nil || k != KindRack || slices.Contains(tags, TagInternal) {
 		return nil
 	}
 	var rack Rack
 	err := tx.First(&rack, id).Error
 	o.ProjectID = rack.ProjectID
 	return err
+}
+
+// KeepProject gives m, an update of old whose body left project_id out, old's
+// project back, as for any field an update leaves alone. A move to another
+// container left without one is no omission but a clear, validated as such.
+func KeepProject(old, m Model) {
+	o, ok := m.(owned)
+	if !ok {
+		return
+	}
+	k, id := m.(Child).ParentRef()
+	if ok, oid := old.(Child).ParentRef(); ok == k && oid == id {
+		o.owner().ProjectID = old.(owned).owner().ProjectID
+	}
 }
 
 // ChangedTags lists the tags m's list adds or drops against those it carries:

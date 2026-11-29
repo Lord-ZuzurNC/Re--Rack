@@ -61,6 +61,10 @@ explicit or otherwise.
   `project_id`, or the `internal` tag. `non-rack-equipment` sits on a `table`/
   `stock-area`, neither of which owns anything either, so it always needs its own
   explicit `project_id` too — there is nothing to inherit there.
+- An update never inherits: a `PUT` that leaves `project_id` out keeps the stored one.
+  An explicit `"project_id": null`, or leaving it out while moving the item to another
+  container, clears it — refused unless a rack or server is tagged `internal` in the
+  same write.
 
 **Containers (never own anything):**
 

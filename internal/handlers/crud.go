@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -56,7 +58,8 @@ type entity[T any] interface {
 
 // Resource registers POST/GET list, GET/PUT/DELETE by id for T under
 // /api/v1/<path>. PUT replaces the whole entity, except tags when the body
-// leaves them out (see models.Tagged); a PUT that moves an item is gated by
+// leaves them out (see models.Tagged) and project_id when it does without a
+// move (see models.KeepProject); a PUT that moves an item is gated by
 // checkMove. DELETE refuses a container
 // that still holds anything, except a rack told what to do with its contents
 // (see emptyRack). Each created hook runs in the create transaction
@@ -126,15 +129,25 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		if err != nil {
 			return 0, nil, err
 		}
+		raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 1<<20))
+		if err != nil {
+			return 0, nil, fmt.Errorf("%w: %v", errBadRequest, err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
 		v := P(new(T))
 		if err := decode(r, v); err != nil {
 			return 0, nil, err
 		}
+		var sent map[string]json.RawMessage
+		json.Unmarshal(raw, &sent) // decode accepted it: an object, or null (nothing sent)
 		v.SetID(id)
 		return http.StatusOK, v, db.Transaction(func(tx *gorm.DB) error {
 			old := P(new(T))
 			if err := find(tx, old, id); err != nil {
 				return err
+			}
+			if _, ok := sent["project_id"]; !ok {
+				models.KeepProject(old, v)
 			}
 			if err := validate(tx, v); err != nil {
 				return err

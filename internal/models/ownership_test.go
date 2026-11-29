@@ -283,6 +283,7 @@ func TestRackInheritance(t *testing.T) {
 		{"server in an owned rack", &Server{Parent: inRack(owned.ID)}, p.ID, ""},
 		{"equipment in an owned rack", &Equipment{Parent: inRack(owned.ID)}, p.ID, ""},
 		{"power-supply in an owned rack", &PowerSupply{Parent: inRack(owned.ID)}, p.ID, ""},
+		{"an update inherits nothing", &Server{Base: Base{ID: 99}, Parent: inRack(owned.ID)}, 0, "a server needs a project_id, or the tag"},
 		{"own project wins", &Server{Owned: Owned{ProjectID: id(q.ID)}, Parent: inRack(owned.ID)}, q.ID, ""},
 		{"internal server in an owned rack keeps none", &Server{Base: tagged(TagInternal), Parent: inRack(owned.ID)}, 0, ""},
 		{"server in an internal rack", &Server{Parent: inRack(internal.ID)}, 0, "a server needs a project_id, or the tag"},
@@ -311,6 +312,27 @@ func TestRackInheritance(t *testing.T) {
 	if err := ValidateRefs(gdb, &Server{Base: tagged(), Parent: inRack(owned.ID)}); err == nil || errors.Is(err, ErrInvalid) {
 		t.Errorf("no racks table: ValidateRefs = %v, want a db error", err)
 	}
+}
+
+// TestKeepProject: an update that leaves its project out keeps old's, unless
+// it moves to another container; a non-object has nothing to keep.
+func TestKeepProject(t *testing.T) {
+	old := &Server{Owned: Owned{ProjectID: id(7)}, Parent: inRack(1)}
+	for _, tt := range []struct {
+		name string
+		m    *Server
+		want uint
+	}{
+		{"same rack", &Server{Parent: inRack(1)}, 7},
+		{"another rack", &Server{Parent: inRack(2)}, 0},
+		{"a stock-area of the same id", &Server{Parent: Parent{KindStockArea, 1}}, 0},
+	} {
+		KeepProject(old, tt.m)
+		if got := ProjectOf(tt.m); got != tt.want {
+			t.Errorf("%s: project %d, want %d", tt.name, got, tt.want)
+		}
+	}
+	KeepProject(&Room{}, &Room{}) // a container: no project, no panic
 }
 
 func TestAnnotate(t *testing.T) {
