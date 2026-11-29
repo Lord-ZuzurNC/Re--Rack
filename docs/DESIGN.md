@@ -71,20 +71,25 @@ any item in stock:              building → floor → room → stock-area
 ## 4. Projects, Tags & Relations
 
 - Each project has its own auto-generated tag (from `project_name`).
-- A shared `internal` tag applies to internally-owned projects (e.g. `it`, `noc`, `soc`).
-  Tagging a *project* `internal` is unrestricted, like any other tag.
-- Tagging a **rack** `internal` is restricted: only an `admin` may do it, and only on a
-  rack (not on any other entity kind). This marks the rack as shared infrastructure for
-  organizational/filtering purposes; it does not by itself change who may file a request
-  (that's governed by the project's own tag, §5).
-- **Non-owning relations**, expressed as tag suffixes:
-  - `<project_tag>::vm` on a **server**: this server hosts VMs belonging to that project,
-    without being owned by it (e.g. an internal IT server hosting a client project's VMs).
-  - `<project_tag>::srv` on a **rack**: this rack hosts physical servers belonging to
-    that project without being owned by it (e.g. an internal rack hosting the bare servers
-    of a project that did not ship its own rack).
-  - Deliberately simple: no dedicated `vm` entity, just a declarative tag relation.
-- An item/container can carry multiple tags (its owning project + any shared tags).
+- **`internal`**: a special tag restricted to `rack` and `server` entities only — never a
+  project, never any other entity kind. Only `admin` may set or clear it. A rack/server
+  tagged `internal` belongs to **no project** (pure shared infrastructure): `project_id`
+  and the `internal` tag are mutually exclusive on that item.
+- **Relation tags**, expressed as `<project_tag>::srv` or `<project_tag>::vm`, mark a piece
+  of `internal`-tagged shared infrastructure as used by a project without being owned by
+  it:
+  - `<project_tag>::srv` on an `internal`-tagged **rack**: that project's physical hardware
+    (server/equipment/power-supply) may be placed there.
+  - `<project_tag>::vm` on an `internal`-tagged **server**: purely declarative — that
+    shared server hosts VMs belonging to that project. No VM entity exists; nothing is
+    physically placed through this relation.
+  - A relation tag may only be added to material **already** tagged `internal` — it cannot
+    be used to improvise a landing zone on ordinary, project-owned infrastructure.
+  - Only `system engineer`/`project manager` of the **named** project (the one in the tag),
+    or `admin`, may add or remove that project's own relation tag.
+  - A rack/server may carry relation tags from more than one project at once.
+- An item/container can carry multiple tags (its owning project + any shared tags), except
+  `internal`, which excludes an owning project by definition.
 
 ## 5. Accounts & Permissions
 
@@ -104,25 +109,23 @@ any item in stock:              building → floor → room → stock-area
   (another `system engineer`, or a `project manager`) must decide it.
 - A viewer can never hold a project role and never interacts with anything — no requests,
   no moves, view only.
-- **Filing scope:** a request may only be filed against (a) a project the filer holds a
-  role on, or (b) **any** project that carries the shared `internal` tag, regardless of
-  membership. No other cross-project filing is allowed.
+- **Filing scope:** a request may only be filed against the filer's **own** project — no
+  cross-project filing of any kind, no exception.
 - **Approval scope:** only a `system engineer` or `project manager` **of the targeted
   project** may approve or reject — never a member of a different project, `admin`
   included.
 - **Move scope:** moving an item (a new container, a new U position, rail or mount mode,
   or a new explicit project) takes a `system engineer` or `project manager` of the item's
   effective project where it is now. Into a new container, the container must belong to
-  that same project, or be a **rack** of an `internal`-tagged project carrying the
-  relation `<item's project tag>::srv`; no other container kind has such a relation.
-  Changing only the mount or the project lands nowhere new: no destination check.
-  An `admin` may move anything anywhere. An item no project owns, up its whole chain, may
-  be moved anywhere by any `tech`. Editing an item's other fields is no move: any `tech`
-  may.
+  that same project, or be an `internal`-tagged **rack** carrying the relation
+  `<item's project tag>::srv`; no other container kind has such a relation. Changing only
+  the mount or the project lands nowhere new: no destination check. An `admin` may move
+  anything anywhere. An item no project owns, up its whole chain, may be moved anywhere by
+  any `tech`. Editing an item's other fields is no move: any `tech` may.
 
 **Request workflow (tech):**
-- Request a specific set of U positions on an existing rack belonging to a project the
-  account has access to (own project, or any `internal`-tagged project).
+- Request a specific set of U positions on an existing rack belonging to the filer's own
+  project.
 - Request a rack-space of their choice, same scope rule.
 
 **Account management:**
