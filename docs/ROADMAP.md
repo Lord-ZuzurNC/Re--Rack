@@ -142,7 +142,7 @@ on).
 **Done when:** every alert type fires on its trigger condition and reaches at least one
 real channel (mail at minimum); the breathing effect is visible on a live milestone.
 
-## M10 — Reports, PDF Pipeline & Scheduling `[ ]`
+## M10 — Reports, PDF Pipeline & Scheduling `[~]`
 **Goal:** DESIGN §12 end to end.
 - Server-side SVG renderer for building/rack-view (single source for both standalone SVG
   export and PDF embedding).
