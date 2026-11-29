@@ -213,7 +213,9 @@ any item in stock:             stock-area (own project required, no inheritance)
 - **`outlet_count`** caps a `power-supply`'s cables **from objects** (`server`/
   `equipment`/`non-rack-equipment`): at most `outlet_count` such cables at once. Its own
   upstream cable to a `power-socket` is governed by its `power_mode`, not by
-  `outlet_count` — the two caps are independent. `power-socket` has no count field, so
+  `outlet_count` — the two caps are independent. Lowering `outlet_count` below the number
+  of object cables already plugged in is refused, same as switching `power_mode` to
+  `single` while 2 are plugged — unplug first. `power-socket` has no count field, so
   nothing caps how many cables (from objects and/or power-supplies, any mix) land on one;
   that's the shared-socket case below, a warning only.
 - **`power_mode`** (`single` | `redundant`, `single` when left out) is on every consumer:
