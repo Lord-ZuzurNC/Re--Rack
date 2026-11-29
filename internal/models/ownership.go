@@ -4,75 +4,48 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
 	"gorm.io/gorm"
 )
 
-// Ownership and tags (DESIGN §3-4). An item is owned by the project set on it,
-// else by the first one set up its container chain, else by none. Besides that
-// one owner it carries any number of free-form tags: a shared tag (no "::"),
-// the special TagInternal, or a non-owning relation tag "<project tag>::vm"
-// (server only) or "<project tag>::srv" (rack only), each allowed only on an
-// item tagged TagInternal.
+// Ownership and tags (DESIGN §3-4). Only an object (rack, server, equipment,
+// non-rack-equipment, power-supply) embeds Owned: its project, mandatory except
+// on a rack or server tagged TagInternal, and the only inheritance there is,
+// set once on write: an object mounted in a rack, left without a project and
+// not internal, gets the rack's. Besides that one owner an entity carries any
+// number of free-form tags: a shared tag (no "::"), the special TagInternal,
+// or a non-owning relation tag "<project tag>::vm" (server only) or
+// "<project tag>::srv" (rack only), each allowed only on an item tagged
+// TagInternal.
 
 // TagInternal marks a rack or server as shared infrastructure that no project
 // owns: it excludes a project set on the item itself.
 const TagInternal = "internal"
 
-// Owner is an item's effective project. Inherited is false when the project is
-// set on the item itself, true when it comes from container From/FromID.
-type Owner struct {
-	ProjectID uint `json:"project_id"`
-	Inherited bool `json:"inherited"`
-	From      Kind `json:"from_kind"`
-	FromID    uint `json:"from_id"`
+// Owned is the owning project of an object. Containers do not embed it: they
+// have no project_id at all.
+type Owned struct {
+	ProjectID *uint    `gorm:"index" json:"project_id"`
+	Project   *Project `json:"-"` // foreign key: refuses deleting a project still set here
 }
 
-// link is one row of a containment chain: its explicit project and its
-// container, parent "" at the top (a building).
-type link struct {
-	project  *uint
-	parent   Kind
-	parentID uint
-}
+func (o *Owned) owner() *Owned { return o }
 
-// resolveOwner walks up from (k, id) to the first row with a project set. nil
-// means the whole chain is unowned. A kind never sits in a container of its
-// own kind, so the owner is inherited exactly when it was found on another kind.
-func resolveOwner(k Kind, id uint, load func(Kind, uint) (link, error)) (*Owner, error) {
-	at, atID := k, id
-	for {
-		l, err := load(at, atID)
-		if err != nil {
-			return nil, err
-		}
-		if l.project != nil {
-			return &Owner{ProjectID: *l.project, Inherited: at != k, From: at, FromID: atID}, nil
-		}
-		if l.parent == "" {
-			return nil, nil
-		}
-		at, atID = l.parent, l.parentID
-	}
-}
-
-// owned is an entity that can carry a project: every one embedding Base.
+// owned is an object: an entity that has a project.
 type owned interface {
 	Model
-	base() *Base
+	owner() *Owned
 }
 
-func (b *Base) base() *Base { return b }
-
-func linkOf(m owned) link {
-	l := link{project: m.base().ProjectID}
-	if c, ok := m.(Child); ok {
-		l.parent, l.parentID = c.ParentRef()
+// ProjectOf is m's project, 0 when it has none (an internal rack or server)
+// or cannot have one (a container).
+func ProjectOf(m Model) uint {
+	if o, ok := m.(owned); ok && o.owner().ProjectID != nil {
+		return *o.owner().ProjectID
 	}
-	return l
+	return 0
 }
 
 // Tagged holds an entity's tags. On write, nil leaves the stored tags as they
@@ -115,19 +88,29 @@ func ProjectByTag(tx *gorm.DB, tag string) (uint, error) {
 	return ids[0], err
 }
 
-// CheckTags reports whether tags may sit together on an item of kind k whose
-// own project is project (nil: none). TagInternal goes on a rack or a server
-// with no project of its own; a relation tag needs a known suffix, a project
-// with its prefix as tag (isProject, only asked for a relation), TagInternal
-// on the same item, and the one kind its suffix goes on.
+// CheckTags reports whether tags may sit together on an entity of kind k
+// whose own project is project (nil: none), and whether that project may be
+// missing. TagInternal goes on a rack or a server with no project; any other
+// object needs a project. A relation tag needs a known suffix, a project with
+// its prefix as tag (isProject, only asked for a relation), TagInternal on the
+// same item, and the one kind its suffix goes on.
 func CheckTags(k Kind, project *uint, tags []string, isProject func(string) (bool, error)) error {
 	internal := slices.Contains(tags, TagInternal)
+	mayBeInternal := k == KindRack || k == KindServer
+	_, object := proto(k).(owned)
 	var errs []error
-	if internal && k != KindRack && k != KindServer {
+	if internal && !mayBeInternal {
 		errs = append(errs, invalid("tag %q goes on a rack or a server, not a %s", TagInternal, k))
 	}
 	if internal && project != nil {
 		errs = append(errs, invalid("an item tagged %q belongs to no project: clear project %d or the tag first", TagInternal, *project))
+	}
+	if object && project == nil && !(internal && mayBeInternal) {
+		if mayBeInternal {
+			errs = append(errs, invalid("a %s needs a project_id, or the tag %q", k, TagInternal))
+		} else {
+			errs = append(errs, invalid("a %s needs a project_id", k))
+		}
 	}
 	for _, tag := range tags {
 		if err := checkTag(k, tag, internal, isProject); err != nil {
@@ -165,34 +148,41 @@ func checkTag(k Kind, tag string, internal bool, isProject func(string) (bool, e
 	return nil
 }
 
-// ValidateRefs checks m's references to projects: its explicit project must
-// exist, and its tags must pass CheckTags: the new list, sorted and deduped in
-// place, or, when the list is left out but a project is set, the stored tags.
+// ValidateRefs checks m's references to projects. Its tag list is sorted and
+// deduped in place; left out on an object, the stored tags stand in for it.
+// An object mounted in a rack with no project and not internal gets the
+// rack's first (DESIGN §3), then its project must exist and its tags pass
+// CheckTags.
 func ValidateRefs(tx *gorm.DB, m Model) error {
-	var errs []error
-	var project *uint
-	if o, ok := m.(owned); ok && o.base().ProjectID != nil {
-		project = o.base().ProjectID
-		n, err := count(tx.Model(&Project{}).Where("id = ?", *project))
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			errs = append(errs, invalid("project %d does not exist", *project))
-		}
-	}
 	t, ok := m.(tagged)
 	if !ok {
-		return errors.Join(errs...)
+		return nil
 	}
 	tags := *t.tagList()
+	o, object := m.(owned)
 	if tags != nil {
 		slices.Sort(tags)
 		tags = slices.Compact(tags) // stays non-nil: an empty list still clears
 		*t.tagList() = tags
-	} else if project != nil {
+	} else if object {
 		if err := tx.Model(&Tag{}).Where("kind = ? AND item_id = ?", m.Kind(), m.GetID()).Pluck("tag", &tags).Error; err != nil {
 			return err
+		}
+	}
+	var errs []error
+	var project *uint
+	if object {
+		if err := inheritRack(tx, m, o.owner(), tags); err != nil {
+			return err
+		}
+		if project = o.owner().ProjectID; project != nil {
+			n, err := count(tx.Model(&Project{}).Where("id = ?", *project))
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				errs = append(errs, invalid("project %d does not exist", *project))
+			}
 		}
 	}
 	isProject := func(tag string) (bool, error) {
@@ -200,6 +190,20 @@ func ValidateRefs(tx *gorm.DB, m Model) error {
 		return id != 0, err
 	}
 	return errors.Join(append(errs, CheckTags(m.Kind(), project, tags, isProject))...)
+}
+
+// inheritRack sets o, the project of m, to that of the rack m is mounted in,
+// when m has none and is not tagged internal. The rack exists: ValidateParent
+// ran first.
+func inheritRack(tx *gorm.DB, m Model, o *Owned, tags []string) error {
+	k, id := m.(Child).ParentRef()
+	if o.ProjectID != nil || k != KindRack || slices.Contains(tags, TagInternal) {
+		return nil
+	}
+	var rack Rack
+	err := tx.First(&rack, id).Error
+	o.ProjectID = rack.ProjectID
+	return err
 }
 
 // ChangedTags lists the tags m's list adds or drops against those it carries:
@@ -250,62 +254,15 @@ func DeleteTags(tx *gorm.DB, k Kind, id uint) error {
 	return tx.Where("kind = ? AND item_id = ?", k, id).Delete(&Tag{}).Error
 }
 
-// Annotate fills the read-only fields of ms, all of one kind: their stored
-// tags and, for an owned kind, their effective project. Containers shared by
-// several of ms are loaded once.
+// Annotate fills the read-only tags of ms, all of one kind.
 func Annotate(tx *gorm.DB, ms ...Model) error {
 	if len(ms) == 0 {
 		return nil
 	}
-	if _, ok := ms[0].(tagged); ok {
-		if err := loadTags(tx, ms); err != nil {
-			return err
-		}
-	}
-	if _, ok := ms[0].(owned); !ok {
+	if _, ok := ms[0].(tagged); !ok {
 		return nil
 	}
-	type ref struct {
-		k  Kind
-		id uint
-	}
-	seen := map[ref]link{}
-	load := func(k Kind, id uint) (link, error) {
-		if l, ok := seen[ref{k, id}]; ok {
-			return l, nil
-		}
-		m := reflect.New(reflect.TypeOf(proto(k)).Elem()).Interface().(owned)
-		if err := tx.First(m, id).Error; err != nil {
-			return link{}, err
-		}
-		seen[ref{k, id}] = linkOf(m)
-		return seen[ref{k, id}], nil
-	}
-	for _, m := range ms {
-		o := m.(owned)
-		seen[ref{m.Kind(), m.GetID()}] = linkOf(o)
-		owner, err := resolveOwner(m.Kind(), m.GetID(), load)
-		if err != nil {
-			return err
-		}
-		o.base().EffectiveProject = owner
-	}
-	return nil
-}
-
-// ProjectOf is m's effective project, 0 when it has none or cannot have one.
-func ProjectOf(tx *gorm.DB, m Model) (uint, error) {
-	o, ok := m.(owned)
-	if !ok {
-		return 0, nil
-	}
-	if err := Annotate(tx, m); err != nil {
-		return 0, err
-	}
-	if p := o.base().EffectiveProject; p != nil {
-		return p.ProjectID, nil
-	}
-	return 0, nil
+	return loadTags(tx, ms)
 }
 
 func loadTags(tx *gorm.DB, ms []Model) error {
@@ -339,9 +296,8 @@ func (p *Project) Check(tx *gorm.DB) error {
 	return relationsTo(tx, p.ID, old.Tag)
 }
 
-// BeforeDelete refuses deleting a project still explicitly referenced: set as
-// the project of any item, or named by a relation tag. Items that only inherit
-// it do not count: they simply resolve to the next owner up, or none.
+// BeforeDelete refuses deleting a project still referenced: set as the project
+// of any object, or named by a relation tag.
 func (p *Project) BeforeDelete(tx *gorm.DB) error {
 	for _, m := range All {
 		if _, ok := m.(owned); !ok {

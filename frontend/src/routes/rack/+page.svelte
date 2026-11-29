@@ -8,7 +8,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import { columns, defaultStockArea, heightU, mountFields, PATHS, SOCKET_TYPES, type Item, type Kind, type Placed } from '#lib/rack';
-	import type { Owned, Project } from '#lib/ownership';
+	import { ownerFields, ownerLabel, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 
 	interface Entity {
@@ -16,6 +16,7 @@
 		name: string;
 	}
 	interface Rack extends Entity {
+		project_id: number | null;
 		parent_type: string;
 		parent_id: number;
 		height: number;
@@ -46,6 +47,7 @@
 	let mountMode = $state('rack-u');
 	let uPosition = $state(1);
 	let rail = $state('front');
+	let owner = $state(''); // '' takes the rack's project; see ownerFields
 
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);
@@ -108,7 +110,7 @@
 
 	function place(e: SubmitEvent) {
 		e.preventDefault();
-		const body = { name, parent_type: 'rack', parent_id: id, ...mountFields(kind, { size, depth, rail, outlets, socketType, mountMode, uPosition }) };
+		const body = { name, parent_type: 'rack', parent_id: id, ...ownerFields(owner), ...mountFields(kind, { size, depth, rail, outlets, socketType, mountMode, uPosition }) };
 		run(async () => {
 			await api('POST', PATHS[kind], body);
 			name = '';
@@ -173,7 +175,7 @@
 	{#if rack}
 		<h1>Rack {rack.name}</h1>
 		<p>{rack.height}U, {rack.shape}, in {where}.</p>
-		<!-- A rack's project or tags can change what its contents inherit: reload them all. -->
+		<!-- An item placed without a project gets the rack's, once, when it is created. -->
 		{#snippet owned(path: string, item: unknown)}
 			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 		{/snippet}
@@ -250,6 +252,15 @@
 				</select>
 			</label>
 			<label>Name <input required bind:value={name} /></label>
+			<label>
+				Project
+				<!-- An internal rack has no project to hand down: the item needs its own. -->
+				<select required={rack.project_id === null} bind:value={owner}>
+					<option value="" disabled={rack.project_id === null}>{rack.project_id === null ? 'pick a project' : `the rack's: ${ownerLabel(rack.project_id, projects)}`}</option>
+					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+					{#if kind === 'server'}<option value="internal">none, internal (admin only)</option>{/if}
+				</select>
+			</label>
 			<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={size} /></label>
 			{#if kind === 'power-supply'}
 				<label>Outlets <input type="number" required min="1" bind:value={outlets} /></label>

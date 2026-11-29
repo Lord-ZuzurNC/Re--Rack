@@ -234,16 +234,14 @@ func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 }
 
 // checkMove refuses moving m, stored as old (models.Moved), unless
-// authz.CanMove allows it on the project owning old where it sits now, then,
-// into a new container, unless checkLanding does. Any other edit passes.
+// authz.CanMove allows it on old's project, then, into a new container, unless
+// checkLanding does. Any other edit passes, and so does any move of an item
+// with no project (an internal rack or server) by whoever may write.
 func checkMove(tx *gorm.DB, a models.Account, old, m models.Model) error {
 	if !models.Moved(old, m) {
 		return nil
 	}
-	project, err := models.ProjectOf(tx, old)
-	if err != nil {
-		return err
-	}
+	project := models.ProjectOf(old)
 	ms, err := memberships(tx, a)
 	if err != nil {
 		return err
@@ -260,7 +258,8 @@ func checkMove(tx *gorm.DB, a models.Account, old, m models.Model) error {
 }
 
 // checkLanding refuses putting m, an item of project stored in old's container,
-// into a new container that authz.CanLand denies it. Staying in its container
+// into a new container that authz.CanLand denies it: a rack of another project
+// or of none. Staying in its container
 // (a new mount, a new project) lands nowhere: nothing to check.
 func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) error {
 	k, id := m.(models.Child).ParentRef()
@@ -271,10 +270,7 @@ func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) e
 	if err := find(tx, dest, id); err != nil {
 		return err
 	}
-	destProject, err := models.ProjectOf(tx, dest)
-	if err != nil {
-		return err
-	}
+	destProject := models.ProjectOf(dest)
 	var item models.Project
 	var tags []string
 	for _, err := range []error{
@@ -294,7 +290,7 @@ func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) e
 		tx.First(&owner, destProject) // only names it in the refusal
 		where = fmt.Sprintf("project %d %q", destProject, owner.ProjectName)
 	}
-	return fmt.Errorf("%w: %s %d of project %d %q may not move into %s %d of %s: only into a container of project %d, or a rack tagged %q and %q",
+	return fmt.Errorf("%w: %s %d of project %d %q may not move into %s %d of %s: only into a rack of project %d, or one tagged %q and %q",
 		errForbidden, m.Kind(), m.GetID(), project, item.ProjectName, k, id, where, project, models.TagInternal, item.Tag+"::srv")
 }
 
@@ -325,10 +321,17 @@ func find(tx *gorm.DB, v any, id uint) error {
 	return err
 }
 
+// decode reads the JSON body into v, refusing unknown fields. A project_id
+// sent to an entity without one is a container told to own something (DESIGN
+// §3): invalid, not just malformed.
 func decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+	err := dec.Decode(v)
+	if m, ok := v.(models.Model); ok && err != nil && err.Error() == `json: unknown field "project_id"` {
+		return fmt.Errorf("%w: a %s never has a project_id: only a rack, server, equipment, non-rack-equipment or power-supply does", models.ErrInvalid, m.Kind())
+	}
+	if err != nil {
 		return fmt.Errorf("%w: %v", errBadRequest, err)
 	}
 	return nil

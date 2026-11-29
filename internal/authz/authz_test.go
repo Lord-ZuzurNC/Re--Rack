@@ -87,7 +87,7 @@ func TestEngine(t *testing.T) {
 	}
 }
 
-// TestCanMoveUnowned: an item no project owns (project 0) is moved by whoever
+// TestCanMoveUnowned: an internal rack or server (project 0) is moved by whoever
 // may write, project roles aside; never by a viewer or an unknown role.
 func TestCanMoveUnowned(t *testing.T) {
 	ms := []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}
@@ -102,8 +102,9 @@ func TestCanMoveUnowned(t *testing.T) {
 	}
 }
 
-// TestCanLand: an item lands in its own project's containers; elsewhere only
-// in a rack itself tagged internal and carrying exactly "<its tag>::srv".
+// TestCanLand: into a rack, an item lands only in its own project's, else in
+// one tagged internal carrying exactly "<its tag>::srv"; any other container
+// belongs to no project and takes it.
 func TestCanLand(t *testing.T) {
 	p := models.Project{ID: projectA, Tag: "a"}
 	in := models.TagInternal
@@ -115,17 +116,16 @@ func TestCanLand(t *testing.T) {
 		want bool
 	}{
 		{"own rack", models.KindRack, projectA, nil, true},
-		{"own stock-area", models.KindStockArea, projectA, nil, true},
 		{"other rack", models.KindRack, 9, nil, false},
-		{"unowned rack", models.KindRack, 0, nil, false},
 		{"internal rack with a::srv", models.KindRack, 0, []string{"x", in, "a::srv"}, true},
-		{"internal rack inheriting a project, a::srv", models.KindRack, 9, []string{in, "a::srv"}, true},
 		{"internal rack, other relations", models.KindRack, 0, []string{in, "b::srv", "a::vm", "a"}, false},
-		{"a::srv, rack not internal", models.KindRack, 0, []string{"a::srv"}, false},
-		{"internal rack, no relation", models.KindRack, 0, []string{in}, false},
-		{"internal server with a::srv", models.KindServer, 0, []string{in, "a::srv"}, false},
-		{"internal stock-area with a::srv", models.KindStockArea, 0, []string{in, "a::srv"}, false},
-		{"internal rack-space with a::srv", models.KindRackSpace, 0, []string{in, "a::srv"}, false},
+		{"a::srv, rack not internal", models.KindRack, 9, []string{"a::srv"}, false},
+		{"internal only", models.KindRack, 0, []string{in}, false},
+		{"a::srv only", models.KindRack, 0, []string{"a::srv"}, false},
+		{"stock-area", models.KindStockArea, 0, nil, true},
+		{"rack-space", models.KindRackSpace, 0, []string{"b::srv"}, true},
+		{"table", models.KindTable, 0, nil, true},
+		{"power-socket", models.KindPowerSocket, 0, nil, true},
 	} {
 		if got := CanLand(p, tt.k, tt.dest, tt.tags); got != tt.want {
 			t.Errorf("%s: CanLand = %v, want %v", tt.name, got, tt.want)

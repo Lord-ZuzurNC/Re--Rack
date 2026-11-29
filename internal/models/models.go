@@ -62,16 +62,11 @@ var All = []any{
 	&Account{}, &ProjectMembership{},
 }
 
-// Base holds the fields shared by every named entity, i.e. every item or
-// container that a project can own (DESIGN §3-4). ProjectID is the explicit
-// owner set at this level, null to inherit the container's. EffectiveProject
-// is read-only: filled on every response by Annotate, ignored on write.
+// Base holds the fields shared by every named entity, container or object.
+// Only an object also embeds Owned (DESIGN §3).
 type Base struct {
-	ID               uint     `gorm:"primaryKey" json:"id"`
-	Name             string   `gorm:"not null" json:"name"`
-	ProjectID        *uint    `gorm:"index" json:"project_id"`
-	Project          *Project `json:"-"` // foreign key: refuses deleting a project still set here
-	EffectiveProject *Owner   `gorm:"-" json:"effective_project"`
+	ID   uint   `gorm:"primaryKey" json:"id"`
+	Name string `gorm:"not null" json:"name"`
 	Tagged
 }
 

@@ -30,6 +30,7 @@ func (p *Parent) at() Parent              { return *p }
 
 type Rack struct {
 	Base
+	Owned
 	Parent
 	Height int    `gorm:"not null" json:"height"`
 	Shape  string `gorm:"not null" json:"shape"`
@@ -46,6 +47,7 @@ func (r *Rack) Validate() error {
 // Validate also normalizes the mount fields to the parent: see Mount.
 type Server struct {
 	Base
+	Owned
 	Parent
 	Size  int    `gorm:"not null" json:"size"`
 	Depth string `gorm:"not null" json:"depth"`
@@ -64,6 +66,7 @@ func (s *Server) Validate() error {
 // before the column existed.
 type Equipment struct {
 	Base
+	Owned
 	Parent
 	SizeU int    `gorm:"not null;default:1" json:"size_u"`
 	Depth string `gorm:"not null" json:"depth"`
@@ -82,6 +85,7 @@ func (e *Equipment) Validate() error {
 // creates one (DESIGN §5 requests rack room only).
 type NonRackEquipment struct {
 	Base
+	Owned
 	Parent
 	Reservation
 }
@@ -98,6 +102,7 @@ func (n *NonRackEquipment) Validate() error {
 // rack both are null; Validate clears them.
 type PowerSupply struct {
 	Base
+	Owned
 	Parent
 	OutletCount int      `gorm:"not null" json:"outlet_count"`
 	SocketType  string   `gorm:"not null" json:"socket_type"`

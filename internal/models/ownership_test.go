@@ -3,78 +3,52 @@ package models
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func id(v uint) *uint { return &v }
 
-func TestResolveOwner(t *testing.T) {
-	// server 1 -> rack 2 -> rack-space 3 -> room 4 -> floor 5 -> building 6
-	chain := func(projects map[Kind]uint) map[Kind]link {
-		ls := map[Kind]link{
-			KindServer:    {parent: KindRack, parentID: 2},
-			KindRack:      {parent: KindRackSpace, parentID: 3},
-			KindRackSpace: {parent: KindRoom, parentID: 4},
-			KindRoom:      {parent: KindFloor, parentID: 5},
-			KindFloor:     {parent: KindBuilding, parentID: 6},
-			KindBuilding:  {},
+// TestOnlyObjectsHaveAProject (DESIGN §3): the five object kinds embed Owned,
+// every other entity has no ProjectID field at all.
+func TestOnlyObjectsHaveAProject(t *testing.T) {
+	objects := []Kind{KindRack, KindServer, KindEquipment, KindNonRackEquipment, KindPowerSupply}
+	for _, m := range All {
+		k := m.(Model).Kind()
+		_, field := reflect.TypeOf(m).Elem().FieldByName("ProjectID")
+		_, isOwned := m.(owned)
+		want := slices.Contains(objects, k)
+		if k == KindProjectMembership { // a role on a project, not an entity a project owns
+			field = false
 		}
-		for k, p := range projects {
-			l := ls[k]
-			l.project = id(p)
-			ls[k] = l
+		if field != want || isOwned != want {
+			t.Errorf("%s: ProjectID field %v, owned %v, want %v", k, field, isOwned, want)
 		}
-		return ls
-	}
-	ids := map[Kind]uint{KindServer: 1, KindRack: 2, KindRackSpace: 3, KindRoom: 4, KindFloor: 5, KindBuilding: 6}
-	tests := []struct {
-		name     string
-		start    Kind
-		projects map[Kind]uint
-		want     *Owner
-	}{
-		{"set on the item", KindServer, map[Kind]uint{KindServer: 7, KindRack: 8}, &Owner{7, false, KindServer, 1}},
-		{"inherited 1 level", KindServer, map[Kind]uint{KindRack: 8, KindBuilding: 9}, &Owner{8, true, KindRack, 2}},
-		{"inherited many levels", KindServer, map[Kind]uint{KindBuilding: 9}, &Owner{9, true, KindBuilding, 6}},
-		{"nearest wins", KindServer, map[Kind]uint{KindRoom: 4, KindBuilding: 9}, &Owner{4, true, KindRoom, 4}},
-		{"top set on itself", KindBuilding, map[Kind]uint{KindBuilding: 9}, &Owner{9, false, KindBuilding, 6}},
-		{"from the middle", KindRoom, map[Kind]uint{KindRack: 8, KindFloor: 5}, &Owner{5, true, KindFloor, 5}},
-		{"unowned chain", KindServer, nil, nil},
-		{"unowned top", KindBuilding, nil, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ls := chain(tt.projects)
-			load := func(k Kind, got uint) (link, error) {
-				if got != ids[k] {
-					t.Fatalf("loaded %s %d, want %s %d", k, got, k, ids[k])
-				}
-				return ls[k], nil
-			}
-			got, err := resolveOwner(tt.start, ids[tt.start], load)
-			if err != nil || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("resolveOwner = %+v, %v, want %+v", got, err, tt.want)
-			}
-		})
-	}
-
-	boom := errors.New("boom")
-	n := 0
-	_, err := resolveOwner(KindServer, 1, func(k Kind, _ uint) (link, error) {
-		if n++; n == 2 {
-			return link{}, boom
-		}
-		return chain(nil)[k], nil
-	})
-	if !errors.Is(err, boom) {
-		t.Errorf("load error = %v, want boom", err)
 	}
 }
 
-// TestCheckTags (DESIGN §4): internal only on a rack or server with no
-// project of its own; a relation tag needs, in order, a known suffix, an
-// existing project, internal on the same item, then its kind.
+func TestProjectOf(t *testing.T) {
+	for _, tt := range []struct {
+		m    Model
+		want uint
+	}{
+		{&Server{Owned: Owned{ProjectID: id(4)}}, 4},
+		{&PowerSupply{Owned: Owned{ProjectID: id(2)}}, 2},
+		{&Rack{}, 0}, // internal
+		{&Building{}, 0},
+		{&Account{}, 0},
+	} {
+		if got := ProjectOf(tt.m); got != tt.want {
+			t.Errorf("ProjectOf(%s) = %d, want %d", tt.m.Kind(), got, tt.want)
+		}
+	}
+}
+
+// TestCheckTags (DESIGN §3-4): an object needs a project, but for a rack or
+// server tagged internal, which may then have none; internal only on a rack or
+// server; a relation tag needs, in order, a known suffix, an existing project,
+// internal on the same item, then its kind.
 func TestCheckTags(t *testing.T) {
 	projects := map[string]bool{"acme": true, "internal_it": true}
 	in := TagInternal
@@ -86,15 +60,28 @@ func TestCheckTags(t *testing.T) {
 	}{
 		{KindPowerSocket, nil, []string{"anything-goes 42"}, ""},
 		{KindServer, id(3), []string{"noc", "Internal"}, ""},
-		{KindServer, nil, nil, ""},
 		{KindServer, id(3), nil, ""},
-		{KindServer, nil, []string{""}, "blank"},
-		{KindServer, nil, []string{" \t"}, "blank"},
-		// internal: kind and the project invariant.
+		{KindServer, id(3), []string{""}, "blank"},
+		{KindServer, id(3), []string{" \t"}, "blank"},
+		// a project is mandatory on every object, never on a container.
+		{KindRack, nil, nil, `a rack needs a project_id, or the tag "internal"`},
+		{KindServer, nil, []string{"noc", "Internal"}, `a server needs a project_id, or the tag "internal"`},
+		{KindEquipment, nil, nil, "a equipment needs a project_id"},
+		{KindNonRackEquipment, nil, []string{"noc"}, "a non-rack-equipment needs a project_id"},
+		{KindPowerSupply, nil, nil, "a power-supply needs a project_id"},
+		{KindEquipment, id(3), nil, ""},
+		{KindNonRackEquipment, id(3), nil, ""},
+		{KindPowerSupply, id(3), nil, ""},
+		{KindBuilding, nil, nil, ""},
+		{KindRackSpace, nil, []string{"noc"}, ""},
+		{KindProject, nil, nil, ""},
+		// internal: kind and the project invariant, exactly one of the two.
 		{KindRack, nil, []string{in}, ""},
 		{KindServer, nil, []string{in, "noc"}, ""},
-		{KindEquipment, nil, []string{in}, `tag "internal" goes on a rack or a server, not a equipment`},
-		{KindPowerSupply, nil, []string{in}, "not a power-supply"},
+		{KindEquipment, id(3), []string{in}, `tag "internal" goes on a rack or a server, not a equipment`},
+		{KindEquipment, nil, []string{in}, "not a equipment\ninvalid: a equipment needs a project_id"}, // internal is no excuse there
+		{KindPowerSupply, id(3), []string{in}, "not a power-supply"},
+		{KindNonRackEquipment, nil, []string{in}, "not a non-rack-equipment\ninvalid: a non-rack-equipment needs a project_id"},
 		{KindRackSpace, nil, []string{in}, "not a rack-space"},
 		{KindRoom, nil, []string{in}, "not a room"},
 		{KindProject, nil, []string{in}, "not a project"},
@@ -104,14 +91,14 @@ func TestCheckTags(t *testing.T) {
 		{KindRack, nil, []string{in, "acme::srv"}, ""},
 		{KindRack, nil, []string{in, "acme::srv", "internal_it::srv"}, ""},
 		{KindServer, nil, []string{in, "acme::vm", "internal_it::vm"}, ""},
-		{KindRack, nil, []string{"acme::srv"}, `tag "acme::srv": a relation goes only on an item tagged "internal"`},
+		{KindRack, id(3), []string{"acme::srv"}, `tag "acme::srv": a relation goes only on an item tagged "internal"`},
 		{KindServer, id(3), []string{"acme::vm"}, `a relation goes only on an item tagged "internal"`},
 		{KindRack, nil, []string{in, "acme::vm"}, "goes on a server, not a rack"},
 		{KindServer, nil, []string{in, "acme::srv"}, "goes on a rack, not a server"},
-		{KindEquipment, nil, []string{in, "acme::vm"}, "goes on a server, not a equipment"},
+		{KindEquipment, id(3), []string{in, "acme::vm"}, "goes on a server, not a equipment"},
 		{KindRack, nil, []string{in, "doesnotexist::srv"}, `no project has the tag "doesnotexist"`},
-		{KindRack, nil, []string{"doesnotexist::srv"}, `no project has the tag "doesnotexist"`}, // existence comes first
-		{KindServer, nil, []string{"doesnotexist::srv"}, `no project has the tag`},              // ... before kind too
+		{KindRack, id(3), []string{"doesnotexist::srv"}, `no project has the tag "doesnotexist"`}, // existence comes first
+		{KindServer, id(3), []string{"doesnotexist::srv"}, `no project has the tag`},              // ... before kind too
 		{KindServer, nil, []string{in, "::vm"}, `no project has the tag ""`},
 		{KindServer, nil, []string{in, "acme::lan"}, `unknown relation "lan"`},
 		{KindServer, nil, []string{in, "acme::"}, `unknown relation ""`},
@@ -219,30 +206,34 @@ func TestValidateRefs(t *testing.T) {
 	gdb := testDB(t)
 	p := &Project{ProjectCode: "A", ProjectName: "Acme"}
 	gdb.Create(p)
-	internal, plain := &Server{Base: named("i")}, &Server{Base: named("p")}
+	internal, plain := &Server{Base: named("i")}, &Server{Base: named("p"), Owned: Owned{ProjectID: id(p.ID)}}
 	gdb.Create(internal)
 	gdb.Create(plain)
 	gdb.Create(&Tag{KindServer, internal.ID, TagInternal})
 	gdb.Create(&Tag{KindServer, plain.ID, "noc"})
 	gdb.Create(&Tag{KindRack, plain.ID, TagInternal}) // same id, other kind
+	own := Owned{ProjectID: id(p.ID)}
 	tests := []struct {
 		name string
 		m    Model
 		msg  string
 	}{
-		{"nothing set", &Server{}, ""},
-		{"existing project", &Rack{Base: Base{ProjectID: id(p.ID)}}, ""},
-		{"missing project", &Rack{Base: Base{ProjectID: id(9)}}, "project 9 does not exist"},
+		{"object, nothing set", &Server{}, "a server needs a project_id"},
+		{"container, nothing set", &Room{}, ""},
+		{"existing project", &Rack{Owned: own}, ""},
+		{"missing project", &Rack{Owned: Owned{ProjectID: id(9)}}, "project 9 does not exist"},
 		{"relation tag", &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm", "internal"}}}}, ""},
-		{"relation tag, not internal", &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm"}}}}, `a relation goes only on an item tagged "internal"`},
+		{"relation tag, not internal", &Server{Owned: own, Base: Base{Tagged: Tagged{[]string{"acme::vm"}}}}, `a relation goes only on an item tagged "internal"`},
 		{"bad relation tag", &Server{Base: Base{Tagged: Tagged{[]string{"ok", "internal", "acme::srv"}}}}, "goes on a rack"},
-		{"missing relation project", &Rack{Base: Base{Tagged: Tagged{[]string{"nope::srv"}}}}, `no project has the tag "nope"`},
-		{"both wrong", &Rack{Base: Base{ProjectID: id(9), Tagged: Tagged{[]string{""}}}}, "project 9 does not exist\ninvalid: a tag cannot be blank"},
-		{"internal with a project", &Rack{Base: Base{ProjectID: id(p.ID), Tagged: Tagged{[]string{"internal"}}}}, "belongs to no project"},
-		{"project set, stored internal", &Server{Base: Base{ID: internal.ID, ProjectID: id(p.ID)}}, "clear project 1 or the tag first"},
-		{"project set, stored plain", &Server{Base: Base{ID: plain.ID, ProjectID: id(p.ID)}}, ""},
+		{"missing relation project", &Rack{Owned: own, Base: Base{Tagged: Tagged{[]string{"nope::srv"}}}}, `no project has the tag "nope"`},
+		{"both wrong", &Rack{Owned: Owned{ProjectID: id(9)}, Base: Base{Tagged: Tagged{[]string{""}}}}, "project 9 does not exist\ninvalid: a tag cannot be blank"},
+		{"internal with a project", &Rack{Owned: own, Base: Base{Tagged: Tagged{[]string{"internal"}}}}, "belongs to no project"},
+		{"project set, stored internal", &Server{Owned: own, Base: Base{ID: internal.ID}}, "clear project 1 or the tag first"},
+		{"project set, stored plain", &Server{Owned: own, Base: Base{ID: plain.ID}}, ""},
 		{"no project, stored internal", &Server{Base: Base{ID: internal.ID}}, ""},
-		{"project set, stored internal, cleared", &Server{Base: Base{ID: internal.ID, ProjectID: id(p.ID), Tagged: Tagged{[]string{}}}}, ""},
+		{"no project, stored plain", &Server{Base: Base{ID: plain.ID}}, "a server needs a project_id"},
+		{"project set, stored internal, cleared", &Server{Owned: own, Base: Base{ID: internal.ID, Tagged: Tagged{[]string{}}}}, ""},
+		{"internal cleared, no project", &Server{Base: Base{ID: internal.ID, Tagged: Tagged{[]string{}}}}, "a server needs a project_id, or the tag"},
 		{"project shared tag", &Project{Tagged: Tagged{[]string{"noc"}}}, ""},
 		{"project tagged internal", &Project{Tagged: Tagged{[]string{"internal"}}}, "not a project"},
 		{"account", &Account{}, ""},
@@ -255,36 +246,76 @@ func TestValidateRefs(t *testing.T) {
 	}
 
 	gdb.Migrator().DropTable(&Tag{})
-	if err := ValidateRefs(gdb, &Server{Base: Base{ID: internal.ID, ProjectID: id(p.ID)}}); err == nil || errors.Is(err, ErrInvalid) {
+	if err := ValidateRefs(gdb, &Server{Owned: own, Base: Base{ID: internal.ID}}); err == nil || errors.Is(err, ErrInvalid) {
 		t.Errorf("no tags table: ValidateRefs = %v, want a db error", err)
 	}
 	sqlDB, _ := gdb.DB()
 	sqlDB.Close()
-	for _, m := range []Model{&Rack{Base: Base{ProjectID: id(p.ID)}}, &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm"}}}}} {
+	for _, m := range []Model{&Rack{Owned: own, Base: Base{Tagged: Tagged{[]string{}}}}, &Server{Base: Base{Tagged: Tagged{[]string{"internal", "acme::vm"}}}}} {
 		if err := ValidateRefs(gdb, m); err == nil || errors.Is(err, ErrInvalid) {
 			t.Errorf("closed db: ValidateRefs(%T) = %v, want a db error", m, err)
 		}
 	}
 }
 
+// TestRackInheritance (DESIGN §3): an object mounted in a rack, with no
+// project of its own and not tagged internal, gets the rack's on write;
+// nothing else inherits anything.
+func TestRackInheritance(t *testing.T) {
+	gdb := testDB(t)
+	p, q := &Project{ProjectCode: "A", ProjectName: "Acme"}, &Project{ProjectCode: "B", ProjectName: "Beta"}
+	gdb.Create(p)
+	gdb.Create(q)
+	rs := &RackSpace{Base: named("rs")}
+	gdb.Create(rs)
+	owned := &Rack{Base: named("o"), Owned: Owned{ProjectID: id(p.ID)}, Parent: Parent{KindRackSpace, rs.ID}}
+	internal := &Rack{Base: named("i"), Parent: Parent{KindRackSpace, rs.ID}}
+	gdb.Create(owned)
+	gdb.Create(internal)
+	gdb.Create(&Tag{KindRack, internal.ID, TagInternal})
+	tagged := func(tags ...string) Base { return Base{Tagged: Tagged{tags}} }
+	for _, tt := range []struct {
+		name string
+		m    Model
+		want uint // the project after ValidateRefs, 0 for none
+		msg  string
+	}{
+		{"server in an owned rack", &Server{Parent: inRack(owned.ID)}, p.ID, ""},
+		{"equipment in an owned rack", &Equipment{Parent: inRack(owned.ID)}, p.ID, ""},
+		{"power-supply in an owned rack", &PowerSupply{Parent: inRack(owned.ID)}, p.ID, ""},
+		{"own project wins", &Server{Owned: Owned{ProjectID: id(q.ID)}, Parent: inRack(owned.ID)}, q.ID, ""},
+		{"internal server in an owned rack keeps none", &Server{Base: tagged(TagInternal), Parent: inRack(owned.ID)}, 0, ""},
+		{"server in an internal rack", &Server{Parent: inRack(internal.ID)}, 0, "a server needs a project_id, or the tag"},
+		{"equipment in an internal rack", &Equipment{Parent: inRack(internal.ID)}, 0, "a equipment needs a project_id"},
+		{"power-supply in an internal rack", &PowerSupply{Parent: inRack(internal.ID)}, 0, "a power-supply needs a project_id"},
+		{"internal server in an internal rack", &Server{Base: tagged(TagInternal), Parent: inRack(internal.ID)}, 0, ""},
+		{"own project in an internal rack", &Server{Owned: Owned{ProjectID: id(q.ID)}, Parent: inRack(internal.ID)}, q.ID, ""},
+		{"power-supply on a power-socket", &PowerSupply{Parent: Parent{KindPowerSocket, 1}}, 0, "a power-supply needs a project_id"},
+		{"server in stock", &Server{Parent: Parent{KindStockArea, 1}}, 0, "a server needs a project_id"},
+		{"non-rack-equipment on a table", &NonRackEquipment{Parent: Parent{KindTable, 1}}, 0, "a non-rack-equipment needs a project_id"},
+		{"rack in a rack-space", &Rack{Parent: Parent{KindRackSpace, rs.ID}}, 0, "a rack needs a project_id"},
+	} {
+		err := ValidateRefs(gdb, tt.m)
+		if (tt.msg == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.msg)) || ProjectOf(tt.m) != tt.want {
+			t.Errorf("%s: ValidateRefs = %v, project %d, want %q, %d", tt.name, err, ProjectOf(tt.m), tt.msg, tt.want)
+		}
+	}
+	// A stored internal tag counts too when the list is left out.
+	srv := &Server{Base: named("s"), Parent: inRack(owned.ID)}
+	gdb.Create(srv)
+	gdb.Create(&Tag{KindServer, srv.ID, TagInternal})
+	if err := ValidateRefs(gdb, &Server{Base: Base{ID: srv.ID}, Parent: inRack(owned.ID)}); err != nil {
+		t.Errorf("stored internal server in an owned rack: %v", err)
+	}
+	gdb.Migrator().DropTable(&Rack{})
+	if err := ValidateRefs(gdb, &Server{Base: tagged(), Parent: inRack(owned.ID)}); err == nil || errors.Is(err, ErrInvalid) {
+		t.Errorf("no racks table: ValidateRefs = %v, want a db error", err)
+	}
+}
+
 func TestAnnotate(t *testing.T) {
 	gdb := testDB(t)
-	p1 := &Project{ProjectCode: "A", ProjectName: "Acme"}
-	p2 := &Project{ProjectCode: "B", ProjectName: "Beta"}
-	gdb.Create(p1)
-	gdb.Create(p2)
-	b := &Building{Base: named("b")}
-	gdb.Create(b)
-	f := &Floor{Base: named("f"), BuildingID: b.ID}
-	gdb.Create(f)
-	room := &Room{Base: Base{Name: "r", ProjectID: id(p1.ID)}, FloorID: f.ID}
-	gdb.Create(room)
-	rs := &RackSpace{Base: named("rs"), InRoom: InRoom{room.ID}}
-	gdb.Create(rs)
-	rack := &Rack{Base: named("rack"), Parent: Parent{KindRackSpace, rs.ID}}
-	gdb.Create(rack)
-	s1 := &Server{Base: named("s1"), Parent: inRack(rack.ID)}
-	s2 := &Server{Base: Base{Name: "s2", ProjectID: id(p2.ID)}, Parent: inRack(rack.ID)}
+	s1, s2 := &Server{Base: named("s1")}, &Server{Base: named("s2")}
 	gdb.Create(s1)
 	gdb.Create(s2)
 	gdb.Create(&Tag{KindServer, s1.ID, "z"})
@@ -296,59 +327,28 @@ func TestAnnotate(t *testing.T) {
 	if err := Annotate(gdb, &list[0], &list[1]); err != nil {
 		t.Fatal(err)
 	}
-	if want := (&Owner{p1.ID, true, KindRoom, room.ID}); !reflect.DeepEqual(list[0].EffectiveProject, want) {
-		t.Errorf("s1 owner = %+v, want %+v", list[0].EffectiveProject, want)
-	}
-	if want := (&Owner{p2.ID, false, KindServer, s2.ID}); !reflect.DeepEqual(list[1].EffectiveProject, want) {
-		t.Errorf("s2 owner = %+v, want %+v", list[1].EffectiveProject, want)
-	}
 	if !reflect.DeepEqual(list[0].Tags, []string{"acme::vm", "z"}) || list[1].Tags == nil || len(list[1].Tags) != 0 {
 		t.Errorf("tags = %q, %q, want [acme::vm z], []", list[0].Tags, list[1].Tags)
 	}
-
-	bb := &Building{Base: named("b")}
-	gdb.First(bb, b.ID)
-	if err := Annotate(gdb, bb); err != nil || bb.EffectiveProject != nil {
-		t.Errorf("unowned building = %+v, %v", bb.EffectiveProject, err)
-	}
-	pr := &Project{ID: p1.ID}
-	gdb.Create(&Tag{KindProject, p1.ID, "internal"})
+	pr := &Project{ID: 1}
+	gdb.Create(&Tag{KindProject, 1, "internal"})
 	if err := Annotate(gdb, pr); err != nil || !reflect.DeepEqual(pr.Tags, []string{"internal"}) {
 		t.Errorf("project tags = %q, %v", pr.Tags, err)
 	}
-	acc := &Account{}
-	if err := Annotate(gdb, acc); err != nil {
+	if err := Annotate(gdb, &Account{}); err != nil {
 		t.Errorf("account: %v", err)
 	}
 	if err := Annotate(gdb); err != nil {
 		t.Errorf("empty: %v", err)
 	}
-
-	// A dangling container is a db error, not an unowned item.
-	if err := Annotate(gdb, &Server{Base: named("x"), Parent: inRack(99)}); err == nil {
-		t.Error("missing rack: want an error")
-	}
-
-	// ProjectOf: the effective project's id, 0 for none or a kind no project owns.
-	for _, tt := range []struct {
-		m    Model
-		want uint
-	}{{&Server{Base: Base{ID: s1.ID}, Parent: inRack(rack.ID)}, p1.ID}, {&list[1], p2.ID}, {bb, 0}, {acc, 0}} {
-		if got, err := ProjectOf(gdb, tt.m); got != tt.want || err != nil {
-			t.Errorf("ProjectOf %s = %d, %v, want %d", tt.m.Kind(), got, err, tt.want)
-		}
-	}
-	if _, err := ProjectOf(gdb, &Server{Base: named("x"), Parent: inRack(99)}); err == nil {
-		t.Error("ProjectOf, missing rack: want an error")
-	}
 	gdb.Migrator().DropTable(&Tag{})
-	if err := Annotate(gdb, &Server{Base: named("x"), Parent: inRack(rack.ID)}); err == nil {
+	if err := Annotate(gdb, &Server{}); err == nil {
 		t.Error("missing tags table: want an error")
 	}
 }
 
 func TestProjectReferences(t *testing.T) {
-	t.Run("unreferenced or only inherited", func(t *testing.T) {
+	t.Run("unreferenced", func(t *testing.T) {
 		gdb := testDB(t)
 		p := &Project{ProjectCode: "A", ProjectName: "Acme"}
 		gdb.Create(p)
@@ -366,10 +366,13 @@ func TestProjectReferences(t *testing.T) {
 		ref  func(*testing.T, *Project) any
 		msg  string
 	}{
-		{"explicit on a building", func(t *testing.T, p *Project) any { return &Building{Base: Base{Name: "b", ProjectID: &p.ID}} }, "still set on 1 building(s)"},
-		{"explicit on a power-supply", func(t *testing.T, p *Project) any {
-			return &PowerSupply{Base: Base{Name: "p", ProjectID: &p.ID}}
+		{"set on a rack", func(t *testing.T, p *Project) any { return &Rack{Base: named("r"), Owned: Owned{ProjectID: &p.ID}} }, "still set on 1 rack(s)"},
+		{"set on a power-supply", func(t *testing.T, p *Project) any {
+			return &PowerSupply{Base: named("p"), Owned: Owned{ProjectID: &p.ID}}
 		}, "still set on 1 power-supply(s)"},
+		{"set on a non-rack-equipment", func(t *testing.T, p *Project) any {
+			return &NonRackEquipment{Base: named("n"), Owned: Owned{ProjectID: &p.ID}}
+		}, "still set on 1 non-rack-equipment(s)"},
 		{"::vm relation", func(t *testing.T, p *Project) any { return &Tag{KindServer, 1, "acme::vm"} }, "relation tag(s) acme::vm/::srv"},
 		{"::srv relation", func(t *testing.T, p *Project) any { return &Tag{KindRack, 1, "acme::srv"} }, "still named by 1 relation tag(s)"},
 	} {
@@ -420,9 +423,9 @@ func TestProjectReferences(t *testing.T) {
 		if err := gdb.Delete(p).Error; err == nil || errors.Is(err, ErrConflict) {
 			t.Errorf("missing tags table = %v, want a db error", err)
 		}
-		gdb.Migrator().DropTable(&Building{})
+		gdb.Migrator().DropTable(&Rack{})
 		if err := gdb.Delete(p).Error; err == nil || errors.Is(err, ErrConflict) {
-			t.Errorf("missing buildings table = %v, want a db error", err)
+			t.Errorf("missing racks table = %v, want a db error", err)
 		}
 	})
 }

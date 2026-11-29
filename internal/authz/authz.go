@@ -51,10 +51,10 @@ func CanDecide(a models.Account, memberships []models.ProjectMembership, req *mo
 	return CanOverride(a, memberships, req.ProjectID, req.DecidedByRole)
 }
 
-// CanMove reports whether a may move an item whose effective project is
-// projectID (0: none): an admin always; else a system-engineer or
-// project-manager of that project, whoever moved it last; an item no project
-// owns, anyone who may write.
+// CanMove reports whether a may move an item of project projectID (0: none,
+// an internal rack or server): an admin always; else a system-engineer or
+// project-manager of that project, whoever moved it last; an item of no
+// project, anyone who may write.
 func CanMove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	if a.GlobalRole == models.RoleAdmin {
 		return true
@@ -67,11 +67,12 @@ func CanMove(a models.Account, memberships []models.ProjectMembership, projectID
 }
 
 // CanLand reports whether an item of project p may be moved into a container
-// of kind k whose effective project is destProject (0: none), the container
-// tagged destTags: a container of p itself; else only a rack tagged internal
-// that carries the relation "<p's tag>::srv" (DESIGN §4-5).
+// of kind k whose project is destProject (0: none), the container tagged
+// destTags. A rack is the one container with a project: it takes p's own
+// racks, else only an internal one carrying the relation "<p's tag>::srv"
+// (DESIGN §4-5). Any other container belongs to no one and takes anything.
 func CanLand(p models.Project, k models.Kind, destProject uint, destTags []string) bool {
-	return destProject == p.ID || k == models.KindRack &&
+	return k != models.KindRack || destProject == p.ID ||
 		slices.Contains(destTags, models.TagInternal) && slices.Contains(destTags, p.Tag+"::srv")
 }
 

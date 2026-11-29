@@ -104,11 +104,12 @@ U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is
 **Moves** are plain `PUT`s of the item with a new parent (and, into a rack, a new mount).
 A `PUT` that changes an item's parent, mount (`u_position`, `rail`, `mount_mode`) or
 `project_id` is a move: it takes a `system-engineer` or `project-manager` of the project the
-item belongs to where it is now (its `effective_project`), else `403`. Into a new container,
-that container's effective project must be the item's own too, or the container is a rack
-itself tagged `internal` and carrying `<item's project tag>::srv`; else `403` naming both
-projects. An `admin` may move anything anywhere, and any `tech` may move an item no project
-owns, anywhere. Other edits only need `tech`.
+item belongs to now (its stored `project_id`), else `403`. Into a new rack, that rack's
+project must be the item's own too, or the rack is tagged `internal` and carries
+`<item's project tag>::srv`; else `403` naming both projects. Any other container
+(rack-space, stock-area, table, power-socket) belongs to no project and takes the item. An
+`admin` may move anything anywhere, and any `tech` may move an `internal` rack or server
+(it has no project), anywhere. Other edits only need `tech`.
 
 | Move                                   | Request                                                             |
 | -------------------------------------- | ------------------------------------------------------------------- |
@@ -130,13 +131,20 @@ refuses deletion while it holds anything, and ignores these parameters.
 
 ### Projects, ownership and tags (DESIGN §3-4)
 
-Every resource but `projects` carries the same three fields:
+Every resource but `projects` carries `tags`, a sorted, deduplicated list of free-form
+tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equipment`,
+`power-supply`) also carry `project_id`, their owning project:
 
-| Field               | Meaning                                                                       |
-| ------------------- | ----------------------------------------------------------------------------- |
-| `project_id`        | The project set at this level, `null` to inherit the container's. Must exist (`422`). |
-| `effective_project` | Read-only, ignored on write. `null` when nothing up the container chain is owned, else `{"project_id", "inherited", "from_kind", "from_id"}`: `inherited: false` means set on the item itself, `true` means it comes from container `from_kind` `from_id` (the nearest one with a `project_id`). |
-| `tags`              | Sorted, deduplicated list of free-form tags.                                   |
+- It is mandatory (`422` when `null` or left out), except on a `rack` or `server` tagged
+  `internal`, which has none: an object has exactly one of the two, never both, never
+  neither. It must exist (`422`).
+- A `server`, `equipment` or `power-supply` written into a rack with no `project_id`, and
+  not tagged `internal`, gets the rack's, stored on the item: the only inheritance there is.
+  An `internal` rack has nothing to hand down, so an item mounted there needs its
+  own. A `PUT` that leaves `project_id` out of a rack-mounted item resets it to the rack's.
+- Containers (`building`, `floor`, `room`, `rack-space`, `table`, `stock-area`,
+  `power-socket`) have no project at all: a body sending `project_id` to one is refused
+  (`422`), `null` included.
 
 `projects` carry shared `tags` too (never `internal`), next to their own `tag` derived
 from `project_name`.
@@ -168,9 +176,8 @@ curl -H "$AUTH" -X PUT localhost:2463/api/v1/servers/4 -d '{"name":"web-01","par
   "tags":["internal","acme::vm"]}'
 ```
 
-Deleting a project is refused (`409`) while an item has it as `project_id` or a relation
-tag names it; items that only inherit it don't count, they just resolve to the next owner
-up (or none) afterwards. For the same reason, renaming a project so that its `tag` changes
+Deleting a project is refused (`409`) while an object has it as `project_id` or a relation
+tag names it. For the same reason, renaming a project so that its `tag` changes
 is refused while relation tags name it. Deleting an item deletes its tags.
 
 ### Reservation requests
@@ -240,11 +247,14 @@ Auth errors are `401` and `403`, see above.
   everything). The form keeps to the U range and greys out what a `2-posts` rack cannot
   take; anything else the API refuses is shown as it says it. The home page lists racks.
 - Projects: the home page lists them and creates one (code, name, optional shared tags).
-  The building page (for the building, the current room and the selected rack-space) and
-  the rack page (for the rack and each item in it) show each item's owner on one line
-  (`Project: Acme (acme), inherited from rack 4` / `..., set here` / `unowned`), its shared
-  tags, and its relation tags apart (`Hosts for: acme::vm`). **Edit project/tags** sets or
-  clears the explicit project and replaces the tags (comma-separated).
+  The rack page (for the rack and each item in it) shows each object's project on one line
+  (`Project: Acme (acme)` / `none (internal)`), its shared tags, and its relation tags
+  apart (`Hosts for: acme::vm`); **Edit project/tags** sets the project and replaces the
+  tags (comma-separated), and says up front when the pair would be refused. The building
+  page shows and edits the tags of the building, the current room and the selected
+  rack-space (**Edit tags**, no project). Adding a rack asks for its project (or
+  `internal`, admin only); placing an item defaults to the rack's project, and makes the
+  pick required on an `internal` rack.
 - `/requests/` (linked from the home page): requests to decide (Approve / Reject, or
   Override: Approve / Override: Reject on a system-engineer's decision), the reader's own, and all of them; a form per request type (rack positions on an existing
   rack, a new rack in an empty rack-space).

@@ -18,7 +18,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
 	import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from '#lib/plan';
-	import type { Owned, Project } from '#lib/ownership';
+	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 
 	interface Entity {
@@ -99,6 +99,7 @@
 	let lineStart = $state<Point | null>(null);
 	let selectedRack = $state<number | null>(null);
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
+	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
 	let error = $state('');
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
@@ -264,7 +265,7 @@
 		if (!rack) return;
 		const parent_id = rack.id;
 		run(async () => {
-			racks.push(await create('racks', { ...newRack, parent_type: 'rack-space', parent_id }));
+			racks.push(await create('racks', { ...newRack, ...ownerFields(newRackOwner), parent_type: 'rack-space', parent_id }));
 			newRack.name = '';
 		});
 	};
@@ -436,6 +437,14 @@
 				<label>Rack <input required placeholder="name" bind:value={newRack.name} /></label>
 				<label>Height (U) <input type="number" required min="6" max="48" bind:value={newRack.height} /></label>
 				<label>Shape <select bind:value={newRack.shape}><option>2-posts</option><option>4-posts</option></select></label>
+				<label>
+					Project
+					<select required bind:value={newRackOwner}>
+						<option value="" disabled>pick a project</option>
+						{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+						<option value="internal">none, internal (admin only)</option>
+					</select>
+				</label>
 				<button>Add rack</button>
 			</form>
 		{/if}

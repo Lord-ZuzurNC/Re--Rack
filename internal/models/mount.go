@@ -99,13 +99,13 @@ func (p *PowerSupply) occupant() *placement.Occupant {
 func Moved(a, b Model) bool { return !reflect.DeepEqual(place(a), place(b)) }
 
 // place is where m sits and whose it is: its container, its explicit project
-// and its mount fields. nil for a non-item. Every item embeds Base.
+// and its mount fields. nil for a non-item. Every item embeds Owned.
 func place(m Model) []any {
 	p, ok := m.(interface{ at() Parent })
 	if !ok {
 		return nil
 	}
-	out := []any{p.at(), m.(owned).base().ProjectID}
+	out := []any{p.at(), m.(owned).owner().ProjectID}
 	switch v := m.(type) {
 	case *Server:
 		out = append(out, v.Mount)

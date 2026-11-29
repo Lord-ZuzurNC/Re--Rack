@@ -124,19 +124,19 @@ func TestCRUDLifecycle(t *testing.T) {
 	}
 
 	r := a.must(201, "POST", "/api/v1/buildings", `{"id":42,"name":"HQ"}`)
-	if r.body != `{"id":1,"name":"HQ","project_id":null,"effective_project":null,"tags":[],"walls":null}`+"\n" {
+	if r.body != `{"id":1,"name":"HQ","tags":[],"walls":null}`+"\n" {
 		t.Errorf("create body = %q (client id must be ignored)", r.body)
 	}
 	if ct := a.do("GET", "/api/v1/buildings/1", "").code; ct != 200 {
 		t.Errorf("get = %d", ct)
 	}
 	a.create("buildings", `{"name":"Annex"}`)
-	if r := a.must(200, "GET", "/api/v1/buildings", ""); r.body != `[{"id":1,"name":"HQ","project_id":null,"effective_project":null,"tags":[],"walls":null},{"id":2,"name":"Annex","project_id":null,"effective_project":null,"tags":[],"walls":null}]`+"\n" {
+	if r := a.must(200, "GET", "/api/v1/buildings", ""); r.body != `[{"id":1,"name":"HQ","tags":[],"walls":null},{"id":2,"name":"Annex","tags":[],"walls":null}]`+"\n" {
 		t.Errorf("list = %q", r.body)
 	}
 
 	r = a.must(200, "PUT", "/api/v1/buildings/1", `{"id":99,"name":"Head office"}`)
-	if r.body != `{"id":1,"name":"Head office","project_id":null,"effective_project":null,"tags":[],"walls":null}`+"\n" {
+	if r.body != `{"id":1,"name":"Head office","tags":[],"walls":null}`+"\n" {
 		t.Errorf("update body = %q (path id must win)", r.body)
 	}
 	if r := a.must(200, "GET", "/api/v1/buildings/1", ""); r.json["name"] != "Head office" {
@@ -165,6 +165,8 @@ func TestRequestErrors(t *testing.T) {
 		{"POST", "/api/v1/buildings", `{"name":`, 400},
 		{"POST", "/api/v1/buildings", `{"name":"x","colour":"red"}`, 400},
 		{"POST", "/api/v1/buildings", `{"name":" "}`, 422},
+		{"POST", "/api/v1/buildings", `{"name":"x","project_id":null}`, 422}, // a container has no project, not even a null one
+		{"PUT", "/api/v1/buildings/1", `{"name":"x","project_id":1}`, 422},
 		{"GET", "/api/v1/buildings/abc", "", 400},
 		{"GET", "/api/v1/buildings/-1", "", 400},
 		{"PUT", "/api/v1/buildings/abc", `{"name":"x"}`, 400},
@@ -256,11 +258,12 @@ func parentOf(j map[string]any) string {
 // building by repeated GETs.
 func TestFullChain(t *testing.T) {
 	a := newAPI(t)
+	p := a.create("projects", `{"project_code":"P","project_name":"P"}`)
 	b := a.create("buildings", `{"name":"HQ"}`)
 	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
 	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
-	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, rs, p))
 	srv := a.create("servers", fmt.Sprintf(`{"name":"web-01","parent_type":"rack","parent_id":%d,"size":2,"depth":"front-to-rear","u_position":1}`, rack))
 	eq := a.create("equipment", fmt.Sprintf(`{"name":"sw-01","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":3,"rail":"front"}`, rack))
 
@@ -278,8 +281,8 @@ func TestFullChain(t *testing.T) {
 	table := a.create("tables", fmt.Sprintf(`{"name":"bench","room_id":%d}`, room))
 	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
 	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"wall-1","room_id":%d,"type":"IEC 60309 32/30 3+E"}`, room))
-	a.create("non-rack-equipment", fmt.Sprintf(`{"name":"monitor","parent_type":"table","parent_id":%d}`, table))
-	a.create("power-supplies", fmt.Sprintf(`{"name":"ups","parent_type":"power-socket","parent_id":%d,"size_u":2,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, sock))
+	a.create("non-rack-equipment", fmt.Sprintf(`{"name":"monitor","parent_type":"table","parent_id":%d,"project_id":%d}`, table, p))
+	a.create("power-supplies", fmt.Sprintf(`{"name":"ups","parent_type":"power-socket","parent_id":%d,"size_u":2,"outlet_count":8,"socket_type":"IEC 60320 C13","project_id":%d}`, sock, p))
 	a.create("power-supplies", fmt.Sprintf(`{"name":"pdu","parent_type":"rack","parent_id":%d,"outlet_count":24,"socket_type":"IEC 60320 C19","size_u":1,"mount_mode":"0u"}`, rack))
 	for path, extra := range map[string]string{
 		"racks":              `,"height":12,"shape":"2-posts"`,
@@ -288,13 +291,13 @@ func TestFullChain(t *testing.T) {
 		"non-rack-equipment": ``,
 		"power-supplies":     `,"size_u":1,"outlet_count":8,"socket_type":"IEC 60320 C13"`,
 	} {
-		a.create(path, fmt.Sprintf(`{"name":"boxed","parent_type":"stock-area","parent_id":%d%s}`, stock, extra))
+		a.create(path, fmt.Sprintf(`{"name":"boxed","parent_type":"stock-area","parent_id":%d,"project_id":%d%s}`, stock, p, extra))
 	}
 
-	// Moving the server to the stock-area and back.
-	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%d", srv), fmt.Sprintf(`{"name":"web-01","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front"}`, stock))
+	// The server inherited the rack's project; it keeps it moved to the stock-area.
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%d", srv), fmt.Sprintf(`{"name":"web-01","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front","project_id":%d}`, stock, p))
 	r := a.must(200, "GET", fmt.Sprintf("/api/v1/servers/%d", srv), "")
-	if r.json["parent_type"] != "stock-area" || r.json["depth"] != "front" {
+	if r.json["parent_type"] != "stock-area" || r.json["depth"] != "front" || r.json["project_id"] != float64(p) {
 		t.Errorf("server after move = %s", r.body)
 	}
 
@@ -314,7 +317,8 @@ func TestInvalidChains(t *testing.T) {
 	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
 	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
-	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts"}`, rs))
+	p := a.create("projects", `{"project_code":"P","project_name":"P"}`)
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts","project_id":%d}`, rs, p))
 
 	srv := func(pt string, id int) string {
 		return fmt.Sprintf(`{"name":"s","parent_type":%q,"parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front"}`, pt, id)
@@ -332,7 +336,7 @@ func TestInvalidChains(t *testing.T) {
 		{"server 6U", "servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":6,"depth":"front","u_position":1,"rail":"front"}`, rack), 422},
 		{"rack in room", "racks", fmt.Sprintf(`{"name":"r","parent_type":"room","parent_id":%d,"height":42,"shape":"2-posts"}`, room), 422},
 		{"rack 50U", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":50,"shape":"2-posts"}`, rs), 422},
-		{"second rack in rack-space", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts"}`, rs), 409},
+		{"second rack in rack-space", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts","project_id":%d}`, rs, p), 409},
 		{"non-rack-equipment in rack", "non-rack-equipment", fmt.Sprintf(`{"name":"m","parent_type":"rack","parent_id":%d}`, rack), 422},
 		{"power-supply in room", "power-supplies", fmt.Sprintf(`{"name":"p","parent_type":"room","parent_id":%d,"size_u":1,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, room), 422},
 		{"equipment in table", "equipment", `{"name":"e","parent_type":"table","parent_id":1,"size_u":1,"depth":"front"}`, 422},
@@ -344,7 +348,7 @@ func TestInvalidChains(t *testing.T) {
 		})
 	}
 	// Updating a rack in place keeps its own rack-space.
-	a.must(200, "PUT", fmt.Sprintf("/api/v1/racks/%d", rack), fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":24,"shape":"4-posts"}`, rs))
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/racks/%d", rack), fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":24,"shape":"4-posts","project_id":%d}`, rs, p))
 	if r := a.must(200, "GET", "/api/v1/racks", ""); !strings.Contains(r.body, `"height":24`) || strings.Count(r.body, `"id"`) != 1 {
 		t.Errorf("racks = %s, want only R1, updated", r.body)
 	}
@@ -429,17 +433,17 @@ func TestSpatialRoundTrip(t *testing.T) {
 	corners := `[{"x":0,"y":0},{"x":400,"y":0},{"x":450,"y":300},{"x":-20.5,"y":310}]`
 	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d,"corners":%s}`, f, corners))
 	tests := []struct{ path, body, want string }{
-		{fmt.Sprint("buildings/", b), "", `{"id":1,"name":"HQ","project_id":null,"effective_project":null,"tags":[],"walls":` + walls + `}`},
-		{fmt.Sprint("rooms/", room), "", `{"id":1,"name":"R1","project_id":null,"effective_project":null,"tags":[],"corners":` + corners + `,"floor_id":1}`},
+		{fmt.Sprint("buildings/", b), "", `{"id":1,"name":"HQ","tags":[],"walls":` + walls + `}`},
+		{fmt.Sprint("rooms/", room), "", `{"id":1,"name":"R1","tags":[],"corners":` + corners + `,"floor_id":1}`},
 		{"tables", `{"name":"T","room_id":1,"corners":` + corners + `}`,
-			`{"id":1,"name":"T","project_id":null,"effective_project":null,"tags":[],"room_id":1,"corners":` + corners + `}`},
-		{"stock-areas", `{"name":"S","room_id":1}`, `{"id":1,"name":"S","project_id":null,"effective_project":null,"tags":[],"room_id":1,"corners":null}`},
+			`{"id":1,"name":"T","tags":[],"room_id":1,"corners":` + corners + `}`},
+		{"stock-areas", `{"name":"S","room_id":1}`, `{"id":1,"name":"S","tags":[],"room_id":1,"corners":null}`},
 		{"rack-spaces", `{"name":"RS","room_id":1,"x":1200.5,"y":300,"orientation":90}`,
-			`{"id":1,"name":"RS","project_id":null,"effective_project":null,"tags":[],"room_id":1,"x":1200.5,"y":300,"orientation":90}`},
+			`{"id":1,"name":"RS","tags":[],"room_id":1,"x":1200.5,"y":300,"orientation":90}`},
 		{"rack-spaces", `{"name":"empty","room_id":1}`,
-			`{"id":2,"name":"empty","project_id":null,"effective_project":null,"tags":[],"room_id":1,"x":null,"y":null,"orientation":0}`},
+			`{"id":2,"name":"empty","tags":[],"room_id":1,"x":null,"y":null,"orientation":0}`},
 		{"power-sockets", `{"name":"P","room_id":1,"type":"IEC 60320 C13","x":0,"y":50}`,
-			`{"id":1,"name":"P","project_id":null,"effective_project":null,"tags":[],"room_id":1,"x":0,"y":50,"type":"IEC 60320 C13"}`},
+			`{"id":1,"name":"P","tags":[],"room_id":1,"x":0,"y":50,"type":"IEC 60320 C13"}`},
 	}
 	for _, tt := range tests {
 		path := tt.path
@@ -470,8 +474,9 @@ func TestRackMounting(t *testing.T) {
 	rs3 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A3","room_id":%d}`, room))
 	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
 	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"S1","room_id":%d,"type":"IEC 60320 C13"}`, room))
+	p := a.create("projects", `{"project_code":"P","project_name":"P"}`)
 	rack := func(rs int, shape string) int {
-		return a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":%q}`, rs, shape))
+		return a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":%q,"project_id":%d}`, rs, shape, p))
 	}
 	two, four := rack(rs1, "2-posts"), rack(rs2, "4-posts")
 	srv := func(rack int, depth, mount string) string {
@@ -521,20 +526,20 @@ func TestRackMounting(t *testing.T) {
 	a.must(409, "PUT", "/api/v1/servers/2", srv(four, "front", `,"u_position":1,"rail":"front"`))
 	// Item to another rack, then to a stock-area: the mount is dropped.
 	a.must(200, "PUT", "/api/v1/servers/2", srv(two, "front", `,"u_position":1,"rail":"front"`))
-	r := a.must(200, "PUT", "/api/v1/servers/2", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front","u_position":1,"rail":"front"}`, stock))
+	r := a.must(200, "PUT", "/api/v1/servers/2", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front","u_position":1,"rail":"front","project_id":%d}`, stock, p))
 	if !strings.Contains(r.body, `"u_position":null,"rail":null`) || get("servers/2") != r.body {
 		t.Errorf("server in stock = %s, want unmounted", r.body)
 	}
 	// Power-supply to a power-socket: also unmounted.
-	r = a.must(200, "PUT", "/api/v1/power-supplies/1", psu("power-socket", sock, `,"mount_mode":"rack-u","u_position":5`))
+	r = a.must(200, "PUT", "/api/v1/power-supplies/1", psu("power-socket", sock, fmt.Sprintf(`,"mount_mode":"rack-u","u_position":5,"project_id":%d`, p)))
 	if !strings.Contains(r.body, `"mount_mode":null,"u_position":null`) {
 		t.Errorf("psu on socket = %s, want unmounted", r.body)
 	}
 	// Rack to another rack-space, with its contents.
-	a.must(409, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts"}`, rs1))
-	a.must(200, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts"}`, rs3))
+	a.must(409, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts","project_id":%d}`, rs1, p))
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts","project_id":%d}`, rs3, p))
 	// A rack change must still fit its contents (equipment at U9-U11).
-	a.must(409, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":10,"shape":"4-posts"}`, rs3))
+	a.must(409, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":10,"shape":"4-posts","project_id":%d}`, rs3, p))
 
 	// Rack DELETE modes.
 	del := func(code int, rack int, query string) response {
@@ -563,6 +568,9 @@ func TestRackMounting(t *testing.T) {
 	a.must(409, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d?cascade=true", stock), "")
 }
 
+// TestOwnershipAndTags (DESIGN §3-4): a project only on an object, mandatory
+// but for an internal rack or server; a server mounted with none gets its
+// rack's, once, on write.
 func TestOwnershipAndTags(t *testing.T) {
 	a := newAPI(t)
 	acme := a.create("projects", `{"project_code":"P-1","project_name":"Acme"}`)
@@ -571,59 +579,55 @@ func TestOwnershipAndTags(t *testing.T) {
 	fl := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d}`, fl))
 	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
-	rack := a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
+	rackBody := func(extra string) string {
+		return fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s}`, rs, extra)
+	}
+	a.must(422, "POST", "/api/v1/racks", rackBody(""))
+	rack := a.create("racks", rackBody(fmt.Sprintf(`,"project_id":%d`, acme)))
 	server := func(extra string) string {
 		return fmt.Sprintf(`{"name":"S","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front"%s}`, rack, extra)
 	}
-	srv := a.create("servers", server(""))
 	get := func(path string) response { return a.must(200, "GET", "/api/v1/"+path, "") }
-	owner := func(path string) string {
-		r := get(path)
-		e, _ := json.Marshal(r.json["effective_project"])
-		return fmt.Sprint(r.json["project_id"], " ", string(e))
-	}
 
-	if got := owner(fmt.Sprint("servers/", srv)); got != "<nil> null" {
-		t.Errorf("unowned server = %s", got)
+	r := a.must(201, "POST", "/api/v1/servers", server(""))
+	srv := int(r.json["id"].(float64))
+	if r.json["project_id"] != float64(acme) || get(fmt.Sprint("servers/", srv)).json["project_id"] != float64(acme) {
+		t.Errorf("server mounted with no project = %s, want the rack's, stored", r.body)
 	}
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack),
-		fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, rs, acme))
-	want := fmt.Sprintf(`<nil> {"from_id":%d,"from_kind":"rack","inherited":true,"project_id":%d}`, rack, acme)
-	if got := owner(fmt.Sprint("servers/", srv)); got != want {
-		t.Errorf("server after rack assignment = %s, want %s", got, want)
+	if _, ok := r.json["effective_project"]; ok {
+		t.Errorf("effective_project still served: %s", r.body)
 	}
-	if r := get("servers"); !strings.Contains(r.body, `"effective_project":{"project_id":1,"inherited":true`) {
-		t.Errorf("list = %s, want the effective project", r.body)
-	}
-	r := a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"effective_project":{"project_id":%d}`, it, acme)))
-	want = fmt.Sprintf(`{"from_id":%d,"from_kind":"server","inherited":false,"project_id":%d}`, srv, it)
-	if e, _ := json.Marshal(r.json["effective_project"]); string(e) != want {
-		t.Errorf("override = %s, want %s (client effective_project ignored)", e, want)
+	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d`, it)))
+	if r.json["project_id"] != float64(it) {
+		t.Errorf("own project = %s, want %d over the rack's", r.body, it)
 	}
 	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"project_id":99`))
+	a.must(400, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"effective_project":null`))
 
 	// Tags: PUT and POST, with dedupe; left out on PUT = kept. internal and a
 	// project of the item's own exclude each other, whichever comes second.
 	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, it)))
 	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":["internal","acme::vm","internal"]`))
-	if fmt.Sprint(r.json["tags"]) != "[acme::vm internal]" {
-		t.Errorf("tags = %v", r.json["tags"])
+	if fmt.Sprint(r.json["tags"]) != "[acme::vm internal]" || r.json["project_id"] != nil {
+		t.Errorf("internal server in an owned rack = %s, want no project inherited", r.body)
 	}
 	if r := a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d`, it))); !strings.Contains(r.body, fmt.Sprintf(`an item tagged \"internal\" belongs to no project: clear project %d or the tag first`, it)) {
 		t.Errorf("project on a stored internal server = %s", r.body)
 	}
 	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(""))
-	if got := fmt.Sprint(get(fmt.Sprint("servers/", srv)).json["tags"]); got != "[acme::vm internal]" {
-		t.Errorf("tags after PUT without tags = %s, want kept", got)
+	if got := get(fmt.Sprint("servers/", srv)).json; fmt.Sprint(got["tags"]) != "[acme::vm internal]" || got["project_id"] != nil {
+		t.Errorf("after PUT without tags = %v, want internal kept, no project", got)
 	}
 	for _, tt := range []struct{ path, body string }{
-		{fmt.Sprint("racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal","acme::vm"]}`, rs)},
-		{fmt.Sprint("racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["acme::srv"]}`, rs)},
+		{fmt.Sprint("racks/", rack), rackBody(`,"tags":["internal","acme::vm"]`)},
+		{fmt.Sprint("racks/", rack), rackBody(`,"tags":["acme::srv"]`)},
+		{fmt.Sprint("racks/", rack), rackBody(`,"tags":[]`)}, // neither a project nor internal
 		{fmt.Sprint("servers/", srv), server(`,"tags":["internal","doesnotexist::vm"]`)},
 		{fmt.Sprint("servers/", srv), server(`,"tags":["internal","acme::srv"]`)},
 		{fmt.Sprint("servers/", srv), server(`,"tags":["acme::vm"]`)}, // a relation outlives no internal
 		{fmt.Sprint("servers/", srv), server(`,"tags":[""]`)},
 		{fmt.Sprint("rooms/", room), fmt.Sprintf(`{"name":"R1","floor_id":%d,"tags":["internal"]}`, fl)},
+		{fmt.Sprint("rooms/", room), fmt.Sprintf(`{"name":"R1","floor_id":%d,"project_id":%d}`, fl, acme)},
 		{fmt.Sprint("projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["internal"]}`},
 	} {
 		if r := a.do("PUT", "/api/v1/"+tt.path, tt.body); r.code != 422 {
@@ -634,8 +638,7 @@ func TestOwnershipAndTags(t *testing.T) {
 		t.Errorf("POST bad tag = %d %s, want 422", r.code, r.body)
 	}
 	srv2 := a.create("servers", strings.Replace(server(fmt.Sprintf(`,"project_id":%d,"tags":["noc"]`, it)), `"u_position":1`, `"u_position":2`, 1))
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack),
-		fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal_it::srv","acme::srv","internal"]}`, rs))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"tags":["internal_it::srv","acme::srv","internal"]`))
 	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["noc"]}`)
 	a.must(201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["noc"]}`, fl))
 
@@ -660,15 +663,15 @@ func TestOwnershipAndTags(t *testing.T) {
 		}
 	}
 
-	// Explicit references block a project's deletion and its tag's rename.
+	// References block a project's deletion and its tag's rename.
 	if err := a.gdb.Exec("DELETE FROM projects WHERE id = ?", it).Error; !errors.Is(err, gorm.ErrForeignKeyViolated) {
 		t.Errorf("raw delete of a project set on a server = %v, want the foreign key to refuse it", err)
 	}
 	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
 	a.must(409, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"IT"}`)
-	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":[]`))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":["internal"]`))
 	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "") // still named on the rack
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal"]}`, rs))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"tags":["internal"]`))
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
 
 	// Deleting an item drops its tags.
@@ -678,6 +681,41 @@ func TestOwnershipAndTags(t *testing.T) {
 	if n != 0 {
 		t.Errorf("deleted server still has %d tag(s)", n)
 	}
+}
+
+// TestContainersHaveNoProject: a project_id sent to any container is refused
+// (422) and nothing is written; GORM has no such column to store it in.
+func TestContainersHaveNoProject(t *testing.T) {
+	a := newAPI(t)
+	p := a.create("projects", `{"project_code":"P","project_name":"P"}`)
+	b := a.create("buildings", `{"name":"b"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"f","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"r","floor_id":%d}`, f))
+	for _, tt := range []struct{ path, body string }{
+		{"buildings", `{"name":"x"`},
+		{"floors", fmt.Sprintf(`{"name":"x","building_id":%d`, b)},
+		{"rooms", fmt.Sprintf(`{"name":"x","floor_id":%d`, f)},
+		{"rack-spaces", fmt.Sprintf(`{"name":"x","room_id":%d`, room)},
+		{"tables", fmt.Sprintf(`{"name":"x","room_id":%d`, room)},
+		{"stock-areas", fmt.Sprintf(`{"name":"x","room_id":%d`, room)},
+		{"power-sockets", fmt.Sprintf(`{"name":"x","room_id":%d,"type":"IEC 60320 C13"`, room)},
+	} {
+		r := a.do("POST", "/api/v1/"+tt.path, fmt.Sprintf(`%s,"project_id":%d}`, tt.body, p))
+		kind := strings.TrimSuffix(tt.path, "s")
+		if want := fmt.Sprintf(`invalid: a %s never has a project_id`, kind); r.code != 422 || !strings.Contains(r.body, want) {
+			t.Errorf("POST %s with a project_id = %d %s, want 422 %q", tt.path, r.code, r.body, want)
+		}
+		if n := strings.Count(a.must(200, "GET", "/api/v1/"+tt.path, "").body, `"id"`); n != map[string]int{"buildings": 1, "floors": 1, "rooms": 1}[tt.path] {
+			t.Errorf("%s: %d rows after the refused POST", tt.path, n)
+		}
+	}
+	a.must(422, "PUT", fmt.Sprint("/api/v1/rooms/", room), fmt.Sprintf(`{"name":"r","floor_id":%d,"project_id":%d}`, f, p))
+	if got := a.must(200, "GET", fmt.Sprint("/api/v1/rooms/", room), "").body; strings.Contains(got, "project") {
+		t.Errorf("room = %s, want no project field at all", got)
+	}
+	// Other unknown fields stay a plain 400, on containers and objects alike.
+	a.must(400, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"x","floor_id":%d,"owner":1}`, f))
+	a.must(400, "POST", "/api/v1/requests", `{"project":1}`)
 }
 
 // TestInternalAndRelationTags (DESIGN §4): only an admin sets or clears
@@ -714,7 +752,9 @@ func TestInternalAndRelationTags(t *testing.T) {
 
 	// internal: admin only, set and clear; a tech may still save it unchanged.
 	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
-	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, tags(`["noc"]`)), "").json["id"].(float64))
+	ownA := func(t string) string { return fmt.Sprintf(`,"project_id":%d,"tags":%s`, A, t) }
+	expect(tech, 422, "POST", "/api/v1/racks", rack(rs1, tags(`["noc"]`)), `a rack needs a project_id, or the tag \"internal\"`)
+	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), "").json["id"].(float64))
 	path := fmt.Sprint("/api/v1/racks/", id)
 	expect(se, 403, "PUT", path, rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
 	if got := fmt.Sprint(a.must(200, "GET", path, "").json["tags"]); got != "[noc]" {
@@ -723,13 +763,15 @@ func TestInternalAndRelationTags(t *testing.T) {
 	a.must(200, "PUT", path, rack(rs1, tags(`["internal"]`)))
 	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","noc"]`)), "")
 	expect(tech, 200, "PUT", path, strings.Replace(rack(rs1, ""), `"name":"R"`, `"name":"R2"`, 1), "")
-	expect(tech, 403, "PUT", path, rack(rs1, tags(`["noc"]`)), onlyAdmin)
-	expect(tech, 403, "PUT", path, rack(rs1, tags(`[]`)), onlyAdmin)
+	expect(tech, 403, "PUT", path, rack(rs1, ownA(`["noc"]`)), onlyAdmin)
+	expect(tech, 403, "PUT", path, rack(rs1, ownA(`[]`)), onlyAdmin)
+	expect(tech, 422, "PUT", path, rack(rs1, tags(`[]`)), "a rack needs a project_id") // dropping internal needs a project
 	// ... and never alongside a project of the rack's own, admin included.
 	expect(admin, 422, "PUT", path, rack(rs1, fmt.Sprintf(`,"project_id":%d`, A)), fmt.Sprintf("clear project %d or the tag first", A))
 	expect(admin, 422, "POST", "/api/v1/racks", rack(rs2, fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, A)), "belongs to no project")
 	srv := a.create("servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":["internal"]}`, id))
-	expect(admin, 422, "POST", "/api/v1/equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":2,"rail":"front","tags":["internal"]}`, id), "goes on a rack or a server, not a equipment")
+	expect(admin, 422, "POST", "/api/v1/equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":2,"rail":"front","tags":["internal"]}`, id),
+		`goes on a rack or a server, not a equipment\ninvalid: a equipment needs a project_id`) // and the internal rack hands down nothing
 	expect(admin, 422, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, f), "goes on a rack or a server, not a room")
 	expect(admin, 422, "POST", "/api/v1/projects", `{"project_code":"I","project_name":"IT","tags":["internal"]}`, "goes on a rack or a server, not a project")
 
@@ -782,7 +824,7 @@ func TestInternalAndRelationTags(t *testing.T) {
 	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","a::srv","b::srv","x"]`)), "") // the rest stays open
 	expect(pm, 200, "PUT", path, rack(rs1, tags(`["internal","b::srv","x"]`)), "")            // A's own, A's PM
 	a.must(422, "PUT", path, rack(rs1, tags(`["b::srv","x"]`)))                               // clearing internal leaves b::srv dangling
-	a.must(200, "PUT", path, rack(rs1, tags(`[]`)))                                           // both at once
+	a.must(200, "PUT", path, rack(rs1, ownA(`[]`)))                                           // both at once, for a project
 	stored(path, "[]")
 	stored(srvPath, "[a::vm internal]")
 }
@@ -805,5 +847,5 @@ func TestCheckTagsErrors(t *testing.T) {
 	a.must(500, "PUT", path, rack(`["internal"]`))
 	a.gdb.Exec("ALTER TABLE gone RENAME TO projects")
 	a.gdb.Migrator().DropTable(&models.Tag{})
-	a.must(500, "PUT", path, rack(`["x"]`))
+	a.must(500, "PUT", path, rack(`["internal","x"]`))
 }

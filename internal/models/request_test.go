@@ -149,7 +149,7 @@ func TestPlaceholder(t *testing.T) {
 		}
 		return r
 	}
-	owned := func(name string) Base { return Base{Name: name, ProjectID: id(7)} }
+	owned := Owned{ProjectID: id(7)}
 	tests := []struct {
 		name string
 		r    *Request
@@ -157,15 +157,15 @@ func TestPlaceholder(t *testing.T) {
 		err  string
 	}{
 		{"rack", req(RequestRackSpace, KindRack, `{"name":"r1","height":42,"shape":"4-posts"}`),
-			&Rack{Base: owned("r1"), Parent: Parent{KindRackSpace, 4}, Height: 42, Shape: "4-posts", Reservation: win}, ""},
+			&Rack{Base: named("r1"), Owned: owned, Parent: Parent{KindRackSpace, 4}, Height: 42, Shape: "4-posts", Reservation: win}, ""},
 		{"server", req(RequestRackPosition, KindServer, `{"name":"s1","size":2,"depth":"front","u_position":5,"rail":"rear"}`),
-			&Server{Base: owned("s1"), Parent: Parent{KindRack, 3}, Size: 2, Depth: "front", Mount: Mount{f(5), s("rear")}, Reservation: win}, ""},
+			&Server{Base: named("s1"), Owned: owned, Parent: Parent{KindRack, 3}, Size: 2, Depth: "front", Mount: Mount{f(5), s("rear")}, Reservation: win}, ""},
 		{"equipment", req(RequestRackPosition, KindEquipment, `{"name":"e1","size_u":1,"depth":"front-to-rear","u_position":1.5}`),
-			&Equipment{Base: owned("e1"), Parent: Parent{KindRack, 3}, SizeU: 1, Depth: "front-to-rear", Mount: Mount{UPosition: f(1.5)}, Reservation: win}, ""},
+			&Equipment{Base: named("e1"), Owned: owned, Parent: Parent{KindRack, 3}, SizeU: 1, Depth: "front-to-rear", Mount: Mount{UPosition: f(1.5)}, Reservation: win}, ""},
 		{"power-supply", req(RequestRackPosition, KindPowerSupply, `{"name":"p1","outlet_count":8,"socket_type":"IEC 60320 C13","size_u":1,"mount_mode":"0u"}`),
-			&PowerSupply{Base: owned("p1"), Parent: Parent{KindRack, 3}, OutletCount: 8, SocketType: "IEC 60320 C13", SizeU: 1, MountMode: s("0u"), Reservation: win}, ""},
+			&PowerSupply{Base: named("p1"), Owned: owned, Parent: Parent{KindRack, 3}, OutletCount: 8, SocketType: "IEC 60320 C13", SizeU: 1, MountMode: s("0u"), Reservation: win}, ""},
 		{"no window", &Request{Type: RequestRackSpace, RackSpaceID: id(4), ProjectID: 7, ItemKind: KindRack, Item: json.RawMessage(`{"name":"r"}`)},
-			&Rack{Base: owned("r"), Parent: Parent{KindRackSpace, 4}}, ""},
+			&Rack{Base: named("r"), Owned: owned, Parent: Parent{KindRackSpace, 4}}, ""},
 		{"unknown field", req(RequestRackSpace, KindRack, `{"name":"r","colour":"red"}`), nil, `item: json: unknown field "colour"`},
 		{"wrong type", req(RequestRackSpace, KindRack, `{"height":"tall"}`), nil, "item: json: cannot unmarshal"},
 		{"not an object", req(RequestRackSpace, KindRack, `[1]`), nil, "item must be a JSON object"},
