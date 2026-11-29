@@ -19,7 +19,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 **Done when:** `docker-compose up` serves the empty SvelteKit shell through the Go binary,
 backed by a live Postgres connection.
 
-## M1 — Core Data Model & Entity CRUD `[~]`
+## M1 — Core Data Model & Entity CRUD `[x]`
 **Goal:** every entity from DESIGN §2 exists and is reachable via API, genealogy enforced.
 - GORM models: building, floor, room, rack-space, rack, table, stock-area, equipment,
   server, non-rack-equipment, power-socket, power-supply, project.
@@ -77,7 +77,7 @@ and reloading the page restores the exact layout.
 **Done when:** a rack can be fully populated front and rear, illegal placements are
 rejected client- and server-side, and every supported move works through the UI.
 
-## M5 — Projects, Tags & Relations `[~]`
+## M5 — Projects, Tags & Relations `[x]`
 **Goal:** DESIGN §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
 - `internal` tag: admin-only, restricted to `rack`/`server`, mutually exclusive with
@@ -92,7 +92,7 @@ once M1 is done, since it touches data model + a settings-style UI, not the canv
 **Done when:** an item can carry its owning project tag plus any number of shared/relation
 tags, and relation tags are distinguishable from ownership in the UI.
 
-## M6 — Reservations & Approval Workflow `[~]`
+## M6 — Reservations & Approval Workflow `[x]`
 **Goal:** DESIGN §5 (request workflow) + §9.
 - `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
   rack, server, equipment, non-rack-equipment, power-supply.
