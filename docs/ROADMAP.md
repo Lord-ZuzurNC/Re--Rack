@@ -19,7 +19,7 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 **Done when:** `docker-compose up` serves the empty SvelteKit shell through the Go binary,
 backed by a live Postgres connection.
 
-## M1 — Core Data Model & Entity CRUD `[ ]`
+## M1 — Core Data Model & Entity CRUD `[~]`
 **Goal:** every entity from DESIGN §2 exists and is reachable via API, genealogy enforced.
 - GORM models: building, floor, room, rack-space, rack, table, stock-area, equipment,
   server, non-rack-equipment, power-socket, power-supply, project.
