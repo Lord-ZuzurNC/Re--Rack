@@ -1,0 +1,164 @@
+package models
+
+import (
+	"errors"
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+const (
+	KindAccount           Kind = "account"
+	KindProjectMembership Kind = "project-membership"
+)
+
+// Global roles (DESIGN §5).
+const (
+	RoleViewer = "viewer"
+	RoleTech   = "tech"
+	RoleAdmin  = "admin"
+)
+
+// Project roles (DESIGN §5).
+const (
+	RoleEngineer       = "engineer"
+	RoleSystemEngineer = "system-engineer"
+	RoleProjectManager = "project-manager"
+)
+
+var (
+	GlobalRoles  = []string{RoleViewer, RoleTech, RoleAdmin}
+	ProjectRoles = []string{RoleEngineer, RoleSystemEngineer, RoleProjectManager}
+)
+
+// Account is a login identity. There is no password: login is by a single-use
+// token mailed to Email (DESIGN §5).
+type Account struct {
+	ID         uint   `gorm:"primaryKey" json:"id"`
+	Email      string `gorm:"not null;uniqueIndex" json:"email"`
+	GlobalRole string `gorm:"not null" json:"global_role"`
+}
+
+func (*Account) Kind() Kind      { return KindAccount }
+func (a *Account) GetID() uint   { return a.ID }
+func (a *Account) SetID(id uint) { a.ID = id }
+
+func (a *Account) Validate() error {
+	var bad error
+	if addr, err := mail.ParseAddress(a.Email); err != nil || addr.Address != a.Email {
+		bad = invalid("email must be a plain address, got %q", a.Email)
+	}
+	return errors.Join(bad, oneOf("global_role", a.GlobalRole, GlobalRoles))
+}
+
+// BeforeSave stores the email lowercased so lookups and uniqueness ignore case.
+func (a *Account) BeforeSave(*gorm.DB) error {
+	a.Email = NormalizeEmail(a.Email)
+	return nil
+}
+
+// NormalizeEmail is the stored form of an email address.
+func NormalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
+// Check refuses to turn an account holding project roles into a viewer: a
+// viewer can never hold a project role (DESIGN §5).
+func (a *Account) Check(tx *gorm.DB) error {
+	if a.GlobalRole != RoleViewer || a.ID == 0 {
+		return nil
+	}
+	var n int64
+	if err := tx.Model(&ProjectMembership{}).Where("account_id = ?", a.ID).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: account %d holds %d project role(s), remove them before making it a viewer", ErrConflict, a.ID, n)
+	}
+	return nil
+}
+
+// ProjectMembership gives an account a role on one project.
+type ProjectMembership struct {
+	ID        uint    `gorm:"primaryKey" json:"id"`
+	AccountID uint    `gorm:"not null;uniqueIndex:idx_membership" json:"account_id"`
+	ProjectID uint    `gorm:"not null;uniqueIndex:idx_membership" json:"project_id"`
+	Role      string  `gorm:"not null" json:"role"`
+	Account   Account `json:"-"` // foreign key: refuses deleting a member account or project
+	Project   Project `json:"-"` // foreign key: refuses deleting a member account or project
+}
+
+func (*ProjectMembership) Kind() Kind      { return KindProjectMembership }
+func (m *ProjectMembership) GetID() uint   { return m.ID }
+func (m *ProjectMembership) SetID(id uint) { m.ID = id }
+
+func (m *ProjectMembership) Validate() error { return oneOf("role", m.Role, ProjectRoles) }
+
+// Check requires an existing project and an existing, non-viewer account.
+func (m *ProjectMembership) Check(tx *gorm.DB) error {
+	var a Account
+	err := tx.First(&a, m.AccountID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return invalid("account %d does not exist", m.AccountID)
+	}
+	if err != nil {
+		return err
+	}
+	if a.GlobalRole == RoleViewer {
+		return invalid("account %d is a viewer and cannot hold a project role", a.ID)
+	}
+	var n int64
+	if err := tx.Model(&Project{}).Where("id = ?", m.ProjectID).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return invalid("project %d does not exist", m.ProjectID)
+	}
+	return nil
+}
+
+// LoginToken is a pending magic link. Only the token's hash is stored; the row
+// is deleted when the token is used.
+type LoginToken struct {
+	ID        uint      `gorm:"primaryKey"`
+	TokenHash string    `gorm:"not null;uniqueIndex"`
+	AccountID uint      `gorm:"not null;index"`
+	ExpiresAt time.Time `gorm:"not null"`
+	Account   Account   `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+// Session is a logged-in client, identified by the hash of its bearer token.
+type Session struct {
+	ID        uint      `gorm:"primaryKey"`
+	TokenHash string    `gorm:"not null;uniqueIndex"`
+	AccountID uint      `gorm:"not null;index"`
+	ExpiresAt time.Time `gorm:"not null"`
+	Account   Account   `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+// Tables lists every table to migrate: the entities plus the auth-only tables.
+func Tables() []any { return append(All[:len(All):len(All)], &LoginToken{}, &Session{}) }
+
+// BootstrapAdmin creates an admin account for email when no account exists
+// yet, so a fresh install has someone to create the others. It reports
+// whether it created one.
+func BootstrapAdmin(tx *gorm.DB, email string) (bool, error) {
+	if email == "" {
+		return false, nil
+	}
+	a := &Account{Email: NormalizeEmail(email), GlobalRole: RoleAdmin}
+	if err := a.Validate(); err != nil {
+		return false, err
+	}
+	created := false
+	err := tx.Transaction(func(tx *gorm.DB) error {
+		var n int64
+		if err := tx.Model(&Account{}).Count(&n).Error; err != nil || n > 0 {
+			return err
+		}
+		created = true
+		return tx.Create(a).Error
+	})
+	return created && err == nil, err
+}

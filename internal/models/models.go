@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"gorm.io/gorm"
 )
 
 var (
@@ -38,6 +40,12 @@ type Model interface {
 	SetID(uint)
 }
 
+// Checker is implemented by an entity with rules that need the database
+// beyond its container, checked after ValidateParent.
+type Checker interface {
+	Check(tx *gorm.DB) error
+}
+
 // Child is implemented by every entity that sits in a container.
 type Child interface {
 	ParentRef() (Kind, uint)
@@ -50,6 +58,7 @@ var All = []any{
 	&RackSpace{}, &Table{}, &StockArea{}, &PowerSocket{},
 	&Rack{}, &Server{}, &Equipment{}, &NonRackEquipment{}, &PowerSupply{},
 	&Project{},
+	&Account{}, &ProjectMembership{},
 }
 
 // Base holds the fields shared by every named entity.

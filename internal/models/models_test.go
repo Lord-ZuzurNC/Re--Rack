@@ -17,7 +17,7 @@ func testDB(t *testing.T) *gorm.DB {
 	}
 	sqlDB, _ := gdb.DB()
 	sqlDB.SetMaxOpenConns(1) // every connection to :memory: is a separate database
-	if err := gdb.AutoMigrate(All...); err != nil {
+	if err := gdb.AutoMigrate(Tables()...); err != nil {
 		t.Fatal(err)
 	}
 	return gdb
@@ -283,4 +283,112 @@ func TestProtoPanicsOnUnknownKind(t *testing.T) {
 		}
 	}()
 	proto("garage")
+}
+
+func TestBootstrapAdmin(t *testing.T) {
+	gdb := testDB(t)
+	if created, err := BootstrapAdmin(gdb, ""); created || err != nil {
+		t.Errorf("empty email = %v, %v", created, err)
+	}
+	if created, err := BootstrapAdmin(gdb, "not an email"); created || !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad email = %v, %v", created, err)
+	}
+	if created, err := BootstrapAdmin(gdb, " Root@Example.com "); !created || err != nil {
+		t.Fatalf("first boot = %v, %v", created, err)
+	}
+	if created, err := BootstrapAdmin(gdb, "other@example.com"); created || err != nil {
+		t.Errorf("second boot = %v, %v", created, err)
+	}
+	var all []Account
+	gdb.Find(&all)
+	if len(all) != 1 || all[0].Email != "root@example.com" || all[0].GlobalRole != RoleAdmin {
+		t.Errorf("accounts = %+v", all)
+	}
+	sqlDB, _ := gdb.DB()
+	sqlDB.Close()
+	if created, err := BootstrapAdmin(gdb, "root@example.com"); created || err == nil {
+		t.Errorf("closed db = %v, %v", created, err)
+	}
+}
+
+func TestAccountValidate(t *testing.T) {
+	for _, tt := range []struct {
+		a     Account
+		valid bool
+	}{
+		{Account{Email: "a@b.c", GlobalRole: RoleViewer}, true},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech}, true},
+		{Account{Email: "a@b.c", GlobalRole: RoleAdmin}, true},
+		{Account{Email: "a@b.c", GlobalRole: "Admin"}, false},
+		{Account{Email: "a@b.c"}, false},
+		{Account{Email: "ab.c", GlobalRole: RoleTech}, false},
+		{Account{Email: " a@b.c", GlobalRole: RoleTech}, false},
+		{Account{GlobalRole: RoleTech}, false},
+	} {
+		if err := tt.a.Validate(); (err == nil) != tt.valid || (err != nil && !errors.Is(err, ErrInvalid)) {
+			t.Errorf("Validate(%+v) = %v, want valid %v", tt.a, err, tt.valid)
+		}
+	}
+	for _, role := range ProjectRoles {
+		if err := (&ProjectMembership{Role: role}).Validate(); err != nil {
+			t.Errorf("role %s: %v", role, err)
+		}
+	}
+	if err := (&ProjectMembership{Role: RoleAdmin}).Validate(); err == nil {
+		t.Error("a global role was accepted as a project role")
+	}
+}
+
+func TestMembershipChecks(t *testing.T) {
+	gdb := testDB(t)
+	tech := &Account{Email: "t@example.com", GlobalRole: RoleTech}
+	viewer := &Account{Email: "v@example.com", GlobalRole: RoleViewer}
+	p := &Project{ProjectCode: "P", ProjectName: "Net"}
+	for _, v := range []any{tech, viewer, p} {
+		if err := gdb.Create(v).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		name string
+		m    ProjectMembership
+		want error
+	}{
+		{"tech", ProjectMembership{AccountID: tech.ID, ProjectID: p.ID}, nil},
+		{"viewer", ProjectMembership{AccountID: viewer.ID, ProjectID: p.ID}, ErrInvalid},
+		{"missing account", ProjectMembership{AccountID: 99, ProjectID: p.ID}, ErrInvalid},
+		{"missing project", ProjectMembership{AccountID: tech.ID, ProjectID: 99}, ErrInvalid},
+	} {
+		if err := tt.m.Check(gdb); !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
+			t.Errorf("%s: Check = %v, want %v", tt.name, err, tt.want)
+		}
+	}
+
+	m := &ProjectMembership{AccountID: tech.ID, ProjectID: p.ID, Role: RoleEngineer}
+	if err := gdb.Create(m).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		a    Account
+		want error
+	}{
+		{"member made viewer", Account{ID: tech.ID, GlobalRole: RoleViewer}, ErrConflict},
+		{"member stays tech", Account{ID: tech.ID, GlobalRole: RoleTech}, nil},
+		{"non-member made viewer", Account{ID: viewer.ID, GlobalRole: RoleViewer}, nil},
+		{"new viewer", Account{GlobalRole: RoleViewer}, nil},
+	} {
+		if err := tt.a.Check(gdb); !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
+			t.Errorf("%s: Check = %v, want %v", tt.name, err, tt.want)
+		}
+	}
+
+	sqlDB, _ := gdb.DB()
+	sqlDB.Close()
+	if err := m.Check(gdb); err == nil || errors.Is(err, ErrInvalid) {
+		t.Errorf("closed db: membership Check = %v", err)
+	}
+	if err := (&Account{ID: tech.ID, GlobalRole: RoleViewer}).Check(gdb); err == nil || errors.Is(err, ErrConflict) {
+		t.Errorf("closed db: account Check = %v", err)
+	}
 }

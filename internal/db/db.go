@@ -38,7 +38,7 @@ func DSN(getenv func(string) string) string {
 func Connect(ctx context.Context, dsn string) (*gorm.DB, error) {
 	var gdb *gorm.DB
 	err := retry(ctx, 8, 500*time.Millisecond, func() (err error) {
-		gdb, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
+		gdb, err = gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
 		return err
 	})
 	if err != nil {
