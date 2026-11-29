@@ -43,8 +43,12 @@ position) can be built and queried through the API, and invalid chains are rejec
 - Minimal admin UI for account management (no design polish required yet).
 
 **Depends on:** M1.
-**Done when:** a request against another project's item is rejected unless made by a
-member of *that* project, and a `viewer` account is provably blocked from every mutation.
+**Done when:** the authorization engine is exercised directly and passes its own test
+matrix — an action scoped to project A is granted only to an account with a role on project
+A (never to a member of project B, never to a non-member), and a `viewer` account is
+provably blocked from every mutation. Tested against the engine itself (no `Request` object
+exists yet — that's M6; no project-tagged item exists yet — that's M5). M6 wires a real
+`Request` onto this same engine unchanged once it lands.
 
 ## M3 — Spatial Canvas (Building → Room level) `[ ]`
 **Goal:** the visual editor for everything down to room contents, per DESIGN §6.
@@ -94,7 +98,8 @@ tags, and relation tags are distinguishable from ownership in the UI.
 - Approval flow per role: `engineer` files only, `system engineer` files + approves,
   `project manager` approves + bypasses `system engineer` + can move items on a request.
 
-**Depends on:** M2 (roles), M4 (placement to request against).
+**Depends on:** M2 (roles), M4 (placement to request against), M5 (the item's project tag
+is what resolves approval scope — without it M2's engine has nothing to check against).
 **Done when:** a full request → approval → placement cycle works for both request types,
 respecting the per-project approval scope from M2.
 
