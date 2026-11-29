@@ -129,7 +129,7 @@ shown, and the Y-cable case produces a non-blocking warning.
 on).
 **Done when:** the same filter state produces consistent results across all three views.
 
-## M9 — Milestones, Alerts & Notifications `[~]`
+## M9 — Milestones, Alerts & Notifications `[x]`
 **Goal:** DESIGN §11 — the event layer wired to delivery channels.
 - `milestone-event` entity (project-level `from`/`to`), advance alert before `from`.
 - Calendar view with milestone highlighting; "breathing" project-color effect on visual
