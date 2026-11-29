@@ -72,6 +72,11 @@ any item in stock:              building → floor → room → stock-area
 
 - Each project has its own auto-generated tag (from `project_name`).
 - A shared `internal` tag applies to internally-owned projects (e.g. `it`, `noc`, `soc`).
+  Tagging a *project* `internal` is unrestricted, like any other tag.
+- Tagging a **rack** `internal` is restricted: only an `admin` may do it, and only on a
+  rack (not on any other entity kind). This is what makes a rack part of shared
+  infrastructure rather than a project's own; see §5 for how it affects who may file a
+  request against that rack's project.
 - **Non-owning relations**, expressed as tag suffixes:
   - `<project_tag>::vm` on a **server**: this server hosts VMs belonging to that project,
     without being owned by it (e.g. an internal IT server hosting a client project's VMs).
@@ -87,25 +92,35 @@ any item in stock:              building → floor → room → stock-area
 - `viewer`, `tech`, `admin`.
 
 **Project roles** (scope: only items tagged with that project):
-- `engineer`: can file reservation requests.
-- `system engineer`: can approve requests, and file requests.
-- `project manager`: can approve, bypass `system engineer`, and modify a request (move
-  items).
-- An account with no role on a project can still file a request against it, but **can never
-  approve it** — not even a `project manager` from another project. Only a member of the
-  targeted project approves.
-- A `viewer` account can never hold a project role and never interacts with anything — no
-  requests, no moves, view only.
+- `engineer`: can file requests against their own project.
+- `system engineer`: can file and approve requests against their own project, and move an
+  item of their own project.
+- `project manager`: can file and approve requests against their own project, and move an
+  item of their own project. May approve their **own** request (no conflict-of-interest
+  restriction, unlike `system engineer` — see below). May **bypass** a `system engineer`'s
+  prior decision on the same project: redo an approval, a rejection, or a move that a
+  `system engineer` made. There is no bypass of another `project manager`'s decision.
+- A `system engineer` may **not** approve a request they themselves filed — someone else
+  (another `system engineer`, or a `project manager`) must decide it.
+- A viewer can never hold a project role and never interacts with anything — no requests,
+  no moves, view only.
+- **Filing scope:** a request may only be filed against (a) a project the filer holds a
+  role on, or (b) **any** project that carries the shared `internal` tag, regardless of
+  membership. No other cross-project filing is allowed.
+- **Approval scope:** only a `system engineer` or `project manager` **of the targeted
+  project** may approve or reject — never a member of a different project, `admin`
+  included.
 
 **Request workflow (tech):**
 - Request a specific set of U positions on an existing rack belonging to a project the
-  account has access to.
-- Request a rack-space of their choice.
+  account has access to (own project, or any `internal`-tagged project).
+- Request a rack-space of their choice, same scope rule.
 
 **Account management:**
 - Only `admin` creates/manages accounts.
 - The initial MagicLink is sent by the admin at account creation. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
+
 
 ## 6. Placement & Spatial Model
 
