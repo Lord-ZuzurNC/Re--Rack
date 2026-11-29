@@ -4,6 +4,7 @@
 	import { api, ApiError, clearToken, getToken } from '#lib/api';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
+	let racks = $state<{ id: number; name: string; parent_type: string }[]>([]);
 	let name = $state('');
 	let error = $state('');
 
@@ -20,7 +21,7 @@
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
 		run(async () => {
-			buildings = await api('GET', 'buildings');
+			[buildings, racks] = await Promise.all([api('GET', 'buildings'), api('GET', 'racks')]);
 		});
 	});
 
@@ -53,5 +54,11 @@
 		<label>New building <input required bind:value={name} /></label>
 		<button>Create</button>
 	</form>
+	<h2>Racks</h2>
+	<ul>
+		{#each racks as r (r.id)}
+			<li><a href="/rack/?id={r.id}">{r.name}</a> ({r.parent_type})</li>
+		{/each}
+	</ul>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>

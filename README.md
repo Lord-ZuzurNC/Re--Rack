@@ -80,10 +80,51 @@ room, table or stock-area (exactly 4 points), and the `x`/`y` of a rack-space or
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.
 
+### Rack mounting (DESIGN §7)
+
+A `server` has a `size` (1-5 U); `equipment` and `power-supply` have a `size_u` (at least
+1). In a rack they also carry:
+
+| Item                   | Fields                                                                    |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `server`, `equipment`  | `u_position` (required) and `rail` (`front` / `rear`, required when `depth` is `front`) |
+| `power-supply`         | `mount_mode`: `rack-u` with a `u_position` (always on the rear rail, so no `rail` field), or `0u` (on the frame, no `u_position`) |
+
+`u_position` is the human U value of the item's bottom unit, from `1`, in steps of `0.5`
+(`12.5` is U12.5). A `front-to-rear` item takes both rails: its `rail` is ignored and
+stored `null`, as is a `0u` power-supply's `u_position`. Anywhere but a rack (stock-area,
+power-socket) these fields mean nothing and are stored `null` whatever is sent.
+
+Every create or update of an item in a rack is checked against the rack and its other
+contents: `422` for a `front-to-rear` item or the rear rail on a `2-posts` rack, or a
+position outside the rack; `409` for an overlap with an item on a shared rail (`conflict:
+U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is refused
+(`409`) when something it holds would no longer fit.
+
+**Moves** are plain `PUT`s of the item with a new parent (and, into a rack, a new mount):
+
+| Move                                   | Request                                                             |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| rack to another rack-space             | `PUT /racks/{id}`, `parent_type: rack-space`; the rack-space must be empty (`409`) |
+| server/equipment/power-supply to a rack | `PUT /<items>/{id}`, `parent_type: rack` + `u_position`/`rail` (or `mount_mode`) |
+| power-supply to a power-socket         | `PUT /power-supplies/{id}`, `parent_type: power-socket`             |
+| any item to a stock-area               | `PUT /<items>/{id}`, `parent_type: stock-area`                      |
+
+**Deleting a rack** that still holds something needs a choice for its contents:
+
+- `DELETE /racks/{id}?to_stock_area={stockAreaID}`: moves them to that stock-area,
+  unmounted, then deletes the rack (`422` if the stock-area does not exist).
+- `DELETE /racks/{id}?cascade=true`: deletes the rack and everything in it.
+- Neither: `409`, as for any non-empty container. An empty rack deletes without either.
+
+A rack-space holding a rack is emptied by moving or deleting that rack first. Every other
+container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
+refuses deletion while it holds anything, and ignores these parameters.
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
-(invalid field or container) or `409` (rack-space already holds a rack, deleting a
-container that still holds something, or a duplicate). Auth errors are `401` and `403`, see
-above.
+(invalid field, container or placement) or `409` (rack-space already holds a rack, an
+overlapping placement, deleting a container that still holds something, or a duplicate).
+Auth errors are `401` and `403`, see above.
 
 ## Frontend
 
@@ -96,7 +137,15 @@ above.
   ratio around the opposite corner, `Shift`+drag to move one face; drag a rack-space, click
   it to rotate it), add a rack-space, and power-socket line (pick a count and a type, click
   the two ends; one socket is created per point, both ends included). Apart from walls,
-  every change is saved as soon as it is made.
+  every change is saved as soon as it is made. A selected rack-space links to its rack, or
+  offers a form to add one.
+- `/rack/?id=<id>`: a rack's contents per rail (front, rear, off the U grid), a form to
+  place a new server / equipment / power-supply, a move action per item (to another rack at
+  a U position, to a stock-area, or a power-supply to a power-socket), moving the rack to
+  an empty rack-space or a stock-area, and deleting it (a non-empty rack asks: move its
+  contents to a stock-area, pre-selected when its room has exactly one, or delete
+  everything). The form keeps to the U range and greys out what a `2-posts` rack cannot
+  take; anything else the API refuses is shown as it says it. The home page lists racks.
 
 `npm run dev` in `frontend/` proxies `/api` to a backend on `:2463`.
 

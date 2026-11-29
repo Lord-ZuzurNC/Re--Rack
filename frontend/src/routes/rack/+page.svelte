@@ -1,0 +1,307 @@
+<script lang="ts">
+	// Rack detail, /rack/?id=<rack>: its contents per rail, placing a new item, moving an
+	// item or the rack itself, and deleting the rack (DESIGN §7). The server holds the
+	// placement rules: the form only keeps to what the inputs can say (U range, no rear
+	// rail or front-to-rear on 2-posts) and shows the API's rejection as-is.
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api, ApiError, getToken } from '#lib/api';
+	import { columns, defaultStockArea, heightU, PATHS, type Item, type Kind, type Placed } from '#lib/rack';
+
+	interface Entity {
+		id: number;
+		name: string;
+	}
+	interface Rack extends Entity {
+		parent_type: string;
+		parent_id: number;
+		height: number;
+		shape: string;
+	}
+	interface InRoom extends Entity {
+		room_id: number;
+	}
+	// Same list as models.SocketTypes on the server.
+	const SOCKET_TYPES = ['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E'];
+
+	const id = Number(page.url.searchParams.get('id'));
+	let rack = $state<Rack | null>(null);
+	let racks = $state<Rack[]>([]);
+	let contents = $state<Placed[]>([]);
+	let rackSpaces = $state<InRoom[]>([]);
+	let stockAreas = $state<InRoom[]>([]);
+	let sockets = $state<InRoom[]>([]);
+	let error = $state('');
+
+	// Place form.
+	let kind = $state<Kind>('server');
+	let name = $state('');
+	let size = $state(1);
+	let depth = $state('front');
+	let outlets = $state(8);
+	let socketType = $state(SOCKET_TYPES[0]);
+	let mountMode = $state('rack-u');
+	let uPosition = $state(1);
+	let rail = $state('front');
+
+	// Move forms: an item (selected by key), the rack.
+	let moving = $state<string | null>(null);
+	let moveTo = $state('');
+	let moveU = $state(1);
+	let moveRail = $state('front');
+	let moveMode = $state('rack-u');
+	let rackTo = $state('');
+
+	// Delete.
+	let deleting = $state(false);
+	let deleteMode = $state<'stock' | 'cascade'>('stock');
+	let deleteTo = $state<number | null>(null);
+
+	const twoPosts = $derived(rack?.shape === '2-posts');
+	const cols = $derived(columns(contents));
+	const roomId = $derived(
+		rack && (rack.parent_type === 'rack-space' ? rackSpaces : stockAreas).find((c) => c.id === rack!.parent_id)?.room_id
+	);
+	const where = $derived(
+		rack && `${rack.parent_type} ${(rack.parent_type === 'rack-space' ? rackSpaces : stockAreas).find((c) => c.id === rack!.parent_id)?.name ?? rack.parent_id}`
+	);
+	const key = (p: Placed) => `${p.kind}:${p.item.id}`;
+	const selected = $derived(contents.find((p) => key(p) === moving));
+	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
+	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
+
+	async function run(fn: () => Promise<void>) {
+		try {
+			error = '';
+			await fn();
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return goto('/login/');
+			error = String(err);
+		}
+	}
+
+	async function load() {
+		const all = <T,>(path: string) => api<T[]>('GET', path);
+		const mine = (kind: Kind) => (l: Item[]) =>
+			l.filter((i) => i.parent_type === 'rack' && i.parent_id === id).map((item) => ({ kind, item }));
+		const [r, rs, s, e, p, sp, sa, so] = await Promise.all([
+			api<Rack>('GET', `racks/${id}`),
+			all<Rack>('racks'),
+			all<Item>('servers').then(mine('server')),
+			all<Item>('equipment').then(mine('equipment')),
+			all<Item>('power-supplies').then(mine('power-supply')),
+			all<InRoom>('rack-spaces'),
+			all<InRoom>('stock-areas'),
+			all<InRoom>('power-sockets')
+		]);
+		[rack, racks, contents, rackSpaces, stockAreas, sockets] = [r, rs, [...s, ...e, ...p], sp, sa, so];
+	}
+
+	onMount(() => {
+		if (!getToken()) return void goto('/login/');
+		run(load);
+	});
+
+	function place(e: SubmitEvent) {
+		e.preventDefault();
+		const common = { name, parent_type: 'rack', parent_id: id };
+		const front = depth === 'front-to-rear' ? null : rail;
+		const body =
+			kind === 'power-supply'
+				? { ...common, size_u: size, outlet_count: outlets, socket_type: socketType, mount_mode: mountMode, u_position: mountMode === '0u' ? null : uPosition }
+				: { ...common, [kind === 'server' ? 'size' : 'size_u']: size, depth, u_position: uPosition, rail: front };
+		run(async () => {
+			await api('POST', PATHS[kind], body);
+			name = '';
+			await load();
+		});
+	}
+
+	function startMove(p: Placed) {
+		moving = key(p);
+		moveTo = '';
+		moveU = 1;
+		moveRail = p.item.rail ?? 'front';
+		moveMode = p.item.mount_mode ?? 'rack-u';
+	}
+
+	function moveItem(e: SubmitEvent) {
+		e.preventDefault();
+		if (!selected) return;
+		const [parent_type, pid] = moveTo.split(':');
+		const inRack = parent_type === 'rack';
+		const mount =
+			selected.kind === 'power-supply'
+				? { mount_mode: inRack ? moveMode : null, u_position: inRack && moveMode === 'rack-u' ? moveU : null }
+				: { u_position: inRack ? moveU : null, rail: inRack && selected.item.depth !== 'front-to-rear' ? moveRail : null };
+		run(async () => {
+			await api('PUT', `${PATHS[selected.kind]}/${selected.item.id}`, { ...selected.item, parent_type, parent_id: Number(pid), ...mount });
+			moving = null;
+			await load();
+		});
+	}
+
+	function moveRackTo(e: SubmitEvent) {
+		e.preventDefault();
+		const [parent_type, pid] = rackTo.split(':');
+		run(async () => {
+			rack = await api<Rack>('PUT', `racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
+			rackTo = '';
+			await load();
+		});
+	}
+
+	function startDelete() {
+		deleting = true;
+		deleteMode = 'stock';
+		deleteTo = defaultStockArea(stockAreas, roomId);
+	}
+
+	function deleteRack(e: SubmitEvent) {
+		e.preventDefault();
+		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
+		run(async () => {
+			await api('DELETE', `racks/${id}${query}`);
+			goto('/');
+		});
+	}
+</script>
+
+<svelte:head><title>{rack?.name ?? 'Rack'} - Re::Rack</title></svelte:head>
+
+<main>
+	<p><a href="/">Buildings</a></p>
+	{#if rack}
+		<h1>Rack {rack.name}</h1>
+		<p>{rack.height}U, {rack.shape}, in {where}.</p>
+
+		{#snippet slots(title: string, list: Placed[])}
+			<section aria-label={title}>
+				<h3>{title}</h3>
+				<ul>
+					{#each list as p (key(p))}
+						<li>
+							{p.item.u_position === null ? (p.item.mount_mode === '0u' ? '0U' : 'not placed') : `U${p.item.u_position}`}
+							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth}` : ''})
+							<button onclick={() => startMove(p)}>Move</button>
+						</li>
+					{:else}
+						<li>empty</li>
+					{/each}
+				</ul>
+			</section>
+		{/snippet}
+		<h2>Contents</h2>
+		<div style="display: flex; gap: 2em">
+			{@render slots('Front', cols.front)}
+			{#if !twoPosts}{@render slots('Rear', cols.rear)}{/if}
+			{@render slots('Off the U grid', cols.off)}
+		</div>
+
+		{#if selected}
+			<form onsubmit={moveItem} aria-label="Move item">
+				<h3>Move {selected.kind} {selected.item.name}</h3>
+				<label>
+					To
+					<select required bind:value={moveTo}>
+						<option value="" disabled>pick a target</option>
+						<optgroup label="Racks">
+							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">rack {r.name} ({r.height}U, {r.shape})</option>{/each}
+						</optgroup>
+						<optgroup label="Stock areas">
+							{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
+						</optgroup>
+						{#if selected.kind === 'power-supply'}
+							<optgroup label="Power sockets">
+								{#each sockets as s (s.id)}<option value="power-socket:{s.id}">power-socket {s.name}</option>{/each}
+							</optgroup>
+						{/if}
+					</select>
+				</label>
+				{#if moveRack}
+					{#if selected.kind === 'power-supply'}
+						<label>Mount <select bind:value={moveMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
+					{/if}
+					{#if selected.kind !== 'power-supply' || moveMode === 'rack-u'}
+						<label>U position <input type="number" required min="1" max={moveRack.height - heightU(selected) + 1} step="0.5" bind:value={moveU} /></label>
+					{/if}
+					{#if selected.kind !== 'power-supply' && selected.item.depth !== 'front-to-rear'}
+						<label>Rail <select bind:value={moveRail}><option>front</option><option disabled={moveRack.shape === '2-posts'}>rear</option></select></label>
+					{/if}
+				{/if}
+				<button>Move</button>
+				<button type="button" onclick={() => (moving = null)}>Cancel</button>
+			</form>
+		{/if}
+
+		<h2>Place an item</h2>
+		<form onsubmit={place} aria-label="Place an item">
+			<label>
+				Kind
+				<select bind:value={kind}>
+					<option value="server">server</option>
+					<option value="equipment">equipment</option>
+					<option value="power-supply">power-supply</option>
+				</select>
+			</label>
+			<label>Name <input required bind:value={name} /></label>
+			<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={size} /></label>
+			{#if kind === 'power-supply'}
+				<label>Outlets <input type="number" required min="1" bind:value={outlets} /></label>
+				<label>Socket type <select bind:value={socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
+				<label>Mount <select bind:value={mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
+			{:else}
+				<label>
+					Depth
+					<select bind:value={depth}>
+						<option>front</option>
+						<option disabled={twoPosts}>front-to-rear</option>
+					</select>
+				</label>
+				{#if depth === 'front'}
+					<label>Rail <select bind:value={rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
+				{/if}
+			{/if}
+			{#if kind !== 'power-supply' || mountMode === 'rack-u'}
+				<label>U position <input type="number" required min="1" max={rack.height - size + 1} step="0.5" bind:value={uPosition} /></label>
+			{/if}
+			<button>Place</button>
+		</form>
+
+		<h2>Move the rack</h2>
+		<form onsubmit={moveRackTo} aria-label="Move the rack">
+			<select required bind:value={rackTo}>
+				<option value="" disabled>pick a target</option>
+				<optgroup label="Empty rack-spaces">
+					{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">rack-space {s.name}</option>{/each}
+				</optgroup>
+				<optgroup label="Stock areas">
+					{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
+				</optgroup>
+			</select>
+			<button>Move rack</button>
+		</form>
+
+		<h2>Delete</h2>
+		{#if !deleting}
+			<button onclick={startDelete}>Delete rack</button>
+		{:else}
+			<form onsubmit={deleteRack} aria-label="Delete the rack">
+				{#if contents.length}
+					<p>This rack holds {contents.length} item(s).</p>
+					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to stock-area</label>
+					<select required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
+						<option value={null} disabled>pick a stock-area</option>
+						{#each stockAreas as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+					</select>
+					<label><input type="radio" bind:group={deleteMode} value="cascade" /> Delete everything</label>
+				{/if}
+				<button>Confirm delete</button>
+				<button type="button" onclick={() => (deleting = false)}>Cancel</button>
+			</form>
+		{/if}
+	{/if}
+
+	{#if error}<p role="alert">{error}</p>{/if}
+</main>

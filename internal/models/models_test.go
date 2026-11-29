@@ -38,7 +38,7 @@ func TestValidate(t *testing.T) {
 	rack := func(h int, shape string) *Rack { return &Rack{Base: named("r"), Height: h, Shape: shape} }
 	server := func(size int, depth string) *Server { return &Server{Base: named("s"), Size: size, Depth: depth} }
 	psu := func(n int, typ string) *PowerSupply {
-		return &PowerSupply{Base: named("p"), OutletCount: n, SocketType: typ}
+		return &PowerSupply{Base: named("p"), OutletCount: n, SocketType: typ, SizeU: 1}
 	}
 	tests := []struct {
 		name  string
@@ -103,10 +103,12 @@ func TestValidate(t *testing.T) {
 		{"server bad depth", server(2, "rear"), false},
 		{"server blank name", &Server{Size: 1, Depth: "front"}, false},
 
-		{"equipment front", &Equipment{Base: named("sw"), Depth: "front"}, true},
-		{"equipment front-to-rear", &Equipment{Base: named("sw"), Depth: "front-to-rear"}, true},
-		{"equipment no depth", &Equipment{Base: named("sw")}, false},
-		{"equipment blank name", &Equipment{Depth: "front"}, false},
+		{"equipment front", &Equipment{Base: named("sw"), SizeU: 1, Depth: "front"}, true},
+		{"equipment front-to-rear", &Equipment{Base: named("sw"), SizeU: 1, Depth: "front-to-rear"}, true},
+		{"equipment 60U", &Equipment{Base: named("sw"), SizeU: 60, Depth: "front"}, true},
+		{"equipment 0U", &Equipment{Base: named("sw"), Depth: "front"}, false},
+		{"equipment no depth", &Equipment{Base: named("sw"), SizeU: 1}, false},
+		{"equipment blank name", &Equipment{SizeU: 1, Depth: "front"}, false},
 
 		{"non-rack-equipment", &NonRackEquipment{Base: named("monitor")}, true},
 		{"non-rack-equipment blank name", &NonRackEquipment{}, false},
@@ -116,7 +118,8 @@ func TestValidate(t *testing.T) {
 		{"power-supply 0 outlets", psu(0, "IEC 60320 C13"), false},
 		{"power-supply negative outlets", psu(-1, "IEC 60320 C13"), false},
 		{"power-supply bad socket", psu(8, "C13"), false},
-		{"power-supply blank name", &PowerSupply{OutletCount: 1, SocketType: "IEC 60320 C13"}, false},
+		{"power-supply blank name", &PowerSupply{OutletCount: 1, SocketType: "IEC 60320 C13", SizeU: 1}, false},
+		{"power-supply 0U size", &PowerSupply{Base: named("p"), OutletCount: 1, SocketType: "IEC 60320 C13"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

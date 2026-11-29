@@ -54,7 +54,8 @@ type entity[T any] interface {
 
 // Resource registers POST/GET list, GET/PUT/DELETE by id for T under
 // /api/v1/<path>. PUT replaces the whole entity. DELETE refuses a container
-// that still holds anything. Each created hook runs in the create transaction
+// that still holds anything, except a rack told what to do with its contents
+// (see emptyRack). Each created hook runs in the create transaction
 // after the insert; an error rolls the creation back.
 func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, created ...func(context.Context, *gorm.DB, P) error) {
 	base := "/api/v1/" + path
@@ -127,6 +128,11 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := find(tx, v, id); err != nil {
 				return err
 			}
+			if _, ok := any(v).(*models.Rack); ok {
+				if err := emptyRack(tx, r, id); err != nil {
+					return err
+				}
+			}
 			child, err := models.FirstChild(tx, v.Kind(), id)
 			if err != nil {
 				return err
@@ -137,6 +143,33 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			return tx.Delete(v).Error
 		})
 	}))
+}
+
+// emptyRack applies a rack DELETE's choice for its contents (DESIGN §7):
+// ?to_stock_area=<id> moves them to that stock-area, unmounted; ?cascade=true
+// deletes them. With neither, they stay and the delete is refused as for any
+// non-empty container.
+func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
+	q := r.URL.Query()
+	to, cascade := q.Get("to_stock_area"), q.Get("cascade")
+	if to != "" && cascade != "" {
+		return fmt.Errorf("%w: pass to_stock_area or cascade, not both", errBadRequest)
+	}
+	if to != "" {
+		sa, err := strconv.ParseUint(to, 10, 0)
+		if err != nil {
+			return fmt.Errorf("%w: invalid to_stock_area %q", errBadRequest, to)
+		}
+		u := uint(sa)
+		return models.EmptyRack(tx, id, &u)
+	}
+	if cascade == "" {
+		return nil
+	}
+	if cascade != "true" {
+		return fmt.Errorf("%w: cascade must be true, got %q", errBadRequest, cascade)
+	}
+	return models.EmptyRack(tx, id, nil)
 }
 
 // ponytail: validation and write share a transaction but no row lock, so two

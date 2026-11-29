@@ -40,29 +40,37 @@ func (r *Rack) Validate() error {
 	return errors.Join(r.Base.Validate(), inRange("height", r.Height, 6, 48), oneOf("shape", r.Shape, Shapes))
 }
 
+// Validate also normalizes the mount fields to the parent: see Mount.
 type Server struct {
 	Base
 	Parent
 	Size  int    `gorm:"not null" json:"size"`
 	Depth string `gorm:"not null" json:"depth"`
+	Mount
 }
 
 func (*Server) Kind() Kind { return KindServer }
 
 func (s *Server) Validate() error {
-	return errors.Join(s.Base.Validate(), inRange("size", s.Size, 1, 5), oneOf("depth", s.Depth, Depths))
+	return errors.Join(s.Base.Validate(), inRange("size", s.Size, 1, 5), oneOf("depth", s.Depth, Depths),
+		s.Mount.normalize(s.Parent, s.Depth))
 }
 
+// Equipment.SizeU is its height in U. The default only serves rows created
+// before the column existed.
 type Equipment struct {
 	Base
 	Parent
+	SizeU int    `gorm:"not null;default:1" json:"size_u"`
 	Depth string `gorm:"not null" json:"depth"`
+	Mount
 }
 
 func (*Equipment) Kind() Kind { return KindEquipment }
 
 func (e *Equipment) Validate() error {
-	return errors.Join(e.Base.Validate(), oneOf("depth", e.Depth, Depths))
+	return errors.Join(e.Base.Validate(), atLeast("size_u", e.SizeU, 1), oneOf("depth", e.Depth, Depths),
+		e.Mount.normalize(e.Parent, e.Depth))
 }
 
 type NonRackEquipment struct {
@@ -72,17 +80,25 @@ type NonRackEquipment struct {
 
 func (*NonRackEquipment) Kind() Kind { return KindNonRackEquipment }
 
+// PowerSupply.SizeU is its height in U, only read when it is mounted rack-u.
+// In a rack, MountMode is rack-u (at UPosition, on the rear rail, which is
+// implied: it has no rail field) or 0u (on the frame, no UPosition). Outside a
+// rack both are null; Validate clears them.
 type PowerSupply struct {
 	Base
 	Parent
-	OutletCount int    `gorm:"not null" json:"outlet_count"`
-	SocketType  string `gorm:"not null" json:"socket_type"`
+	OutletCount int      `gorm:"not null" json:"outlet_count"`
+	SocketType  string   `gorm:"not null" json:"socket_type"`
+	SizeU       int      `gorm:"not null;default:1" json:"size_u"`
+	MountMode   *string  `json:"mount_mode"`
+	UPosition   *float64 `json:"u_position"`
 }
 
 func (*PowerSupply) Kind() Kind { return KindPowerSupply }
 
 func (p *PowerSupply) Validate() error {
-	return errors.Join(p.Base.Validate(), atLeast("outlet_count", p.OutletCount, 1), oneOf("socket_type", p.SocketType, SocketTypes))
+	return errors.Join(p.Base.Validate(), atLeast("outlet_count", p.OutletCount, 1), oneOf("socket_type", p.SocketType, SocketTypes),
+		atLeast("size_u", p.SizeU, 1), p.normalizeMount())
 }
 
 func inRange(field string, v, lo, hi int) error {

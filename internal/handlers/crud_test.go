@@ -261,8 +261,8 @@ func TestFullChain(t *testing.T) {
 	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
 	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
 	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
-	srv := a.create("servers", fmt.Sprintf(`{"name":"web-01","parent_type":"rack","parent_id":%d,"size":2,"depth":"front-to-rear"}`, rack))
-	eq := a.create("equipment", fmt.Sprintf(`{"name":"sw-01","parent_type":"rack","parent_id":%d,"depth":"front"}`, rack))
+	srv := a.create("servers", fmt.Sprintf(`{"name":"web-01","parent_type":"rack","parent_id":%d,"size":2,"depth":"front-to-rear","u_position":1}`, rack))
+	eq := a.create("equipment", fmt.Sprintf(`{"name":"sw-01","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":3,"rail":"front"}`, rack))
 
 	var chain []string
 	for path := fmt.Sprintf("/api/v1/servers/%d", srv); path != ""; {
@@ -279,14 +279,14 @@ func TestFullChain(t *testing.T) {
 	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
 	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"wall-1","room_id":%d,"type":"IEC 60309 32/30 3+E"}`, room))
 	a.create("non-rack-equipment", fmt.Sprintf(`{"name":"monitor","parent_type":"table","parent_id":%d}`, table))
-	a.create("power-supplies", fmt.Sprintf(`{"name":"ups","parent_type":"power-socket","parent_id":%d,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, sock))
-	a.create("power-supplies", fmt.Sprintf(`{"name":"pdu","parent_type":"rack","parent_id":%d,"outlet_count":24,"socket_type":"IEC 60320 C19"}`, rack))
+	a.create("power-supplies", fmt.Sprintf(`{"name":"ups","parent_type":"power-socket","parent_id":%d,"size_u":2,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, sock))
+	a.create("power-supplies", fmt.Sprintf(`{"name":"pdu","parent_type":"rack","parent_id":%d,"outlet_count":24,"socket_type":"IEC 60320 C19","size_u":1,"mount_mode":"0u"}`, rack))
 	for path, extra := range map[string]string{
 		"racks":              `,"height":12,"shape":"2-posts"`,
 		"servers":            `,"size":1,"depth":"front"`,
-		"equipment":          `,"depth":"front"`,
+		"equipment":          `,"size_u":1,"depth":"front"`,
 		"non-rack-equipment": ``,
-		"power-supplies":     `,"outlet_count":8,"socket_type":"IEC 60320 C13"`,
+		"power-supplies":     `,"size_u":1,"outlet_count":8,"socket_type":"IEC 60320 C13"`,
 	} {
 		a.create(path, fmt.Sprintf(`{"name":"boxed","parent_type":"stock-area","parent_id":%d%s}`, stock, extra))
 	}
@@ -317,7 +317,7 @@ func TestInvalidChains(t *testing.T) {
 	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts"}`, rs))
 
 	srv := func(pt string, id int) string {
-		return fmt.Sprintf(`{"name":"s","parent_type":%q,"parent_id":%d,"size":1,"depth":"front"}`, pt, id)
+		return fmt.Sprintf(`{"name":"s","parent_type":%q,"parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front"}`, pt, id)
 	}
 	for _, tt := range []struct {
 		name, path, body string
@@ -329,13 +329,13 @@ func TestInvalidChains(t *testing.T) {
 		{"server in missing rack", "servers", srv("rack", 99), 422},
 		{"server with unknown parent type", "servers", srv("shelf", 1), 422},
 		{"server without parent", "servers", `{"name":"s","size":1,"depth":"front"}`, 422},
-		{"server 6U", "servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":6,"depth":"front"}`, rack), 422},
+		{"server 6U", "servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":6,"depth":"front","u_position":1,"rail":"front"}`, rack), 422},
 		{"rack in room", "racks", fmt.Sprintf(`{"name":"r","parent_type":"room","parent_id":%d,"height":42,"shape":"2-posts"}`, room), 422},
 		{"rack 50U", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":50,"shape":"2-posts"}`, rs), 422},
 		{"second rack in rack-space", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts"}`, rs), 409},
 		{"non-rack-equipment in rack", "non-rack-equipment", fmt.Sprintf(`{"name":"m","parent_type":"rack","parent_id":%d}`, rack), 422},
-		{"power-supply in room", "power-supplies", fmt.Sprintf(`{"name":"p","parent_type":"room","parent_id":%d,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, room), 422},
-		{"equipment in table", "equipment", `{"name":"e","parent_type":"table","parent_id":1,"depth":"front"}`, 422},
+		{"power-supply in room", "power-supplies", fmt.Sprintf(`{"name":"p","parent_type":"room","parent_id":%d,"size_u":1,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, room), 422},
+		{"equipment in table", "equipment", `{"name":"e","parent_type":"table","parent_id":1,"size_u":1,"depth":"front"}`, 422},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if r := a.do("POST", "/api/v1/"+tt.path, tt.body); r.code != tt.code {
@@ -456,4 +456,109 @@ func TestSpatialRoundTrip(t *testing.T) {
 	}
 	a.must(422, "POST", "/api/v1/rooms", `{"name":"R2","floor_id":1,"corners":[{"x":0,"y":0}]}`)
 	a.must(422, "PUT", "/api/v1/buildings/1", `{"name":"HQ","walls":[{"x":0,"y":0},{"x":150,"y":0}]}`)
+}
+
+// TestRackMounting is the M4 flow over HTTP: placement rules on create and
+// update, the DESIGN §7 moves as plain PUTs, and the rack DELETE modes.
+func TestRackMounting(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
+	rs1 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
+	rs2 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A2","room_id":%d}`, room))
+	rs3 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A3","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"S1","room_id":%d,"type":"IEC 60320 C13"}`, room))
+	rack := func(rs int, shape string) int {
+		return a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":%q}`, rs, shape))
+	}
+	two, four := rack(rs1, "2-posts"), rack(rs2, "4-posts")
+	srv := func(rack int, depth, mount string) string {
+		return fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":2,"depth":%q%s}`, rack, depth, mount)
+	}
+	psu := func(pt string, id int, mount string) string {
+		return fmt.Sprintf(`{"name":"p","parent_type":%q,"parent_id":%d,"size_u":1,"outlet_count":8,"socket_type":"IEC 60320 C13"%s}`, pt, id, mount)
+	}
+
+	for _, tt := range []struct {
+		name, path, body string
+		code             int
+		msg              string
+	}{
+		{"front-to-rear on 2-posts", "servers", srv(two, "front-to-rear", `,"u_position":1`), 422, "invalid: a front-to-rear item needs a 4-posts rack"},
+		{"rear on 2-posts", "servers", srv(two, "front", `,"u_position":1,"rail":"rear"`), 422, "no rear rail"},
+		{"no u_position", "servers", srv(four, "front", `,"rail":"front"`), 422, "u_position is required"},
+		{"above the top", "servers", srv(four, "front", `,"u_position":11.5,"rail":"front"`), 422, "outside the rack"},
+		{"front-to-rear on 4-posts", "servers", srv(four, "front-to-rear", `,"u_position":1,"rail":"rear"`), 201, ""},
+		{"front at U3", "servers", srv(four, "front", `,"u_position":3,"rail":"front"`), 201, ""},
+		{"rear at U3, same range", "servers", srv(four, "front", `,"u_position":3,"rail":"rear"`), 201, ""},
+		{"front overlapping U3", "servers", srv(four, "front", `,"u_position":4.5,"rail":"front"`), 409, `conflict: U4.5-U6.5 overlaps server 2 "s"`},
+		{"rack-u psu", "power-supplies", psu("rack", four, `,"mount_mode":"rack-u","u_position":5`), 201, ""},
+		{"rack-u psu over it", "power-supplies", psu("rack", four, `,"mount_mode":"rack-u","u_position":5.5`), 409, "overlaps power-supply"},
+		{"0u psu on 2-posts", "power-supplies", psu("rack", two, `,"mount_mode":"0u","u_position":5`), 201, ""},
+		{"psu without mount_mode", "power-supplies", psu("rack", two, ""), 422, "mount_mode is required"},
+		{"equipment needs size_u", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"depth":"front","u_position":9,"rail":"front"}`, four), 422, "size_u"},
+		{"equipment 3U", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":3,"depth":"front","u_position":9,"rail":"front"}`, four), 201, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := a.do("POST", "/api/v1/"+tt.path, tt.body)
+			if msg, _ := r.json["error"].(string); r.code != tt.code || !strings.Contains(msg, tt.msg) {
+				t.Errorf("code = %d %s, want %d %q", r.code, r.body, tt.code, tt.msg)
+			}
+		})
+	}
+	get := func(path string) string { return a.must(200, "GET", "/api/v1/"+path, "").body }
+	if got := get("power-supplies/2"); !strings.Contains(got, `"mount_mode":"0u","u_position":null`) {
+		t.Errorf("0u psu = %s, want its u_position dropped", got)
+	}
+	if got := get("servers/1"); !strings.Contains(got, `"u_position":1,"rail":null`) {
+		t.Errorf("front-to-rear server = %s, want its rail dropped", got)
+	}
+
+	// Moves are PUTs. Within the rack: a server may move over its own old range.
+	a.must(200, "PUT", "/api/v1/servers/2", srv(four, "front", `,"u_position":3.5,"rail":"front"`))
+	a.must(409, "PUT", "/api/v1/servers/2", srv(four, "front", `,"u_position":1,"rail":"front"`))
+	// Item to another rack, then to a stock-area: the mount is dropped.
+	a.must(200, "PUT", "/api/v1/servers/2", srv(two, "front", `,"u_position":1,"rail":"front"`))
+	r := a.must(200, "PUT", "/api/v1/servers/2", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front","u_position":1,"rail":"front"}`, stock))
+	if !strings.Contains(r.body, `"u_position":null,"rail":null`) || get("servers/2") != r.body {
+		t.Errorf("server in stock = %s, want unmounted", r.body)
+	}
+	// Power-supply to a power-socket: also unmounted.
+	r = a.must(200, "PUT", "/api/v1/power-supplies/1", psu("power-socket", sock, `,"mount_mode":"rack-u","u_position":5`))
+	if !strings.Contains(r.body, `"mount_mode":null,"u_position":null`) {
+		t.Errorf("psu on socket = %s, want unmounted", r.body)
+	}
+	// Rack to another rack-space, with its contents.
+	a.must(409, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts"}`, rs1))
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts"}`, rs3))
+	// A rack change must still fit its contents (equipment at U9-U11).
+	a.must(409, "PUT", fmt.Sprintf("/api/v1/racks/%d", four), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":10,"shape":"4-posts"}`, rs3))
+
+	// Rack DELETE modes.
+	del := func(code int, rack int, query string) response {
+		return a.must(code, "DELETE", fmt.Sprintf("/api/v1/racks/%d%s", rack, query), "")
+	}
+	del(409, four, "")
+	del(400, four, "?cascade=yes")
+	del(400, four, "?to_stock_area=x")
+	del(400, four, fmt.Sprintf("?to_stock_area=%d&cascade=true", stock))
+	del(422, four, "?to_stock_area=99")
+	if got := get(fmt.Sprintf("racks/%d", four)); !strings.Contains(got, `"id":2`) {
+		t.Errorf("rejected deletes must keep the rack: %s", got)
+	}
+	del(204, four, fmt.Sprintf("?to_stock_area=%d", stock))
+	a.must(404, "GET", fmt.Sprintf("/api/v1/racks/%d", four), "")
+	for _, path := range []string{"servers/1", "servers/3", "equipment/1"} {
+		if got := get(path); !strings.Contains(got, fmt.Sprintf(`"parent_type":"stock-area","parent_id":%d`, stock)) || !strings.Contains(got, `"u_position":null`) {
+			t.Errorf("%s after stock-area delete = %s", path, got)
+		}
+	}
+	del(204, two, "?cascade=true")
+	a.must(404, "GET", "/api/v1/power-supplies/2", "")
+	// An empty rack deletes plainly; the params are ignored by other kinds.
+	empty := rack(rs1, "2-posts")
+	del(204, empty, "")
+	a.must(409, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d?cascade=true", stock), "")
 }

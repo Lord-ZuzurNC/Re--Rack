@@ -86,6 +86,7 @@
 	let stockAreas = $state<Shaped[]>([]);
 	let rackSpaces = $state<RackSpace[]>([]);
 	let sockets = $state<Socket[]>([]);
+	let racks = $state<(Entity & { parent_type: string; parent_id: number })[]>([]);
 
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
@@ -94,6 +95,7 @@
 	let socketType = $state(SOCKET_TYPES[0]);
 	let lineStart = $state<Point | null>(null);
 	let selectedRack = $state<number | null>(null);
+	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
 	let error = $state('');
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
@@ -112,6 +114,7 @@
 	const wallIssues = $derived(validatePlan(walls));
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
+	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
 	const gridLines = [
 		...Array.from({ length: PLAN_W / GRID_SIZE_MM + 1 }, (_, i) => [i * GRID_SIZE_MM, 0, i * GRID_SIZE_MM, PLAN_H]),
 		...Array.from({ length: PLAN_H / GRID_SIZE_MM + 1 }, (_, i) => [0, i * GRID_SIZE_MM, PLAN_W, i * GRID_SIZE_MM])
@@ -133,14 +136,15 @@
 		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			const all = <T,>(path: string) => api<T[]>('GET', path);
-			[building, floors, rooms, tables, stockAreas, rackSpaces, sockets] = await Promise.all([
+			[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks] = await Promise.all([
 				api<Building>('GET', `buildings/${id}`),
 				all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
 				all<Room>('rooms'),
 				all<Shaped>('tables'),
 				all<Shaped>('stock-areas'),
 				all<RackSpace>('rack-spaces'),
-				all<Socket>('power-sockets')
+				all<Socket>('power-sockets'),
+				all<Entity & { parent_type: string; parent_id: number }>('racks')
 			]);
 			walls = building.walls ?? [];
 		});
@@ -245,6 +249,16 @@
 		r.y = e.target.y();
 		save('rack-spaces', r);
 	}
+
+	const addRack = (e: SubmitEvent) => {
+		e.preventDefault();
+		if (!rack) return;
+		const parent_id = rack.id;
+		run(async () => {
+			racks.push(await create('racks', { ...newRack, parent_type: 'rack-space', parent_id }));
+			newRack.name = '';
+		});
+	};
 
 	function rotate(by: number) {
 		if (!rack) return;
@@ -400,6 +414,16 @@
 			<button onclick={() => rotate(15)}>Rotate +15&deg;</button>
 			<button onclick={() => rotate(90)}>Rotate +90&deg;</button>
 		</p>
+		{#if rackIn}
+			<p>Holds <a href="/rack/?id={rackIn.id}">rack {rackIn.name}</a>.</p>
+		{:else}
+			<form onsubmit={addRack} aria-label="Add a rack">
+				<label>Rack <input required placeholder="name" bind:value={newRack.name} /></label>
+				<label>Height (U) <input type="number" required min="6" max="48" bind:value={newRack.height} /></label>
+				<label>Shape <select bind:value={newRack.shape}><option>2-posts</option><option>4-posts</option></select></label>
+				<button>Add rack</button>
+			</form>
+		{/if}
 	{/if}
 
 	{#if error}<p role="alert">{error}</p>{/if}
