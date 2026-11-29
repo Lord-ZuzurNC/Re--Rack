@@ -41,18 +41,30 @@ describe('parseTags', () => {
 });
 
 describe('tagRefusal', () => {
-	const no = 'Only an admin may tag a rack internal.';
+	const admin = 'Only an admin may add or remove internal.';
+	const kind = 'Only a rack or a server may be tagged internal.';
+	const owned = 'An internal item belongs to no project: inherit from container, or drop internal.';
 	it.each([
-		['racks', 'tech', [], ['internal'], no],
-		['racks', 'tech', ['noc'], ['noc', 'internal'], no],
-		['racks', 'viewer', [], ['internal'], no],
-		['racks', 'admin', [], ['internal'], ''],
-		['racks', 'tech', ['internal'], ['internal', 'noc'], ''],
-		['racks', 'tech', ['internal'], [], ''],
-		['racks', 'tech', [], ['noc'], ''],
-		['servers', 'tech', [], ['internal'], ''],
-		['projects', 'tech', [], ['internal'], '']
-	])('%s as %s, had %j, saving %j', (path, role, had, tags, want) => {
-		expect(tagRefusal(path, role, had, tags)).toBe(want);
+		['racks', 'tech', [], ['internal'], null, admin],
+		['racks', 'tech', ['noc'], ['noc', 'internal'], null, admin],
+		['servers', 'tech', [], ['internal'], null, admin],
+		['racks', 'viewer', [], ['internal'], null, admin],
+		['racks', 'tech', ['internal'], [], null, admin],
+		['servers', 'tech', ['internal', 'a::vm'], ['a::vm'], null, admin],
+		['racks', 'admin', [], ['internal'], null, ''],
+		['servers', 'admin', [], ['internal', 'a::vm'], null, ''],
+		['racks', 'admin', ['internal'], [], 3, ''],
+		['racks', 'tech', ['internal'], ['internal', 'noc'], null, ''],
+		['racks', 'tech', ['internal'], ['internal', 'a::srv'], null, ''],
+		['racks', 'tech', [], ['noc'], 3, ''],
+		['racks', 'tech', [], [], null, ''],
+		['racks', 'admin', [], ['internal'], 3, owned],
+		['servers', 'tech', ['internal'], ['internal'], 0, owned],
+		['equipment', 'admin', [], ['internal'], null, kind],
+		['power-supplies', 'admin', ['internal'], ['internal'], null, kind],
+		['rack-spaces', 'admin', [], ['internal'], 3, kind],
+		['projects', 'admin', [], ['internal'], null, kind]
+	])('%s as %s, had %j, saving %j with project %j', (path, role, had, tags, project, want) => {
+		expect(tagRefusal(path, role, had, tags, project)).toBe(want);
 	});
 });

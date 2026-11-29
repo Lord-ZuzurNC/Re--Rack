@@ -20,20 +20,19 @@ func member(account, project uint, role string) models.ProjectMembership {
 
 // TestEngine is the DESIGN §5 matrix: every global role crossed with every
 // membership shape, checked on the member's project (A) and on another (B):
-// filing with B untagged and tagged internal, deciding a request filed by
+// filing, deciding a request filed by
 // someone else or by the decider itself, overriding a system-engineer's or a
 // project-manager's decision, and moving.
 func TestEngine(t *testing.T) {
 	type on struct{ approve, approveOwn, overrideSE, overridePM, move bool }
 	type want struct {
-		fileA, fileB, fileInternalB bool
-		a, b                        on
+		fileA, fileB bool
+		a, b         on
 	}
 	var (
-		none     on
-		se       = on{approve: true, move: true}
-		pm       = on{approve: true, approveOwn: true, overrideSE: true, move: true}
-		internal = []string{"b", TagInternal}
+		none on
+		se   = on{approve: true, move: true}
+		pm   = on{approve: true, approveOwn: true, overrideSE: true, move: true}
 	)
 	memberships := []struct {
 		name string
@@ -41,22 +40,22 @@ func TestEngine(t *testing.T) {
 		// what a tech or admin gets with these memberships
 		want want
 	}{
-		{"no membership", nil, want{false, false, true, none, none}},
+		{"no membership", nil, want{false, false, none, none}},
 		{"engineer on A", []models.ProjectMembership{member(self, projectA, models.RoleEngineer)},
-			want{true, false, true, none, none}},
+			want{true, false, none, none}},
 		{"system-engineer on A", []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)},
-			want{true, false, true, se, none}},
+			want{true, false, se, none}},
 		{"project-manager on A", []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)},
-			want{true, false, true, pm, none}},
+			want{true, false, pm, none}},
 		{"project-manager on A, engineer on B", []models.ProjectMembership{
 			member(self, projectA, models.RoleProjectManager), member(self, projectB, models.RoleEngineer)},
-			want{true, true, true, pm, none}},
+			want{true, true, pm, none}},
 		{"system-engineer on B only", []models.ProjectMembership{member(self, projectB, models.RoleSystemEngineer)},
-			want{false, true, true, none, se}},
+			want{false, true, none, se}},
 		{"another account is project-manager on A", []models.ProjectMembership{member(other, projectA, models.RoleProjectManager)},
-			want{false, false, true, none, none}},
+			want{false, false, none, none}},
 		{"unknown project role on A", []models.ProjectMembership{member(self, projectA, "owner")},
-			want{false, false, true, none, none}},
+			want{false, false, none, none}},
 	}
 	for _, role := range []string{models.RoleViewer, models.RoleTech, models.RoleAdmin, "", "root"} {
 		for _, m := range memberships {
@@ -77,7 +76,7 @@ func TestEngine(t *testing.T) {
 					}
 				}
 				got := want{
-					CanFile(a, m.ms, projectA, nil), CanFile(a, m.ms, projectB, nil), CanFile(a, m.ms, projectB, internal),
+					CanFile(a, m.ms, projectA), CanFile(a, m.ms, projectB),
 					check(projectA), check(projectB),
 				}
 				if got != w {
@@ -104,40 +103,44 @@ func TestCanMoveUnowned(t *testing.T) {
 }
 
 // TestCanLand: an item lands in its own project's containers; elsewhere only
-// in an internal project's rack carrying exactly "<its tag>::srv".
+// in a rack itself tagged internal and carrying exactly "<its tag>::srv".
 func TestCanLand(t *testing.T) {
 	p := models.Project{ID: projectA, Tag: "a"}
-	in := []string{"b", TagInternal}
+	in := models.TagInternal
 	for _, tt := range []struct {
-		name        string
-		k           models.Kind
-		dest        uint
-		pTags, tags []string
-		want        bool
+		name string
+		k    models.Kind
+		dest uint
+		tags []string
+		want bool
 	}{
-		{"own rack", models.KindRack, projectA, nil, nil, true},
-		{"own stock-area", models.KindStockArea, projectA, nil, nil, true},
-		{"other rack", models.KindRack, 9, nil, nil, false},
-		{"unowned rack", models.KindRack, 0, nil, nil, false},
-		{"internal rack with a::srv", models.KindRack, 9, in, []string{"x", "a::srv"}, true},
-		{"internal rack, other relation", models.KindRack, 9, in, []string{"b::srv", "a::vm", "a"}, false},
-		{"a::srv, project not internal", models.KindRack, 9, []string{"b"}, []string{"a::srv"}, false},
-		{"a::srv, only the rack internal", models.KindRack, 9, nil, []string{TagInternal, "a::srv"}, false},
-		{"internal stock-area with a::srv", models.KindStockArea, 9, in, []string{"a::srv"}, false},
-		{"internal rack-space with a::srv", models.KindRackSpace, 9, in, []string{"a::srv"}, false},
+		{"own rack", models.KindRack, projectA, nil, true},
+		{"own stock-area", models.KindStockArea, projectA, nil, true},
+		{"other rack", models.KindRack, 9, nil, false},
+		{"unowned rack", models.KindRack, 0, nil, false},
+		{"internal rack with a::srv", models.KindRack, 0, []string{"x", in, "a::srv"}, true},
+		{"internal rack inheriting a project, a::srv", models.KindRack, 9, []string{in, "a::srv"}, true},
+		{"internal rack, other relations", models.KindRack, 0, []string{in, "b::srv", "a::vm", "a"}, false},
+		{"a::srv, rack not internal", models.KindRack, 0, []string{"a::srv"}, false},
+		{"internal rack, no relation", models.KindRack, 0, []string{in}, false},
+		{"internal server with a::srv", models.KindServer, 0, []string{in, "a::srv"}, false},
+		{"internal stock-area with a::srv", models.KindStockArea, 0, []string{in, "a::srv"}, false},
+		{"internal rack-space with a::srv", models.KindRackSpace, 0, []string{in, "a::srv"}, false},
 	} {
-		if got := CanLand(p, tt.k, tt.dest, tt.pTags, tt.tags); got != tt.want {
+		if got := CanLand(p, tt.k, tt.dest, tt.tags); got != tt.want {
 			t.Errorf("%s: CanLand = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }
 
-// TestCanFileTags: only the exact tag internal opens a project to non-members.
-func TestCanFileTags(t *testing.T) {
-	a := models.Account{ID: self, GlobalRole: models.RoleTech}
-	for _, tags := range [][]string{nil, {}, {"Internal"}, {"internal::vm"}, {" internal"}, {"it", "noc"}} {
-		if CanFile(a, nil, projectA, tags) {
-			t.Errorf("tags %q let a non-member file", tags)
+// TestCanFileOwnOnly: no project but the filer's own, whatever role they hold
+// elsewhere; a membership row for another account counts for nothing.
+func TestCanFileOwnOnly(t *testing.T) {
+	ms := []models.ProjectMembership{member(self, projectA, models.RoleProjectManager), member(other, projectB, models.RoleEngineer)}
+	for _, role := range []string{models.RoleTech, models.RoleAdmin} {
+		a := models.Account{ID: self, GlobalRole: role}
+		if !CanFile(a, ms, projectA) || CanFile(a, ms, projectB) || CanFile(a, ms, 0) {
+			t.Errorf("%s: CanFile own/other/none = %v %v %v, want true false false", role, CanFile(a, ms, projectA), CanFile(a, ms, projectB), CanFile(a, ms, 0))
 		}
 	}
 }
@@ -182,31 +185,42 @@ func TestCanDecide(t *testing.T) {
 	}
 }
 
-// TestCanTag: internal on a rack is admin-only; every other (kind, tag) is
-// open to whoever may write.
+// TestCanTag (DESIGN §4): internal is admin-only; a relation tag takes a
+// system-engineer or project-manager of the project it names, or an admin;
+// any other tag, whoever may write.
 func TestCanTag(t *testing.T) {
-	type want struct{ viewer, tech, admin, unknown bool }
-	open := want{false, true, true, false}
+	type want struct{ viewer, tech, eng, se, pm, seOther, admin, unknown bool }
+	ms := []models.ProjectMembership{
+		member(1, projectA, models.RoleEngineer), member(2, projectA, models.RoleSystemEngineer),
+		member(3, projectA, models.RoleProjectManager), member(4, projectB, models.RoleSystemEngineer),
+		member(5, projectA, models.RoleSystemEngineer), member(6, projectA, models.RoleSystemEngineer),
+	}
+	accs := []models.Account{
+		{ID: 5, GlobalRole: models.RoleViewer}, {ID: 9, GlobalRole: models.RoleTech},
+		{ID: 1, GlobalRole: models.RoleTech}, {ID: 2, GlobalRole: models.RoleTech},
+		{ID: 3, GlobalRole: models.RoleTech}, {ID: 4, GlobalRole: models.RoleTech},
+		{ID: 9, GlobalRole: models.RoleAdmin}, {ID: 6, GlobalRole: "root"},
+	}
 	for _, tt := range []struct {
-		kind models.Kind
-		tag  string
-		want want
+		tag   string
+		named uint
+		want  want
 	}{
-		{models.KindRack, TagInternal, want{false, false, true, false}},
-		{models.KindRack, "noc", open},
-		{models.KindRack, "acme::srv", open},
-		{models.KindProject, TagInternal, open},
-		{models.KindServer, TagInternal, open},
-		{models.KindRackSpace, TagInternal, open},
-		{models.KindRoom, TagInternal, open},
+		{models.TagInternal, 0, want{admin: true}},
+		{models.TagInternal, projectA, want{admin: true}},
+		{"noc", 0, want{tech: true, eng: true, se: true, pm: true, seOther: true, admin: true}},
+		{"Internal", 0, want{tech: true, eng: true, se: true, pm: true, seOther: true, admin: true}},
+		{"a::srv", projectA, want{se: true, pm: true, admin: true}},
+		{"a::vm", projectA, want{se: true, pm: true, admin: true}},
+		{"b::srv", projectB, want{seOther: true, admin: true}},
+		{"gone::srv", 0, want{admin: true}},
 	} {
-		acc := func(role string) models.Account { return models.Account{ID: self, GlobalRole: role} }
-		got := want{
-			CanTag(acc(models.RoleViewer), tt.kind, tt.tag), CanTag(acc(models.RoleTech), tt.kind, tt.tag),
-			CanTag(acc(models.RoleAdmin), tt.kind, tt.tag), CanTag(acc("root"), tt.kind, tt.tag),
+		var got want
+		for i, p := range []*bool{&got.viewer, &got.tech, &got.eng, &got.se, &got.pm, &got.seOther, &got.admin, &got.unknown} {
+			*p = CanTag(accs[i], ms, tt.tag, tt.named)
 		}
 		if got != tt.want {
-			t.Errorf("%s %q: got %+v, want %+v", tt.kind, tt.tag, got, tt.want)
+			t.Errorf("%q on %d: got %+v, want %+v", tt.tag, tt.named, got, tt.want)
 		}
 	}
 }

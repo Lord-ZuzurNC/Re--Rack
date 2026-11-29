@@ -45,11 +45,16 @@ export const parseTags = (input: string): string[] =>
 		.filter((t) => t !== '');
 
 /**
- * Why an account of `globalRole` may not save `tags` on an item of API resource `path`
- * that carried `had`, '' when it may. Mirrors the server: only an admin adds `internal`
- * to a rack (DESIGN §4); a rack already internal stays editable.
+ * Why an account of `globalRole` may not save `tags` and own project `projectId` on an
+ * item of API resource `path` that carried `had`, '' when it may. Mirrors what the server
+ * can tell from these alone (DESIGN §4): `internal` only on a rack or server with no
+ * project of its own, added or removed by an admin only. Relation tags need the reader's
+ * project roles: the server judges those.
  */
-export const tagRefusal = (path: string, globalRole: string, had: string[], tags: string[]): string =>
-	path === 'racks' && globalRole !== 'admin' && tags.includes('internal') && !had.includes('internal')
-		? 'Only an admin may tag a rack internal.'
-		: '';
+export function tagRefusal(path: string, globalRole: string, had: string[], tags: string[], projectId: number | null): string {
+	const internal = tags.includes('internal');
+	if (internal !== had.includes('internal') && globalRole !== 'admin') return 'Only an admin may add or remove internal.';
+	if (!internal) return '';
+	if (path !== 'racks' && path !== 'servers') return 'Only a rack or a server may be tagged internal.';
+	return projectId === null ? '' : 'An internal item belongs to no project: inherit from container, or drop internal.';
+}

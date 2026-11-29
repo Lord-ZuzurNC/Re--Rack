@@ -13,9 +13,14 @@ import (
 
 // Ownership and tags (DESIGN §3-4). An item is owned by the project set on it,
 // else by the first one set up its container chain, else by none. Besides that
-// one owner it carries any number of free-form tags: a shared tag (no "::",
-// e.g. "internal") or a non-owning relation tag "<project tag>::vm" (server
-// only) or "<project tag>::srv" (rack only).
+// one owner it carries any number of free-form tags: a shared tag (no "::"),
+// the special TagInternal, or a non-owning relation tag "<project tag>::vm"
+// (server only) or "<project tag>::srv" (rack only), each allowed only on an
+// item tagged TagInternal.
+
+// TagInternal marks a rack or server as shared infrastructure that no project
+// owns: it excludes a project set on the item itself.
+const TagInternal = "internal"
 
 // Owner is an item's effective project. Inherited is false when the project is
 // set on the item itself, true when it comes from container From/FromID.
@@ -93,9 +98,46 @@ type Tag struct {
 // relations maps each relation suffix to the one kind it may sit on.
 var relations = map[string]Kind{"vm": KindServer, "srv": KindRack}
 
-// CheckTag reports whether tag may sit on an item of kind k. isProject says
-// whether a project has the given tag; it is only called for a relation tag.
-func CheckTag(k Kind, tag string, isProject func(string) (bool, error)) error {
+// Relation splits a relation tag "<project tag>::<suffix>" into the project
+// tag it names; ok is false for a tag with no "::".
+func Relation(tag string) (project string, ok bool) {
+	project, _, ok = strings.Cut(tag, "::")
+	return project, ok
+}
+
+// ProjectByTag is the id of the project whose tag is tag, 0 when none is.
+func ProjectByTag(tx *gorm.DB, tag string) (uint, error) {
+	var ids []uint
+	err := tx.Model(&Project{}).Where("tag = ?", tag).Limit(1).Pluck("id", &ids).Error
+	if len(ids) == 0 {
+		return 0, err
+	}
+	return ids[0], err
+}
+
+// CheckTags reports whether tags may sit together on an item of kind k whose
+// own project is project (nil: none). TagInternal goes on a rack or a server
+// with no project of its own; a relation tag needs a known suffix, a project
+// with its prefix as tag (isProject, only asked for a relation), TagInternal
+// on the same item, and the one kind its suffix goes on.
+func CheckTags(k Kind, project *uint, tags []string, isProject func(string) (bool, error)) error {
+	internal := slices.Contains(tags, TagInternal)
+	var errs []error
+	if internal && k != KindRack && k != KindServer {
+		errs = append(errs, invalid("tag %q goes on a rack or a server, not a %s", TagInternal, k))
+	}
+	if internal && project != nil {
+		errs = append(errs, invalid("an item tagged %q belongs to no project: clear project %d or the tag first", TagInternal, *project))
+	}
+	for _, tag := range tags {
+		if err := checkTag(k, tag, internal, isProject); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func checkTag(k Kind, tag string, internal bool, isProject func(string) (bool, error)) error {
 	if strings.TrimSpace(tag) == "" {
 		return invalid("a tag cannot be blank")
 	}
@@ -107,9 +149,6 @@ func CheckTag(k Kind, tag string, isProject func(string) (bool, error)) error {
 	if !known {
 		return invalid("tag %q: unknown relation %q, allowed: \"vm\" (server), \"srv\" (rack)", tag, suffix)
 	}
-	if k != want {
-		return invalid("tag %q: a ::%s relation goes on a %s, not a %s", tag, suffix, want, k)
-	}
 	found, err := isProject(prefix)
 	if err != nil {
 		return err
@@ -117,56 +156,73 @@ func CheckTag(k Kind, tag string, isProject func(string) (bool, error)) error {
 	if !found {
 		return invalid("tag %q: no project has the tag %q", tag, prefix)
 	}
+	if !internal {
+		return invalid("tag %q: a relation goes only on an item tagged %q", tag, TagInternal)
+	}
+	if k != want {
+		return invalid("tag %q: a ::%s relation goes on a %s, not a %s", tag, suffix, want, k)
+	}
 	return nil
 }
 
 // ValidateRefs checks m's references to projects: its explicit project must
-// exist, and its tags (when being replaced) must pass CheckTag. It sorts and
-// dedupes the tags in place.
+// exist, and its tags must pass CheckTags: the new list, sorted and deduped in
+// place, or, when the list is left out but a project is set, the stored tags.
 func ValidateRefs(tx *gorm.DB, m Model) error {
 	var errs []error
+	var project *uint
 	if o, ok := m.(owned); ok && o.base().ProjectID != nil {
-		id := *o.base().ProjectID
-		n, err := count(tx.Model(&Project{}).Where("id = ?", id))
+		project = o.base().ProjectID
+		n, err := count(tx.Model(&Project{}).Where("id = ?", *project))
 		if err != nil {
 			return err
 		}
 		if n == 0 {
-			errs = append(errs, invalid("project %d does not exist", id))
+			errs = append(errs, invalid("project %d does not exist", *project))
 		}
 	}
-	if t, ok := m.(tagged); ok && *t.tagList() != nil {
-		tags := *t.tagList()
+	t, ok := m.(tagged)
+	if !ok {
+		return errors.Join(errs...)
+	}
+	tags := *t.tagList()
+	if tags != nil {
 		slices.Sort(tags)
 		tags = slices.Compact(tags) // stays non-nil: an empty list still clears
 		*t.tagList() = tags
-		isProject := func(tag string) (bool, error) {
-			n, err := count(tx.Model(&Project{}).Where("tag = ?", tag))
-			return n > 0, err
-		}
-		for _, tag := range tags {
-			errs = append(errs, CheckTag(m.Kind(), tag, isProject))
+	} else if project != nil {
+		if err := tx.Model(&Tag{}).Where("kind = ? AND item_id = ?", m.Kind(), m.GetID()).Pluck("tag", &tags).Error; err != nil {
+			return err
 		}
 	}
-	return errors.Join(errs...)
+	isProject := func(tag string) (bool, error) {
+		id, err := ProjectByTag(tx, tag)
+		return id != 0, err
+	}
+	return errors.Join(append(errs, CheckTags(m.Kind(), project, tags, isProject))...)
 }
 
-// AddedTags lists the tags in m's list that it does not carry yet: all of them
-// for a new m, none when the list is nil (tags left as they are).
-func AddedTags(tx *gorm.DB, m Model) ([]string, error) {
+// ChangedTags lists the tags m's list adds or drops against those it carries:
+// all of them for a new m, none when the list is nil (tags left as they are).
+func ChangedTags(tx *gorm.DB, m Model) ([]string, error) {
 	t, ok := m.(tagged)
 	if !ok || *t.tagList() == nil {
 		return nil, nil
 	}
 	var had []string
 	err := tx.Model(&Tag{}).Where("kind = ? AND item_id = ?", m.Kind(), m.GetID()).Pluck("tag", &had).Error
-	var added []string
+	var changed []string
 	for _, tag := range *t.tagList() {
 		if !slices.Contains(had, tag) {
-			added = append(added, tag)
+			changed = append(changed, tag)
 		}
 	}
-	return added, err
+	for _, tag := range had {
+		if !slices.Contains(*t.tagList(), tag) {
+			changed = append(changed, tag)
+		}
+	}
+	return changed, err
 }
 
 // WriteTags replaces m's stored tags with its list, already validated by

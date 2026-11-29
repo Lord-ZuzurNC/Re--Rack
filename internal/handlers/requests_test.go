@@ -363,7 +363,6 @@ func TestMe(t *testing.T) {
 func TestFileNeedsCanFile(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
-	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", s.projA), `{"project_code":"A1","project_name":"A","tags":["internal"]}`)
 	r := httptest.NewRequest("POST", "/api/v1/requests", strings.NewReader(spaceReq(s.projA, s.rs1)))
 	r = r.WithContext(context.WithValue(r.Context(), accountKey{}, models.Account{ID: 1, GlobalRole: models.RoleViewer}))
 	if _, _, err := (requests{a.gdb, time.Now}).file(r); !errors.Is(err, errForbidden) {
@@ -371,29 +370,33 @@ func TestFileNeedsCanFile(t *testing.T) {
 	}
 }
 
-// TestFileScope: a request goes against a project the filer holds a role on,
-// or any project tagged internal, whoever tagged it so.
+// TestFileScope: a request goes only against a project the filer holds a role
+// on, whatever role, whatever it hosts on internal racks; no exception.
 func TestFileScope(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
-	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleEngineer})
+	A := uint(s.projA)
+	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
+	se := a.user("se@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	pm := a.user("pm@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager})
 	nobody := a.user("nobody@example.com", models.RoleTech, nil)
 	admin := a.user("admin2@example.com", models.RoleAdmin, nil)
-	for _, u := range []user{eng, nobody, admin} {
-		r := a.asUser(u, 403, "POST", "/api/v1/requests", spaceReq(s.projB, s.rs1))
-		if !strings.Contains(r.body, `only be filed against a project you hold a role on, or one tagged \"internal\"`) {
-			t.Errorf("%s filing against B = %s", u.acc.Email, r.body)
+	// An internal rack serving B changes nothing for anyone not on B.
+	four := fmt.Sprint("/api/v1/racks/", s.four)
+	a.must(200, "PUT", four, fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%v,"height":42,"shape":"4-posts","tags":["internal","b::srv"]}`, a.must(200, "GET", four, "").json["parent_id"]))
+	for _, u := range []user{eng, se, pm, nobody, admin} {
+		for _, body := range []string{spaceReq(s.projB, s.rs1), posReq(s.projB, s.four, srv5)} {
+			r := a.asUser(u, 403, "POST", "/api/v1/requests", body)
+			if !strings.HasSuffix(r.body, `{"error":"forbidden: a request may only be filed against a project you hold a role on"}`+"\n") {
+				t.Errorf("%s filing against B = %s", u.acc.Email, r.body)
+			}
 		}
 	}
 	a.asUser(nobody, 403, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1))
-	// A tech, no admin, tags B internal: B is then open to everyone.
-	a.asUser(eng, 200, "PUT", fmt.Sprint("/api/v1/projects/", s.projB), `{"project_code":"B1","project_name":"B","tags":["internal"]}`)
-	for _, u := range []user{eng, nobody, admin} {
-		a.asUser(u, 201, "POST", "/api/v1/requests", spaceReq(s.projB, s.rs1))
+	a.asUser(admin, 403, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1))
+	for _, u := range []user{eng, se, pm} {
+		a.asUser(u, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1))
 	}
-	// Some other tag does not.
-	a.asUser(eng, 200, "PUT", fmt.Sprint("/api/v1/projects/", s.projB), `{"project_code":"B1","project_name":"B","tags":["noc"]}`)
-	a.asUser(nobody, 403, "POST", "/api/v1/requests", spaceReq(s.projB, s.rs1))
 	// Nothing was stored for a refused filing.
 	var n int64
 	a.gdb.Model(&models.Request{}).Count(&n)
@@ -596,13 +599,19 @@ func TestMoveGate(t *testing.T) {
 	a.must(200, "PUT", items[0].path, home)
 
 	// Where it lands (DESIGN §4-5): a container of the item's own project, or a
-	// rack of an internal project carrying "a::srv". Other kinds have no shortcut.
+	// rack itself tagged internal carrying "a::srv". Other kinds have no shortcut.
 	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
-	C := uint(a.create("projects", `{"project_code":"C1","project_name":"C","tags":["internal"]}`))
-	D := uint(a.create("projects", `{"project_code":"D1","project_name":"D"}`))
 	newRack := func(p uint, tags string) int {
 		rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
-		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d,"tags":[%s]}`, rs, p, tags))
+		owner := ""
+		if p != 0 {
+			owner = fmt.Sprintf(`,"project_id":%d`, p)
+		}
+		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s,"tags":[%s]}`, rs, owner, tags))
+	}
+	inheriting := func(p uint, tags string) int { // an internal rack in a rack-space of p
+		rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d,"project_id":%d}`, room, p))
+		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":[%s]}`, rs, tags))
 	}
 	stock := func(p uint) int {
 		return a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d,"project_id":%d}`, room, p))
@@ -611,24 +620,27 @@ func TestMoveGate(t *testing.T) {
 		return fmt.Sprintf(`{"name":"own","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, id, items[0].more)
 	}
 	refusal := func(k string, id int, of string) string {
-		return fmt.Sprintf(`server %s of project %d \"A\" may not move into %s %d of %s: only into a container of project %d, or an internal project's rack tagged \"a::srv\"`,
+		return fmt.Sprintf(`server %s of project %d \"A\" may not move into %s %d of %s: only into a container of project %d, or a rack tagged \"internal\" and \"a::srv\"`,
 			items[0].path[len("/api/v1/servers/"):], A, k, id, of, A)
 	}
-	cSrv := newRack(C, `"a::srv"`)
+	cSrv := newRack(0, `"internal","a::srv"`)
 	for _, tt := range []struct {
 		name, body, k string
 		id            int
 		of            string // the destination's project, "" when allowed
 	}{
 		{"own project's rack", srv("own", ownedRack, 5, items[0].more), "rack", ownedRack, ""},
-		{"internal project's rack with a::srv", srv("own", cSrv, 5, items[0].more), "rack", cSrv, ""},
+		{"internal rack with a::srv", srv("own", cSrv, 5, items[0].more), "rack", cSrv, ""},
+		{"internal rack with a::srv and b::srv", "", "rack", newRack(0, `"internal","b::srv","a::srv"`), ""},
 		{"own project's stock-area", toStock(stock(A)), "stock-area", 0, ""},
 		{"unowned rack", srv("own", s.two, 5, items[0].more), "rack", s.two, "no project"},
 		{"other project's rack", "", "rack", newRack(B, ""), fmt.Sprintf(`project %d \"B\"`, B)},
-		{"internal project's rack, b::srv only", "", "rack", newRack(C, `"b::srv","a"`), fmt.Sprintf(`project %d \"C\"`, C)},
-		{"a::srv, project not internal", "", "rack", newRack(D, `"a::srv"`), fmt.Sprintf(`project %d \"D\"`, D)},
-		{"a::srv on a rack tagged internal itself", "", "rack", newRack(D, `"internal","a::srv"`), fmt.Sprintf(`project %d \"D\"`, D)},
-		{"internal project's stock-area", "", "stock-area", stock(C), fmt.Sprintf(`project %d \"C\"`, C)},
+		{"internal rack, b::srv only", "", "rack", newRack(0, `"internal","b::srv","a"`), "no project"},
+		{"internal rack, no relation", "", "rack", newRack(0, `"internal"`), "no project"},
+		{"internal rack in B's rack-space, b::srv only", "", "rack", inheriting(B, `"internal","b::srv"`), fmt.Sprintf(`project %d \"B\"`, B)},
+		{"internal rack in B's rack-space, a::srv", "", "rack", inheriting(B, `"internal","a::srv"`), ""},
+		{"B's rack, plain tags", "", "rack", newRack(B, `"a","noc"`), fmt.Sprintf(`project %d \"B\"`, B)},
+		{"B's stock-area", "", "stock-area", stock(B), fmt.Sprintf(`project %d \"B\"`, B)},
 	} {
 		body := tt.body
 		if body == "" && tt.k == "rack" {

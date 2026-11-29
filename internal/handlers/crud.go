@@ -71,10 +71,10 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		}
 		v.SetID(0)
 		return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
-			if err := checkTags(tx, account(r), v); err != nil {
+			if err := validate(tx, v); err != nil {
 				return err
 			}
-			if err := validate(tx, v); err != nil {
+			if err := checkTags(tx, account(r), v); err != nil {
 				return err
 			}
 			if err := tx.Create(v).Error; err != nil {
@@ -136,10 +136,10 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := find(tx, old, id); err != nil {
 				return err
 			}
-			if err := checkTags(tx, account(r), v); err != nil {
+			if err := validate(tx, v); err != nil {
 				return err
 			}
-			if err := validate(tx, v); err != nil {
+			if err := checkTags(tx, account(r), v); err != nil {
 				return err
 			}
 			if err := checkMove(tx, account(r), old, v); err != nil {
@@ -202,16 +202,35 @@ func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
 	return models.EmptyRack(tx, id, nil)
 }
 
-// checkTags refuses a tag a may not add to m (authz.CanTag). Tags m already
-// carries stay, whoever saves it.
+// checkTags refuses adding or removing a tag on m that a may not
+// (authz.CanTag); a relation tag is judged on the project it names, which
+// validate has already found. Tags m keeps as they are pass, whoever saves it.
 func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
-	added, err := models.AddedTags(tx, m)
-	for _, tag := range added {
-		if !authz.CanTag(a, m.Kind(), tag) {
-			return fmt.Errorf("%w: only an admin may tag a %s %q", errForbidden, m.Kind(), tag)
-		}
+	changed, err := models.ChangedTags(tx, m)
+	if err != nil {
+		return err
 	}
-	return err
+	ms, err := memberships(tx, a)
+	if err != nil {
+		return err
+	}
+	for _, tag := range changed {
+		var named uint
+		prefix, relation := models.Relation(tag)
+		if relation {
+			if named, err = models.ProjectByTag(tx, prefix); err != nil {
+				return err
+			}
+		}
+		if authz.CanTag(a, ms, tag, named) {
+			continue
+		}
+		if relation {
+			return fmt.Errorf("%w: only a system-engineer or project-manager of the project tagged %q, or an admin, may add or remove %q", errForbidden, prefix, tag)
+		}
+		return fmt.Errorf("%w: only an admin may add or remove the tag %q", errForbidden, tag)
+	}
+	return nil
 }
 
 // checkMove refuses moving m, stored as old (models.Moved), unless
@@ -257,17 +276,16 @@ func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) e
 		return err
 	}
 	var item models.Project
-	var projectTags, tags []string
+	var tags []string
 	for _, err := range []error{
 		tx.First(&item, project).Error,
-		tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindProject, destProject).Pluck("tag", &projectTags).Error,
 		tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", k, id).Pluck("tag", &tags).Error,
 	} {
 		if err != nil {
 			return err
 		}
 	}
-	if authz.CanLand(item, k, destProject, projectTags, tags) {
+	if authz.CanLand(item, k, destProject, tags) {
 		return nil
 	}
 	where := "no project"
@@ -276,8 +294,8 @@ func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) e
 		tx.First(&owner, destProject) // only names it in the refusal
 		where = fmt.Sprintf("project %d %q", destProject, owner.ProjectName)
 	}
-	return fmt.Errorf("%w: %s %d of project %d %q may not move into %s %d of %s: only into a container of project %d, or an internal project's rack tagged %q",
-		errForbidden, m.Kind(), m.GetID(), project, item.ProjectName, k, id, where, project, item.Tag+"::srv")
+	return fmt.Errorf("%w: %s %d of project %d %q may not move into %s %d of %s: only into a container of project %d, or a rack tagged %q and %q",
+		errForbidden, m.Kind(), m.GetID(), project, item.ProjectName, k, id, where, project, models.TagInternal, item.Tag+"::srv")
 }
 
 // ponytail: validation and write share a transaction but no row lock, so two

@@ -9,15 +9,10 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// TagInternal is the shared tag of internally-owned projects (DESIGN §4).
-const TagInternal = "internal"
-
-// CanFile reports whether a may file a request against projectID, whose tags
-// are projectTags: never a viewer; else a holder of any project role on it, or
-// anyone when that project is tagged internal.
-func CanFile(a models.Account, memberships []models.ProjectMembership, projectID uint, projectTags []string) bool {
-	return slices.Contains(models.ProjectRoles, ProjectRole(a, memberships, projectID)) ||
-		canWrite(a.GlobalRole) && slices.Contains(projectTags, TagInternal)
+// CanFile reports whether a may file a request against projectID: a holder of
+// any project role on that very project, never a viewer (DESIGN §5).
+func CanFile(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	return slices.Contains(models.ProjectRoles, ProjectRole(a, memberships, projectID))
 }
 
 // canWrite is true for the global roles that may change anything: every role
@@ -72,21 +67,28 @@ func CanMove(a models.Account, memberships []models.ProjectMembership, projectID
 }
 
 // CanLand reports whether an item of project p may be moved into a container
-// of kind k whose effective project is destProject (0: none), tagged
-// destProjectTags, the container itself tagged destTags: a container of p
-// itself; else only a rack of a project tagged internal carrying the relation
-// tag "<p's tag>::srv" (DESIGN §4). No other container kind has a landing
-// relation.
-func CanLand(p models.Project, k models.Kind, destProject uint, destProjectTags, destTags []string) bool {
+// of kind k whose effective project is destProject (0: none), the container
+// tagged destTags: a container of p itself; else only a rack tagged internal
+// that carries the relation "<p's tag>::srv" (DESIGN §4-5).
+func CanLand(p models.Project, k models.Kind, destProject uint, destTags []string) bool {
 	return destProject == p.ID || k == models.KindRack &&
-		slices.Contains(destProjectTags, TagInternal) && slices.Contains(destTags, p.Tag+"::srv")
+		slices.Contains(destTags, models.TagInternal) && slices.Contains(destTags, p.Tag+"::srv")
 }
 
-// CanTag reports whether a may add tag to an item of kind k: anyone who may
-// write, except that only an admin tags a rack internal (DESIGN §4).
-func CanTag(a models.Account, k models.Kind, tag string) bool {
-	if k == models.KindRack && tag == TagInternal {
-		return a.GlobalRole == models.RoleAdmin
+// CanTag reports whether a may add or remove tag on an item (DESIGN §4): an
+// admin always; internal, no one else; a relation tag, a system-engineer or
+// project-manager of named, the project it names (0: none, so no one);
+// any other tag, anyone who may write.
+func CanTag(a models.Account, memberships []models.ProjectMembership, tag string, named uint) bool {
+	if a.GlobalRole == models.RoleAdmin {
+		return true
+	}
+	if tag == models.TagInternal {
+		return false
+	}
+	if _, ok := models.Relation(tag); ok {
+		r := ProjectRole(a, memberships, named)
+		return r == models.RoleSystemEngineer || r == models.RoleProjectManager
 	}
 	return canWrite(a.GlobalRole)
 }

@@ -602,20 +602,29 @@ func TestOwnershipAndTags(t *testing.T) {
 	}
 	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"project_id":99`))
 
-	// Tags: PUT and POST, with dedupe; left out on PUT = kept.
-	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"tags":["internal","acme::vm","internal"]`, it)))
+	// Tags: PUT and POST, with dedupe; left out on PUT = kept. internal and a
+	// project of the item's own exclude each other, whichever comes second.
+	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, it)))
+	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":["internal","acme::vm","internal"]`))
 	if fmt.Sprint(r.json["tags"]) != "[acme::vm internal]" {
 		t.Errorf("tags = %v", r.json["tags"])
 	}
-	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d`, it)))
+	if r := a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d`, it))); !strings.Contains(r.body, fmt.Sprintf(`an item tagged \"internal\" belongs to no project: clear project %d or the tag first`, it)) {
+		t.Errorf("project on a stored internal server = %s", r.body)
+	}
+	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(""))
 	if got := fmt.Sprint(get(fmt.Sprint("servers/", srv)).json["tags"]); got != "[acme::vm internal]" {
 		t.Errorf("tags after PUT without tags = %s, want kept", got)
 	}
 	for _, tt := range []struct{ path, body string }{
-		{fmt.Sprint("racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["acme::vm"]}`, rs)},
-		{fmt.Sprint("servers/", srv), server(`,"tags":["doesnotexist::vm"]`)},
-		{fmt.Sprint("servers/", srv), server(`,"tags":["acme::srv"]`)},
+		{fmt.Sprint("racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal","acme::vm"]}`, rs)},
+		{fmt.Sprint("racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["acme::srv"]}`, rs)},
+		{fmt.Sprint("servers/", srv), server(`,"tags":["internal","doesnotexist::vm"]`)},
+		{fmt.Sprint("servers/", srv), server(`,"tags":["internal","acme::srv"]`)},
+		{fmt.Sprint("servers/", srv), server(`,"tags":["acme::vm"]`)}, // a relation outlives no internal
 		{fmt.Sprint("servers/", srv), server(`,"tags":[""]`)},
+		{fmt.Sprint("rooms/", room), fmt.Sprintf(`{"name":"R1","floor_id":%d,"tags":["internal"]}`, fl)},
+		{fmt.Sprint("projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["internal"]}`},
 	} {
 		if r := a.do("PUT", "/api/v1/"+tt.path, tt.body); r.code != 422 {
 			t.Errorf("PUT %s %s = %d %s, want 422", tt.path, tt.body, r.code, r.body)
@@ -624,11 +633,11 @@ func TestOwnershipAndTags(t *testing.T) {
 	if r := a.do("POST", "/api/v1/servers", server(`,"tags":["x::vm"]`)); r.code != 422 {
 		t.Errorf("POST bad tag = %d %s, want 422", r.code, r.body)
 	}
-	srv2 := a.create("servers", strings.Replace(server(`,"tags":["internal"]`), `"u_position":1`, `"u_position":2`, 1))
+	srv2 := a.create("servers", strings.Replace(server(fmt.Sprintf(`,"project_id":%d,"tags":["noc"]`, it)), `"u_position":1`, `"u_position":2`, 1))
 	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack),
-		fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d,"tags":["internal_it::srv","internal"]}`, rs, acme))
-	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["internal"]}`)
-	a.must(201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, fl))
+		fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal_it::srv","acme::srv","internal"]}`, rs))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["noc"]}`)
+	a.must(201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["noc"]}`, fl))
 
 	ids := func(path string) string {
 		var list []struct{ ID int }
@@ -636,13 +645,15 @@ func TestOwnershipAndTags(t *testing.T) {
 		return fmt.Sprint(list)
 	}
 	for path, want := range map[string]string{
-		"servers?tag=internal":  fmt.Sprintf("[{%d} {%d}]", srv, srv2),
-		"servers?tag=acme::vm":  fmt.Sprintf("[{%d}]", srv),
-		"servers?tag=nope":      "[]",
-		"racks?tag=internal":    fmt.Sprintf("[{%d}]", rack),
-		"rooms?tag=internal":    "[{2}]",
-		"projects?tag=internal": fmt.Sprintf("[{%d}]", it),
-		"servers":               fmt.Sprintf("[{%d} {%d}]", srv, srv2),
+		"servers?tag=internal": fmt.Sprintf("[{%d}]", srv),
+		"servers?tag=acme::vm": fmt.Sprintf("[{%d}]", srv),
+		"servers?tag=noc":      fmt.Sprintf("[{%d}]", srv2),
+		"servers?tag=nope":     "[]",
+		"racks?tag=internal":   fmt.Sprintf("[{%d}]", rack),
+		"racks?tag=acme::srv":  fmt.Sprintf("[{%d}]", rack),
+		"rooms?tag=noc":        "[{2}]",
+		"projects?tag=noc":     fmt.Sprintf("[{%d}]", it),
+		"servers":              fmt.Sprintf("[{%d} {%d}]", srv, srv2),
 	} {
 		if got := ids(path); got != want {
 			t.Errorf("GET %s = %s, want %s", path, got, want)
@@ -656,8 +667,8 @@ func TestOwnershipAndTags(t *testing.T) {
 	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
 	a.must(409, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"IT"}`)
 	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":[]`))
-	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "") // still set on the rack
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
+	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "") // still named on the rack
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal"]}`, rs))
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
 
 	// Deleting an item drops its tags.
@@ -669,46 +680,130 @@ func TestOwnershipAndTags(t *testing.T) {
 	}
 }
 
-// TestRackInternalTag: only an admin may tag a rack internal (DESIGN §4);
-// every other (kind, tag) stays open to a tech, and a rack already tagged
-// internal may still be saved by one.
-func TestRackInternalTag(t *testing.T) {
+// TestInternalAndRelationTags (DESIGN §4): only an admin sets or clears
+// internal, on a rack or server only; a relation tag goes on internal material
+// only, added or removed by a system-engineer or project-manager of the project
+// it names, or an admin; other tags stay open to a tech.
+func TestInternalAndRelationTags(t *testing.T) {
 	a := newAPI(t)
+	A := uint(a.create("projects", `{"project_code":"A","project_name":"A"}`))
+	B := uint(a.create("projects", `{"project_code":"B","project_name":"B"}`))
 	b := a.create("buildings", `{"name":"b"}`)
 	f := a.create("floors", fmt.Sprintf(`{"name":"f","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"r","floor_id":%d}`, f))
 	rs1 := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
 	rs2 := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
-	tech := a.session("tech@example.com", models.RoleTech)
-	rack := func(rs int, tags string) string {
-		return fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":%s}`, rs, tags)
+	tech := a.user("tech@example.com", models.RoleTech, nil)
+	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
+	se := a.user("se@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	pm := a.user("pm@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager, B: models.RoleEngineer})
+	admin := a.user("admin2@example.com", models.RoleAdmin, nil)
+	rack := func(rs int, extra string) string {
+		return fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s}`, rs, extra)
 	}
-	expect := func(token string, code int, method, path, body, msg string) response {
+	tags := func(t string) string { return `,"tags":` + t }
+	expect := func(u user, code int, method, path, body, msg string) response {
 		t.Helper()
-		r := a.as(token, method, path, body)
-		if r.code != code || !strings.Contains(r.body, msg) {
-			t.Fatalf("%s %s %s = %d %s, want %d %q", method, path, body, r.code, r.body, code, msg)
+		r := a.asUser(u, code, method, path, body)
+		if !strings.Contains(r.body, msg) {
+			t.Fatalf("%s %s %s = %d %s, want %q", method, path, body, r.code, r.body, msg)
 		}
 		return r
 	}
-	const refused = `only an admin may tag a rack \"internal\"`
-	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, `["noc","internal"]`), refused)
-	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, `["noc"]`), "").json["id"].(float64))
+	const onlyAdmin = `only an admin may add or remove the tag \"internal\"`
+
+	// internal: admin only, set and clear; a tech may still save it unchanged.
+	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
+	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, tags(`["noc"]`)), "").json["id"].(float64))
 	path := fmt.Sprint("/api/v1/racks/", id)
-	expect(tech, 403, "PUT", path, rack(rs1, `["noc","internal"]`), refused)
+	expect(se, 403, "PUT", path, rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
 	if got := fmt.Sprint(a.must(200, "GET", path, "").json["tags"]); got != "[noc]" {
 		t.Errorf("tags after a refused PUT = %s", got)
 	}
-	a.must(200, "PUT", path, rack(rs1, `["internal"]`))
-	// Already internal: a tech may save it as is, or with more tags, or untag it.
-	expect(tech, 200, "PUT", path, rack(rs1, `["internal","noc"]`), "")
-	expect(tech, 200, "PUT", path, strings.Replace(rack(rs1, `null`), `"name":"R"`, `"name":"R2"`, 1), "")
-	expect(tech, 200, "PUT", path, rack(rs1, `[]`), "")
-	a.must(201, "POST", "/api/v1/racks", rack(rs2, `["internal"]`))
+	a.must(200, "PUT", path, rack(rs1, tags(`["internal"]`)))
+	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","noc"]`)), "")
+	expect(tech, 200, "PUT", path, strings.Replace(rack(rs1, ""), `"name":"R"`, `"name":"R2"`, 1), "")
+	expect(tech, 403, "PUT", path, rack(rs1, tags(`["noc"]`)), onlyAdmin)
+	expect(tech, 403, "PUT", path, rack(rs1, tags(`[]`)), onlyAdmin)
+	// ... and never alongside a project of the rack's own, admin included.
+	expect(admin, 422, "PUT", path, rack(rs1, fmt.Sprintf(`,"project_id":%d`, A)), fmt.Sprintf("clear project %d or the tag first", A))
+	expect(admin, 422, "POST", "/api/v1/racks", rack(rs2, fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, A)), "belongs to no project")
+	srv := a.create("servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":["internal"]}`, id))
+	expect(admin, 422, "POST", "/api/v1/equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":2,"rail":"front","tags":["internal"]}`, id), "goes on a rack or a server, not a equipment")
+	expect(admin, 422, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, f), "goes on a rack or a server, not a room")
+	expect(admin, 422, "POST", "/api/v1/projects", `{"project_code":"I","project_name":"IT","tags":["internal"]}`, "goes on a rack or a server, not a project")
 
-	// Not a rack: internal is a plain tag.
-	expect(tech, 201, "POST", "/api/v1/projects", `{"project_code":"I","project_name":"IT","tags":["internal"]}`, "")
-	expect(tech, 201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, f), "")
-	expect(tech, 201, "POST", "/api/v1/servers",
-		fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":["internal"]}`, id), "")
+	// Relation tags: judged on the project they name, which must exist, on an
+	// item already internal, of the right kind; never on the item's own anything.
+	plain := a.create("racks", rack(rs2, fmt.Sprintf(`,"project_id":%d`, A)))
+	plainPath := fmt.Sprint("/api/v1/racks/", plain)
+	srvPath := fmt.Sprint("/api/v1/servers/", srv)
+	server := func(t string) string {
+		return fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":%s}`, id, t)
+	}
+	onlyNamed := func(p string) string {
+		return fmt.Sprintf(`only a system-engineer or project-manager of the project tagged \"%s\", or an admin, may add or remove \"%s::`, p, p)
+	}
+	stored := func(path, want string) {
+		t.Helper()
+		if got := fmt.Sprint(a.must(200, "GET", path, "").json["tags"]); got != want {
+			t.Errorf("%s tags = %s, want %s", path, got, want)
+		}
+	}
+	for _, tt := range []struct {
+		u          user
+		code       int
+		path, body string
+		msg        string
+	}{
+		// validity first, whoever asks: the named project, internal, the kind.
+		{se, 422, path, rack(rs1, tags(`["internal","nope::srv"]`)), `no project has the tag \"nope\"`},
+		{se, 422, plainPath, rack(rs2, fmt.Sprintf(`,"project_id":%d,"tags":["a::srv"]`, A)), `a relation goes only on an item tagged \"internal\"`},
+		{admin, 422, plainPath, rack(rs2, tags(`["a::srv"]`)), `a relation goes only on an item tagged \"internal\"`},
+		{se, 422, path, rack(rs1, tags(`["internal","a::vm"]`)), "goes on a server, not a rack"},
+		{se, 422, srvPath, server(`["internal","a::srv"]`), "goes on a rack, not a server"},
+		// then who: only the named project's system-engineer or project-manager.
+		{tech, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), onlyNamed("a")},
+		{eng, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), onlyNamed("a")},
+		{se, 403, path, rack(rs1, tags(`["internal","b::srv"]`)), onlyNamed("b")},
+		{pm, 403, srvPath, server(`["internal","b::vm"]`), onlyNamed("b")}, // engineer on B is not enough
+	} {
+		expect(tt.u, tt.code, "PUT", tt.path, tt.body, tt.msg)
+	}
+	stored(path, "[internal noc]")
+	stored(plainPath, "[]")
+	stored(srvPath, "[internal]")
+
+	expect(se, 200, "PUT", path, rack(rs1, tags(`["internal","a::srv"]`)), "")
+	expect(pm, 200, "PUT", srvPath, server(`["internal","a::vm"]`), "")
+	a.must(200, "PUT", path, rack(rs1, tags(`["internal","a::srv","b::srv"]`))) // an admin names any project; relations coexist
+	stored(path, "[a::srv b::srv internal]")
+	expect(se, 403, "PUT", path, rack(rs1, tags(`["internal","a::srv"]`)), onlyNamed("b"))    // removing is gated too
+	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","a::srv","b::srv","x"]`)), "") // the rest stays open
+	expect(pm, 200, "PUT", path, rack(rs1, tags(`["internal","b::srv","x"]`)), "")            // A's own, A's PM
+	a.must(422, "PUT", path, rack(rs1, tags(`["b::srv","x"]`)))                               // clearing internal leaves b::srv dangling
+	a.must(200, "PUT", path, rack(rs1, tags(`[]`)))                                           // both at once
+	stored(path, "[]")
+	stored(srvPath, "[a::vm internal]")
+}
+
+// TestCheckTagsErrors: a failed lookup while judging changed tags is a 500,
+// and nothing is written.
+func TestCheckTagsErrors(t *testing.T) {
+	a := newAPI(t)
+	a.create("projects", `{"project_code":"A","project_name":"A"}`)
+	b := a.create("buildings", `{"name":"b"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"f","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"r","floor_id":%d}`, f))
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+	rack := func(tags string) string {
+		return fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":%s}`, rs, tags)
+	}
+	path := fmt.Sprint("/api/v1/racks/", a.create("racks", rack(`["internal","a::srv"]`)))
+	// Dropping a::srv looks its project up again; validate does not (nothing left to check).
+	a.gdb.Exec("ALTER TABLE projects RENAME TO gone")
+	a.must(500, "PUT", path, rack(`["internal"]`))
+	a.gdb.Exec("ALTER TABLE gone RENAME TO projects")
+	a.gdb.Migrator().DropTable(&models.Tag{})
+	a.must(500, "PUT", path, rack(`["x"]`))
 }

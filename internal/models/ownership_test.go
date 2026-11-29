@@ -72,49 +72,79 @@ func TestResolveOwner(t *testing.T) {
 	}
 }
 
-func TestCheckTag(t *testing.T) {
+// TestCheckTags (DESIGN §4): internal only on a rack or server with no
+// project of its own; a relation tag needs, in order, a known suffix, an
+// existing project, internal on the same item, then its kind.
+func TestCheckTags(t *testing.T) {
 	projects := map[string]bool{"acme": true, "internal_it": true}
+	in := TagInternal
 	tests := []struct {
-		kind Kind
-		tag  string
-		msg  string // "" when valid
+		kind    Kind
+		project *uint
+		tags    []string
+		msg     string // "" when valid
 	}{
-		{KindServer, "internal", ""},
-		{KindBuilding, "internal", ""},
-		{KindPowerSocket, "anything-goes 42", ""},
-		{KindProject, "internal", ""},
-		{KindServer, "", "blank"},
-		{KindServer, " \t", "blank"},
-		{KindServer, "acme::vm", ""},
-		{KindServer, "internal_it::vm", ""},
-		{KindRack, "acme::srv", ""},
-		{KindRack, "acme::vm", "goes on a server, not a rack"},
-		{KindEquipment, "acme::vm", "goes on a server, not a equipment"},
-		{KindServer, "acme::srv", "goes on a rack, not a server"},
-		{KindRackSpace, "acme::srv", "goes on a rack, not a rack-space"},
-		{KindServer, "doesnotexist::vm", `no project has the tag "doesnotexist"`},
-		{KindRack, "doesnotexist::srv", `no project has the tag "doesnotexist"`},
-		{KindServer, "::vm", `no project has the tag ""`},
-		{KindServer, "acme::lan", `unknown relation "lan"`},
-		{KindServer, "acme::", `unknown relation ""`},
-		{KindServer, "acme::vm::vm", `unknown relation "vm::vm"`},
+		{KindPowerSocket, nil, []string{"anything-goes 42"}, ""},
+		{KindServer, id(3), []string{"noc", "Internal"}, ""},
+		{KindServer, nil, nil, ""},
+		{KindServer, id(3), nil, ""},
+		{KindServer, nil, []string{""}, "blank"},
+		{KindServer, nil, []string{" \t"}, "blank"},
+		// internal: kind and the project invariant.
+		{KindRack, nil, []string{in}, ""},
+		{KindServer, nil, []string{in, "noc"}, ""},
+		{KindEquipment, nil, []string{in}, `tag "internal" goes on a rack or a server, not a equipment`},
+		{KindPowerSupply, nil, []string{in}, "not a power-supply"},
+		{KindRackSpace, nil, []string{in}, "not a rack-space"},
+		{KindRoom, nil, []string{in}, "not a room"},
+		{KindProject, nil, []string{in}, "not a project"},
+		{KindRack, id(3), []string{in}, `an item tagged "internal" belongs to no project: clear project 3 or the tag first`},
+		{KindServer, id(3), []string{"noc", in}, "clear project 3"},
+		// relations.
+		{KindRack, nil, []string{in, "acme::srv"}, ""},
+		{KindRack, nil, []string{in, "acme::srv", "internal_it::srv"}, ""},
+		{KindServer, nil, []string{in, "acme::vm", "internal_it::vm"}, ""},
+		{KindRack, nil, []string{"acme::srv"}, `tag "acme::srv": a relation goes only on an item tagged "internal"`},
+		{KindServer, id(3), []string{"acme::vm"}, `a relation goes only on an item tagged "internal"`},
+		{KindRack, nil, []string{in, "acme::vm"}, "goes on a server, not a rack"},
+		{KindServer, nil, []string{in, "acme::srv"}, "goes on a rack, not a server"},
+		{KindEquipment, nil, []string{in, "acme::vm"}, "goes on a server, not a equipment"},
+		{KindRack, nil, []string{in, "doesnotexist::srv"}, `no project has the tag "doesnotexist"`},
+		{KindRack, nil, []string{"doesnotexist::srv"}, `no project has the tag "doesnotexist"`}, // existence comes first
+		{KindServer, nil, []string{"doesnotexist::srv"}, `no project has the tag`},              // ... before kind too
+		{KindServer, nil, []string{in, "::vm"}, `no project has the tag ""`},
+		{KindServer, nil, []string{in, "acme::lan"}, `unknown relation "lan"`},
+		{KindServer, nil, []string{in, "acme::"}, `unknown relation ""`},
+		{KindServer, nil, []string{in, "acme::vm::vm"}, `unknown relation "vm::vm"`},
+		// every error is reported.
+		{KindEquipment, id(3), []string{in, "", "acme::srv"}, "not a equipment\ninvalid: an item tagged \"internal\" belongs to no project: clear project 3 or the tag first\ninvalid: a tag cannot be blank\ninvalid: tag \"acme::srv\": a ::srv relation goes on a rack"},
 	}
 	for _, tt := range tests {
-		err := CheckTag(tt.kind, tt.tag, func(p string) (bool, error) { return projects[p], nil })
+		err := CheckTags(tt.kind, tt.project, tt.tags, func(p string) (bool, error) { return projects[p], nil })
 		if (tt.msg == "") != (err == nil) || (err != nil && (!errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tt.msg))) {
-			t.Errorf("CheckTag(%s, %q) = %v, want %q", tt.kind, tt.tag, err, tt.msg)
+			t.Errorf("CheckTags(%s, %v, %q) = %v, want %q", tt.kind, tt.project, tt.tags, err, tt.msg)
 		}
 	}
 
 	calls := 0
-	CheckTag(KindRack, "acme::vm", func(string) (bool, error) { calls++; return true, nil })
-	CheckTag(KindServer, "plain", func(string) (bool, error) { calls++; return true, nil })
+	CheckTags(KindServer, nil, []string{"plain", in, "acme::lan"}, func(string) (bool, error) { calls++; return true, nil })
 	if calls != 0 {
-		t.Errorf("isProject called %d times for a wrong kind or a plain tag, want 0", calls)
+		t.Errorf("isProject called %d times for plain tags and an unknown relation, want 0", calls)
 	}
 	boom := errors.New("boom")
-	if err := CheckTag(KindServer, "acme::vm", func(string) (bool, error) { return true, boom }); !errors.Is(err, boom) {
+	if err := CheckTags(KindServer, nil, []string{"acme::vm"}, func(string) (bool, error) { return true, boom }); !errors.Is(err, boom) {
 		t.Errorf("lookup error = %v, want boom", err)
+	}
+}
+
+func TestRelation(t *testing.T) {
+	for tag, want := range map[string]string{"acme::srv": "acme", "::vm": "", "a::b::c": "a"} {
+		if got, ok := Relation(tag); !ok || got != want {
+			t.Errorf("Relation(%q) = %q, %v, want %q", tag, got, ok, want)
+		}
+	}
+	if _, ok := Relation("internal"); ok {
+		t.Error(`Relation("internal") is a relation`)
 	}
 }
 
@@ -189,6 +219,12 @@ func TestValidateRefs(t *testing.T) {
 	gdb := testDB(t)
 	p := &Project{ProjectCode: "A", ProjectName: "Acme"}
 	gdb.Create(p)
+	internal, plain := &Server{Base: named("i")}, &Server{Base: named("p")}
+	gdb.Create(internal)
+	gdb.Create(plain)
+	gdb.Create(&Tag{KindServer, internal.ID, TagInternal})
+	gdb.Create(&Tag{KindServer, plain.ID, "noc"})
+	gdb.Create(&Tag{KindRack, plain.ID, TagInternal}) // same id, other kind
 	tests := []struct {
 		name string
 		m    Model
@@ -197,11 +233,18 @@ func TestValidateRefs(t *testing.T) {
 		{"nothing set", &Server{}, ""},
 		{"existing project", &Rack{Base: Base{ProjectID: id(p.ID)}}, ""},
 		{"missing project", &Rack{Base: Base{ProjectID: id(9)}}, "project 9 does not exist"},
-		{"relation tag", &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm"}}}}, ""},
-		{"bad relation tag", &Server{Base: Base{Tagged: Tagged{[]string{"ok", "acme::srv"}}}}, "goes on a rack"},
+		{"relation tag", &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm", "internal"}}}}, ""},
+		{"relation tag, not internal", &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm"}}}}, `a relation goes only on an item tagged "internal"`},
+		{"bad relation tag", &Server{Base: Base{Tagged: Tagged{[]string{"ok", "internal", "acme::srv"}}}}, "goes on a rack"},
 		{"missing relation project", &Rack{Base: Base{Tagged: Tagged{[]string{"nope::srv"}}}}, `no project has the tag "nope"`},
 		{"both wrong", &Rack{Base: Base{ProjectID: id(9), Tagged: Tagged{[]string{""}}}}, "project 9 does not exist\ninvalid: a tag cannot be blank"},
-		{"project tags", &Project{Tagged: Tagged{[]string{"internal"}}}, ""},
+		{"internal with a project", &Rack{Base: Base{ProjectID: id(p.ID), Tagged: Tagged{[]string{"internal"}}}}, "belongs to no project"},
+		{"project set, stored internal", &Server{Base: Base{ID: internal.ID, ProjectID: id(p.ID)}}, "clear project 1 or the tag first"},
+		{"project set, stored plain", &Server{Base: Base{ID: plain.ID, ProjectID: id(p.ID)}}, ""},
+		{"no project, stored internal", &Server{Base: Base{ID: internal.ID}}, ""},
+		{"project set, stored internal, cleared", &Server{Base: Base{ID: internal.ID, ProjectID: id(p.ID), Tagged: Tagged{[]string{}}}}, ""},
+		{"project shared tag", &Project{Tagged: Tagged{[]string{"noc"}}}, ""},
+		{"project tagged internal", &Project{Tagged: Tagged{[]string{"internal"}}}, "not a project"},
 		{"account", &Account{}, ""},
 	}
 	for _, tt := range tests {
@@ -211,6 +254,10 @@ func TestValidateRefs(t *testing.T) {
 		}
 	}
 
+	gdb.Migrator().DropTable(&Tag{})
+	if err := ValidateRefs(gdb, &Server{Base: Base{ID: internal.ID, ProjectID: id(p.ID)}}); err == nil || errors.Is(err, ErrInvalid) {
+		t.Errorf("no tags table: ValidateRefs = %v, want a db error", err)
+	}
 	sqlDB, _ := gdb.DB()
 	sqlDB.Close()
 	for _, m := range []Model{&Rack{Base: Base{ProjectID: id(p.ID)}}, &Server{Base: Base{Tagged: Tagged{[]string{"acme::vm"}}}}} {
@@ -399,7 +446,7 @@ func TestEmptyRackDropsTags(t *testing.T) {
 	}
 }
 
-func TestAddedTags(t *testing.T) {
+func TestChangedTags(t *testing.T) {
 	gdb := testDB(t)
 	s := &Server{Base: named("s")}
 	gdb.Create(s)
@@ -413,16 +460,18 @@ func TestAddedTags(t *testing.T) {
 		{"untagged kind", &Account{ID: s.ID}, nil},
 		{"tags left out", &Server{Base: Base{ID: s.ID}}, nil},
 		{"new item", &Server{Base: Base{Tagged: Tagged{[]string{"a", "b"}}}}, []string{"a", "b"}},
-		{"stored item", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{"a", "c"}}}}, []string{"c"}},
-		{"cleared", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{}}}}, nil},
+		{"stored item, one added", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{"a", "c"}}}}, []string{"c"}},
+		{"stored item, kept", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{"a"}}}}, nil},
+		{"stored item, swapped", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{"d"}}}}, []string{"d", "a"}},
+		{"cleared", &Server{Base: Base{ID: s.ID, Tagged: Tagged{[]string{}}}}, []string{"a"}},
 	} {
-		if got, err := AddedTags(gdb, tt.m); err != nil || !reflect.DeepEqual(got, tt.want) {
+		if got, err := ChangedTags(gdb, tt.m); err != nil || !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: %q, %v, want %q", tt.name, got, err, tt.want)
 		}
 	}
 	sqlDB, _ := gdb.DB()
 	sqlDB.Close()
-	if _, err := AddedTags(gdb, &Server{Base: Base{Tagged: Tagged{[]string{"a"}}}}); err == nil {
+	if _, err := ChangedTags(gdb, &Server{Base: Base{Tagged: Tagged{[]string{"a"}}}}); err == nil {
 		t.Error("query error swallowed")
 	}
 }

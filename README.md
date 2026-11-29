@@ -105,8 +105,8 @@ U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is
 A `PUT` that changes an item's parent, mount (`u_position`, `rail`, `mount_mode`) or
 `project_id` is a move: it takes a `system-engineer` or `project-manager` of the project the
 item belongs to where it is now (its `effective_project`), else `403`. Into a new container,
-that container's effective project must be the item's own too, or the container is a rack of
-an `internal`-tagged project carrying `<item's project tag>::srv`; else `403` naming both
+that container's effective project must be the item's own too, or the container is a rack
+itself tagged `internal` and carrying `<item's project tag>::srv`; else `403` naming both
 projects. An `admin` may move anything anywhere, and any `tech` may move an item no project
 owns, anywhere. Other edits only need `tech`.
 
@@ -138,19 +138,26 @@ Every resource but `projects` carries the same three fields:
 | `effective_project` | Read-only, ignored on write. `null` when nothing up the container chain is owned, else `{"project_id", "inherited", "from_kind", "from_id"}`: `inherited: false` means set on the item itself, `true` means it comes from container `from_kind` `from_id` (the nearest one with a `project_id`). |
 | `tags`              | Sorted, deduplicated list of free-form tags.                                   |
 
-`projects` carry `tags` too (e.g. a shared `internal`), next to their own `tag` derived
+`projects` carry shared `tags` too (never `internal`), next to their own `tag` derived
 from `project_name`.
 
 Tags are written with the item: `tags` in a `POST`/`PUT` replaces the stored list (`[]`
-clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`, e.g. `internal`)
-is accepted anywhere, with one exception: only an `admin` may add `internal` to a `rack`
-(`403` otherwise; a rack already tagged `internal` can still be saved by anyone who may
-write). A relation tag points at another project without being owned by it,
-and is checked (`422` otherwise):
+clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`) is accepted
+anywhere and added or removed by anyone who may write. Tags the item keeps unchanged are
+never re-judged, whoever saves it. Two kinds of tag are special:
 
-- `<project tag>::vm` only on a `server` (it hosts that project's VMs),
-- `<project tag>::srv` only on a `rack` (it hosts that project's physical servers),
-- the prefix must be an existing project's `tag`; any other `::` suffix is refused.
+- `internal` marks a `rack` or `server` as shared infrastructure no project owns: `422` on
+  any other kind, and `422` while the item has a `project_id` of its own, both ways (clear
+  the one before setting the other, in two writes). Only an `admin` may add or remove it
+  (`403` otherwise).
+- A relation tag marks `internal` material as used by a project without being owned by it.
+  Checked in this order: the prefix must be an existing project's `tag`, the item must be
+  tagged `internal` (`422` otherwise, also when clearing `internal` would leave it behind),
+  then `<project tag>::srv` only on a `rack` (that project's hardware may be placed there),
+  `<project tag>::vm` only on a `server` (it hosts that project's VMs); any other `::`
+  suffix is refused. Only a `system-engineer` or `project-manager` of the project it names,
+  or an `admin`, may add or remove it (`403` otherwise); relations of several projects
+  may sit on one item.
 
 `GET /api/v1/<resource>?tag=<tag>` lists only the items carrying that tag, e.g.
 `/servers?tag=acme::vm` for the servers hosting the `acme` project's VMs.
@@ -158,7 +165,7 @@ and is checked (`422` otherwise):
 ```sh
 curl -H "$AUTH" -X PUT localhost:2463/api/v1/servers/4 -d '{"name":"web-01","parent_type":"rack",
   "parent_id":2,"size":1,"depth":"front","u_position":1,"rail":"front",
-  "project_id":2,"tags":["internal","acme::vm"]}'
+  "tags":["internal","acme::vm"]}'
 ```
 
 Deleting a project is refused (`409`) while an item has it as `project_id` or a relation
@@ -188,7 +195,7 @@ Both also take `project_id`, `reservation_from` (not in the past) and `reservati
 
 | Route | Who |
 | ----- | --- |
-| `POST /api/v1/requests` | a `tech` / `admin` holding any role on the target project, or anyone but a `viewer` when that project is tagged `internal` |
+| `POST /api/v1/requests` | a `tech` / `admin` holding any role on the target project, no exception |
 | `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now (an override included) |
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `GET /api/v1/me` | everyone: the logged-in account |

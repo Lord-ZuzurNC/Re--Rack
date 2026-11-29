@@ -59,12 +59,8 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 		if err != nil {
 			return err
 		}
-		var tags []string
-		if err := tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindProject, req.ProjectID).Pluck("tag", &tags).Error; err != nil {
-			return err
-		}
-		if !authz.CanFile(a, ms, req.ProjectID, tags) {
-			return fmt.Errorf("%w: a request may only be filed against a project you hold a role on, or one tagged %q", errForbidden, authz.TagInternal)
+		if !authz.CanFile(a, ms, req.ProjectID) {
+			return fmt.Errorf("%w: a request may only be filed against a project you hold a role on", errForbidden)
 		}
 		if err := req.Validate(rq.now()); err != nil {
 			return err

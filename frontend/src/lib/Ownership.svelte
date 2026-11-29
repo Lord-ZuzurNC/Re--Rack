@@ -2,7 +2,8 @@
 	// An item's owning project and its tags (DESIGN §3-4), shown apart: one owner line,
 	// then shared-tag and relation-tag chips. "Edit" sets or clears the explicit project
 	// and replaces the tags, through a PUT of the whole item; the server checks the tags,
-	// and the form says up front what it would refuse for the reader's role (tagRefusal).
+	// and the form says up front what it would refuse for the reader's role and the chosen
+	// project (tagRefusal).
 	import { api } from '#lib/api';
 	import { ownerLabel, parseTags, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 
@@ -25,7 +26,7 @@
 	let tagInput = $state('');
 	let globalRole = $state('');
 	const split = $derived(splitTags(item.tags ?? []));
-	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], parseTags(tagInput)));
+	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], parseTags(tagInput), projectId === '' ? null : Number(projectId)));
 
 	function edit() {
 		projectId = item.project_id === null ? '' : String(item.project_id);

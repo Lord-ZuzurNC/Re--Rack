@@ -37,7 +37,7 @@
 	};
 
 	// A project's own tag is derived from its name by the server; tags are shared ones
-	// such as "internal".
+	// such as "noc" (never "internal": that one marks racks and servers only).
 	const createProject = (e: SubmitEvent) => {
 		e.preventDefault();
 		const body = { project_code: project.code, project_name: project.name, tags: parseTags(project.tags) };
@@ -93,7 +93,7 @@
 	<form onsubmit={createProject} aria-label="New project">
 		<label>Code <input required bind:value={project.code} /></label>
 		<label>Name <input required bind:value={project.name} /></label>
-		<label>Tags <input placeholder="internal" bind:value={project.tags} /></label>
+		<label>Tags <input placeholder="noc" bind:value={project.tags} /></label>
 		<button>Add project</button>
 	</form>
 	{#if error}<p role="alert">{error}</p>{/if}

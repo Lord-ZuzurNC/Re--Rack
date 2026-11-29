@@ -111,10 +111,10 @@
 		For project
 		<select required bind:value={filing.projectId}>
 			<option value={0} disabled>pick a project</option>
-			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}{p.tags?.includes('internal') ? ' (internal)' : ''}</option>{/each}
+			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 		</select>
 	</label>
-	<p>You may file against a project you hold a role on, or any project tagged internal.</p>
+	<p>You may file only against a project you hold a role on.</p>
 	<label>Item name <input required bind:value={filing.name} /></label>
 	<label>Reserved from <input type="date" bind:value={filing.from} /></label>
 	<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
