@@ -50,7 +50,7 @@ provably blocked from every mutation. Tested against the engine itself (no `Requ
 exists yet — that's M6; no project-tagged item exists yet — that's M5). M6 wires a real
 `Request` onto this same engine unchanged once it lands.
 
-## M3 — Spatial Canvas (Building → Room level) `[x]`
+## M3 — Spatial Canvas (Building → Room level) `[~]`
 **Goal:** the visual editor for everything down to room contents, per DESIGN §6.
 - SvelteKit app shell + routing, Konva.js (`svelte-konva`) canvas.
 - Building plan: walls on the 100×100mm grid, angled walls allowed.
