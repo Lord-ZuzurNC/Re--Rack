@@ -24,7 +24,8 @@ func TestHealthz(t *testing.T) {
 			var deadlineSet bool
 			h := Healthz(func(ctx context.Context) error {
 				dl, ok := ctx.Deadline()
-				deadlineSet = ok && time.Until(dl) <= 2*time.Second
+				left := time.Until(dl)
+				deadlineSet = ok && left > time.Second && left <= 2*time.Second
 				return tt.pingErr
 			})
 			rec := httptest.NewRecorder()
@@ -40,7 +41,7 @@ func TestHealthz(t *testing.T) {
 				t.Errorf("Content-Type = %q, want application/json", ct)
 			}
 			if !deadlineSet {
-				t.Error("ping context has no deadline of at most 2s")
+				t.Error("ping context deadline is not ~2s away")
 			}
 		})
 	}

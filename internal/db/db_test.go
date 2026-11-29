@@ -93,6 +93,21 @@ func TestRetryBackoffDoubles(t *testing.T) {
 	}
 }
 
+func TestRetryNoWaitAfterLastAttempt(t *testing.T) {
+	done := make(chan error, 1)
+	go func() {
+		done <- retry(context.Background(), 1, time.Hour, func() error { return errors.New("fail") })
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("want error from failed attempt")
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("retry slept after the final attempt")
+	}
+}
+
 func TestRetryStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
