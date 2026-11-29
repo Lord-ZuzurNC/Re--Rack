@@ -64,7 +64,7 @@ exists yet — that's M6; no project-tagged item exists yet — that's M5). M6 w
 **Done when:** a building can be fully drawn down to empty rack-spaces and power-sockets,
 and reloading the page restores the exact layout.
 
-## M4 — Rack Mounting & Placement Logic `[~]`
+## M4 — Rack Mounting & Placement Logic `[x]`
 **Goal:** DESIGN §7 — getting equipment physically into racks.
 - U-position placement, half-U granularity, bottom-up numbering.
 - `2-posts` vs `4-posts` constraint: reject `front-to-rear` items on `2-posts` racks.
