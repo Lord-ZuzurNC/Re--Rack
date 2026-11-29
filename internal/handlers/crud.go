@@ -27,6 +27,11 @@ func API(mux *http.ServeMux, db *gorm.DB) {
 	Resource[models.Table](mux, db, "tables")
 	Resource[models.StockArea](mux, db, "stock-areas")
 	Resource[models.PowerSocket](mux, db, "power-sockets")
+	Resource[models.Rack](mux, db, "racks")
+	Resource[models.Server](mux, db, "servers")
+	Resource[models.Equipment](mux, db, "equipment")
+	Resource[models.NonRackEquipment](mux, db, "non-rack-equipment")
+	Resource[models.PowerSupply](mux, db, "power-supplies")
 }
 
 type entity[T any] interface {

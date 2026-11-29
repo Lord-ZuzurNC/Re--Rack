@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -17,6 +18,12 @@ var parents = map[Kind][]Kind{
 	KindTable:       {KindRoom},
 	KindStockArea:   {KindRoom},
 	KindPowerSocket: {KindRoom},
+
+	KindRack:             {KindRackSpace, KindStockArea},
+	KindServer:           {KindRack, KindStockArea},
+	KindEquipment:        {KindRack, KindStockArea},
+	KindNonRackEquipment: {KindTable, KindStockArea},
+	KindPowerSupply:      {KindRack, KindPowerSocket, KindStockArea},
 }
 
 // CheckParent reports whether a child of kind child may sit in the container
@@ -37,18 +44,30 @@ func CheckParent(child, parent Kind, parentID uint, exists func(Kind, uint) (boo
 	return nil
 }
 
-// ValidateParent checks m's container against the database.
+// ValidateParent checks m's container against the database. A rack-space
+// holds at most one rack (DESIGN §2): placing a second one is a conflict.
 func ValidateParent(tx *gorm.DB, m Model) error {
 	c, ok := m.(Child)
 	if !ok {
 		return nil
 	}
 	kind, id := c.ParentRef()
-	return CheckParent(m.Kind(), kind, id, func(k Kind, id uint) (bool, error) {
+	err := CheckParent(m.Kind(), kind, id, func(k Kind, id uint) (bool, error) {
 		var n int64
 		err := tx.Model(proto(k)).Where("id = ?", id).Count(&n).Error
 		return n > 0, err
 	})
+	if err != nil || kind != KindRackSpace {
+		return err
+	}
+	var n int64
+	err = tx.Model(&Rack{}).
+		Where("parent_type = ? AND parent_id = ? AND id <> ?", KindRackSpace, id, m.GetID()).
+		Count(&n).Error
+	if err == nil && n > 0 {
+		err = fmt.Errorf("%w: rack-space %d already holds a rack", ErrConflict, id)
+	}
+	return err
 }
 
 // FirstChild returns the kind of one row contained in the container (k, id),

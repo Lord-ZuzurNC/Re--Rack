@@ -185,6 +185,123 @@ func TestContainerChain(t *testing.T) {
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/buildings/%d", b), "")
 }
 
+// parentOf returns the API path of the container holding the entity whose
+// JSON is j, or "" for a top-level entity.
+func parentOf(j map[string]any) string {
+	plural := map[string]string{
+		"building": "buildings", "floor": "floors", "room": "rooms", "rack-space": "rack-spaces",
+		"table": "tables", "stock-area": "stock-areas", "power-socket": "power-sockets", "rack": "racks",
+	}
+	if pt, ok := j["parent_type"].(string); ok {
+		return fmt.Sprintf("/api/v1/%s/%v", plural[pt], j["parent_id"])
+	}
+	for _, k := range []string{"room", "floor", "building"} {
+		if id, ok := j[k+"_id"]; ok {
+			return fmt.Sprintf("/api/v1/%s/%v", plural[k], id)
+		}
+	}
+	return ""
+}
+
+// TestFullChain is the M1 done-when: build building → floor → room →
+// rack-space → rack → server over HTTP, then walk the server back up to its
+// building by repeated GETs.
+func TestFullChain(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
+	srv := a.create("servers", fmt.Sprintf(`{"name":"web-01","parent_type":"rack","parent_id":%d,"size":2,"depth":"front-to-rear"}`, rack))
+	eq := a.create("equipment", fmt.Sprintf(`{"name":"sw-01","parent_type":"rack","parent_id":%d,"depth":"front"}`, rack))
+
+	var chain []string
+	for path := fmt.Sprintf("/api/v1/servers/%d", srv); path != ""; {
+		j := a.must(200, "GET", path, "").json
+		chain = append(chain, fmt.Sprint(j["name"]))
+		path = parentOf(j)
+	}
+	if got := strings.Join(chain, " < "); got != "web-01 < R1 < A1 < Lab < F1 < HQ" {
+		t.Errorf("chain = %s", got)
+	}
+
+	// The other genealogies of DESIGN §3.
+	table := a.create("tables", fmt.Sprintf(`{"name":"bench","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"wall-1","room_id":%d,"type":"IEC 60309 32/30 3+E"}`, room))
+	a.create("non-rack-equipment", fmt.Sprintf(`{"name":"monitor","parent_type":"table","parent_id":%d}`, table))
+	a.create("power-supplies", fmt.Sprintf(`{"name":"ups","parent_type":"power-socket","parent_id":%d,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, sock))
+	a.create("power-supplies", fmt.Sprintf(`{"name":"pdu","parent_type":"rack","parent_id":%d,"outlet_count":24,"socket_type":"IEC 60320 C19"}`, rack))
+	for path, extra := range map[string]string{
+		"racks":              `,"height":12,"shape":"2-posts"`,
+		"servers":            `,"size":1,"depth":"front"`,
+		"equipment":          `,"depth":"front"`,
+		"non-rack-equipment": ``,
+		"power-supplies":     `,"outlet_count":8,"socket_type":"IEC 60320 C13"`,
+	} {
+		a.create(path, fmt.Sprintf(`{"name":"boxed","parent_type":"stock-area","parent_id":%d%s}`, stock, extra))
+	}
+
+	// Moving the server to the stock-area and back.
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%d", srv), fmt.Sprintf(`{"name":"web-01","parent_type":"stock-area","parent_id":%d,"size":2,"depth":"front"}`, stock))
+	r := a.must(200, "GET", fmt.Sprintf("/api/v1/servers/%d", srv), "")
+	if r.json["parent_type"] != "stock-area" || r.json["depth"] != "front" {
+		t.Errorf("server after move = %s", r.body)
+	}
+
+	// Containers with content refuse deletion, whatever kind the content is.
+	for _, p := range []string{
+		fmt.Sprintf("rack-spaces/%d", rs), fmt.Sprintf("racks/%d", rack), fmt.Sprintf("tables/%d", table),
+		fmt.Sprintf("stock-areas/%d", stock), fmt.Sprintf("power-sockets/%d", sock),
+	} {
+		a.must(409, "DELETE", "/api/v1/"+p, "")
+	}
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/equipment/%d", eq), "")
+}
+
+func TestInvalidChains(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts"}`, rs))
+
+	srv := func(pt string, id int) string {
+		return fmt.Sprintf(`{"name":"s","parent_type":%q,"parent_id":%d,"size":1,"depth":"front"}`, pt, id)
+	}
+	for _, tt := range []struct {
+		name, path, body string
+		code             int
+	}{
+		{"server in building", "servers", srv("building", b), 422},
+		{"server in room", "servers", srv("room", room), 422},
+		{"server in rack-space", "servers", srv("rack-space", rs), 422},
+		{"server in missing rack", "servers", srv("rack", 99), 422},
+		{"server with unknown parent type", "servers", srv("shelf", 1), 422},
+		{"server without parent", "servers", `{"name":"s","size":1,"depth":"front"}`, 422},
+		{"server 6U", "servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":6,"depth":"front"}`, rack), 422},
+		{"rack in room", "racks", fmt.Sprintf(`{"name":"r","parent_type":"room","parent_id":%d,"height":42,"shape":"2-posts"}`, room), 422},
+		{"rack 50U", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":50,"shape":"2-posts"}`, rs), 422},
+		{"second rack in rack-space", "racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"2-posts"}`, rs), 409},
+		{"non-rack-equipment in rack", "non-rack-equipment", fmt.Sprintf(`{"name":"m","parent_type":"rack","parent_id":%d}`, rack), 422},
+		{"power-supply in room", "power-supplies", fmt.Sprintf(`{"name":"p","parent_type":"room","parent_id":%d,"outlet_count":8,"socket_type":"IEC 60320 C13"}`, room), 422},
+		{"equipment in table", "equipment", `{"name":"e","parent_type":"table","parent_id":1,"depth":"front"}`, 422},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if r := a.do("POST", "/api/v1/"+tt.path, tt.body); r.code != tt.code {
+				t.Errorf("code = %d %s, want %d", r.code, r.body, tt.code)
+			}
+		})
+	}
+	// Updating a rack in place keeps its own rack-space.
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/racks/%d", rack), fmt.Sprintf(`{"name":"R1","parent_type":"rack-space","parent_id":%d,"height":24,"shape":"4-posts"}`, rs))
+	if r := a.must(200, "GET", "/api/v1/racks", ""); !strings.Contains(r.body, `"height":24`) || strings.Count(r.body, `"id"`) != 1 {
+		t.Errorf("racks = %s, want only R1, updated", r.body)
+	}
+}
+
 func TestInternalError(t *testing.T) {
 	a := newAPI(t)
 	sqlDB, _ := a.gdb.DB()

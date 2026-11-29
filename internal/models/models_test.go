@@ -27,6 +27,11 @@ func named(name string) Base { return Base{Name: name} }
 
 func TestValidate(t *testing.T) {
 	sock := func(typ string) *PowerSocket { return &PowerSocket{Base: named("s"), Type: typ} }
+	rack := func(h int, shape string) *Rack { return &Rack{Base: named("r"), Height: h, Shape: shape} }
+	server := func(size int, depth string) *Server { return &Server{Base: named("s"), Size: size, Depth: depth} }
+	psu := func(n int, typ string) *PowerSupply {
+		return &PowerSupply{Base: named("p"), OutletCount: n, SocketType: typ}
+	}
 	tests := []struct {
 		name  string
 		m     Model
@@ -44,6 +49,36 @@ func TestValidate(t *testing.T) {
 		{"socket unknown type", sock("NEMA 5-15"), false},
 		{"socket empty type", sock(""), false},
 		{"socket blank name", &PowerSocket{Type: "IEC 60320 C13"}, false},
+
+		{"rack 6U 2-posts", rack(6, "2-posts"), true},
+		{"rack 48U 4-posts", rack(48, "4-posts"), true},
+		{"rack 5U", rack(5, "2-posts"), false},
+		{"rack 49U", rack(49, "2-posts"), false},
+		{"rack 0U", rack(0, "2-posts"), false},
+		{"rack bad shape", rack(42, "3-posts"), false},
+		{"rack blank name", &Rack{Height: 42, Shape: "2-posts"}, false},
+
+		{"server 1U front", server(1, "front"), true},
+		{"server 5U front-to-rear", server(5, "front-to-rear"), true},
+		{"server 0U", server(0, "front"), false},
+		{"server 6U", server(6, "front"), false},
+		{"server bad depth", server(2, "rear"), false},
+		{"server blank name", &Server{Size: 1, Depth: "front"}, false},
+
+		{"equipment front", &Equipment{Base: named("sw"), Depth: "front"}, true},
+		{"equipment front-to-rear", &Equipment{Base: named("sw"), Depth: "front-to-rear"}, true},
+		{"equipment no depth", &Equipment{Base: named("sw")}, false},
+		{"equipment blank name", &Equipment{Depth: "front"}, false},
+
+		{"non-rack-equipment", &NonRackEquipment{Base: named("monitor")}, true},
+		{"non-rack-equipment blank name", &NonRackEquipment{}, false},
+
+		{"power-supply 1 outlet", psu(1, "IEC 60320 C13"), true},
+		{"power-supply 24 outlets", psu(24, "IEC 60309 32/30 4+E"), true},
+		{"power-supply 0 outlets", psu(0, "IEC 60320 C13"), false},
+		{"power-supply negative outlets", psu(-1, "IEC 60320 C13"), false},
+		{"power-supply bad socket", psu(8, "C13"), false},
+		{"power-supply blank name", &PowerSupply{OutletCount: 1, SocketType: "IEC 60320 C13"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,6 +114,29 @@ func TestCheckParent(t *testing.T) {
 		{"unknown parent kind", KindStockArea, "garage", true, nil, ErrInvalid, false},
 		{"top-level kind has no parent", KindBuilding, KindBuilding, true, nil, ErrInvalid, false},
 		{"lookup error propagates", KindFloor, KindBuilding, false, errDB, errDB, true},
+
+		{"rack in rack-space", KindRack, KindRackSpace, true, nil, nil, true},
+		{"rack in stock-area", KindRack, KindStockArea, true, nil, nil, true},
+		{"rack in room", KindRack, KindRoom, true, nil, ErrInvalid, false},
+		{"rack in missing rack-space", KindRack, KindRackSpace, false, nil, ErrInvalid, true},
+		{"server in rack", KindServer, KindRack, true, nil, nil, true},
+		{"server in stock-area", KindServer, KindStockArea, true, nil, nil, true},
+		{"server in building", KindServer, KindBuilding, true, nil, ErrInvalid, false},
+		{"server in room", KindServer, KindRoom, true, nil, ErrInvalid, false},
+		{"server in rack-space", KindServer, KindRackSpace, true, nil, ErrInvalid, false},
+		{"server in table", KindServer, KindTable, true, nil, ErrInvalid, false},
+		{"server in missing rack", KindServer, KindRack, false, nil, ErrInvalid, true},
+		{"equipment in rack", KindEquipment, KindRack, true, nil, nil, true},
+		{"equipment in stock-area", KindEquipment, KindStockArea, true, nil, nil, true},
+		{"equipment in power-socket", KindEquipment, KindPowerSocket, true, nil, ErrInvalid, false},
+		{"non-rack-equipment on table", KindNonRackEquipment, KindTable, true, nil, nil, true},
+		{"non-rack-equipment in stock-area", KindNonRackEquipment, KindStockArea, true, nil, nil, true},
+		{"non-rack-equipment in rack", KindNonRackEquipment, KindRack, true, nil, ErrInvalid, false},
+		{"power-supply in rack", KindPowerSupply, KindRack, true, nil, nil, true},
+		{"power-supply on power-socket", KindPowerSupply, KindPowerSocket, true, nil, nil, true},
+		{"power-supply in stock-area", KindPowerSupply, KindStockArea, true, nil, nil, true},
+		{"power-supply on table", KindPowerSupply, KindTable, true, nil, ErrInvalid, false},
+		{"empty parent type", KindServer, "", true, nil, ErrInvalid, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,6 +202,77 @@ func TestValidateParentAndFirstChild(t *testing.T) {
 	}
 	if err := ValidateParent(gdb, f); err == nil || errors.Is(err, ErrInvalid) {
 		t.Errorf("ValidateParent on closed db = %v, want a db error", err)
+	}
+}
+
+func TestPolymorphicParents(t *testing.T) {
+	gdb := testDB(t)
+	room := &Room{Base: named("R")}
+	gdb.Create(room)
+	rs1, rs2 := &RackSpace{Base: named("A1"), InRoom: InRoom{room.ID}}, &RackSpace{Base: named("A2"), InRoom: InRoom{room.ID}}
+	stock := &StockArea{Base: named("dock"), InRoom: InRoom{room.ID}}
+	gdb.Create(rs1)
+	gdb.Create(rs2)
+	gdb.Create(stock)
+
+	r1 := &Rack{Base: named("R1"), Parent: Parent{KindRackSpace, rs1.ID}, Height: 42, Shape: "4-posts"}
+	if err := ValidateParent(gdb, r1); err != nil {
+		t.Fatalf("rack into empty rack-space: %v", err)
+	}
+	gdb.Create(r1)
+	if err := ValidateParent(gdb, r1); err != nil {
+		t.Errorf("re-validating the rack already in the rack-space: %v", err)
+	}
+	r2 := &Rack{Base: named("R2"), Parent: Parent{KindRackSpace, rs1.ID}, Height: 42, Shape: "4-posts"}
+	if err := ValidateParent(gdb, r2); !errors.Is(err, ErrConflict) {
+		t.Errorf("second rack into occupied rack-space = %v, want ErrConflict", err)
+	}
+	r2.ParentID = rs2.ID
+	if err := ValidateParent(gdb, r2); err != nil {
+		t.Errorf("rack into the other rack-space: %v", err)
+	}
+	r2.Parent = Parent{KindStockArea, stock.ID}
+	if err := ValidateParent(gdb, r2); err != nil {
+		t.Errorf("rack into stock-area: %v", err)
+	}
+	gdb.Create(r2)
+	if err := ValidateParent(gdb, &Rack{Base: named("R3"), Parent: Parent{KindStockArea, stock.ID}}); err != nil {
+		t.Errorf("stock-area holds several racks: %v", err)
+	}
+	if k, _ := FirstChild(gdb, KindRackSpace, rs1.ID); k != KindRack {
+		t.Errorf("occupied rack-space: FirstChild = %q, want rack", k)
+	}
+	if k, _ := FirstChild(gdb, KindRackSpace, rs2.ID); k != "" {
+		t.Errorf("empty rack-space: FirstChild = %q", k)
+	}
+	if k, _ := FirstChild(gdb, KindStockArea, stock.ID); k != KindRack {
+		t.Errorf("stock-area: FirstChild = %q, want rack", k)
+	}
+	// A rack's id must not be confused with a stock-area of the same id.
+	gdb.Create(&Server{Base: named("S"), Parent: Parent{KindRack, r1.ID}, Size: 1, Depth: "front"})
+	if k, _ := FirstChild(gdb, KindRack, r1.ID); k != KindServer {
+		t.Errorf("rack with server: FirstChild = %q", k)
+	}
+	if k, _ := FirstChild(gdb, KindRack, r2.ID); k != "" {
+		t.Errorf("empty rack: FirstChild = %q", k)
+	}
+
+	sqlDB, _ := gdb.DB()
+	sqlDB.Close()
+	r1.Parent = Parent{KindStockArea, stock.ID}
+	if err := ValidateParent(gdb, r1); err == nil || errors.Is(err, ErrInvalid) {
+		t.Errorf("closed db = %v, want a db error", err)
+	}
+}
+
+func TestOccupancyQueryError(t *testing.T) {
+	gdb := testDB(t)
+	rs := &RackSpace{Base: named("A1")}
+	gdb.Create(rs)
+	gdb.Migrator().DropTable(&Rack{})
+	err := ValidateParent(gdb, &Rack{Parent: Parent{KindRackSpace, rs.ID}})
+	if err == nil || errors.Is(err, ErrInvalid) || errors.Is(err, ErrConflict) {
+		t.Errorf("occupancy query on missing table = %v, want a db error", err)
 	}
 }
 

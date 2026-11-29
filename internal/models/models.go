@@ -48,6 +48,7 @@ type Child interface {
 var All = []any{
 	&Building{}, &Floor{}, &Room{},
 	&RackSpace{}, &Table{}, &StockArea{}, &PowerSocket{},
+	&Rack{}, &Server{}, &Equipment{}, &NonRackEquipment{}, &PowerSupply{},
 }
 
 // Base holds the fields shared by every named entity.
