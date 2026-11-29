@@ -262,6 +262,34 @@ settings:
 Filtering shared across all 3 views: **project, tag, name, free-U, power-usage, reservation
 status**.
 
+**Filter semantics.** Each dimension is judged per object (the five kinds of §3); the set
+dimensions combine with AND. The filter is carried in the URL, so it follows the user from
+one view to the next.
+
+- **project**: the object is owned by it, or carries its relation tag
+  (`<tag>::srv`/`::vm`, §4).
+- **tag**: on the object, or the tag (or one of the tags) of its owning project.
+- **name**: case-insensitive substring.
+- **free-U** (at least `n`): the object's rack has at least `n` free U. For a rack, that is
+  itself; for a mounted item, the rack it is in. Nothing outside a rack passes. A free U
+  is a half-U slot with no item on **any** rail: a rear-only item takes the slot. The count
+  is the total, not one contiguous block.
+- **power-usage** (at least `n` W): the declared `power_usage` in watts (§8 conversion), and
+  for a `power-supply` its computed load. A rack has none, so it never passes on its own;
+  nor does a value in `V`.
+- **reservation status**: `none` (no window), `upcoming` (before `from`), `active`, or
+  `expired` (after `to`), with both ends counted as whole days.
+
+**In scope**, the same on all three views: an object that passes, or a rack holding one.
+global-visual lights the rack-spaces, tables and stock-areas holding something in scope
+(and dims the rest). Its building tabs count the racks in scope, and it lists what is in
+scope on the floor; rack contents show in the hover preview. rack-view draws the racks in
+scope, dims their contents that are out of scope, and lists the in-scope objects outside
+any rack. device-list has one row per object in scope. Its *rack height* column is a
+rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
+rack page for a rack or anything in one, and otherwise the building plan on the object's
+room.
+
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
   showing room, rack-space, power-socket. Hovering a rack expands a quick preview
   (rack-view).
