@@ -90,7 +90,7 @@ once M1 is done, since it touches data model + a settings-style UI, not the canv
 **Done when:** an item can carry its owning project tag plus any number of shared/relation
 tags, and relation tags are distinguishable from ownership in the UI.
 
-## M6 — Reservations & Approval Workflow `[~]`
+## M6 — Reservations & Approval Workflow `[x]`
 **Goal:** DESIGN §5 (request workflow) + §9.
 - `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
   rack, server, equipment, non-rack-equipment, power-supply.
