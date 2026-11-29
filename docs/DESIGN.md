@@ -122,6 +122,9 @@ any item in stock:              building → floor → room → stock-area
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
   along that line.
+- **Coordinate frames**: walls and room corners are on the building plan. Everything inside
+  a room (table/stock-area corners, rack-space and power-socket x/y) is stored relative to
+  the room's origin, its first corner, so moving a room carries its contents unchanged.
 
 ## 7. Mounting Equipment
 

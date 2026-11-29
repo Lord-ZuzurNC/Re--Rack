@@ -15,3 +15,18 @@ export const rectQuad = ({ x, y }: Point, w: number, h: number): Quad => [
 
 /** Konva's flat [x0, y0, x1, y1, ...] form of a point list. */
 export const flat = (points: readonly Point[]): number[] => points.flatMap((p) => [p.x, p.y]);
+
+/** `p` moved by `d`. */
+export const offset = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d.y });
+
+/**
+ * A room's local origin. Room corners are on the floor plan; everything inside a room
+ * (table and stock-area corners, rack-space and power-socket x/y) is stored relative to
+ * this point, so moving the room moves its contents without rewriting them.
+ * Judgment call: the origin is the room's first corner, the one rectQuad places at the
+ * click. A consequence: dragging that corner alone also carries the contents with it.
+ */
+export const roomOrigin = (corners: Quad): Point => corners[0];
+
+/** A floor-plan point in the frame of the room whose origin is `origin`. */
+export const toRoom = (p: Point, origin: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });

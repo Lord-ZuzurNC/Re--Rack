@@ -121,7 +121,9 @@ func (b *Building) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Shape holds the 4 corners of a deformable quad, null until placed.
+// Shape holds the 4 corners of a deformable quad, null until placed. A room's corners
+// are on the floor plan; a table's or stock-area's are relative to its room's origin,
+// the room's first corner (Room.Corners[0]).
 type Shape struct {
 	Corners []Point `gorm:"type:jsonb;serializer:json" json:"corners"`
 }
@@ -133,7 +135,8 @@ func (s *Shape) validateCorners() error {
 	return nil
 }
 
-// Position is an optional x/y on the room plan, in millimetres: both set or both null.
+// Position is an optional x/y in millimetres relative to the room's origin, the room's
+// first corner (Room.Corners[0]): both set or both null.
 type Position struct {
 	X *float64 `json:"x"`
 	Y *float64 `json:"y"`

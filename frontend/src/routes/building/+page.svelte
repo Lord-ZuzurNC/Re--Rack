@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Building plan editor, /building/?id=<building>&floor=<floor>.
-	// Every coordinate is in millimetres on one plan shared by the building and its floors.
+	// Every coordinate is in millimetres. Walls and room corners are on one plan shared by
+	// the building and its floors; whatever sits in a room is stored relative to the room's
+	// origin (see roomOrigin) and drawn in a Group placed there, so it moves with the room.
 	// Saving: walls on the explicit "Save walls" button (a plan is only valid from 2
 	// points on); everything else is saved as soon as it is created, dragged or rotated.
 	import { onMount } from 'svelte';
@@ -15,7 +17,7 @@
 	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { flat, modifierOf, rectQuad } from '#lib/plan';
+	import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from '#lib/plan';
 
 	interface Entity {
 		id: number;
@@ -96,13 +98,17 @@
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
 	const floorRooms = $derived(rooms.filter((r) => r.floor_id === floorId));
-	const inFloor = <T extends InRoom>(list: T[]) =>
-		list.filter((x) => floorRooms.some((r) => r.id === x.room_id));
-	const shapes = $derived([
-		...floorRooms.map((item) => ({ path: 'rooms', item, color: '#3b6ea5' })),
-		...inFloor(tables).map((item) => ({ path: 'tables', item, color: '#2e8b57' })),
-		...inFloor(stockAreas).map((item) => ({ path: 'stock-areas', item, color: '#b8860b' }))
-	]);
+	// Rooms without corners have no origin, so their contents cannot be drawn yet.
+	const placedRooms = $derived(
+		floorRooms.filter((r): r is Room & { corners: Quad } => r.corners !== null)
+	);
+	const ROOM_COLOR = '#3b6ea5';
+	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
+	const roomShapes = (r: Room) => [
+		...inRoom(tables, r).map((item) => ({ path: 'tables', item, color: '#2e8b57' })),
+		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', item, color: '#b8860b' }))
+	];
+	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
 	const wallIssues = $derived(validatePlan(walls));
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
@@ -171,20 +177,22 @@
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
 		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
 		if (!raw) return;
-		const at = snapToGrid(raw);
 		if (mode === 'walls') return void (walls = addPoint(walls, raw));
 		if (mode === 'edit') return void (selectedRack = null);
 		if (mode === 'room') {
 			if (!floorId) return void (error = 'Add a floor first.');
 			return void run(async () => {
 				const name = `Room ${floorRooms.length + 1}`;
-				const r = await create<Room>('rooms', { name, floor_id: floorId, corners: rectQuad(at, 3000, 2000) });
+				const r = await create<Room>('rooms', { name, floor_id: floorId, corners: rectQuad(snapToGrid(raw), 3000, 2000) });
 				rooms.push(r);
 				roomId = r.id;
 			});
 		}
 		if (!roomId) return void (error = 'Add a room first.');
+		if (!currentRoom) return void (error = 'This room has no shape yet.');
 		const room_id = roomId;
+		// Contents snap to the grid of their own room frame.
+		const at = snapToGrid(toRoom(raw, roomOrigin(currentRoom.corners)));
 		run(async () => {
 			if (mode === 'table') {
 				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners: rectQuad(at, 1600, 800) }));
@@ -220,6 +228,16 @@
 	function onCornerEnd(path: string, item: Entity) {
 		dragStart = null;
 		save(path, item);
+	}
+
+	// Dragging a shape's body moves the whole quad by a grid-snapped delta. The Line is
+	// put back at 0,0 each step, its points carry the move; Konva keeps reporting the
+	// position as the total delta since the drag started.
+	function onBodyMove(item: { corners: Quad | null }, e: KonvaEventObject<DragEvent>) {
+		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
+		const d = snapToGrid(e.target.position());
+		item.corners = dragStart.map((p) => offset(p, d)) as unknown as Quad;
+		e.target.position({ x: 0, y: 0 });
 	}
 
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
@@ -271,13 +289,23 @@
 				{#each walls as p, i (i)}
 					<Circle x={p.x} y={p.y} radius={3 / SCALE} fill="#222" />
 				{/each}
-				{#if lineStart}<Circle x={lineStart.x} y={lineStart.y} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
+				{#if lineStart && currentRoom}<Circle {...offset(lineStart, roomOrigin(currentRoom.corners))} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
 			</Layer>
 			<Layer>
-				{#each shapes as { path, item, color } (path + item.id)}
+				{#snippet quad(path: string, item: { id: number; name: string; corners: Quad | null }, color: string)}
 					{#if item.corners}
-						<Line points={flat(item.corners)} closed fill={color + '33'} stroke={color} strokeWidth={2} strokeScaleEnabled={false} />
-						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / SCALE} fill={color} />
+						<Line
+							points={flat(item.corners)}
+							closed
+							fill={color + '33'}
+							stroke={color}
+							strokeWidth={2}
+							strokeScaleEnabled={false}
+							draggable={mode === 'edit'}
+							ondragmove={(e) => onBodyMove(item, e)}
+							ondragend={() => onCornerEnd(path, item)}
+						/>
+						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / SCALE} fill={color} listening={false} />
 						{#if mode === 'edit'}
 							{#each item.corners as c, i (i)}
 								<Circle
@@ -292,28 +320,36 @@
 							{/each}
 						{/if}
 					{/if}
-				{/each}
-				{#each inFloor(rackSpaces).filter((r) => r.x !== null && r.y !== null) as r (r.id)}
-					<Group
-						x={r.x!}
-						y={r.y!}
-						rotation={r.orientation}
-						draggable={mode === 'edit'}
-						ondragend={(e) => onRackEnd(r, e)}
-						onclick={(e) => {
-							if (mode !== 'edit') return;
-							e.cancelBubble = true;
-							selectedRack = r.id;
-						}}
-					>
-						<Rect x={-300} y={-500} width={600} height={1000} fill="#eee" stroke={r.id === selectedRack ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
-						<!-- Thick edge = front of the rack-space. -->
-						<Line points={[-300, -500, 300, -500]} stroke="#c00" strokeWidth={5} strokeScaleEnabled={false} />
-						<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill="#333" />
+				{/snippet}
+				<!-- Every room first, so no room is drawn over another room's contents. -->
+				{#each floorRooms as r (r.id)}{@render quad('rooms', r, ROOM_COLOR)}{/each}
+				{#each placedRooms as room (room.id)}
+					{@const o = roomOrigin(room.corners)}
+					<Group x={o.x} y={o.y}>
+						{#each roomShapes(room) as { path, item, color } (path + item.id)}{@render quad(path, item, color)}{/each}
+						{#each inRoom(rackSpaces, room).filter((r) => r.x !== null && r.y !== null) as r (r.id)}
+							<Group
+								x={r.x!}
+								y={r.y!}
+								rotation={r.orientation}
+								draggable={mode === 'edit'}
+								ondragend={(e) => onRackEnd(r, e)}
+								onclick={(e) => {
+									if (mode !== 'edit') return;
+									e.cancelBubble = true;
+									selectedRack = r.id;
+								}}
+							>
+								<Rect x={-300} y={-500} width={600} height={1000} fill="#eee" stroke={r.id === selectedRack ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
+								<!-- Thick edge = front of the rack-space. -->
+								<Line points={[-300, -500, 300, -500]} stroke="#c00" strokeWidth={5} strokeScaleEnabled={false} />
+								<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill="#333" />
+							</Group>
+						{/each}
+						{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
+							<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke="#000" strokeWidth={1} strokeScaleEnabled={false} />
+						{/each}
 					</Group>
-				{/each}
-				{#each inFloor(sockets).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
-					<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke="#000" strokeWidth={1} strokeScaleEnabled={false} />
 				{/each}
 			</Layer>
 		</Stage>
@@ -340,7 +376,7 @@
 		<p>
 			<label>
 				Room
-				<select bind:value={roomId}>
+				<select bind:value={roomId} onchange={() => (lineStart = null)}>
 					{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 				</select>
 			</label>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flat, modifierOf, rectQuad } from './plan';
+import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -29,5 +29,27 @@ describe('flat', () => {
 	});
 	it('maps no points to no numbers', () => {
 		expect(flat([])).toEqual([]);
+	});
+});
+
+describe('offset', () => {
+	it('adds the delta to each axis', () => {
+		expect(offset({ x: 100, y: -200 }, { x: 30, y: 50 })).toEqual({ x: 130, y: -150 });
+	});
+});
+
+describe('roomOrigin', () => {
+	it('is the first corner', () => {
+		expect(roomOrigin(rectQuad({ x: 1500, y: 700 }, 300, 400))).toEqual({ x: 1500, y: 700 });
+	});
+});
+
+describe('toRoom', () => {
+	it('subtracts the origin on each axis', () => {
+		expect(toRoom({ x: 2000, y: 1000 }, { x: 1500, y: 1200 })).toEqual({ x: 500, y: -200 });
+	});
+	it('undoes offset by the origin', () => {
+		const o = { x: 1234, y: -56 };
+		expect(toRoom(offset({ x: 7, y: 8 }, o), o)).toEqual({ x: 7, y: 8 });
 	});
 });
