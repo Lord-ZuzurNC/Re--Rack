@@ -41,6 +41,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 		return sendLink(ctx, tx, m, a)
 	})
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
+	Requests(mux, db)
 
 	au := auth{db, m}
 	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))

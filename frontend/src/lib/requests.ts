@@ -1,0 +1,64 @@
+// Reservation requests (DESIGN §5, §9) as the API takes and returns them. Who may file or
+// decide is the server's call; `can_approve` carries it for the reader.
+import { mountFields, type Kind, type MountForm } from './rack';
+
+export interface Request {
+	id: number;
+	account_id: number;
+	project_id: number;
+	type: 'rack-position' | 'rack-space';
+	status: 'pending' | 'approved' | 'rejected';
+	rack_space_id: number | null;
+	rack_id: number | null;
+	item_kind: string;
+	item: { name?: string };
+	item_id: number | null;
+	decided_by: number | null;
+	reservation_from: string | null;
+	reservation_to: string | null;
+	can_approve: boolean;
+}
+
+/** What both filing forms hold: the project it is for, the item's name, the window. */
+export interface Filing {
+	projectId: number;
+	name: string;
+	from: string; // a date input's yyyy-mm-dd, '' when unset
+	to: string;
+}
+
+/** A date input's value as the API's timestamp (midnight UTC), null when empty. */
+export const toTimestamp = (date: string): string | null => (date ? `${date}T00:00:00Z` : null);
+
+/** A timestamp back to its yyyy-mm-dd day, '' for none. */
+export const toDate = (ts: string | null): string => ts?.slice(0, 10) ?? '';
+
+const common = (f: Filing) => ({
+	project_id: f.projectId,
+	reservation_from: toTimestamp(f.from),
+	reservation_to: toTimestamp(f.to)
+});
+
+/** A request for a new rack of the given height and shape in an empty rack-space. */
+export const rackSpaceRequest = (f: Filing, rackSpaceId: number, height: number, shape: string) => ({
+	type: 'rack-space',
+	...common(f),
+	rack_space_id: rackSpaceId,
+	item_kind: 'rack',
+	item: { name: f.name, height, shape }
+});
+
+/** A request for a new `kind` at a position in an existing rack. */
+export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: MountForm) => ({
+	type: 'rack-position',
+	...common(f),
+	rack_id: rackId,
+	item_kind: kind,
+	item: { name: f.name, ...mountFields(kind, m) }
+});
+
+/** The requests `me` filed, and those it may decide now. */
+export const splitRequests = (list: Request[], me: number) => ({
+	mine: list.filter((r) => r.account_id === me),
+	toDecide: list.filter((r) => r.can_approve)
+});

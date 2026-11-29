@@ -23,6 +23,9 @@ export interface Placed {
 	item: Item;
 }
 
+/** The power-socket and power-supply socket types (DESIGN §2). */
+export const SOCKET_TYPES = ['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E'];
+
 export const PATHS: Record<Kind, string> = {
 	server: 'servers',
 	equipment: 'equipment',
@@ -59,4 +62,26 @@ export function columns(contents: Placed[]): Record<Rail | 'off', Placed[]> {
 export function defaultStockArea(areas: { id: number; room_id: number }[], roomId: number | undefined): number | null {
 	const here = areas.filter((a) => a.room_id === roomId);
 	return here.length === 1 ? here[0].id : null;
+}
+
+/** What the "place an item" form holds besides the name. */
+export interface MountForm {
+	size: number;
+	depth: string;
+	rail: string;
+	outlets: number;
+	socketType: string;
+	mountMode: string;
+	uPosition: number;
+}
+
+/**
+ * The API fields of a new `kind` mounted in a rack, name and parent aside. The server
+ * clears what the mount makes meaningless; this only leaves out what it would refuse as
+ * unknown, or as unset (a front-to-rear rail, a 0U position).
+ */
+export function mountFields(kind: Kind, f: MountForm): Record<string, unknown> {
+	if (kind === 'power-supply')
+		return { size_u: f.size, outlet_count: f.outlets, socket_type: f.socketType, mount_mode: f.mountMode, u_position: f.mountMode === '0u' ? null : f.uPosition };
+	return { [kind === 'server' ? 'size' : 'size_u']: f.size, depth: f.depth, u_position: f.uPosition, rail: f.depth === 'front-to-rear' ? null : f.rail };
 }

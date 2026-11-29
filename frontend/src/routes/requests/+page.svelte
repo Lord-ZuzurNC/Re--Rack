@@ -1,0 +1,179 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { api, ApiError, getToken } from '#lib/api';
+	import type { Project } from '#lib/ownership';
+	import { SOCKET_TYPES, type Kind } from '#lib/rack';
+	import { rackPositionRequest, rackSpaceRequest, splitRequests, toDate, type Filing, type Request } from '#lib/requests';
+
+	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
+
+	let me = $state(0);
+	let requests = $state<Request[]>([]);
+	let projects = $state<Project[]>([]);
+	let racks = $state<Rack[]>([]);
+	let rackSpaces = $state<{ id: number; name: string }[]>([]);
+	let error = $state('');
+
+	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
+	const split = $derived(splitRequests(requests, me));
+	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
+
+	// Shared by both forms.
+	let filing = $state<Filing>({ projectId: 0, name: '', from: '', to: '' });
+	// rack-space form
+	let rackSpaceId = $state(0);
+	let height = $state(42);
+	let shape = $state('4-posts');
+	// rack-position form
+	let rackId = $state(0);
+	let kind = $state<Kind>('server');
+	let m = $state({ size: 1, depth: 'front', rail: 'front', outlets: 8, socketType: SOCKET_TYPES[0], mountMode: 'rack-u', uPosition: 1 });
+
+	async function run(fn: () => Promise<void>) {
+		try {
+			error = '';
+			await fn();
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return goto('/login/');
+			error = String(err);
+		}
+	}
+
+	async function load() {
+		[{ id: me }, requests, projects, racks, rackSpaces] = await Promise.all([
+			api<{ id: number }>('GET', 'me'),
+			api<Request[]>('GET', 'requests'),
+			api<Project[]>('GET', 'projects'),
+			api<Rack[]>('GET', 'racks'),
+			api<{ id: number; name: string }[]>('GET', 'rack-spaces')
+		]);
+	}
+
+	onMount(() => {
+		if (!getToken()) return void goto('/login/');
+		run(load);
+	});
+
+	const file = (body: () => unknown) => (e: SubmitEvent) => {
+		e.preventDefault();
+		run(async () => {
+			await api('POST', 'requests', body());
+			filing.name = '';
+			await load();
+		});
+	};
+
+	const decide = (r: Request, verb: 'approve' | 'reject') =>
+		run(async () => {
+			await api('POST', `requests/${r.id}/${verb}`);
+			await load();
+		});
+</script>
+
+<svelte:head><title>Requests · Re::Rack</title></svelte:head>
+
+{#snippet table(label: string, list: Request[])}
+	<section aria-label={label}>
+		<h2>{label}</h2>
+		{#if list.length}
+			<table>
+				<thead><tr><th>#</th><th>Type</th><th>For</th><th>Target</th><th>Item</th><th>Window</th><th>Status</th><th></th></tr></thead>
+				<tbody>
+					{#each list as r (r.id)}
+						<tr>
+							<td>{r.id}</td>
+							<td>{r.type}</td>
+							<td>{projectName(r.project_id)}</td>
+							<td>{r.type === 'rack-space' ? `rack-space ${r.rack_space_id}` : `rack ${r.rack_id}`}</td>
+							<td>{r.item_kind} {r.item.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}</td>
+							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
+							<td>{r.status}</td>
+							<td>
+								{#if r.can_approve}
+									<button onclick={() => decide(r, 'approve')}>Approve</button>
+									<button onclick={() => decide(r, 'reject')}>Reject</button>
+								{/if}
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{:else}
+			<p>None.</p>
+		{/if}
+	</section>
+{/snippet}
+
+{#snippet common()}
+	<label>
+		For project
+		<select required bind:value={filing.projectId}>
+			<option value={0} disabled>pick a project</option>
+			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+		</select>
+	</label>
+	<label>Item name <input required bind:value={filing.name} /></label>
+	<label>Reserved from <input type="date" bind:value={filing.from} /></label>
+	<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
+{/snippet}
+
+<main>
+	<p><a href="/">Home</a></p>
+	<h1>Reservation requests</h1>
+	{@render table('To decide', split.toDecide)}
+	{@render table('Mine', split.mine)}
+	{@render table('All requests', requests)}
+
+	<h2>Request rack positions</h2>
+	<form onsubmit={file(() => rackPositionRequest(filing, rackId, kind, m))} aria-label="Request rack positions">
+		<label>
+			Rack
+			<select required bind:value={rackId}>
+				<option value={0} disabled>pick a rack</option>
+				{#each racks as r (r.id)}<option value={r.id}>{r.name} ({r.height}U, {r.shape})</option>{/each}
+			</select>
+		</label>
+		<label>
+			Kind
+			<select bind:value={kind}>
+				<option value="server">server</option>
+				<option value="equipment">equipment</option>
+				<option value="power-supply">power-supply</option>
+			</select>
+		</label>
+		{@render common()}
+		<label>Height (U) <input type="number" required min="1" step="1" bind:value={m.size} /></label>
+		{#if kind === 'power-supply'}
+			<label>Outlets <input type="number" required min="1" bind:value={m.outlets} /></label>
+			<label>Socket type <select bind:value={m.socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
+			<label>Mount <select bind:value={m.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
+		{:else}
+			<label>Depth <select bind:value={m.depth}><option>front</option><option>front-to-rear</option></select></label>
+			{#if m.depth === 'front'}
+				<label>Rail <select bind:value={m.rail}><option>front</option><option>rear</option></select></label>
+			{/if}
+		{/if}
+		{#if kind !== 'power-supply' || m.mountMode === 'rack-u'}
+			<label>U position <input type="number" required min="1" step="0.5" bind:value={m.uPosition} /></label>
+		{/if}
+		<button>File request</button>
+	</form>
+
+	<h2>Request a rack-space</h2>
+	<form onsubmit={file(() => rackSpaceRequest(filing, rackSpaceId, height, shape))} aria-label="Request a rack-space">
+		<label>
+			Rack-space
+			<select required bind:value={rackSpaceId}>
+				<option value={0} disabled>pick an empty rack-space</option>
+				{#each freeRackSpaces as s (s.id)}<option value={s.id}>{s.name} (id {s.id})</option>{/each}
+			</select>
+		</label>
+		{@render common()}
+		<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
+		<label>Shape <select bind:value={shape}><option>2-posts</option><option>4-posts</option></select></label>
+		<button>File request</button>
+	</form>
+
+	{#if error}<p role="alert">{error}</p>{/if}
+</main>

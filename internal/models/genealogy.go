@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // parents lists the container kinds each kind may sit in (DESIGN §3). A kind
@@ -94,6 +95,14 @@ func FirstChild(tx *gorm.DB, k Kind, id uint) (Kind, error) {
 		}
 	}
 	return "", nil
+}
+
+// Lock takes a row lock on (k, id) until tx ends, so writers checking that
+// container's contents run one after another. A missing row locks nothing.
+// SQLite, which locks the whole database on write, ignores it.
+func Lock(tx *gorm.DB, k Kind, id uint) error {
+	var ids []uint
+	return tx.Model(proto(k)).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Pluck("id", &ids).Error
 }
 
 // proto returns the model registered for k. Every allowed parent kind is in All.

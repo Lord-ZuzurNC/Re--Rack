@@ -7,7 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { columns, defaultStockArea, heightU, PATHS, type Item, type Kind, type Placed } from '#lib/rack';
+	import { columns, defaultStockArea, heightU, mountFields, PATHS, SOCKET_TYPES, type Item, type Kind, type Placed } from '#lib/rack';
 	import type { Owned, Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 
@@ -25,7 +25,6 @@
 		room_id: number;
 	}
 	// Same list as models.SocketTypes on the server.
-	const SOCKET_TYPES = ['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E'];
 
 	const id = Number(page.url.searchParams.get('id'));
 	let rack = $state<Rack | null>(null);
@@ -109,12 +108,7 @@
 
 	function place(e: SubmitEvent) {
 		e.preventDefault();
-		const common = { name, parent_type: 'rack', parent_id: id };
-		const front = depth === 'front-to-rear' ? null : rail;
-		const body =
-			kind === 'power-supply'
-				? { ...common, size_u: size, outlet_count: outlets, socket_type: socketType, mount_mode: mountMode, u_position: mountMode === '0u' ? null : uPosition }
-				: { ...common, [kind === 'server' ? 'size' : 'size_u']: size, depth, u_position: uPosition, rail: front };
+		const body = { name, parent_type: 'rack', parent_id: id, ...mountFields(kind, { size, depth, rail, outlets, socketType, mountMode, uPosition }) };
 		run(async () => {
 			await api('POST', PATHS[kind], body);
 			name = '';

@@ -49,8 +49,8 @@ same CRUD routes as the entities below. A `viewer` cannot hold a project role, s
 rejects a membership for a viewer (`422`) and refuses to turn a member into a viewer
 (`409`). An account or project that still has memberships cannot be deleted (`409`).
 
-Project roles do not gate any route yet. The rules for filing, approving and moving
-requests (DESIGN §5) live in `internal/authz` and get wired in once requests exist.
+Project roles gate the decision on reservation requests only, see
+[Reservation requests](#reservation-requests).
 
 ## API
 
@@ -157,6 +157,41 @@ tag names it; items that only inherit it don't count, they just resolve to the n
 up (or none) afterwards. For the same reason, renaming a project so that its `tag` changes
 is refused while relation tags name it. Deleting an item deletes its tags.
 
+### Reservation requests
+
+`rack`, `server`, `equipment`, `non-rack-equipment` and `power-supply` carry
+`reservation_from` / `reservation_to` (RFC 3339 timestamps, both nullable). `to` is
+required once `from` is set and cannot precede it (`422`). On a non-rack-equipment they
+are plain fields: no request type creates one.
+
+A request asks for rack room for a project (DESIGN §5). Once approved it creates a
+placeholder item for hardware still to arrive, owned by that project and carrying the
+request's window:
+
+- `rack-space`: `{"type":"rack-space","rack_space_id","item_kind":"rack","item":{"name","height","shape"}}`
+  creates a rack in that empty rack-space.
+- `rack-position`: `{"type":"rack-position","rack_id","item_kind":"server|equipment|power-supply","item":{...}}`
+  creates that item in the rack; `item` holds the same fields as a `POST` of that kind
+  (`size`/`size_u`, `depth`, `rail`, `u_position`, `mount_mode`...).
+
+Both also take `project_id`, `reservation_from` (not in the past) and `reservation_to`.
+`item` cannot set the parent, project, window, id or tags: the request does.
+
+| Route | Who |
+| ----- | --- |
+| `POST /api/v1/requests` | any `tech` / `admin`, for any project, member or not |
+| `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now |
+| `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included) |
+| `GET /api/v1/me` | everyone: the logged-in account |
+
+Filing checks the placeholder exactly as a `POST` of it would (fields, container,
+project, placement against the rack's current contents), so an impossible request is
+refused at once (`422` / `409`). A pending request occupies nothing: two may ask for the
+same slot. Approving re-checks against the current contents; the first approved wins and
+the other's approval is a `409` naming the item in the way (it stays pending, to be
+rejected). Deciding a request that is not pending is a `409`. Either role decides alone;
+there is no sign-off chain. Moving the resulting item is the ordinary move of any item.
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field, container, placement, project or tag) or `409` (rack-space already holds a
 rack, an overlapping placement, deleting a container that still holds something or a
@@ -189,6 +224,9 @@ Auth errors are `401` and `403`, see above.
   (`Project: Acme (acme), inherited from rack 4` / `..., set here` / `unowned`), its shared
   tags, and its relation tags apart (`Hosts for: acme::vm`). **Edit project/tags** sets or
   clears the explicit project and replaces the tags (comma-separated).
+- `/requests/` (linked from the home page): requests to decide (Approve / Reject), the
+  reader's own, and all of them; a form per request type (rack positions on an existing
+  rack, a new rack in an empty rack-space).
 
 `npm run dev` in `frontend/` proxies `/api` to a backend on `:2463`.
 

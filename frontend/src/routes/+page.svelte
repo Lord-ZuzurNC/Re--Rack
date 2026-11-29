@@ -64,6 +64,7 @@
 <main>
 	<h1>Re::Rack</h1>
 	<button onclick={logout}>Log out</button>
+	<p><a href="/requests/">Reservation requests</a></p>
 	<h2>Buildings</h2>
 	<ul>
 		{#each buildings as b (b.id)}

@@ -1,0 +1,363 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+)
+
+// user is an account with a live session and its project roles.
+type user struct {
+	token string
+	acc   models.Account
+	ms    []models.ProjectMembership
+}
+
+// user creates an account with global role and project roles (project id ->
+// role) and logs it in.
+func (a *api) user(email, global string, roles map[uint]string) user {
+	a.t.Helper()
+	u := user{token: a.session(email, global)}
+	a.gdb.Where("email = ?", email).First(&u.acc)
+	for p, role := range roles {
+		m := models.ProjectMembership{AccountID: u.acc.ID, ProjectID: p, Role: role}
+		if err := a.gdb.Create(&m).Error; err != nil {
+			a.t.Fatal(err)
+		}
+		u.ms = append(u.ms, m)
+	}
+	return u
+}
+
+// asUser performs the request as u and fails unless it returns code.
+func (a *api) asUser(u user, code int, method, path, body string) response {
+	a.t.Helper()
+	r := a.as(u.token, method, path, body)
+	if r.code != code {
+		a.t.Fatalf("%s as %s: %s %s: got %d %s, want %d", method, u.acc.Email, path, body, r.code, r.body, code)
+	}
+	return r
+}
+
+// site is a room with two empty rack-spaces (rs1, rs2), one holding rack
+// four (42U, 4-posts) and one holding rack two (12U, 2-posts), plus projects
+// A and B.
+type site struct{ rs1, rs2, four, two, projA, projB int }
+
+func (a *api) site() site {
+	b := a.create("buildings", `{"name":"b"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"f","building_id":%d}`, b))
+	r := a.create("rooms", fmt.Sprintf(`{"name":"r","floor_id":%d}`, f))
+	rs := func() int { return a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, r)) }
+	s := site{rs1: rs(), rs2: rs()}
+	held4, held2 := rs(), rs()
+	s.four = a.create("racks", fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, held4))
+	s.two = a.create("racks", fmt.Sprintf(`{"name":"two","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"2-posts"}`, held2))
+	s.projA = a.create("projects", `{"project_code":"A1","project_name":"A"}`)
+	s.projB = a.create("projects", `{"project_code":"B1","project_name":"B"}`)
+	return s
+}
+
+const window = `"reservation_from":"2099-01-01T00:00:00Z","reservation_to":"2099-02-01T00:00:00Z"`
+
+func posReq(project, rack int, item string) string {
+	return fmt.Sprintf(`{"type":"rack-position","project_id":%d,"rack_id":%d,"item_kind":"server","item":%s,%s}`, project, rack, item, window)
+}
+
+func spaceReq(project, rs int) string {
+	return fmt.Sprintf(`{"type":"rack-space","project_id":%d,"rack_space_id":%d,"item_kind":"rack","item":{"name":"new","height":24,"shape":"2-posts"},%s}`, project, rs, window)
+}
+
+const srv5 = `{"name":"s","size":2,"depth":"front","u_position":5,"rail":"front"}`
+
+func TestFileRequest(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	a.create("servers", fmt.Sprintf(`{"name":"there","parent_type":"rack","parent_id":%d,"size":1,"depth":"front-to-rear","u_position":20}`, s.four))
+	// An engineer of B with no role on A files against A: filing is not scoped.
+	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{uint(s.projB): models.RoleEngineer})
+	viewer := a.user("viewer@example.com", models.RoleViewer, nil)
+
+	r := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5))
+	j := r.json
+	if j["status"] != "pending" || j["account_id"] != float64(eng.acc.ID) || j["can_approve"] != false || j["item_id"] != nil || j["decided_by"] != nil {
+		t.Errorf("filed = %s", r.body)
+	}
+	// The server, not the client, sets requester, status and decision.
+	forged := fmt.Sprintf(`{"type":"rack-space","project_id":%d,"rack_space_id":%d,"item_kind":"rack","item":{"name":"x","height":6,"shape":"4-posts"},`+
+		`"account_id":1,"status":"approved","item_id":9,"decided_by":1,"decided_at":"2020-01-01T00:00:00Z","can_approve":true,"id":77}`, s.projA, s.rs1)
+	r = a.asUser(eng, 201, "POST", "/api/v1/requests", forged)
+	if j := r.json; j["status"] != "pending" || j["account_id"] != float64(eng.acc.ID) || j["item_id"] != nil || j["decided_by"] != nil || j["decided_at"] != nil || j["id"] == float64(77) {
+		t.Errorf("forged fields kept: %s", r.body)
+	}
+	a.asUser(viewer, 403, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5))
+
+	for _, tt := range []struct {
+		name, body string
+		code       int
+		err        string
+	}{
+		{"bad json", `{`, 400, "bad request"},
+		{"unknown field", `{"rack":1}`, 400, "unknown field"},
+		{"unknown type", `{"type":"room"}`, 422, "type must be"},
+		{"no rack", posReq(s.projA, 999, srv5), 422, "rack 999 does not exist"},
+		{"no project", posReq(999, s.four, srv5), 422, "project 999 does not exist"},
+		{"bad item", posReq(s.projA, s.four, `{"name":"s","size":9,"depth":"front","u_position":5,"rail":"front"}`), 422, "size must be between 1 and 5"},
+		{"item sets parent", posReq(s.projA, s.four, `{"name":"s","parent_id":3}`), 422, "item cannot set parent_id"},
+		{"overlaps a real occupant", posReq(s.projA, s.four, `{"name":"s","size":1,"depth":"front","u_position":20,"rail":"rear"}`), 409,
+			`U20-U21 overlaps server`},
+		{"outside the rack", posReq(s.projA, s.four, `{"name":"s","size":2,"depth":"front","u_position":42,"rail":"front"}`), 422, "outside the rack"},
+		{"front-to-rear on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front-to-rear","u_position":1}`), 422, "needs a 4-posts rack"},
+		{"rear rail on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"rear"}`), 422, "no rear rail"},
+		{"rack-space taken", spaceReq(s.projA, int(mustRackSpace(a, s.four))), 409, "already holds a rack"},
+		{"no rack-space", spaceReq(s.projA, 999), 422, "rack-space 999 does not exist"},
+		{"from in the past", strings.Replace(spaceReq(s.projA, s.rs1), "2099-01-01", "2000-01-01", 1), 422, "must not be in the past"},
+		{"from without to", strings.Replace(spaceReq(s.projA, s.rs1), `,"reservation_to":"2099-02-01T00:00:00Z"`, "", 1), 422, "reservation_to is required"},
+		{"to before from", strings.Replace(spaceReq(s.projA, s.rs1), "2099-02-01", "2098-01-01", 1), 422, "must not precede"},
+		{"bad rack-space item", strings.Replace(spaceReq(s.projA, s.rs1), `"height":24`, `"height":50`, 1), 422, "height must be between 6 and 48"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := a.as(eng.token, "POST", "/api/v1/requests", tt.body)
+			if r.code != tt.code || !strings.Contains(r.body, tt.err) {
+				t.Errorf("got %d %s, want %d %q", r.code, r.body, tt.code, tt.err)
+			}
+		})
+	}
+	var n int64
+	a.gdb.Model(&models.Request{}).Count(&n)
+	if n != 2 {
+		t.Errorf("%d requests stored, want only the 2 valid ones", n)
+	}
+	var srvs int64
+	a.gdb.Model(&models.Server{}).Count(&srvs)
+	if srvs != 1 {
+		t.Errorf("%d servers, want filing to create none", srvs)
+	}
+}
+
+func mustRackSpace(a *api, rack int) float64 {
+	return a.must(200, "GET", fmt.Sprintf("/api/v1/racks/%d", rack), "").json["parent_id"].(float64)
+}
+
+// TestPendingRequestsRace: a pending request occupies nothing, so two may
+// ask for the same slot. The first approved wins; the other then fails with a
+// 409 naming what is now in the way and stays pending.
+func TestPendingRequestsRace(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	eng := a.user("eng@example.com", models.RoleTech, nil)
+	se := a.user("se@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleSystemEngineer})
+	first := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5)).json["id"]
+	second := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, strings.Replace(srv5, `"u_position":5`, `"u_position":6`, 1))).json["id"]
+	// Filed by one who may approve it, it says so at once.
+	filed := a.asUser(se, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1)).json
+	if filed["can_approve"] != true {
+		t.Errorf("filed by a system-engineer of its project: can_approve = %v", filed["can_approve"])
+	}
+	spaceA := filed["id"]
+	spaceB := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1)).json["id"]
+
+	a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", first), "")
+	r := a.asUser(se, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", second), "")
+	if want := fmt.Sprintf(`request %v cannot be approved: conflict: U6-U8 overlaps server`, second); !strings.Contains(r.body, want) {
+		t.Errorf("second approval = %s, want %q", r.body, want)
+	}
+	a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", spaceA), "")
+	r = a.asUser(se, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", spaceB), "")
+	if !strings.Contains(r.body, fmt.Sprintf("rack-space %d already holds a rack", s.rs1)) {
+		t.Errorf("second rack-space approval = %s", r.body)
+	}
+	for _, id := range []any{second, spaceB} {
+		got := a.asUser(se, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json
+		if got["status"] != "pending" || got["item_id"] != nil || got["can_approve"] != true {
+			t.Errorf("request %v after a failed approval = %v", id, got)
+		}
+		a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", id), "")
+	}
+	var n int64
+	a.gdb.Model(&models.Server{}).Count(&n)
+	if n != 1 {
+		t.Errorf("%d servers, want only the first approval's", n)
+	}
+
+	// A target deleted after filing is reported as at filing.
+	gone := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"front"}`)).json["id"]
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/racks/%d", s.two), "")
+	r = a.asUser(se, 422, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", gone), "")
+	if !strings.Contains(r.body, fmt.Sprintf("rack %d does not exist", s.two)) {
+		t.Errorf("approval into a deleted rack = %s", r.body)
+	}
+}
+
+// TestDecideGate checks approve and reject against authz.CanApprove, the
+// engine's own tested matrix, for every kind of decider.
+func TestDecideGate(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	A, B := uint(s.projA), uint(s.projB)
+	filer := a.user("filer@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
+	deciders := []user{
+		filer,
+		a.user("none@example.com", models.RoleTech, nil),
+		a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer}),
+		a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager}),
+		a.user("pm-b@example.com", models.RoleTech, map[uint]string{B: models.RoleProjectManager}),
+		a.user("se-b@example.com", models.RoleTech, map[uint]string{B: models.RoleSystemEngineer}),
+		a.user("admin2@example.com", models.RoleAdmin, nil),
+		a.user("admin-pm-a@example.com", models.RoleAdmin, map[uint]string{A: models.RoleProjectManager}),
+		a.user("admin-eng-a@example.com", models.RoleAdmin, map[uint]string{A: models.RoleEngineer, B: models.RoleProjectManager}),
+		a.user("viewer@example.com", models.RoleViewer, nil),
+	}
+	allowed := 0
+	for _, d := range deciders {
+		want := authz.CanApprove(d.acc, d.ms, A)
+		if want {
+			allowed++
+		}
+		for _, verb := range []string{"approve", "reject"} {
+			t.Run(d.acc.Email+"/"+verb, func(t *testing.T) {
+				id := a.asUser(filer, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1)).json["id"]
+				got := a.asUser(d, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "")
+				if got.json["can_approve"] != want {
+					t.Errorf("can_approve = %v, want %v", got.json["can_approve"], want)
+				}
+				code := map[bool]int{true: 200, false: 403}[want]
+				r := a.asUser(d, code, "POST", fmt.Sprintf("/api/v1/requests/%v/%s", id, verb), "")
+				if want {
+					// Free the rack-space for the next request.
+					if verb == "approve" {
+						a.must(204, "DELETE", fmt.Sprintf("/api/v1/racks/%v", r.json["item_id"]), "")
+					}
+				} else if d.acc.GlobalRole != models.RoleViewer && !strings.Contains(r.body, fmt.Sprintf("only a system-engineer or project-manager of project %d", A)) {
+					t.Errorf("refusal = %s", r.body)
+				}
+				if st := a.asUser(filer, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json["status"]; !want && st != "pending" {
+					t.Errorf("refused decision changed status to %v", st)
+				}
+			})
+		}
+	}
+	if allowed != 3 {
+		t.Errorf("%d deciders allowed, want se-a, pm-a and admin-pm-a", allowed)
+	}
+	// A system-engineer of B may decide B's requests, not A's.
+	seB := deciders[5]
+	id := a.asUser(filer, 201, "POST", "/api/v1/requests", spaceReq(s.projB, s.rs2)).json["id"]
+	a.asUser(seB, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", id), "")
+}
+
+func TestApproveCreatesPlaceholder(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	eng := a.user("eng@example.com", models.RoleTech, nil)
+	pm := a.user("pm@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleProjectManager})
+	approve := func(body string) map[string]any {
+		t.Helper()
+		id := a.asUser(eng, 201, "POST", "/api/v1/requests", body).json["id"]
+		r := a.asUser(pm, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", id), "").json
+		if r["status"] != "approved" || r["decided_by"] != float64(pm.acc.ID) || r["decided_at"] == nil || r["can_approve"] != false || r["item_id"] == nil {
+			t.Fatalf("approved = %v", r)
+		}
+		again := a.asUser(pm, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", id), "")
+		if !strings.Contains(again.body, fmt.Sprintf("request %v is approved, not pending", id)) {
+			t.Errorf("approving twice = %s", again.body)
+		}
+		a.asUser(pm, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", id), "")
+		return r
+	}
+	check := func(path string, id any, want map[string]any) {
+		t.Helper()
+		got := a.must(200, "GET", fmt.Sprintf("/api/v1/%s/%v", path, id), "").json
+		want["project_id"] = float64(s.projA)
+		want["reservation_from"], want["reservation_to"] = "2099-01-01T00:00:00Z", "2099-02-01T00:00:00Z"
+		for k, v := range want {
+			if fmt.Sprint(got[k]) != fmt.Sprint(v) {
+				t.Errorf("%s %v: %s = %v, want %v", path, id, k, got[k], v)
+			}
+		}
+	}
+
+	r := approve(spaceReq(s.projA, s.rs1))
+	check("racks", r["item_id"], map[string]any{"name": "new", "parent_type": "rack-space", "parent_id": s.rs1, "height": 24, "shape": "2-posts"})
+
+	r = approve(posReq(s.projA, s.four, srv5))
+	check("servers", r["item_id"], map[string]any{"name": "s", "parent_type": "rack", "parent_id": s.four, "size": 2, "depth": "front", "u_position": 5, "rail": "front"})
+
+	eq := strings.Replace(posReq(s.projA, s.four, `{"name":"e","size_u":1,"depth":"front-to-rear","u_position":10}`), `"server"`, `"equipment"`, 1)
+	r = approve(eq)
+	check("equipment", r["item_id"], map[string]any{"name": "e", "parent_type": "rack", "parent_id": s.four, "size_u": 1, "depth": "front-to-rear", "u_position": 10, "rail": nil})
+
+	psu := strings.Replace(posReq(s.projA, s.two, `{"name":"p","outlet_count":8,"socket_type":"IEC 60320 C13","size_u":1,"mount_mode":"0u"}`), `"server"`, `"power-supply"`, 1)
+	r = approve(psu)
+	check("power-supplies", r["item_id"], map[string]any{"name": "p", "parent_type": "rack", "parent_id": s.two, "mount_mode": "0u", "u_position": nil})
+
+	// Reject: no item, decision recorded, final.
+	id := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs2)).json["id"]
+	r = a.asUser(pm, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", id), "").json
+	if r["status"] != "rejected" || r["decided_by"] != float64(pm.acc.ID) || r["decided_at"] == nil || r["item_id"] != nil {
+		t.Errorf("rejected = %v", r)
+	}
+	if body := a.asUser(pm, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", id), "").body; !strings.Contains(body, "is rejected, not pending") {
+		t.Errorf("approving a rejected request = %s", body)
+	}
+	var racks int64
+	a.gdb.Model(&models.Rack{}).Where("parent_type = ? AND parent_id = ?", models.KindRackSpace, s.rs2).Count(&racks)
+	if racks != 0 {
+		t.Errorf("rejecting created %d rack(s)", racks)
+	}
+
+	// The list carries every request, with can_approve per reader.
+	list := a.asUser(pm, 200, "GET", "/api/v1/requests", "")
+	pending := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs2)).json["id"]
+	for _, tt := range []struct {
+		u    user
+		want bool
+	}{{pm, true}, {eng, false}} {
+		var got []map[string]any
+		if err := json.Unmarshal([]byte(a.asUser(tt.u, 200, "GET", "/api/v1/requests", "").body), &got); err != nil {
+			t.Fatal(err)
+		}
+		last := got[len(got)-1]
+		if len(got) != 6 || last["id"] != pending || last["can_approve"] != tt.want || got[0]["can_approve"] != false {
+			t.Errorf("list as %s = %v", tt.u.acc.Email, got)
+		}
+	}
+	if !strings.HasPrefix(list.body, "[") {
+		t.Errorf("list = %s", list.body)
+	}
+
+	a.asUser(pm, 404, "POST", "/api/v1/requests/999/approve", "")
+	a.asUser(pm, 404, "GET", "/api/v1/requests/999", "")
+	a.asUser(pm, 400, "POST", "/api/v1/requests/x/reject", "")
+	a.asUser(pm, 400, "GET", "/api/v1/requests/x", "")
+}
+
+func TestMe(t *testing.T) {
+	a := newAPI(t)
+	u := a.user("me@example.com", models.RoleViewer, nil)
+	r := a.asUser(u, http.StatusOK, "GET", "/api/v1/me", "")
+	if r.json["id"] != float64(u.acc.ID) || r.json["email"] != "me@example.com" || r.json["global_role"] != "viewer" {
+		t.Errorf("me = %s", r.body)
+	}
+	if r := a.as("", "GET", "/api/v1/me", ""); r.code != 401 {
+		t.Errorf("me without a session = %d", r.code)
+	}
+}
+
+// TestFileNeedsCanFile: RequireSession already stops a viewer's POST; file
+// refuses one on its own too.
+func TestFileNeedsCanFile(t *testing.T) {
+	r := httptest.NewRequest("POST", "/api/v1/requests", strings.NewReader("{}"))
+	r = r.WithContext(context.WithValue(r.Context(), accountKey{}, models.Account{ID: 1, GlobalRole: models.RoleViewer}))
+	if _, _, err := (requests{}).file(r); !errors.Is(err, errForbidden) {
+		t.Errorf("viewer filing = %v, want forbidden", err)
+	}
+}

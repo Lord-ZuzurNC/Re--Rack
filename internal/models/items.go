@@ -32,12 +32,14 @@ type Rack struct {
 	Parent
 	Height int    `gorm:"not null" json:"height"`
 	Shape  string `gorm:"not null" json:"shape"`
+	Reservation
 }
 
 func (*Rack) Kind() Kind { return KindRack }
 
 func (r *Rack) Validate() error {
-	return errors.Join(r.Base.Validate(), inRange("height", r.Height, 6, 48), oneOf("shape", r.Shape, Shapes))
+	return errors.Join(r.Base.Validate(), inRange("height", r.Height, 6, 48), oneOf("shape", r.Shape, Shapes),
+		r.validateReservation())
 }
 
 // Validate also normalizes the mount fields to the parent: see Mount.
@@ -47,13 +49,14 @@ type Server struct {
 	Size  int    `gorm:"not null" json:"size"`
 	Depth string `gorm:"not null" json:"depth"`
 	Mount
+	Reservation
 }
 
 func (*Server) Kind() Kind { return KindServer }
 
 func (s *Server) Validate() error {
 	return errors.Join(s.Base.Validate(), inRange("size", s.Size, 1, 5), oneOf("depth", s.Depth, Depths),
-		s.Mount.normalize(s.Parent, s.Depth))
+		s.Mount.normalize(s.Parent, s.Depth), s.validateReservation())
 }
 
 // Equipment.SizeU is its height in U. The default only serves rows created
@@ -64,21 +67,29 @@ type Equipment struct {
 	SizeU int    `gorm:"not null;default:1" json:"size_u"`
 	Depth string `gorm:"not null" json:"depth"`
 	Mount
+	Reservation
 }
 
 func (*Equipment) Kind() Kind { return KindEquipment }
 
 func (e *Equipment) Validate() error {
 	return errors.Join(e.Base.Validate(), atLeast("size_u", e.SizeU, 1), oneOf("depth", e.Depth, Depths),
-		e.Mount.normalize(e.Parent, e.Depth))
+		e.Mount.normalize(e.Parent, e.Depth), e.validateReservation())
 }
 
+// NonRackEquipment's reservation window is a plain field: no request type
+// creates one (DESIGN §5 requests rack room only).
 type NonRackEquipment struct {
 	Base
 	Parent
+	Reservation
 }
 
 func (*NonRackEquipment) Kind() Kind { return KindNonRackEquipment }
+
+func (n *NonRackEquipment) Validate() error {
+	return errors.Join(n.Base.Validate(), n.validateReservation())
+}
 
 // PowerSupply.SizeU is its height in U, only read when it is mounted rack-u.
 // In a rack, MountMode is rack-u (at UPosition, on the rear rail, which is
@@ -92,13 +103,14 @@ type PowerSupply struct {
 	SizeU       int      `gorm:"not null;default:1" json:"size_u"`
 	MountMode   *string  `json:"mount_mode"`
 	UPosition   *float64 `json:"u_position"`
+	Reservation
 }
 
 func (*PowerSupply) Kind() Kind { return KindPowerSupply }
 
 func (p *PowerSupply) Validate() error {
 	return errors.Join(p.Base.Validate(), atLeast("outlet_count", p.OutletCount, 1), oneOf("socket_type", p.SocketType, SocketTypes),
-		atLeast("size_u", p.SizeU, 1), p.normalizeMount())
+		atLeast("size_u", p.SizeU, 1), p.normalizeMount(), p.validateReservation())
 }
 
 func inRange(field string, v, lo, hi int) error {

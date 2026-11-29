@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, defaultStockArea, heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './rack';
+import { columns, defaultStockArea, heightU, mountFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -64,5 +64,21 @@ describe('defaultStockArea', () => {
 		[undefined, null]
 	])('room %s -> %s', (room, want) => {
 		expect(defaultStockArea(areas, room)).toBe(want);
+	});
+});
+
+describe('mountFields', () => {
+	const f: MountForm = { size: 2, depth: 'front', rail: 'rear', outlets: 8, socketType: 'IEC 60320 C19', mountMode: 'rack-u', uPosition: 4.5 };
+	it.each<[string, Kind, Partial<MountForm>, Record<string, unknown>]>([
+		['front server', 'server', {}, { size: 2, depth: 'front', u_position: 4.5, rail: 'rear' }],
+		['front-to-rear server, no rail', 'server', { depth: 'front-to-rear' }, { size: 2, depth: 'front-to-rear', u_position: 4.5, rail: null }],
+		['equipment uses size_u', 'equipment', {}, { size_u: 2, depth: 'front', u_position: 4.5, rail: 'rear' }],
+		['rack-u power-supply', 'power-supply', {}, { size_u: 2, outlet_count: 8, socket_type: 'IEC 60320 C19', mount_mode: 'rack-u', u_position: 4.5 }],
+		['0U power-supply, no position', 'power-supply', { mountMode: '0u' }, { size_u: 2, outlet_count: 8, socket_type: 'IEC 60320 C19', mount_mode: '0u', u_position: null }]
+	])('%s', (_, kind, over, want) => {
+		expect(mountFields(kind, { ...f, ...over })).toEqual(want);
+	});
+	it('lists the DESIGN socket types', () => {
+		expect(SOCKET_TYPES).toEqual(['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E']);
 	});
 });

@@ -1,0 +1,155 @@
+package models
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+)
+
+// Reservation is the reservation window of DESIGN §9, on rack, server,
+// equipment, non-rack-equipment and power-supply. From (reservation date) is
+// optional; To (release date) is required once From is set and cannot precede
+// it. To alone is allowed: an item in place now, leaving at To.
+type Reservation struct {
+	ReservationFrom *time.Time `json:"reservation_from"`
+	ReservationTo   *time.Time `json:"reservation_to"`
+}
+
+func (r *Reservation) validateReservation() error {
+	if r.ReservationFrom == nil {
+		return nil
+	}
+	if r.ReservationTo == nil {
+		return invalid("reservation_to is required once reservation_from is set")
+	}
+	if r.ReservationTo.Before(*r.ReservationFrom) {
+		return invalid("reservation_to must not precede reservation_from")
+	}
+	return nil
+}
+
+// Request types (DESIGN §5) and statuses.
+const (
+	RequestRackPosition = "rack-position"
+	RequestRackSpace    = "rack-space"
+
+	StatusPending  = "pending"
+	StatusApproved = "approved"
+	StatusRejected = "rejected"
+)
+
+// requestKinds lists the item kinds each request type may create: a rack in a
+// rack-space, or a rack-mounted item at a position in an existing rack.
+var requestKinds = map[string][]Kind{
+	RequestRackSpace:    {KindRack},
+	RequestRackPosition: {KindServer, KindEquipment, KindPowerSupply},
+}
+
+// Request asks for rack room on behalf of project ProjectID (DESIGN §5). Once
+// approved it creates a placeholder item for the hardware still to arrive:
+// an ItemKind built from Item's own fields (name, size, depth, rail,
+// u_position...), placed in the target (RackSpaceID for a rack-space request,
+// RackID for a rack-position one), owned by ProjectID and carrying the
+// request's reservation window. ItemID is that item once created.
+//
+// AccountID (the requester), Status and the decision fields are set by the
+// server, never by the client. DecidedBy approved or rejected it, per Status.
+type Request struct {
+	ID        uint   `gorm:"primaryKey" json:"id"`
+	AccountID uint   `gorm:"not null;index" json:"account_id"`
+	ProjectID uint   `gorm:"not null;index" json:"project_id"`
+	Type      string `gorm:"not null" json:"type"`
+	Status    string `gorm:"not null;index" json:"status"`
+	Reservation
+	RackSpaceID *uint           `json:"rack_space_id"`
+	RackID      *uint           `json:"rack_id"`
+	ItemKind    Kind            `gorm:"not null" json:"item_kind"`
+	Item        json.RawMessage `gorm:"type:jsonb;serializer:json" json:"item"`
+	ItemID      *uint           `json:"item_id"`
+	DecidedBy   *uint           `json:"decided_by"`
+	DecidedAt   *time.Time      `json:"decided_at"`
+	CreatedAt   time.Time       `json:"created_at"`
+	// CanApprove is read-only: whether the account reading it may decide it now.
+	CanApprove bool `gorm:"-" json:"can_approve"`
+}
+
+// Validate checks the request's own fields, as filed at now: a known type, an
+// item kind that type may create, exactly the target that type needs, and a
+// reservation window that does not start in the past (DESIGN §9: "future").
+// The placeholder itself is checked against the database by the caller.
+func (r *Request) Validate(now time.Time) error {
+	kinds, ok := requestKinds[r.Type]
+	if !ok {
+		return invalid("type must be %q or %q, got %q", RequestRackPosition, RequestRackSpace, r.Type)
+	}
+	var errs []error
+	if !slices.Contains(kinds, r.ItemKind) {
+		errs = append(errs, invalid("a %s request creates one of %q, got %q", r.Type, kinds, r.ItemKind))
+	}
+	want, other := "rack_space_id", r.RackID
+	if r.Type == RequestRackPosition {
+		want, other = "rack_id", r.RackSpaceID
+	}
+	if _, id := r.Target(); id == 0 || other != nil {
+		errs = append(errs, invalid("a %s request needs %s and no other target", r.Type, want))
+	}
+	if from := r.ReservationFrom; from != nil && from.Before(now.UTC().Truncate(24*time.Hour)) {
+		errs = append(errs, invalid("reservation_from must not be in the past"))
+	}
+	return errors.Join(append(errs, r.validateReservation())...)
+}
+
+// Target is the container r's item goes into: its rack for a rack-position
+// request, else its rack-space. The id is 0 while unset.
+func (r *Request) Target() (Kind, uint) {
+	k, id := KindRackSpace, r.RackSpaceID
+	if r.Type == RequestRackPosition {
+		k, id = KindRack, r.RackID
+	}
+	if id == nil {
+		return k, 0
+	}
+	return k, *id
+}
+
+// Placeholder builds the item r creates once approved, not yet stored nor
+// checked against the database. The request decides where the item sits, who
+// owns it and its window: Item may not set those, nor an id or tags.
+func (r *Request) Placeholder() (Model, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(r.Item, &fields); err != nil || fields == nil {
+		return nil, invalid("item must be a JSON object")
+	}
+	for _, k := range []string{"id", "tags", "parent_type", "parent_id", "project_id", "reservation_from", "reservation_to"} {
+		if _, ok := fields[k]; ok {
+			return nil, invalid("item cannot set %s, the request does", k)
+		}
+	}
+	fields["parent_type"], fields["parent_id"] = r.Target()
+	fields["project_id"] = r.ProjectID
+	fields["reservation_from"], fields["reservation_to"] = r.ReservationFrom, r.ReservationTo
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := newItem[r.ItemKind]
+	if !ok {
+		return nil, invalid("no item kind %q", r.ItemKind)
+	}
+	item := m()
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(item); err != nil {
+		return nil, invalid("item: %v", err)
+	}
+	return item, nil
+}
+
+var newItem = map[Kind]func() Model{
+	KindRack:        func() Model { return &Rack{} },
+	KindServer:      func() Model { return &Server{} },
+	KindEquipment:   func() Model { return &Equipment{} },
+	KindPowerSupply: func() Model { return &PowerSupply{} },
+}

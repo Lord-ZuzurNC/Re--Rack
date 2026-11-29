@@ -138,8 +138,17 @@ func RequireSession(db *gorm.DB, next http.Handler) http.Handler {
 			serve(func(*http.Request) (int, any, error) { return 0, nil, err })(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accountKey{}, a)))
 	})
+}
+
+type accountKey struct{}
+
+// account is the logged-in account of a request that went through
+// RequireSession.
+func account(r *http.Request) models.Account {
+	a, _ := r.Context().Value(accountKey{}).(models.Account)
+	return a
 }
 
 // sessionAccount resolves the request's bearer token to its account.
