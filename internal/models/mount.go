@@ -233,7 +233,7 @@ func (r *Rack) halfUHeight() placement.HalfU { return placement.HalfU(r.Height) 
 
 // EmptyRack clears rack id before its deletion (DESIGN §7). With a stock-area
 // it moves every item in the rack there and unmounts it; without one it
-// deletes every item in the rack. A rack only holds servers, equipment and
+// deletes every item in the rack, and their tags. A rack only holds servers, equipment and
 // power-supplies, none of which contain anything.
 func EmptyRack(tx *gorm.DB, id uint, toStockArea *uint) error {
 	if toStockArea != nil {
@@ -253,7 +253,11 @@ func EmptyRack(tx *gorm.DB, id uint, toStockArea *uint) error {
 		q := tx.Model(m).Where("parent_type = ? AND parent_id = ?", KindRack, id)
 		var err error
 		if toStockArea == nil {
-			err = q.Delete(m).Error
+			in := tx.Model(m).Select("id").Where("parent_type = ? AND parent_id = ?", KindRack, id)
+			err = tx.Where("kind = ? AND item_id IN (?)", m.(Model).Kind(), in).Delete(&Tag{}).Error
+			if err == nil {
+				err = q.Delete(m).Error
+			}
 		} else {
 			unmount["parent_type"], unmount["parent_id"] = KindStockArea, *toStockArea
 			err = q.Updates(unmount).Error

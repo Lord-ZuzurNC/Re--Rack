@@ -124,19 +124,19 @@ func TestCRUDLifecycle(t *testing.T) {
 	}
 
 	r := a.must(201, "POST", "/api/v1/buildings", `{"id":42,"name":"HQ"}`)
-	if r.body != `{"id":1,"name":"HQ","walls":null}`+"\n" {
+	if r.body != `{"id":1,"name":"HQ","project_id":null,"effective_project":null,"tags":[],"walls":null}`+"\n" {
 		t.Errorf("create body = %q (client id must be ignored)", r.body)
 	}
 	if ct := a.do("GET", "/api/v1/buildings/1", "").code; ct != 200 {
 		t.Errorf("get = %d", ct)
 	}
 	a.create("buildings", `{"name":"Annex"}`)
-	if r := a.must(200, "GET", "/api/v1/buildings", ""); r.body != `[{"id":1,"name":"HQ","walls":null},{"id":2,"name":"Annex","walls":null}]`+"\n" {
+	if r := a.must(200, "GET", "/api/v1/buildings", ""); r.body != `[{"id":1,"name":"HQ","project_id":null,"effective_project":null,"tags":[],"walls":null},{"id":2,"name":"Annex","project_id":null,"effective_project":null,"tags":[],"walls":null}]`+"\n" {
 		t.Errorf("list = %q", r.body)
 	}
 
 	r = a.must(200, "PUT", "/api/v1/buildings/1", `{"id":99,"name":"Head office"}`)
-	if r.body != `{"id":1,"name":"Head office","walls":null}`+"\n" {
+	if r.body != `{"id":1,"name":"Head office","project_id":null,"effective_project":null,"tags":[],"walls":null}`+"\n" {
 		t.Errorf("update body = %q (path id must win)", r.body)
 	}
 	if r := a.must(200, "GET", "/api/v1/buildings/1", ""); r.json["name"] != "Head office" {
@@ -353,7 +353,7 @@ func TestInvalidChains(t *testing.T) {
 func TestProjectTag(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-001","project_name":"Network Ops","tag":"forged"}`)
-	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops"}`+"\n" {
+	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","tags":[]}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
 	r = a.must(200, "PUT", "/api/v1/projects/1", `{"project_code":"P-001","project_name":"Client Rack","tag":"network_ops"}`)
@@ -429,17 +429,17 @@ func TestSpatialRoundTrip(t *testing.T) {
 	corners := `[{"x":0,"y":0},{"x":400,"y":0},{"x":450,"y":300},{"x":-20.5,"y":310}]`
 	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d,"corners":%s}`, f, corners))
 	tests := []struct{ path, body, want string }{
-		{fmt.Sprint("buildings/", b), "", `{"id":1,"name":"HQ","walls":` + walls + `}`},
-		{fmt.Sprint("rooms/", room), "", `{"id":1,"name":"R1","corners":` + corners + `,"floor_id":1}`},
+		{fmt.Sprint("buildings/", b), "", `{"id":1,"name":"HQ","project_id":null,"effective_project":null,"tags":[],"walls":` + walls + `}`},
+		{fmt.Sprint("rooms/", room), "", `{"id":1,"name":"R1","project_id":null,"effective_project":null,"tags":[],"corners":` + corners + `,"floor_id":1}`},
 		{"tables", `{"name":"T","room_id":1,"corners":` + corners + `}`,
-			`{"id":1,"name":"T","room_id":1,"corners":` + corners + `}`},
-		{"stock-areas", `{"name":"S","room_id":1}`, `{"id":1,"name":"S","room_id":1,"corners":null}`},
+			`{"id":1,"name":"T","project_id":null,"effective_project":null,"tags":[],"room_id":1,"corners":` + corners + `}`},
+		{"stock-areas", `{"name":"S","room_id":1}`, `{"id":1,"name":"S","project_id":null,"effective_project":null,"tags":[],"room_id":1,"corners":null}`},
 		{"rack-spaces", `{"name":"RS","room_id":1,"x":1200.5,"y":300,"orientation":90}`,
-			`{"id":1,"name":"RS","room_id":1,"x":1200.5,"y":300,"orientation":90}`},
+			`{"id":1,"name":"RS","project_id":null,"effective_project":null,"tags":[],"room_id":1,"x":1200.5,"y":300,"orientation":90}`},
 		{"rack-spaces", `{"name":"empty","room_id":1}`,
-			`{"id":2,"name":"empty","room_id":1,"x":null,"y":null,"orientation":0}`},
+			`{"id":2,"name":"empty","project_id":null,"effective_project":null,"tags":[],"room_id":1,"x":null,"y":null,"orientation":0}`},
 		{"power-sockets", `{"name":"P","room_id":1,"type":"IEC 60320 C13","x":0,"y":50}`,
-			`{"id":1,"name":"P","room_id":1,"x":0,"y":50,"type":"IEC 60320 C13"}`},
+			`{"id":1,"name":"P","project_id":null,"effective_project":null,"tags":[],"room_id":1,"x":0,"y":50,"type":"IEC 60320 C13"}`},
 	}
 	for _, tt := range tests {
 		path := tt.path
@@ -561,4 +561,110 @@ func TestRackMounting(t *testing.T) {
 	empty := rack(rs1, "2-posts")
 	del(204, empty, "")
 	a.must(409, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d?cascade=true", stock), "")
+}
+
+func TestOwnershipAndTags(t *testing.T) {
+	a := newAPI(t)
+	acme := a.create("projects", `{"project_code":"P-1","project_name":"Acme"}`)
+	it := a.create("projects", `{"project_code":"P-2","project_name":"Internal IT"}`)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	fl := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d}`, fl))
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
+	server := func(extra string) string {
+		return fmt.Sprintf(`{"name":"S","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front"%s}`, rack, extra)
+	}
+	srv := a.create("servers", server(""))
+	get := func(path string) response { return a.must(200, "GET", "/api/v1/"+path, "") }
+	owner := func(path string) string {
+		r := get(path)
+		e, _ := json.Marshal(r.json["effective_project"])
+		return fmt.Sprint(r.json["project_id"], " ", string(e))
+	}
+
+	if got := owner(fmt.Sprint("servers/", srv)); got != "<nil> null" {
+		t.Errorf("unowned server = %s", got)
+	}
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack),
+		fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, rs, acme))
+	want := fmt.Sprintf(`<nil> {"from_id":%d,"from_kind":"rack","inherited":true,"project_id":%d}`, rack, acme)
+	if got := owner(fmt.Sprint("servers/", srv)); got != want {
+		t.Errorf("server after rack assignment = %s, want %s", got, want)
+	}
+	if r := get("servers"); !strings.Contains(r.body, `"effective_project":{"project_id":1,"inherited":true`) {
+		t.Errorf("list = %s, want the effective project", r.body)
+	}
+	r := a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"effective_project":{"project_id":%d}`, it, acme)))
+	want = fmt.Sprintf(`{"from_id":%d,"from_kind":"server","inherited":false,"project_id":%d}`, srv, it)
+	if e, _ := json.Marshal(r.json["effective_project"]); string(e) != want {
+		t.Errorf("override = %s, want %s (client effective_project ignored)", e, want)
+	}
+	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"project_id":99`))
+
+	// Tags: PUT and POST, with dedupe; left out on PUT = kept.
+	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"tags":["internal","acme::vm","internal"]`, it)))
+	if fmt.Sprint(r.json["tags"]) != "[acme::vm internal]" {
+		t.Errorf("tags = %v", r.json["tags"])
+	}
+	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d`, it)))
+	if got := fmt.Sprint(get(fmt.Sprint("servers/", srv)).json["tags"]); got != "[acme::vm internal]" {
+		t.Errorf("tags after PUT without tags = %s, want kept", got)
+	}
+	for _, tt := range []struct{ path, body string }{
+		{fmt.Sprint("racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["acme::vm"]}`, rs)},
+		{fmt.Sprint("servers/", srv), server(`,"tags":["doesnotexist::vm"]`)},
+		{fmt.Sprint("servers/", srv), server(`,"tags":["acme::srv"]`)},
+		{fmt.Sprint("servers/", srv), server(`,"tags":[""]`)},
+	} {
+		if r := a.do("PUT", "/api/v1/"+tt.path, tt.body); r.code != 422 {
+			t.Errorf("PUT %s %s = %d %s, want 422", tt.path, tt.body, r.code, r.body)
+		}
+	}
+	if r := a.do("POST", "/api/v1/servers", server(`,"tags":["x::vm"]`)); r.code != 422 {
+		t.Errorf("POST bad tag = %d %s, want 422", r.code, r.body)
+	}
+	srv2 := a.create("servers", strings.Replace(server(`,"tags":["internal"]`), `"u_position":1`, `"u_position":2`, 1))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack),
+		fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d,"tags":["internal_it::srv","internal"]}`, rs, acme))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"Internal IT","tags":["internal"]}`)
+	a.must(201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, fl))
+
+	ids := func(path string) string {
+		var list []struct{ ID int }
+		json.Unmarshal([]byte(get(path).body), &list)
+		return fmt.Sprint(list)
+	}
+	for path, want := range map[string]string{
+		"servers?tag=internal":  fmt.Sprintf("[{%d} {%d}]", srv, srv2),
+		"servers?tag=acme::vm":  fmt.Sprintf("[{%d}]", srv),
+		"servers?tag=nope":      "[]",
+		"racks?tag=internal":    fmt.Sprintf("[{%d}]", rack),
+		"rooms?tag=internal":    "[{2}]",
+		"projects?tag=internal": fmt.Sprintf("[{%d}]", it),
+		"servers":               fmt.Sprintf("[{%d} {%d}]", srv, srv2),
+	} {
+		if got := ids(path); got != want {
+			t.Errorf("GET %s = %s, want %s", path, got, want)
+		}
+	}
+
+	// Explicit references block a project's deletion and its tag's rename.
+	if err := a.gdb.Exec("DELETE FROM projects WHERE id = ?", it).Error; !errors.Is(err, gorm.ErrForeignKeyViolated) {
+		t.Errorf("raw delete of a project set on a server = %v, want the foreign key to refuse it", err)
+	}
+	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
+	a.must(409, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"IT"}`)
+	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":[]`))
+	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "") // still set on the rack
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"}`, rs))
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
+
+	// Deleting an item drops its tags.
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", srv2), "")
+	var n int64
+	a.gdb.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindServer, srv2).Count(&n)
+	if n != 0 {
+		t.Errorf("deleted server still has %d tag(s)", n)
+	}
 }

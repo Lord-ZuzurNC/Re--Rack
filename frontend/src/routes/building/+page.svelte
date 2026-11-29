@@ -18,6 +18,8 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
 	import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from '#lib/plan';
+	import type { Owned, Project } from '#lib/ownership';
+	import Ownership from '#lib/Ownership.svelte';
 
 	interface Entity {
 		id: number;
@@ -87,6 +89,7 @@
 	let rackSpaces = $state<RackSpace[]>([]);
 	let sockets = $state<Socket[]>([]);
 	let racks = $state<(Entity & { parent_type: string; parent_id: number })[]>([]);
+	let projects = $state<Project[]>([]);
 
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
@@ -132,22 +135,28 @@
 
 	// ponytail: list endpoints have no parent filter, so the page loads every row and
 	// filters here. Add ?floor_id= style filters when the tables grow.
+	// Reloading keeps unsaved walls: it also runs after a project/tag change, as that can
+	// change what everything below the changed item inherits.
+	async function load() {
+		const all = <T,>(path: string) => api<T[]>('GET', path);
+		const first = building === null;
+		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects] = await Promise.all([
+			api<Building>('GET', `buildings/${id}`),
+			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
+			all<Room>('rooms'),
+			all<Shaped>('tables'),
+			all<Shaped>('stock-areas'),
+			all<RackSpace>('rack-spaces'),
+			all<Socket>('power-sockets'),
+			all<Entity & { parent_type: string; parent_id: number }>('racks'),
+			all<Project>('projects')
+		]);
+		if (first) walls = building.walls ?? [];
+	}
+
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
-		run(async () => {
-			const all = <T,>(path: string) => api<T[]>('GET', path);
-			[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks] = await Promise.all([
-				api<Building>('GET', `buildings/${id}`),
-				all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
-				all<Room>('rooms'),
-				all<Shaped>('tables'),
-				all<Shaped>('stock-areas'),
-				all<RackSpace>('rack-spaces'),
-				all<Socket>('power-sockets'),
-				all<Entity & { parent_type: string; parent_id: number }>('racks')
-			]);
-			walls = building.walls ?? [];
-		});
+		run(load);
 	});
 
 	$effect(() => {
@@ -272,6 +281,10 @@
 <main>
 	<p><a href="/">Buildings</a></p>
 	<h1>{building?.name ?? ''}</h1>
+	{#snippet owned(path: string, item: unknown)}
+		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
+	{/snippet}
+	{#if building}<p>Building: {@render owned('buildings', building)}</p>{/if}
 
 	<nav aria-label="Floors">
 		{#each floors as f (f.id)}
@@ -407,7 +420,9 @@
 		</p>
 	{/if}
 
+	{#if currentRoom}<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)}</p>{/if}
 	{#if rack}
+		<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)}</p>
 		<p>
 			{rack.name}: {rack.orientation}&deg;
 			<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>

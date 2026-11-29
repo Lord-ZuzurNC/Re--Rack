@@ -137,8 +137,8 @@ type Session struct {
 	Account   Account   `gorm:"constraint:OnDelete:CASCADE"`
 }
 
-// Tables lists every table to migrate: the entities plus the auth-only tables.
-func Tables() []any { return append(All[:len(All):len(All)], &LoginToken{}, &Session{}) }
+// Tables lists every table to migrate: the entities plus the tag and auth-only tables.
+func Tables() []any { return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &Session{}) }
 
 // BootstrapAdmin creates an admin account for email when no account exists
 // yet, so a fresh install has someone to create the others. It reports

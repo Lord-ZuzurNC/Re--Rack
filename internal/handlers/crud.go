@@ -53,7 +53,8 @@ type entity[T any] interface {
 }
 
 // Resource registers POST/GET list, GET/PUT/DELETE by id for T under
-// /api/v1/<path>. PUT replaces the whole entity. DELETE refuses a container
+// /api/v1/<path>. PUT replaces the whole entity, except tags when the body
+// leaves them out (see models.Tagged). DELETE refuses a container
 // that still holds anything, except a rack told what to do with its contents
 // (see emptyRack). Each created hook runs in the create transaction
 // after the insert; an error rolls the creation back.
@@ -73,19 +74,33 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := tx.Create(v).Error; err != nil {
 				return err
 			}
+			if err := models.WriteTags(tx, v); err != nil {
+				return err
+			}
 			for _, hook := range created {
 				if err := hook(r.Context(), tx, v); err != nil {
 					return err
 				}
 			}
-			return nil
+			return models.Annotate(tx, v)
 		})
 	}))
 
-	mux.Handle("GET "+base, serve(func(*http.Request) (int, any, error) {
+	// ?tag=<tag> lists only the rows carrying that tag.
+	mux.Handle("GET "+base, serve(func(r *http.Request) (int, any, error) {
 		list := []T{}
-		err := db.Order("id").Find(&list).Error
-		return http.StatusOK, list, err
+		q := db.Order("id")
+		if tag := r.URL.Query().Get("tag"); tag != "" {
+			q = q.Where("id IN (?)", db.Model(&models.Tag{}).Select("item_id").Where("kind = ? AND tag = ?", P(new(T)).Kind(), tag))
+		}
+		if err := q.Find(&list).Error; err != nil {
+			return 0, nil, err
+		}
+		ms := make([]models.Model, len(list))
+		for i := range list {
+			ms[i] = P(&list[i])
+		}
+		return http.StatusOK, list, models.Annotate(db, ms...)
 	}))
 
 	mux.Handle("GET "+base+"/{id}", serve(func(r *http.Request) (int, any, error) {
@@ -94,7 +109,10 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			return 0, nil, err
 		}
 		v := P(new(T))
-		return http.StatusOK, v, find(db, v, id)
+		if err := find(db, v, id); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, v, models.Annotate(db, v)
 	}))
 
 	mux.Handle("PUT "+base+"/{id}", serve(func(r *http.Request) (int, any, error) {
@@ -114,7 +132,13 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := validate(tx, v); err != nil {
 				return err
 			}
-			return tx.Save(v).Error
+			if err := tx.Save(v).Error; err != nil {
+				return err
+			}
+			if err := models.WriteTags(tx, v); err != nil {
+				return err
+			}
+			return models.Annotate(tx, v)
 		})
 	}))
 
@@ -140,7 +164,10 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if child != "" {
 				return fmt.Errorf("%w: %s %d still contains a %s", models.ErrConflict, v.Kind(), id, child)
 			}
-			return tx.Delete(v).Error
+			if err := tx.Delete(v).Error; err != nil {
+				return err
+			}
+			return models.DeleteTags(tx, v.Kind(), id)
 		})
 	}))
 }
@@ -180,6 +207,9 @@ func validate(tx *gorm.DB, m models.Model) error {
 		return err
 	}
 	if err := models.ValidateParent(tx, m); err != nil {
+		return err
+	}
+	if err := models.ValidateRefs(tx, m); err != nil {
 		return err
 	}
 	if c, ok := m.(models.Checker); ok {

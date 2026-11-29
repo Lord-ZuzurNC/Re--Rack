@@ -8,6 +8,8 @@
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import { columns, defaultStockArea, heightU, PATHS, type Item, type Kind, type Placed } from '#lib/rack';
+	import type { Owned, Project } from '#lib/ownership';
+	import Ownership from '#lib/Ownership.svelte';
 
 	interface Entity {
 		id: number;
@@ -32,6 +34,7 @@
 	let rackSpaces = $state<InRoom[]>([]);
 	let stockAreas = $state<InRoom[]>([]);
 	let sockets = $state<InRoom[]>([]);
+	let projects = $state<Project[]>([]);
 	let error = $state('');
 
 	// Place form.
@@ -85,7 +88,7 @@
 		const all = <T,>(path: string) => api<T[]>('GET', path);
 		const mine = (kind: Kind) => (l: Item[]) =>
 			l.filter((i) => i.parent_type === 'rack' && i.parent_id === id).map((item) => ({ kind, item }));
-		const [r, rs, s, e, p, sp, sa, so] = await Promise.all([
+		const [r, rs, s, e, p, sp, sa, so, pr] = await Promise.all([
 			api<Rack>('GET', `racks/${id}`),
 			all<Rack>('racks'),
 			all<Item>('servers').then(mine('server')),
@@ -93,9 +96,10 @@
 			all<Item>('power-supplies').then(mine('power-supply')),
 			all<InRoom>('rack-spaces'),
 			all<InRoom>('stock-areas'),
-			all<InRoom>('power-sockets')
+			all<InRoom>('power-sockets'),
+			all<Project>('projects')
 		]);
-		[rack, racks, contents, rackSpaces, stockAreas, sockets] = [r, rs, [...s, ...e, ...p], sp, sa, so];
+		[rack, racks, contents, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...p], sp, sa, so, pr];
 	}
 
 	onMount(() => {
@@ -175,6 +179,11 @@
 	{#if rack}
 		<h1>Rack {rack.name}</h1>
 		<p>{rack.height}U, {rack.shape}, in {where}.</p>
+		<!-- A rack's project or tags can change what its contents inherit: reload them all. -->
+		{#snippet owned(path: string, item: unknown)}
+			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
+		{/snippet}
+		<p>{@render owned('racks', rack)}</p>
 
 		{#snippet slots(title: string, list: Placed[])}
 			<section aria-label={title}>
@@ -185,6 +194,7 @@
 							{p.item.u_position === null ? (p.item.mount_mode === '0u' ? '0U' : 'not placed') : `U${p.item.u_position}`}
 							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth}` : ''})
 							<button onclick={() => startMove(p)}>Move</button>
+							<br />{@render owned(PATHS[p.kind], p.item)}
 						</li>
 					{:else}
 						<li>empty</li>

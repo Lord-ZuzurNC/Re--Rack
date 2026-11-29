@@ -16,6 +16,7 @@ type Project struct {
 	ProjectCode string `gorm:"not null" json:"project_code"`
 	ProjectName string `gorm:"not null" json:"project_name"`
 	Tag         string `gorm:"not null" json:"tag"`
+	Tagged
 }
 
 func (*Project) Kind() Kind      { return KindProject }

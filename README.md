@@ -121,9 +121,46 @@ A rack-space holding a rack is emptied by moving or deleting that rack first. Ev
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
 refuses deletion while it holds anything, and ignores these parameters.
 
+### Projects, ownership and tags (DESIGN §3-4)
+
+Every resource but `projects` carries the same three fields:
+
+| Field               | Meaning                                                                       |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `project_id`        | The project set at this level, `null` to inherit the container's. Must exist (`422`). |
+| `effective_project` | Read-only, ignored on write. `null` when nothing up the container chain is owned, else `{"project_id", "inherited", "from_kind", "from_id"}`: `inherited: false` means set on the item itself, `true` means it comes from container `from_kind` `from_id` (the nearest one with a `project_id`). |
+| `tags`              | Sorted, deduplicated list of free-form tags.                                   |
+
+`projects` carry `tags` too (e.g. a shared `internal`), next to their own `tag` derived
+from `project_name`.
+
+Tags are written with the item: `tags` in a `POST`/`PUT` replaces the stored list (`[]`
+clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`, e.g. `internal`)
+is accepted anywhere. A relation tag points at another project without being owned by it,
+and is checked (`422` otherwise):
+
+- `<project tag>::vm` only on a `server` (it hosts that project's VMs),
+- `<project tag>::srv` only on a `rack` (it hosts that project's physical servers),
+- the prefix must be an existing project's `tag`; any other `::` suffix is refused.
+
+`GET /api/v1/<resource>?tag=<tag>` lists only the items carrying that tag, e.g.
+`/servers?tag=acme::vm` for the servers hosting the `acme` project's VMs.
+
+```sh
+curl -H "$AUTH" -X PUT localhost:2463/api/v1/servers/4 -d '{"name":"web-01","parent_type":"rack",
+  "parent_id":2,"size":1,"depth":"front","u_position":1,"rail":"front",
+  "project_id":2,"tags":["internal","acme::vm"]}'
+```
+
+Deleting a project is refused (`409`) while an item has it as `project_id` or a relation
+tag names it; items that only inherit it don't count, they just resolve to the next owner
+up (or none) afterwards. For the same reason, renaming a project so that its `tag` changes
+is refused while relation tags name it. Deleting an item deletes its tags.
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
-(invalid field, container or placement) or `409` (rack-space already holds a rack, an
-overlapping placement, deleting a container that still holds something, or a duplicate).
+(invalid field, container, placement, project or tag) or `409` (rack-space already holds a
+rack, an overlapping placement, deleting a container that still holds something or a
+project still referenced, or a duplicate).
 Auth errors are `401` and `403`, see above.
 
 ## Frontend
@@ -146,6 +183,12 @@ Auth errors are `401` and `403`, see above.
   contents to a stock-area, pre-selected when its room has exactly one, or delete
   everything). The form keeps to the U range and greys out what a `2-posts` rack cannot
   take; anything else the API refuses is shown as it says it. The home page lists racks.
+- Projects: the home page lists them and creates one (code, name, optional shared tags).
+  The building page (for the building, the current room and the selected rack-space) and
+  the rack page (for the rack and each item in it) show each item's owner on one line
+  (`Project: Acme (acme), inherited from rack 4` / `..., set here` / `unowned`), its shared
+  tags, and its relation tags apart (`Hosts for: acme::vm`). **Edit project/tags** sets or
+  clears the explicit project and replaces the tags (comma-separated).
 
 `npm run dev` in `frontend/` proxies `/api` to a backend on `:2463`.
 
