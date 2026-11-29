@@ -4,7 +4,6 @@ package db
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/url"
 	"time"
 
@@ -34,24 +33,12 @@ func DSN(getenv func(string) string) string {
 	return u.String()
 }
 
-// Connect opens the database and pings it, retrying with exponential backoff
-// so the app survives starting before PostgreSQL is ready.
+// Connect opens the database (gorm.Open pings it), retrying with exponential
+// backoff (~1 min total) so the app survives starting before PostgreSQL is ready.
 func Connect(ctx context.Context, dsn string) (*gorm.DB, error) {
 	var gdb *gorm.DB
-	err := retry(ctx, 8, 500*time.Millisecond, func() error {
-		var err error
+	err := retry(ctx, 8, 500*time.Millisecond, func() (err error) {
 		gdb, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
-		if err != nil {
-			return err
-		}
-		sqlDB, err := gdb.DB()
-		if err != nil {
-			return err
-		}
-		if err = sqlDB.PingContext(ctx); err != nil {
-			_ = sqlDB.Close()
-			log.Printf("db: not ready: %v", err)
-		}
 		return err
 	})
 	if err != nil {
