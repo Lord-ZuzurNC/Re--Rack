@@ -77,12 +77,14 @@ and reloading the page restores the exact layout.
 **Done when:** a rack can be fully populated front and rear, illegal placements are
 rejected client- and server-side, and every supported move works through the UI.
 
-## M5 — Projects, Tags & Relations `[x]`
+## M5 — Projects, Tags & Relations `[~]`
 **Goal:** DESIGN §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
-- Shared tags (e.g. `internal`, with `it`/`noc` as project tags carrying it).
-- `<tag>::vm` (server hosts another project's VMs) and `<tag>::srv` (rack hosts another
-  project's physical servers) relation tags.
+- `internal` tag: admin-only, restricted to `rack`/`server`, mutually exclusive with
+  `project_id`.
+- `<tag>::vm` (server hosts a project's VMs) and `<tag>::srv` (rack hosts a project's
+  physical servers) relation tags, postable only by that project's own system-engineer/
+  project-manager/admin, only onto `internal`-tagged material.
 - Multi-tag support on a single item.
 
 **Depends on:** M1 (projects already exist as an entity) — can run in parallel with M3/M4
@@ -90,7 +92,7 @@ once M1 is done, since it touches data model + a settings-style UI, not the canv
 **Done when:** an item can carry its owning project tag plus any number of shared/relation
 tags, and relation tags are distinguishable from ownership in the UI.
 
-## M6 — Reservations & Approval Workflow `[x]`
+## M6 — Reservations & Approval Workflow `[~]`
 **Goal:** DESIGN §5 (request workflow) + §9.
 - `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
   rack, server, equipment, non-rack-equipment, power-supply.
