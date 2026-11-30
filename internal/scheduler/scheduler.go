@@ -176,7 +176,8 @@ func recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 }
 
 // deliver sends a to acc once: the log row and the in-app notification are
-// written together, then the mail and the webhook (when acc has one) go out.
+// written together, then the mail and the webhook (when acc has one) go out,
+// each channel skipped when acc muted it. The log row is written either way.
 func (al Alerter) deliver(ctx context.Context, a Alert, acc models.Account) error {
 	sent := false
 	err := al.DB.Transaction(func(tx *gorm.DB) error {
@@ -186,13 +187,19 @@ func (al Alerter) deliver(ctx context.Context, a Alert, acc models.Account) erro
 			return res.Error
 		}
 		sent = true
+		if acc.MuteInApp {
+			return nil
+		}
 		return tx.Create(&models.Notification{AccountID: acc.ID, Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, Message: a.Message}).Error
 	})
 	if err != nil || !sent {
 		return err
 	}
-	errs := []error{al.Mailer.Send(ctx, acc.Email, "Re::Rack alert: "+a.Trigger, a.Message)}
-	if acc.WebhookURL != "" {
+	var errs []error
+	if !acc.MuteMail {
+		errs = append(errs, al.Mailer.Send(ctx, acc.Email, "Re::Rack alert: "+a.Trigger, a.Message))
+	}
+	if acc.WebhookURL != "" && !acc.MuteWebhook {
 		errs = append(errs, al.webhook(ctx, acc.WebhookURL, a))
 	}
 	return errors.Join(errs...)

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError, clearToken, getToken } from '#lib/api';
+	import { api, ApiError, getToken } from '#lib/api';
 	import { parseTags, PROJECT_COLORS, type Project, type ProjectColor } from '#lib/ownership';
 	import { COLORS } from '#lib/scope';
 	import Bell from '#lib/Bell.svelte';
@@ -61,10 +61,6 @@
 			projects = projects.filter((p) => p.id !== id);
 		});
 
-	const logout = () => {
-		clearToken();
-		goto('/login/');
-	};
 </script>
 
 {#snippet swatches(legend: string, value: ProjectColor | '', pick: (c: ProjectColor) => void, required = false)}
@@ -83,9 +79,6 @@
 
 <main>
 	<h1>Re::Rack</h1>
-	<button onclick={logout}>Log out</button>
-	<nav aria-label="Views"><a href="/global-visual/">Global visual</a> <a href="/rack-view/">Rack view</a> <a href="/device-list/">Device list</a></nav>
-	<p><a href="/requests/">Reservation requests</a> <a href="/calendar/">Calendar</a> <a href="/reports/">Reports</a></p>
 	<Bell />
 	<h2>Buildings</h2>
 	<ul>

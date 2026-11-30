@@ -289,7 +289,7 @@ func EmptyRack(tx *gorm.DB, id uint, toStockArea *uint) error {
 		if toStockArea == nil {
 			in := tx.Model(m).Select("id").Where("parent_type = ? AND parent_id = ?", KindRack, id)
 			err = errors.Join(tx.Where("kind = ? AND item_id IN (?)", m.(Model).Kind(), in).Delete(&Tag{}).Error,
-				deleteCables(tx, m.(Model).Kind(), in))
+				deleteCables(tx, m.(Model).Kind(), in), forget(tx, m.(Model).Kind(), in))
 			if err == nil {
 				err = q.Delete(m).Error
 			}

@@ -19,6 +19,7 @@ export interface Request {
 	reservation_from: string | null;
 	reservation_to: string | null;
 	can_approve: boolean;
+	can_delete: boolean;
 }
 
 /** What both filing forms hold: the project it is for, the item's name, the window. */

@@ -191,7 +191,6 @@
 <svelte:head><title>{rack?.name ?? 'Rack'} - Re::Rack</title></svelte:head>
 
 <main>
-	<p><a href="/">Buildings</a></p>
 	{#if rack}
 		<h1>Rack {rack.name}</h1>
 		<p>{rack.height}U, {rack.shape}, in {where}.</p>

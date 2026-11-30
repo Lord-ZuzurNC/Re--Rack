@@ -324,3 +324,36 @@ func TestReports(t *testing.T) {
 		})
 	}
 }
+
+// TestCanWithdraw: a request is deleted by its filer, an admin, or a
+// system-engineer or project-manager of its project; no one else, and never
+// a viewer, even one that filed it before being demoted.
+func TestCanWithdraw(t *testing.T) {
+	req := &models.Request{ProjectID: projectA, AccountID: self}
+	for _, tt := range []struct {
+		name   string
+		id     uint
+		global string
+		role   string // on projectA
+		want   bool
+	}{
+		{"filer, tech", self, models.RoleTech, models.RoleEngineer, true},
+		{"filer, no role left", self, models.RoleTech, "", true},
+		{"filer, now a viewer", self, models.RoleViewer, "", false},
+		{"other engineer", other, models.RoleTech, models.RoleEngineer, false},
+		{"other system-engineer", other, models.RoleTech, models.RoleSystemEngineer, true},
+		{"other project-manager", other, models.RoleTech, models.RoleProjectManager, true},
+		{"other tech, no role", other, models.RoleTech, "", false},
+		{"admin, no role", other, models.RoleAdmin, "", true},
+		{"viewer", other, models.RoleViewer, "", false},
+	} {
+		var ms []models.ProjectMembership
+		if tt.role != "" {
+			ms = append(ms, member(tt.id, projectA, tt.role))
+		}
+		ms = append(ms, member(tt.id, projectB, models.RoleProjectManager)) // another project's role counts for nothing
+		if got := CanWithdraw(models.Account{ID: tt.id, GlobalRole: tt.global}, ms, req); got != tt.want {
+			t.Errorf("%s: CanWithdraw = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

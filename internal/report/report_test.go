@@ -290,6 +290,10 @@ func TestSpecs(t *testing.T) {
 	if s := Specs(func(k string) string { return map[string]string{"REPORT_DAILY_SPEC": "@every 2s"}[k] }); s["daily"] != "@every 2s" || s["weekly"] != "@weekly" {
 		t.Fatal(s)
 	}
+	env := map[string]string{"REPORT_WEEKLY_SPEC": "0 6 * * 1", "REPORT_MONTHLY_SPEC": "0 6 2 * *"}
+	if s := Specs(func(k string) string { return env[k] }); s["daily"] != "@daily" || s["weekly"] != "0 6 * * 1" || s["monthly"] != "0 6 2 * *" {
+		t.Fatal(s)
+	}
 	// The cadences' meaning, in UTC: from a Wednesday mid-month.
 	from := time.Date(2026, 12, 16, 15, 4, 0, 0, time.UTC)
 	for cadence, next := range map[string]time.Time{

@@ -78,6 +78,8 @@ type Request struct {
 	// CanApprove is read-only: whether the account reading it may decide it now,
 	// a decided request included when it may override that decision.
 	CanApprove bool `gorm:"-" json:"can_approve"`
+	// CanDelete is read-only: whether the account reading it may delete it.
+	CanDelete bool `gorm:"-" json:"can_delete"`
 }
 
 // Validate checks the request's own fields, as filed at now: a known type, an

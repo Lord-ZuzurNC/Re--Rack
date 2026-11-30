@@ -312,21 +312,36 @@ func (p *Project) Check(tx *gorm.DB) error {
 }
 
 // BeforeDelete refuses deleting a project still referenced: set as the project
-// of any object, or named by a relation tag.
+// of any object, request, report or schedule, or named by a relation tag.
 func (p *Project) BeforeDelete(tx *gorm.DB) error {
+	refs := []struct {
+		name string
+		m    any
+	}{{"request", &Request{}}, {"report", &Report{}}, {"scheduled-report", &ScheduledReport{}}}
 	for _, m := range All {
-		if _, ok := m.(owned); !ok {
-			continue
+		if _, ok := m.(owned); ok {
+			refs = append(refs, struct {
+				name string
+				m    any
+			}{string(m.(Model).Kind()), m})
 		}
-		n, err := count(tx.Model(m).Where("project_id = ?", p.ID))
+	}
+	for _, r := range refs {
+		n, err := count(tx.Model(r.m).Where("project_id = ?", p.ID))
 		if err != nil {
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("%w: project %d is still set on %d %s(s)", ErrConflict, p.ID, n, m.(Model).Kind())
+			return fmt.Errorf("%w: project %d is still set on %d %s(s)", ErrConflict, p.ID, n, r.name)
 		}
 	}
 	return relationsTo(tx, p.ID, p.Tag)
+}
+
+// AfterDelete drops the alert history still naming the project: alerts of an
+// object or event since moved to another project (DESIGN §1).
+func (p *Project) AfterDelete(tx *gorm.DB) error {
+	return tx.Where("project_id = ?", p.ID).Delete(&FiredAlert{}).Error
 }
 
 func relationsTo(tx *gorm.DB, id uint, tag string) error {

@@ -33,6 +33,45 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/requests/{id}", serve(rq.get))
 	mux.Handle("POST /api/v1/requests/{id}/approve", serve(rq.decide(models.StatusApproved)))
 	mux.Handle("POST /api/v1/requests/{id}/reject", serve(rq.decide(models.StatusRejected)))
+	mux.Handle("DELETE /api/v1/requests/{id}", serve(rq.withdraw))
+	mux.Handle("PUT /api/v1/me", serve(func(r *http.Request) (int, any, error) {
+		var in struct {
+			WebhookURL  string `json:"webhook_url"`
+			MuteMail    bool   `json:"mute_mail"`
+			MuteWebhook bool   `json:"mute_webhook"`
+			MuteInApp   bool   `json:"mute_in_app"`
+		}
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		a := account(r)
+		a.WebhookURL, a.MuteMail, a.MuteWebhook, a.MuteInApp = in.WebhookURL, in.MuteMail, in.MuteWebhook, in.MuteInApp
+		if err := a.Validate(); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, &a, db.Model(&a).Select("webhook_url", "mute_mail", "mute_webhook", "mute_in_app").Updates(&a).Error
+	}))
+}
+
+// withdraw deletes a request (authz.CanWithdraw). Its item, once approved, stays.
+func (rq requests) withdraw(r *http.Request) (int, any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	var req models.Request
+	if err := find(rq.db, &req, id); err != nil {
+		return 0, nil, err
+	}
+	a := account(r)
+	ms, err := memberships(rq.db, a)
+	if err != nil {
+		return 0, nil, err
+	}
+	if !authz.CanWithdraw(a, ms, &req) {
+		return 0, nil, fmt.Errorf("%w: only its filer, an admin, or a system-engineer or project-manager of project %d may delete request %d", errForbidden, req.ProjectID, id)
+	}
+	return http.StatusNoContent, nil, rq.db.Delete(&req).Error
 }
 
 type requests struct {
@@ -76,13 +115,39 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 }
 
 // placeholder builds req's item and checks it against the database as the
-// generic POST would: fields, container, project, rack placement.
+// generic POST would: fields, container, project, rack placement; then, into
+// a rack, the landing rule of a move (mayLand).
 func placeholder(tx *gorm.DB, req *models.Request) (models.Model, error) {
 	item, err := req.Placeholder()
 	if err != nil {
 		return nil, err
 	}
-	return item, validate(tx, item)
+	if err := validate(tx, item); err != nil {
+		return nil, err
+	}
+	return item, mayLand(tx, req)
+}
+
+// mayLand refuses a rack-position request into a rack its project may not
+// use (authz.CanLand, DESIGN §4-5): only the project's own rack, or an
+// internal one carrying "<its tag>::srv". Checked at filing and again at
+// approval, the rack's tags may have changed in between.
+func mayLand(tx *gorm.DB, req *models.Request) error {
+	if req.Type != models.RequestRackPosition {
+		return nil
+	}
+	var rack models.Rack
+	var p models.Project
+	var tags []string
+	if err := errors.Join(tx.First(&rack, *req.RackID).Error, tx.First(&p, req.ProjectID).Error,
+		tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindRack, rack.ID).Pluck("tag", &tags).Error); err != nil {
+		return err
+	}
+	if authz.CanLand(p, models.KindRack, models.ProjectOf(&rack), tags) {
+		return nil
+	}
+	return fmt.Errorf("%w: a request of project %d %q may only target a rack of that project, or one tagged %q and %q; rack %d is not",
+		errForbidden, p.ID, p.ProjectName, models.TagInternal, p.Tag+"::srv", rack.ID)
 }
 
 func (rq requests) list(r *http.Request) (int, any, error) {
@@ -109,11 +174,12 @@ func (rq requests) get(r *http.Request) (int, any, error) {
 	return http.StatusOK, &req, rq.annotate(rq.db, account(r), &req)
 }
 
-// annotate sets CanApprove on each request for account a.
+// annotate sets CanApprove and CanDelete on each request for account a.
 func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Request) error {
 	ms, err := memberships(tx, a)
 	for _, req := range reqs {
 		req.CanApprove = authz.CanDecide(a, ms, req)
+		req.CanDelete = authz.CanWithdraw(a, ms, req)
 	}
 	return err
 }
@@ -205,11 +271,16 @@ func unapprove(tx *gorm.DB, req *models.Request) error {
 	if req.ItemID == nil {
 		return nil
 	}
-	item := models.New(req.ItemKind)
-	if err := models.Lock(tx, req.ItemKind, *req.ItemID); err != nil {
+	item, itemID := models.New(req.ItemKind), *req.ItemID
+	if err := models.Lock(tx, req.ItemKind, itemID); err != nil {
 		return err
 	}
-	switch err := find(tx, item, *req.ItemID); {
+	// Detached first: deleting the item deletes the requests still pointing at
+	// it. This also sets req.ItemID to nil, as the rejection leaves it.
+	if err := tx.Model(req).Update("item_id", nil).Error; err != nil {
+		return err
+	}
+	switch err := find(tx, item, itemID); {
 	case errors.Is(err, errNotFound): // deleted since: nothing left to undo
 	case err != nil:
 		return err
@@ -218,6 +289,5 @@ func unapprove(tx *gorm.DB, req *models.Request) error {
 			return err
 		}
 	}
-	req.ItemID = nil
 	return nil
 }

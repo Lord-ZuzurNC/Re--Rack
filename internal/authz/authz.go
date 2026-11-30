@@ -51,6 +51,13 @@ func CanDecide(a models.Account, memberships []models.ProjectMembership, req *mo
 	return CanOverride(a, memberships, req.ProjectID, req.DecidedByRole)
 }
 
+// CanWithdraw reports whether a may delete req, whatever its status: the
+// account that filed it, an admin, or a system-engineer or project-manager of
+// its project. Deleting it undoes nothing: an approved request's item stays.
+func CanWithdraw(a models.Account, memberships []models.ProjectMembership, req *models.Request) bool {
+	return req.AccountID == a.ID && canWrite(a.GlobalRole) || CanPlan(a, memberships, req.ProjectID)
+}
+
 // CanMove reports whether a may move an item of project projectID (0: none,
 // an internal rack or server): an admin always; else a system-engineer or
 // project-manager of that project, whoever moved it last; an item of no

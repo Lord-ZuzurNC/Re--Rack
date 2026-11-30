@@ -3,20 +3,68 @@ package mail
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"net"
+	"net/smtp"
+	"strings"
 )
 
-// Mailer sends one message. An SMTP implementation can replace LogMailer
-// without touching callers.
+// Mailer sends one message.
 type Mailer interface {
 	Send(ctx context.Context, to, subject, body string) error
 }
 
-// LogMailer "sends" by writing the whole message to the log. It is the only
-// mailer until SMTP is configured; the log then holds live login tokens.
+// LogMailer "sends" by writing the whole message to the log. It is the mailer
+// while SMTP_HOST is unset; the log then holds live login tokens.
 type LogMailer struct{}
 
 func (LogMailer) Send(_ context.Context, to, subject, body string) error {
 	log.Printf("mail to=%s subject=%q body=%q", to, subject, body)
 	return nil
+}
+
+// sendMail is smtp.SendMail, replaced in tests.
+var sendMail = smtp.SendMail
+
+// SMTP sends through a relay at Addr (host:port), with STARTTLS when the relay
+// offers it, authenticating with Auth when set.
+//
+// ponytail: no implicit-TLS (port 465) support, net/smtp only does STARTTLS;
+// add a tls.Dial path if a relay offers 465 alone.
+type SMTP struct {
+	Addr, From string
+	Auth       smtp.Auth
+}
+
+func (m SMTP) Send(_ context.Context, to, subject, body string) error {
+	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
+		m.From, to, subject, strings.ReplaceAll(body, "\n", "\r\n"))
+	if err := sendMail(m.Addr, m.Auth, m.From, []string{to}, []byte(msg)); err != nil {
+		return fmt.Errorf("mail to %s: %w", to, err)
+	}
+	return nil
+}
+
+// FromEnv is SMTP when SMTP_HOST is set (SMTP_PORT, 587 by default; SMTP_FROM,
+// required; SMTP_USERNAME and SMTP_PASSWORD, PLAIN auth when the username is
+// set), else LogMailer.
+func FromEnv(getenv func(string) string) (Mailer, error) {
+	host := getenv("SMTP_HOST")
+	if host == "" {
+		return LogMailer{}, nil
+	}
+	from := getenv("SMTP_FROM")
+	if from == "" {
+		return nil, fmt.Errorf("SMTP_FROM is required with SMTP_HOST")
+	}
+	port := getenv("SMTP_PORT")
+	if port == "" {
+		port = "587"
+	}
+	m := SMTP{Addr: net.JoinHostPort(host, port), From: from}
+	if user := getenv("SMTP_USERNAME"); user != "" {
+		m.Auth = smtp.PlainAuth("", user, getenv("SMTP_PASSWORD"), host)
+	}
+	return m, nil
 }

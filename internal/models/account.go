@@ -43,6 +43,11 @@ type Account struct {
 	GlobalRole string `gorm:"not null" json:"global_role"`
 	// WebhookURL, when set, receives a POST for each alert (DESIGN §11).
 	WebhookURL string `gorm:"not null;default:''" json:"webhook_url"`
+	// The alert channels the account opted out of (DESIGN §13 Settings). An
+	// alert still counts as sent on a muted channel: unmuting does not replay it.
+	MuteMail    bool `gorm:"not null;default:false" json:"mute_mail"`
+	MuteWebhook bool `gorm:"not null;default:false" json:"mute_webhook"`
+	MuteInApp   bool `gorm:"not null;default:false" json:"mute_in_app"`
 	// LastLoginAt is read-only: set by a completed login (auth/verify), never
 	// by a create or an update; null until the first one (DESIGN §12).
 	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
@@ -95,6 +100,32 @@ func (a *Account) Check(tx *gorm.DB) error {
 		return fmt.Errorf("%w: account %d holds %d project role(s), remove them before making it a viewer", ErrConflict, a.ID, n)
 	}
 	return nil
+}
+
+// DeletedAccount replaces the email of a deleted account where a schedule
+// names its creator: no personal data outlives the account (DESIGN §1).
+const DeletedAccount = "(deleted account)"
+
+// BeforeDelete refuses deleting an account that filed requests still stored:
+// delete them first, as for its project roles.
+func (a *Account) BeforeDelete(tx *gorm.DB) error {
+	n, err := count(tx.Model(&Request{}).Where("account_id = ?", a.ID))
+	if err == nil && n > 0 {
+		err = fmt.Errorf("%w: account %d filed %d request(s), delete them first", ErrConflict, a.ID, n)
+	}
+	return err
+}
+
+// AfterDelete drops what still names the account: the reports it created
+// (the PDF itself prints its email), its email on its schedules, its id on the
+// requests it decided. Its sessions, login tokens, notifications and alert log
+// go by foreign key.
+func (a *Account) AfterDelete(tx *gorm.DB) error {
+	return errors.Join(
+		tx.Where("created_by = ?", a.Email).Delete(&Report{}).Error,
+		tx.Model(&ScheduledReport{}).Where("created_by = ?", a.Email).Update("created_by", DeletedAccount).Error,
+		tx.Model(&Request{}).Where("decided_by = ?", a.ID).Update("decided_by", nil).Error,
+	)
 }
 
 // ProjectMembership gives an account a role on one project.

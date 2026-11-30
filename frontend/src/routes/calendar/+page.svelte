@@ -55,7 +55,6 @@
 <svelte:head><title>Calendar - Re::Rack</title></svelte:head>
 
 <main>
-	<p><a href="/">Home</a></p>
 	<Bell />
 	<h1>Calendar</h1>
 	<nav aria-label="Month">

@@ -1,0 +1,227 @@
+<script lang="ts">
+	// Settings (DESIGN §13): the logged-in account's alert preferences (DESIGN §11: which
+	// channels reach it, its webhook), and for an admin the accounts and their project roles
+	// (DESIGN §5: only an admin manages accounts).
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { api, ApiError, getToken } from '#lib/api';
+	import type { Project } from '#lib/ownership';
+	import { prefsBody, prefsOf, type Account, type Prefs } from '#lib/settings';
+
+	interface Membership {
+		id: number;
+		account_id: number;
+		project_id: number;
+		role: string;
+	}
+	const GLOBAL_ROLES = ['viewer', 'tech', 'admin'];
+	const PROJECT_ROLES = ['engineer', 'system-engineer', 'project-manager'];
+
+	let me = $state<Account | null>(null);
+	let prefs = $state<Prefs>({ inApp: true, mail: true, webhook: true, webhookUrl: '' });
+	let accounts = $state<Account[]>([]);
+	let memberships = $state<Membership[]>([]);
+	let projects = $state<Project[]>([]);
+	let newAccount = $state({ email: '', global_role: 'tech' });
+	let newRole = $state({ account_id: 0, project_id: 0, role: 'engineer' });
+	let error = $state('');
+	let saved = $state('');
+
+	const admin = $derived(me?.global_role === 'admin');
+	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
+
+	async function run(fn: () => Promise<void>) {
+		try {
+			error = '';
+			saved = '';
+			await fn();
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
+			error = String(err instanceof Error ? err.message : err);
+		}
+	}
+	const loadAdmin = async () => {
+		[accounts, memberships, projects] = await Promise.all([api<Account[]>('GET', 'accounts'), api<Membership[]>('GET', 'project-memberships'), api<Project[]>('GET', 'projects')]);
+	};
+	onMount(() => {
+		if (!getToken()) return void goto('/login/');
+		run(async () => {
+			me = await api<Account>('GET', 'me');
+			prefs = prefsOf(me);
+			if (admin) await loadAdmin();
+		});
+	});
+
+	const savePrefs = (e: SubmitEvent) => {
+		e.preventDefault();
+		run(async () => {
+			me = await api<Account>('PUT', 'me', prefsBody(prefs));
+			prefs = prefsOf(me);
+			saved = 'Alert preferences saved.';
+		});
+	};
+	const createAccount = (e: SubmitEvent) => {
+		e.preventDefault();
+		run(async () => {
+			await api('POST', 'accounts', newAccount);
+			saved = `Account ${newAccount.email} created; its first login token was mailed.`;
+			newAccount = { email: '', global_role: 'tech' };
+			await loadAdmin();
+		});
+	};
+	const setRole = (a: Account, select: HTMLSelectElement) =>
+		run(async () => {
+			try {
+				await api('PUT', `accounts/${a.id}`, { ...a, global_role: select.value });
+			} finally {
+				// A refused change puts the select back: reloading the same role would not.
+				select.value = a.global_role;
+				await loadAdmin();
+			}
+		});
+	const deleteAccount = (a: Account) =>
+		run(async () => {
+			if (!confirm(`Delete account ${a.email}? This cannot be undone.`)) return;
+			await api('DELETE', `accounts/${a.id}`);
+			await loadAdmin();
+		});
+	const addRole = (e: SubmitEvent) => {
+		e.preventDefault();
+		run(async () => {
+			await api('POST', 'project-memberships', newRole);
+			await loadAdmin();
+		});
+	};
+	const removeRole = (m: Membership) =>
+		run(async () => {
+			await api('DELETE', `project-memberships/${m.id}`);
+			await loadAdmin();
+		});
+</script>
+
+<svelte:head><title>Settings - Re::Rack</title></svelte:head>
+
+<main>
+	<h1>Settings</h1>
+	{#if me}
+		<section aria-labelledby="prefs-title">
+			<h2 id="prefs-title">Alert preferences</h2>
+			<p>Logged in as <strong>{me.email}</strong> ({me.global_role}).</p>
+			{#if me.global_role === 'viewer'}
+				<p>A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
+			{:else}
+				<form aria-label="Alert preferences" onsubmit={savePrefs}>
+					<fieldset>
+						<legend>Send me reservation, power and milestone alerts</legend>
+						<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
+						<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
+						<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook</label>
+					</fieldset>
+					<label>Webhook URL <input type="url" placeholder="https://..." bind:value={prefs.webhookUrl} /></label>
+					<p class="hint">Each alert is sent as a JSON <code>POST</code>. Leave it empty for no webhook. Login links and report mails are not alerts: they are always mailed.</p>
+					<button>Save preferences</button>
+				</form>
+			{/if}
+		</section>
+
+		{#if admin}
+			<section aria-labelledby="accounts-title">
+				<h2 id="accounts-title">Accounts</h2>
+				<table>
+					<thead><tr><th>Email</th><th>Global role</th><th>Project roles</th><th>Last login</th><th></th></tr></thead>
+					<tbody>
+						{#each accounts as a (a.id)}
+							<tr data-account={a.email}>
+								<td>{a.email}</td>
+								<td>
+									<select aria-label="Global role of {a.email}" value={a.global_role} disabled={a.id === me.id} onchange={(e) => setRole(a, e.currentTarget)}>
+										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}
+									</select>
+								</td>
+								<td>
+									<ul>
+										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
+											<li>{m.role} of {projectName(m.project_id)} <button onclick={() => removeRole(m)}>Remove</button></li>
+										{:else}
+											<li>none</li>
+										{/each}
+									</ul>
+								</td>
+								<td class="tabular">{a.last_login_at ? a.last_login_at.slice(0, 16).replace('T', ' ') : 'never'}</td>
+								<td>{#if a.id !== me.id}<button onclick={() => deleteAccount(a)}>Delete</button>{/if}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first. Deleting an account also deletes the reports it created.</p>
+
+				<form aria-label="New account" onsubmit={createAccount}>
+					<h3>New account</h3>
+					<label>Email <input type="email" required bind:value={newAccount.email} /></label>
+					<label>
+						Global role
+						<select bind:value={newAccount.global_role}>{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}</select>
+					</label>
+					<button>Create and mail a login token</button>
+				</form>
+
+				<form aria-label="New project role" onsubmit={addRole}>
+					<h3>New project role</h3>
+					<label>
+						Account
+						<select required bind:value={newRole.account_id}>
+							<option value={0} disabled>pick an account</option>
+							{#each accounts.filter((a) => a.global_role !== 'viewer') as a (a.id)}<option value={a.id}>{a.email}</option>{/each}
+						</select>
+					</label>
+					<label>
+						Project
+						<select required bind:value={newRole.project_id}>
+							<option value={0} disabled>pick a project</option>
+							{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+						</select>
+					</label>
+					<label>
+						Role
+						<select bind:value={newRole.role}>{#each PROJECT_ROLES as r (r)}<option>{r}</option>{/each}</select>
+					</label>
+					<button>Add role</button>
+				</form>
+			</section>
+		{/if}
+	{/if}
+	{#if saved}<p role="status">{saved}</p>{/if}
+	{#if error}<p role="alert">{error}</p>{/if}
+</main>
+
+<style>
+	fieldset label,
+	form > label {
+		display: block;
+		margin: 0.25em 0;
+	}
+	table {
+		border-collapse: collapse;
+	}
+	th,
+	td {
+		border: 1px solid #ccc;
+		padding: 0.2em 0.5em;
+		text-align: left;
+		vertical-align: top;
+	}
+	td ul {
+		margin: 0;
+		padding-left: 1em;
+	}
+	.hint {
+		color: #555;
+		max-width: 40em;
+	}
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+	form {
+		margin-top: 1em;
+	}
+</style>

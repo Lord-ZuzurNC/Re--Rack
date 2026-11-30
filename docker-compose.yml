@@ -1,16 +1,26 @@
+# Every setting comes from .env (see .env.example); only POSTGRES_PASSWORD is required.
 services:
   app:
     build: .
     ports:
-      - "2463:2463"
+      - "${PORT:-2463}:${PORT:-2463}"
     environment:
+      PORT: ${PORT:-2463}
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER:-rerack}
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       PGDATABASE: ${POSTGRES_DB:-rerack}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       ALERT_INTERVAL: ${ALERT_INTERVAL:-}
+      REPORT_DAILY_SPEC: ${REPORT_DAILY_SPEC:-}
+      REPORT_WEEKLY_SPEC: ${REPORT_WEEKLY_SPEC:-}
+      REPORT_MONTHLY_SPEC: ${REPORT_MONTHLY_SPEC:-}
     depends_on:
       postgres:
         condition: service_healthy

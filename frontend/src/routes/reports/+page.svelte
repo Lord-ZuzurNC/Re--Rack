@@ -56,6 +56,12 @@
 			if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? res.statusText);
 			window.open(URL.createObjectURL(await res.blob()), '_blank');
 		});
+	// Anyone who may view a report may delete it: it is a snapshot, regenerated at will.
+	const remove = (r: Report) =>
+		run(async () => {
+			await api('DELETE', `reports/${r.id}`);
+			reports = reports.filter((x) => x.id !== r.id);
+		});
 	const schedule = (e: SubmitEvent) => {
 		e.preventDefault();
 		run(async () => {
@@ -73,7 +79,6 @@
 <svelte:head><title>Reports - Re::Rack</title></svelte:head>
 
 <main>
-	<p><a href="/">Home</a> <a href="/global-visual/">Views</a> <a href="/calendar/">Calendar</a></p>
 	<Bell />
 	<h1>Reports</h1>
 
@@ -107,7 +112,7 @@
 	<section aria-label="Reports list">
 		<h2>Generated reports</h2>
 		<table>
-			<thead><tr><th>Created</th><th>Type</th><th>Scope</th><th>Created by</th><th>PDF</th></tr></thead>
+			<thead><tr><th>Created</th><th>Type</th><th>Scope</th><th>Created by</th><th>PDF</th><th></th></tr></thead>
 			<tbody>
 				{#each reports as r (r.id)}
 					<tr data-report={r.id}>
@@ -116,9 +121,10 @@
 						<td>{scopeName(r.project_id, projects)}</td>
 						<td>{r.created_by}</td>
 						<td><button onclick={() => open(r)}>Open</button></td>
+						<td><button onclick={() => remove(r)}>Delete</button></td>
 					</tr>
 				{:else}
-					<tr><td colspan="5">No report you may view.</td></tr>
+					<tr><td colspan="6">No report you may view.</td></tr>
 				{/each}
 			</tbody>
 		</table>

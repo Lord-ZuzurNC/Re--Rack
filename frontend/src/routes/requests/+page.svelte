@@ -69,6 +69,12 @@
 			await api('POST', `requests/${r.id}/${verb}`);
 			await load();
 		});
+	// Deleting a request undoes nothing: an approved one's item stays where it is.
+	const withdraw = (r: Request) =>
+		run(async () => {
+			await api('DELETE', `requests/${r.id}`);
+			await load();
+		});
 </script>
 
 <svelte:head><title>Requests · Re::Rack</title></svelte:head>
@@ -95,6 +101,7 @@
 										{r.status === 'pending' ? '' : 'Override: '}{verb === 'approve' ? 'Approve' : 'Reject'}
 									</button>
 								{/each}
+								{#if r.can_delete}<button onclick={() => withdraw(r)}>Delete</button>{/if}
 							</td>
 						</tr>
 					{/each}
@@ -121,7 +128,6 @@
 {/snippet}
 
 <main>
-	<p><a href="/">Home</a></p>
 	<h1>Reservation requests</h1>
 	{@render table('To decide', split.toDecide)}
 	{@render table('Mine', split.mine)}

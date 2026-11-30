@@ -112,7 +112,25 @@ func Delete(tx *gorm.DB, m Model) error {
 	if err := tx.Delete(m).Error; err != nil {
 		return err
 	}
-	return errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), deleteCables(tx, m.Kind(), m.GetID()))
+	return errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), deleteCables(tx, m.Kind(), m.GetID()), forget(tx, m.Kind(), m.GetID()))
+}
+
+// forget drops what still points at the deleted (k, id), id one id or a
+// subquery of them (DESIGN §1, no history): its alerts (in-app notifications,
+// the alert log and history) and the requests that created it or target it.
+func forget(tx *gorm.DB, k Kind, id any) error {
+	var errs []error
+	for _, m := range []any{&Notification{}, &AlertLog{}, &FiredAlert{}} {
+		errs = append(errs, tx.Where("object_kind = ? AND object_id IN (?)", k, id).Delete(m).Error)
+	}
+	q := tx.Where("item_kind = ? AND item_id IN (?)", k, id)
+	switch k {
+	case KindRack:
+		q = q.Or("rack_id IN (?)", id)
+	case KindRackSpace:
+		q = q.Or("rack_space_id IN (?)", id)
+	}
+	return errors.Join(append(errs, q.Delete(&Request{}).Error)...)
 }
 
 // New returns an empty model of kind k.

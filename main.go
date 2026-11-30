@@ -1,4 +1,5 @@
-// Command Re--Rack serves the Re::Rack API and the static frontend on :2463.
+// Command Re--Rack serves the Re::Rack API and the static frontend on :$PORT
+// (2463 by default).
 package main
 
 import (
@@ -49,18 +50,26 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	alerter := scheduler.Alerter{DB: gdb, Mailer: mail.LogMailer{}, Client: &http.Client{Timeout: 10 * time.Second}, Now: time.Now}
+	mailer, err := mail.FromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	alerter := scheduler.Alerter{DB: gdb, Mailer: mailer, Client: &http.Client{Timeout: 10 * time.Second}, Now: time.Now}
 	go scheduler.Run(ctx, interval, alerter.Tick)
-	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mail.LogMailer{}, Now: time.Now}, report.Specs(os.Getenv)); err != nil {
+	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now}, report.Specs(os.Getenv)); err != nil {
 		log.Fatal(err)
 	}
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", handlers.Healthz(sqlDB.PingContext))
-	handlers.API(mux, gdb, mail.LogMailer{})
+	handlers.API(mux, gdb, mailer)
 	mux.Handle("GET /", http.FileServer(http.Dir(staticDir)))
 
-	srv := &http.Server{Addr: ":2463", Handler: handlers.RequireSession(gdb, mux), ReadHeaderTimeout: 10 * time.Second}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "2463"
+	}
+	srv := &http.Server{Addr: ":" + port, Handler: handlers.RequireSession(gdb, mux), ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("listening on %s, serving %s", srv.Addr, staticDir)
 	log.Fatal(srv.ListenAndServe())
 }

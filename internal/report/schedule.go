@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -15,12 +16,15 @@ import (
 )
 
 // Specs are the cron specs of the cadences, in UTC: every day, every Sunday,
-// every 1st of the month, at midnight. REPORT_DAILY_SPEC replaces the daily
-// one, only so an end-to-end run can watch a schedule fire in seconds.
+// every 1st of the month, at midnight (DESIGN §12). REPORT_DAILY_SPEC,
+// REPORT_WEEKLY_SPEC and REPORT_MONTHLY_SPEC replace one, e.g. so an
+// end-to-end run can watch a schedule fire in seconds.
 func Specs(getenv func(string) string) map[string]string {
 	s := map[string]string{"daily": "@daily", "weekly": "@weekly", "monthly": "@monthly"}
-	if v := getenv("REPORT_DAILY_SPEC"); v != "" {
-		s["daily"] = v
+	for cadence := range s {
+		if v := getenv("REPORT_" + strings.ToUpper(cadence) + "_SPEC"); v != "" {
+			s[cadence] = v
+		}
 	}
 	return s
 }

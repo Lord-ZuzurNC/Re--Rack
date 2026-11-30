@@ -537,3 +537,48 @@ func TestChannelFailures(t *testing.T) {
 		t.Error("closed db: no error")
 	}
 }
+
+// TestMutedChannels: an account that muted a channel gets nothing on it, the
+// others as usual, and the alert still counts as sent: unmuting replays
+// nothing, a new alert comes through.
+func TestMutedChannels(t *testing.T) {
+	w := newWorld(t)
+	// 1: admin, webhook, mutes in-app and mail; 2: engineer of A, webhook, mutes the webhook.
+	w.db.Model(&models.Account{}).Where("id = 1").Updates(map[string]any{"mute_in_app": true, "mute_mail": true})
+	w.db.Model(&models.Account{}).Where("id = 2").Update("mute_webhook", true)
+	w.server("gone", pid(w.pa), ptime(days(-1)), nil)
+	w.mustTick()
+	mailed := func() []string {
+		var to []string
+		for _, s := range w.mail.sent {
+			to = append(to, s.to)
+		}
+		slices.Sort(to)
+		return to
+	}
+	if got := w.inbox(); len(got[1]) != 0 || len(got[2]) != 1 || len(got[5]) != 1 {
+		t.Errorf("in-app = %v, want none for 1, one for 2 and 5", got)
+	}
+	if got := mailed(); !slices.Equal(got, []string{"admin2@x.io", "eng-a@x.io"}) {
+		t.Errorf("mailed = %v", got)
+	}
+	if len(w.hook.alerts) != 1 {
+		t.Errorf("%d webhook POSTs, want 1 (account 1's)", len(w.hook.alerts))
+	}
+	var logged int64
+	w.db.Model(&models.AlertLog{}).Where("account_id = 1").Count(&logged)
+	if logged != 1 {
+		t.Errorf("account 1's alert log = %d row(s), want 1 though muted", logged)
+	}
+
+	w.db.Model(&models.Account{}).Where("id IN (1, 2)").Updates(map[string]any{"mute_in_app": false, "mute_mail": false, "mute_webhook": false})
+	w.mustTick()
+	if got := w.inbox(); len(got[1]) != 0 || len(w.mail.sent) != 2 || len(w.hook.alerts) != 1 {
+		t.Errorf("unmuting replayed: in-app %v, %d mails, %d POSTs", got, len(w.mail.sent), len(w.hook.alerts))
+	}
+	w.server("gone2", pid(w.pa), ptime(days(-1)), nil)
+	w.mustTick()
+	if got := w.inbox(); len(got[1]) != 1 || len(w.mail.sent) != 5 || len(w.hook.alerts) != 3 {
+		t.Errorf("after unmuting, a new alert: in-app %v, %d mails, %d POSTs", got, len(w.mail.sent), len(w.hook.alerts))
+	}
+}

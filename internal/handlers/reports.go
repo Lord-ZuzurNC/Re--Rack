@@ -18,6 +18,7 @@ import (
 //     "project_id": n} generates one now (authz.CanReport); GET reports lists
 //     the ones the account may view, scheduled ones included, newest first;
 //     GET reports/{id}/pdf downloads one.
+//   - DELETE reports/{id} removes one, under the rule that views it.
 //   - GET reports/allowed: the project ids (0: global) the account may report
 //     on and schedule, so the UI only offers those.
 //   - GET, POST scheduled-reports and DELETE scheduled-reports/{id}
@@ -76,6 +77,22 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		w.Header().Set("Content-Type", "application/pdf")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="rerack-report-%d.pdf"`, rep.ID))
 		_, _ = w.Write(rep.PDF)
+	}))
+
+	// Whoever may view a report may delete it: it is a snapshot, regenerated at will.
+	mux.Handle("DELETE /api/v1/reports/{id}", serve(func(r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		var rep models.Report
+		if err := find(db.Omit("pdf"), &rep, id); err != nil {
+			return 0, nil, err
+		}
+		if err := mayReport(db, account(r), deref(rep.ProjectID)); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusNoContent, nil, db.Delete(&rep).Error
 	}))
 
 	mux.Handle("GET /api/v1/reports/allowed", serve(func(r *http.Request) (int, any, error) {

@@ -276,7 +276,6 @@
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
 <main>
-	<p><a href="/">Buildings</a></p>
 	<h1>{building?.name ?? ''}</h1>
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
