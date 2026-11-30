@@ -269,3 +269,19 @@ export const projectColor = (id: number | null | undefined, projects: Project[])
 
 /** CSS grid-row of an item at U `u`, `h` U high, in a rack of `height` drawn top first, 2 rows per U. */
 export const gridRow = (height: number, u: number, h: number): string => `${2 * (height + 1 - u - h) + 1} / ${2 * (height + 1 - u) + 1}`;
+
+/**
+ * The query of a view's export (GET views/<view>/export): `f` as the views write it, the
+ * building and floor of `q` when they are ids (global-visual's; anything else is the
+ * first, as on screen), then `extra` (device-list's sort) and the format.
+ */
+export function exportQuery(q: URLSearchParams, f: Filter, format: 'pdf' | 'svg', extra: Record<string, string> = {}): URLSearchParams {
+	const out = withFilter(new URLSearchParams(), f);
+	for (const k of ['building', 'floor']) {
+		const v = q.get(k);
+		if (v?.match(/^\d+$/)) out.set(k, v);
+	}
+	for (const [k, v] of Object.entries(extra)) out.set(k, v);
+	out.set('format', format);
+	return out;
+}

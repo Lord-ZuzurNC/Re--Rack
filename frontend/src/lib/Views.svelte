@@ -9,9 +9,20 @@
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, type Milestone } from '#lib/milestones';
-	import { inScope, OBJ_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { exportQuery, inScope, OBJ_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 
-	let { view, children }: { view: string; children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number> }]> } = $props();
+	// `formats` the view exports in (DESIGN §14), `extra` its own state the export needs (device-list's sort).
+	let {
+		view,
+		children,
+		formats = ['svg', 'pdf'],
+		extra = {}
+	}: {
+		view: string;
+		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number> }]>;
+		formats?: ('svg' | 'pdf')[];
+		extra?: Record<string, string>;
+	} = $props();
 
 	const VIEWS = { 'global-visual': 'Global visual', 'rack-view': 'Rack view', 'device-list': 'Device list' };
 	const PLACES = { building: 'buildings', floor: 'floors', room: 'rooms', 'rack-space': 'rack-spaces', table: 'tables', 'stock-area': 'stock-areas', 'power-socket': 'power-sockets' };
@@ -44,6 +55,17 @@
 			error = String(err);
 		}
 	});
+
+	// The export needs the bearer token, so it is fetched, then saved from a blob URL.
+	async function exportAs(format: 'svg' | 'pdf') {
+		error = '';
+		const res = await fetch(`/api/v1/views/${view}/export?${exportQuery(page.url.searchParams, filter, format, extra)}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+		if (!res.ok) return void (error = (await res.json().catch(() => ({}))).error ?? `${res.status} ${res.statusText}`);
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(await res.blob());
+		a.download = `rerack-${view}.${format}`;
+		a.click();
+	}
 
 	function apply(e: Event) {
 		e.preventDefault();
@@ -94,6 +116,9 @@
 			<button>Apply</button>
 			<button type="button" onclick={clear}>Clear</button>
 		</form>
+		<p>
+			{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{' '}{/each}
+		</p>
 		<p role="status" data-scope-count>
 			In scope: <span class="tabular">{shown.filter((e) => e.kind === 'rack').length}</span> rack(s),
 			<span class="tabular">{shown.length}</span> object(s) in all.

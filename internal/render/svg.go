@@ -1,9 +1,11 @@
 package render
 
 import (
+	"encoding/xml"
 	"fmt"
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -17,6 +19,7 @@ type Drawing struct {
 	SVG    []byte
 	W, H   float64
 	Labels []Label
+	body   string // the SVG's content, for Row and Standalone
 }
 
 // Label is a text to centre in the box X, Y, W, H, in the drawing's units.
@@ -32,7 +35,50 @@ type svg struct {
 func (s *svg) f(format string, args ...any) { fmt.Fprintf(&s.b, format, args...) }
 
 func (s *svg) done(w, h float64, labels []Label) Drawing {
-	return Drawing{SVG: fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %g %g">%s</svg>`, w, h, s.b.String()), W: w, H: h, Labels: labels}
+	return drawing(w, h, s.b.String(), labels)
+}
+
+func drawing(w, h float64, body string, labels []Label) Drawing {
+	return Drawing{SVG: fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %g %g">%s</svg>`, w, h, body), W: w, H: h, Labels: labels, body: body}
+}
+
+// RowGap separates the drawings of a Row, in drawing units.
+const RowGap = 40.0
+
+// Row lays ds side by side, top-aligned, RowGap apart, as one drawing: the
+// rack-view's racks in one standalone SVG.
+func Row(ds []Drawing) Drawing {
+	var b strings.Builder
+	var labels []Label
+	x, h := 0.0, 0.0
+	for i, d := range ds {
+		if i > 0 {
+			x += RowGap
+		}
+		fmt.Fprintf(&b, `<g transform="translate(%g 0)">%s</g>`, x, d.body)
+		for _, l := range d.Labels {
+			labels = append(labels, Label{l.Text, l.X + x, l.Y, l.W, l.H})
+		}
+		x += d.W
+		h = max(h, d.H)
+	}
+	return drawing(x, h, b.String(), labels)
+}
+
+// Standalone is d as a self-contained SVG file: its drawing with its labels
+// written in as SVG text, each centred in its box at the size pdf.FontSize
+// would give it uncapped (70% of the box height, narrow enough by the same
+// 0.6 glyph-width estimate), so it reads the same as the PDF.
+func Standalone(d Drawing) []byte {
+	var b strings.Builder
+	b.WriteString(d.body)
+	for _, l := range d.Labels {
+		fs := min(0.7*l.H, l.W/(0.6*float64(utf8.RuneCountInString(l.Text))))
+		fmt.Fprintf(&b, `<text x="%g" y="%g" font-size="%g" font-family="sans-serif" text-anchor="middle" fill="#111">`, cents(l.X+l.W/2), cents(l.Y+l.H/2+0.35*fs), cents(fs))
+		_ = xml.EscapeText(&b, []byte(l.Text))
+		b.WriteString(`</text>`)
+	}
+	return fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">%s</svg>`, d.W, d.H, d.W, d.H, b.String())
 }
 
 // Plan is what one floor's plan draws (global-visual, DESIGN §6, §10), in
@@ -195,6 +241,9 @@ func FloorPlan(p Plan) Drawing {
 	s.f(`</g>`)
 	return s.done(w, h, labels)
 }
+
+// cents rounds v to 0.01, so a coordinate prints without float noise.
+func cents(v float64) float64 { return math.Round(v*100) / 100 }
 
 func bounds(pts []models.Point) (lo, hi models.Point) {
 	lo, hi = pts[0], pts[0]

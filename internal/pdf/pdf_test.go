@@ -270,3 +270,57 @@ func TestBuildRendered(t *testing.T) {
 		t.Errorf("checked %d", checked)
 	}
 }
+
+// TestDocViews: a document's own views get a page each, after its tables and
+// before its chapters.
+func TestDocViews(t *testing.T) {
+	if _, err := exec.LookPath("pdftotext"); err != nil {
+		t.Skip("pdftotext not installed (poppler-utils)")
+	}
+	_, views := testDoc()
+	b, err := Build(Doc{Title: "Export", Tables: []Table{{Title: "Listed", Empty: "nothing"}}, Views: views, Chapters: []Chapter{{Title: "Afterwards"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "v.pdf")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, w := range words(t, path) {
+		got[w.text] = w.page
+	}
+	for text, page := range map[string]int{"Export": 1, "Listed": 1, "Racks": 2, "rackone": 3, "Afterwards": 4} {
+		if got[text] != page {
+			t.Errorf("%q on page %d, want %d", text, got[text], page)
+		}
+	}
+}
+
+func TestWidths(t *testing.T) {
+	// Longest texts 4, 2 (a longer cell beyond the header ignored), 2: 50%, 25%, 25%.
+	got := Widths(Table{Header: []string{"Name", "K", "é1"}, Rows: [][]string{{"ab", "kk", "x", "ignored"}, {"abc"}}})
+	if len(got) != 3 || !near(got[0], 50) || !near(got[1], 25) || !near(got[2], 25) {
+		t.Errorf("widths %v", got)
+	}
+}
+
+// TestLandscape: a landscape document's pages are A4 turned.
+func TestLandscape(t *testing.T) {
+	if _, err := exec.LookPath("pdfinfo"); err != nil {
+		t.Skip("pdfinfo not installed (poppler-utils)")
+	}
+	for landscape, want := range map[bool]string{true: "841.89 x 595.28", false: "595.28 x 841.89"} {
+		b, err := Build(Doc{Title: "t", Landscape: landscape})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "l.pdf")
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := exec.Command("pdfinfo", path).Output(); !strings.Contains(string(out), "Page size:       "+want) {
+			t.Errorf("landscape %v: %s", landscape, out)
+		}
+	}
+}

@@ -418,7 +418,10 @@ Collapsible left sidebar:
   rather than relying on SVG-embedded text, keeping labels selectable and searchable in the
   exported PDF.
 - **PDF export**: available for all 3 views (§10) — `global-visual` and `rack-view` through
-  the SVG+text pipeline above, `device-list` as a native PDF table.
+  the SVG+text pipeline above, `device-list` as a native PDF table; `global-visual` and
+  `rack-view` also as standalone SVG. An export renders the view as it stands (filter,
+  floor, sort) and shows nothing the view does not, so any account that sees the view may
+  export it, a `viewer` included.
 - **Scheduling**: drives scheduled reports (§12) and reservation/milestone alerts (§11).
 - **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage

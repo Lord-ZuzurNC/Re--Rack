@@ -19,12 +19,16 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/render"
 )
 
-// Doc is a report: a title, a few lines under it, tables, then chapters.
+// Doc is a report or a view export: a title, a few lines under it, tables,
+// one page per view, then chapters. Landscape turns the pages for a wide
+// table; Layout places views on portrait pages, so a landscape Doc has none.
 type Doc struct {
-	Title    string
-	Lines    []string
-	Tables   []Table
-	Chapters []Chapter
+	Landscape bool
+	Title     string
+	Lines     []string
+	Tables    []Table
+	Views     []View
+	Chapters  []Chapter
 }
 
 // Table is a titled table; Empty is written instead when it has no rows.
@@ -107,7 +111,11 @@ func LabelTop(y, h, fs float64) float64 { return y + h/2 - lineH/2*fs + textNudg
 
 // Build renders d.
 func Build(d Doc) ([]byte, error) {
-	doc := template.New(template.WithPageSize(document.A4), template.WithMargins(document.UniformEdges(document.Pt(Margin))),
+	size := document.A4
+	if d.Landscape {
+		size = size.Landscape()
+	}
+	doc := template.New(template.WithPageSize(size), template.WithMargins(document.UniformEdges(document.Pt(Margin))),
 		template.WithMetadata(document.DocumentMetadata{Title: d.Title, Creator: "Re::Rack"}))
 	page := doc.AddPage()
 	page.AutoRow(func(r *template.RowBuilder) {
@@ -119,6 +127,9 @@ func Build(d Doc) ([]byte, error) {
 		})
 	})
 	tables(page, d.Tables)
+	for _, v := range d.Views {
+		view(doc.AddPage(), v)
+	}
 	for _, ch := range d.Chapters {
 		page = doc.AddPage()
 		page.AutoRow(func(r *template.RowBuilder) {
@@ -142,10 +153,29 @@ func tables(page *template.PageBuilder, ts []Table) {
 					c.Text(t.Empty, template.FontSize(10), template.Italic())
 					return
 				}
-				c.Table(t.Header, t.Rows, template.TableHeaderStyle(template.Bold()), template.TableStripe(gp.RGBHex(0xf2f2f2)))
+				c.Table(t.Header, t.Rows, template.TableHeaderStyle(template.Bold()), template.TableStripe(gp.RGBHex(0xf2f2f2)), template.ColumnWidths(Widths(t)...))
 			})
 		})
 	}
+}
+
+// Widths are t's column widths in percent: each column's share of the
+// longest texts, its header's included, so a long name wraps less.
+func Widths(t Table) []float64 {
+	n := make([]float64, len(t.Header))
+	for _, r := range append([][]string{t.Header}, t.Rows...) {
+		for i, c := range r[:min(len(r), len(n))] {
+			n[i] = max(n[i], float64(utf8.RuneCountInString(c)))
+		}
+	}
+	sum := 0.0
+	for _, v := range n {
+		sum += v
+	}
+	for i := range n {
+		n[i] = 100 * n[i] / sum
+	}
+	return n
 }
 
 func view(page *template.PageBuilder, v View) {

@@ -50,6 +50,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Requests(mux, db)
 	Notifications(mux, db)
 	Reports(mux, db, time.Now)
+	Views(mux, db, time.Now)
 
 	au := auth{db, m}
 	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))

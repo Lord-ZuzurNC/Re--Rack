@@ -159,11 +159,9 @@ real channel (mail at minimum); the breathing effect is visible on a live milest
 **Done when:** a `project-report` PDF renders with selectable text over a crisp vector
 plan, and a scheduled report fires on its cadence and reaches its recipient list.
 
-**Known gap (tracked, not blocking):** standalone SVG/PDF export of the 3 views
-themselves (DESIGN §14 — `global-visual`/`rack-view` through the same renderer,
-`device-list` as a native PDF table) was not built this pass. The renderer and the Go
-filter port (`internal/render/`) are ready for it; it's a follow-up wiring task, not a
-redo.
+**View export:** the 3 views (DESIGN §14) export standalone: `global-visual` and `rack-view` as SVG or
+PDF through the same renderer, `device-list` as a native PDF table, each under the view's
+current filter (and floor / sort), available to every role that sees the view.
 
 ## M11 — Navigation, Settings, Hardening & Release `[ ]`
 **Goal:** tie the app together and make it deployable as-is.

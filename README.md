@@ -313,6 +313,21 @@ bundling the last `last_alerts` alerts or those fired from `alerts_from`'s day t
 they are the accounts that may view the report and have logged in at least once
 (`last_login_at` on `accounts`, set by `auth/verify`).
 
+### View export (DESIGN §14)
+
+`GET /api/v1/views/{view}/export?format=...` exports a view as the account sees it, so
+every role may call it, a `viewer` included. The query carries the view's state as its
+URL does: the filter (`project`, `tag`, `name`, `free_u`, `power`, `reservation`),
+`building` and `floor` for `global-visual`, `sort` (a device-list column: `name`, `kind`,
+`rack`, `height`, `rackSpace`, `room`, `building`, `project`) and `desc=1` for
+`device-list`.
+
+| View | `format` |
+| ---- | -------- |
+| `global-visual` | `svg`: the floor's plan, in scope lit, the rest dimmed; `pdf`: what is in scope on the floor, then the plan |
+| `rack-view` | `svg`: the racks in scope side by side; `pdf`: what is in scope outside any rack, then the racks two to a page |
+| `device-list` | `pdf` only: the rows in scope, sorted, as a native table (`svg` is `422`) |
+
 Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field, container, placement, project or tag) or `409` (rack-space already holds a
 rack, an overlapping placement, deleting a container that still holds something or a
@@ -330,7 +345,9 @@ Auth errors are `401` and `403`, see above.
   read-only plan, with what is in scope lit, and hovering a rack-space previews its rack.
   rack-view puts the racks in scope side by side (front and rear), and hovering an object
   shows its details. device-list is a sortable table, and a row opens the rack page, or
-  the building plan on the object's room. DESIGN §10 says what each filter means.
+  the building plan on the object's room. DESIGN §10 says what each filter means. Each
+  view has **Export SVG** / **Export PDF** buttons (device-list: PDF only) exporting what
+  it shows under the current filter, floor and sort.
 - `/calendar/?month=YYYY-MM`: the month's milestone-events, each highlighted in its
   project's color over its window, with a form to add one and a delete per event. While a
   window is on today, global-visual and rack-view pulse that project's objects (and the

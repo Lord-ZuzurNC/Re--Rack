@@ -8,6 +8,9 @@ package render
 
 import (
 	"fmt"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -142,6 +145,35 @@ type Filter struct {
 	FreeU       *float64
 	Power       *float64
 	Reservation string
+}
+
+// ReadFilter is the filter in the URL parameters q, named as the views write
+// them (scope.ts readFilter): project, tag, name, free_u, power, reservation.
+// Tag and name are trimmed, an unknown reservation is no filter; a project or
+// number that does not parse is an error, where scope.ts would match nothing
+// or ignore it, since the views never write one.
+func ReadFilter(q url.Values) (Filter, error) {
+	f := Filter{Tag: strings.TrimSpace(q.Get("tag")), Name: strings.TrimSpace(q.Get("name"))}
+	if v := q.Get("project"); v != "" {
+		id, err := strconv.ParseUint(v, 10, 0)
+		if err != nil {
+			return f, fmt.Errorf("project %q is not a project id", v)
+		}
+		f.Project = uint(id)
+	}
+	for k, dst := range map[string]**float64{"free_u": &f.FreeU, "power": &f.Power} {
+		if v := q.Get(k); v != "" {
+			n, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				return f, fmt.Errorf("%s %q is not a number", k, v)
+			}
+			*dst = &n
+		}
+	}
+	if r := q.Get("reservation"); slices.Contains([]string{ResNone, ResUpcoming, ResActive, ResExpired}, r) {
+		f.Reservation = r
+	}
+	return f, nil
 }
 
 // Project is what the filter needs of a project.

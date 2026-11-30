@@ -3,6 +3,7 @@ import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
 	COLUMNS,
+	exportQuery,
 	contentsOf,
 	freeU,
 	gridRow,
@@ -328,5 +329,21 @@ describe('gridRow', () => {
 		[10, 1, 10, '1 / 21']
 	])('rack %iU, at U%s, %iU high', (height, u, h, want) => {
 		expect(gridRow(height, u, h)).toBe(want);
+	});
+});
+
+describe('exportQuery', () => {
+	const f = { project: '2', tag: 'a::srv', name: '', freeU: 1.5, power: null, reservation: 'active' } as const;
+	it('writes the filter, the plan state when it is ids, the extras and the format', () => {
+		const q = new URLSearchParams('building=3&floor=12&project=9&name=stale&other=x');
+		expect(exportQuery(q, f, 'svg').toString()).toBe('project=2&tag=a%3A%3Asrv&free_u=1.5&reservation=active&building=3&floor=12&format=svg');
+		expect(exportQuery(new URLSearchParams(), f, 'pdf', { sort: 'height', desc: '1' }).toString()).toBe(
+			'project=2&tag=a%3A%3Asrv&free_u=1.5&reservation=active&sort=height&desc=1&format=pdf'
+		);
+	});
+	it('drops a building or floor that is not an id, as the view falls back to the first', () => {
+		for (const bad of ['x', '1x', 'x1', '-1', '1.5', '']) {
+			expect(exportQuery(new URLSearchParams({ building: bad, floor: bad }), { ...f, project: '' }, 'pdf').toString()).toBe('tag=a%3A%3Asrv&free_u=1.5&reservation=active&format=pdf');
+		}
 	});
 });

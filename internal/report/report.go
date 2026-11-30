@@ -304,32 +304,46 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 	ch.Tables = []pdf.Table{items, ms}
 
 	lit := s.Lit(inv.objs)
+	for _, f := range inv.floors {
+		plan, building := floorPlan(inv, s, f)
+		on := map[uint]bool{}
+		for _, r := range plan.Rooms {
+			on[r.ID] = true
+		}
+		if litOn(inv, lit, on) {
+			ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Drawings: []render.Drawing{render.FloorPlan(plan)}})
+		}
+	}
+	ch.Views = append(ch.Views, rackViews(inv, racks, s)...)
+	return ch
+}
+
+// floorPlan is floor f's plan under s, and its building's name.
+func floorPlan(inv inventory, s render.Scope, f models.Floor) (render.Plan, string) {
 	rackIn := map[uint]string{}
 	for _, o := range inv.objs {
 		if o.Kind == models.KindRack && o.ParentType == models.KindRackSpace {
 			rackIn[o.ParentID] = o.Name
 		}
 	}
-	for _, f := range inv.floors {
-		plan := render.Plan{Lit: lit, RackIn: rackIn, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
-		on := map[uint]bool{}
-		for _, r := range inv.rooms {
-			if r.FloorID == f.ID {
-				plan.Rooms = append(plan.Rooms, r)
-				on[r.ID] = true
-			}
+	plan := render.Plan{Lit: s.Lit(inv.objs), RackIn: rackIn, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
+	for _, r := range inv.rooms {
+		if r.FloorID == f.ID {
+			plan.Rooms = append(plan.Rooms, r)
 		}
-		if !litOn(inv, lit, on) {
-			continue
-		}
-		building := ""
-		for _, b := range inv.buildings {
-			if b.ID == f.BuildingID {
-				plan.Walls, building = b.Walls, b.Name
-			}
-		}
-		ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Drawings: []render.Drawing{render.FloorPlan(plan)}})
 	}
+	building := ""
+	for _, b := range inv.buildings {
+		if b.ID == f.BuildingID {
+			plan.Walls, building = b.Walls, b.Name
+		}
+	}
+	return plan, building
+}
+
+// rackViews are racks under s, two to a page.
+func rackViews(inv inventory, racks []render.Obj, s render.Scope) []pdf.View {
+	var views []pdf.View
 	for pair := range slices.Chunk(racks, 2) {
 		v := pdf.View{}
 		var names []string
@@ -338,9 +352,9 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 			names = append(names, r.Name)
 		}
 		v.Title = "Racks: " + strings.Join(names, ", ")
-		ch.Views = append(ch.Views, v)
+		views = append(views, v)
 	}
-	return ch
+	return views
 }
 
 // litOn reports whether a place in one of the rooms on is lit.

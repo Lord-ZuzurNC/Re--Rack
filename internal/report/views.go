@@ -1,0 +1,275 @@
+package report
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
+	"gorm.io/gorm"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/pdf"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/render"
+)
+
+// The views (DESIGN §10) that export (DESIGN §14).
+const (
+	GlobalVisual = "global-visual"
+	RackView     = "rack-view"
+	DeviceList   = "device-list"
+)
+
+// ViewQuery is a view's state as the UI holds it: the shared filter, the
+// building and floor global-visual shows (0, or one that does not exist: the
+// first), device-list's sort column (Columns; "": name) and direction.
+type ViewQuery struct {
+	Filter          render.Filter
+	Building, Floor uint
+	Sort            string
+	Desc            bool
+}
+
+// Columns are device-list's columns, by their scope.ts name, and their titles.
+var Columns = []struct{ Key, Title string }{
+	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"height", "Rack height"},
+	{"rackSpace", "Rack-space"}, {"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+}
+
+// ExportView is view under q at now, as the live view shows it: the PDF
+// document and, for the two views that draw, the drawing a standalone SVG is
+// made of (device-list's is zero). Only the filter's in-scope set, the same
+// as scope.ts's, is lit or listed.
+func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, render.Drawing, error) {
+	col := slices.IndexFunc(Columns, func(c struct{ Key, Title string }) bool { return c.Key == q.Sort })
+	switch {
+	case view != GlobalVisual && view != RackView && view != DeviceList:
+		return pdf.Doc{}, render.Drawing{}, fmt.Errorf("%w: no view %q", models.ErrInvalid, view)
+	case q.Sort != "" && col < 0:
+		return pdf.Doc{}, render.Drawing{}, fmt.Errorf("%w: no column %q to sort on", models.ErrInvalid, q.Sort)
+	}
+	inv, err := load(tx)
+	if err != nil {
+		return pdf.Doc{}, render.Drawing{}, err
+	}
+	s := render.ScopeOf(inv.objs, inv.scope, q.Filter, date(now))
+	at := locator(inv)
+	d := pdf.Doc{Lines: []string{fmt.Sprintf("Generated %s UTC.", now.UTC().Format("2006-01-02 15:04")), describe(q.Filter, inv.projects)}}
+	var shown []render.Obj
+	for _, o := range inv.objs {
+		if s.In(o) {
+			shown = append(shown, o)
+		}
+	}
+
+	switch view {
+	case GlobalVisual:
+		f, ok := pickFloor(inv, q)
+		if !ok {
+			return d, render.Drawing{}, fmt.Errorf("%w: no floor to draw", models.ErrInvalid)
+		}
+		plan, building := floorPlan(inv, s, f)
+		where := fmt.Sprintf("%s / %s", building, f.Name)
+		d.Title = "Global visual: " + where
+		here := pdf.Table{Title: "In scope on " + f.Name, Header: []string{"Kind", "Name", "Holder", "Room"}, Empty: "Nothing in scope on this floor."}
+		for _, o := range shown {
+			if l := at(o); o.ParentType != models.KindRack && l.floor == f.ID {
+				here.Rows = append(here.Rows, []string{string(o.Kind), o.Name, l.holder, l.roomName})
+			}
+		}
+		drawing := render.FloorPlan(plan)
+		d.Tables = []pdf.Table{here}
+		d.Views = []pdf.View{{Title: where, Drawings: []render.Drawing{drawing}}}
+		return d, drawing, nil
+	case RackView:
+		d.Title = "Rack view"
+		outside := pdf.Table{Title: "In scope outside any rack", Header: []string{"Kind", "Name", "In"}, Empty: "Nothing."}
+		var racks []render.Obj
+		for _, o := range shown {
+			switch {
+			case o.Kind == models.KindRack:
+				racks = append(racks, o)
+			case o.ParentType != models.KindRack:
+				outside.Rows = append(outside.Rows, []string{string(o.Kind), o.Name, string(o.ParentType)})
+			}
+		}
+		d.Lines = append(d.Lines, fmt.Sprintf("%d rack(s) in scope.", len(racks)))
+		d.Tables = []pdf.Table{outside}
+		d.Views = rackViews(inv, racks, s)
+		var all []render.Drawing
+		for _, v := range d.Views {
+			all = append(all, v.Drawings...)
+		}
+		if len(all) == 0 {
+			return d, render.Drawing{W: render.RackW, H: render.Header, Labels: []render.Label{{Text: "No rack in scope.", W: render.RackW, H: render.Header}}}, nil
+		}
+		return d, render.Row(all), nil
+	}
+	d.Title, d.Landscape = "Device list", true
+	t := pdf.Table{Empty: "Nothing in scope."}
+	for _, c := range Columns {
+		t.Header = append(t.Header, c.Title)
+	}
+	for _, o := range shown {
+		t.Rows = append(t.Rows, row(o, at(o), inv))
+	}
+	col = max(col, 0)
+	cl := collate.New(language.Und, collate.Numeric)
+	slices.SortStableFunc(t.Rows, func(a, b []string) int { return cl.CompareString(a[col], b[col]) })
+	order := "ascending"
+	if q.Desc {
+		slices.Reverse(t.Rows)
+		order = "descending"
+	}
+	t.Title = fmt.Sprintf("%d object(s) in scope, by %s %s", len(t.Rows), strings.ToLower(Columns[col].Title), order)
+	d.Tables = []pdf.Table{t}
+	return d, render.Drawing{}, nil
+}
+
+// describe is the filter f in words, projects naming its project.
+func describe(f render.Filter, projects []models.Project) string {
+	var parts []string
+	if f.Project != 0 {
+		name := fmt.Sprintf("#%d", f.Project)
+		for _, p := range projects {
+			if p.ID == f.Project {
+				name = fmt.Sprintf("%s (%s)", p.ProjectName, p.Tag)
+			}
+		}
+		parts = append(parts, "project "+name)
+	}
+	if f.Tag != "" {
+		parts = append(parts, "tag "+f.Tag)
+	}
+	if f.Name != "" {
+		parts = append(parts, fmt.Sprintf("name contains %q", f.Name))
+	}
+	if f.FreeU != nil {
+		parts = append(parts, fmt.Sprintf("free U at least %g", *f.FreeU))
+	}
+	if f.Power != nil {
+		parts = append(parts, fmt.Sprintf("power at least %g W", *f.Power))
+	}
+	if f.Reservation != "" {
+		parts = append(parts, "reservation "+f.Reservation)
+	}
+	if len(parts) == 0 {
+		return "Filter: none."
+	}
+	return "Filter: " + strings.Join(parts, ", ") + "."
+}
+
+// pickFloor is the floor global-visual shows under q: q's building, else the
+// first; q's floor in it, else its first.
+func pickFloor(inv inventory, q ViewQuery) (models.Floor, bool) {
+	if len(inv.buildings) == 0 {
+		return models.Floor{}, false
+	}
+	b := inv.buildings[0].ID
+	if slices.ContainsFunc(inv.buildings, func(x models.Building) bool { return x.ID == q.Building }) {
+		b = q.Building
+	}
+	floors := slices.DeleteFunc(slices.Clone(inv.floors), func(f models.Floor) bool { return f.BuildingID != b })
+	if len(floors) == 0 {
+		return models.Floor{}, false
+	}
+	if i := slices.IndexFunc(floors, func(f models.Floor) bool { return f.ID == q.Floor }); i >= 0 {
+		return floors[i], true
+	}
+	return floors[0], true
+}
+
+// loc is where an object is (scope.ts locate): its rack, the rack-space and
+// holder it or its rack sits in, and that holder's room, floor, building.
+// Names are "" and ids 0 where there is none.
+type loc struct {
+	rack                        uint
+	rackName, rackSpace, holder string
+	roomName, buildingName      string
+	floor                       uint
+}
+
+// locator is the loc of each object of inv, up its container chain.
+func locator(inv inventory) func(render.Obj) loc {
+	type up struct {
+		name string
+		room uint
+	}
+	holders := map[string]up{}
+	add := func(k models.Kind, id uint, name string, room uint) {
+		holders[fmt.Sprintf("%s:%d", k, id)] = up{name, room}
+	}
+	for _, x := range inv.rackSpaces {
+		add(models.KindRackSpace, x.ID, x.Name, x.RoomID)
+	}
+	for _, x := range inv.tables {
+		add(models.KindTable, x.ID, x.Name, x.RoomID)
+	}
+	for _, x := range inv.stockAreas {
+		add(models.KindStockArea, x.ID, x.Name, x.RoomID)
+	}
+	for _, x := range inv.sockets {
+		add(models.KindPowerSocket, x.ID, x.Name, x.RoomID)
+	}
+	racks := map[uint]render.Obj{}
+	for _, o := range inv.objs {
+		if o.Kind == models.KindRack {
+			racks[o.ID] = o
+		}
+	}
+	return func(o render.Obj) loc {
+		var l loc
+		at := o
+		if r, ok := racks[render.RackOf(o)]; ok {
+			at, l.rack, l.rackName = r, r.ID, r.Name
+		}
+		h, ok := holders[fmt.Sprintf("%s:%d", at.ParentType, at.ParentID)]
+		if !ok {
+			return l
+		}
+		l.holder = h.name
+		if at.ParentType == models.KindRackSpace {
+			l.rackSpace = h.name
+		}
+		for _, r := range inv.rooms {
+			if r.ID == h.room {
+				l.roomName = r.Name
+				for _, f := range inv.floors {
+					if f.ID == r.FloorID {
+						l.floor = f.ID
+						for _, b := range inv.buildings {
+							if b.ID == f.BuildingID {
+								l.buildingName = b.Name
+							}
+						}
+					}
+				}
+			}
+		}
+		return l
+	}
+}
+
+// row is o's device-list row (scope.ts rowOf), in Columns order. Rack height:
+// a rack's own height, a mounted object's U position (0U on the frame),
+// nothing outside a rack.
+func row(o render.Obj, l loc, inv inventory) []string {
+	height := ""
+	switch {
+	case o.Kind == models.KindRack:
+		height = fmt.Sprintf("%dU", o.Height)
+	case l.rack != 0 && o.UPosition == nil:
+		height = "0U"
+	case l.rack != 0:
+		height = fmt.Sprintf("U%g", *o.UPosition)
+	}
+	project := "none (internal)"
+	for _, p := range inv.projects {
+		if p.ID == o.ProjectID {
+			project = p.ProjectName
+		}
+	}
+	return []string{o.Name, string(o.Kind), l.rackName, height, l.rackSpace, l.roomName, l.buildingName, project}
+}

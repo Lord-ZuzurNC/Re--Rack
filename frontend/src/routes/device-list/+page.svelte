@@ -15,7 +15,7 @@
 	};
 </script>
 
-<Views view="device-list">
+<Views view="device-list" formats={['pdf']} extra={{ sort: sortBy, desc: desc ? '1' : '0' }}>
 	{#snippet children({ entries, projects, places, scope })}
 		{@const rows = sortRows(
 			entries.filter((e) => inScope(e, scope)).map((e) => rowOf(e, locate(e, entries, places), projects)),
