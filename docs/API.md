@@ -41,8 +41,13 @@ rejects a membership for a viewer (`422`) and refuses to turn a member into a vi
 (`409`). An account or project that still has memberships cannot be deleted (`409`).
 An account carries its own alert settings too, see [Settings](#settings-and-deletion).
 
-Project roles gate the decision on reservation requests only, see
-[Reservation requests](#reservation-requests).
+Project roles gate the decision on reservation requests, see
+[Reservation requests](#reservation-requests), and creating, moving or deleting an object
+(rack, server, equipment, non-rack-equipment, power-supply): a `system-engineer` or
+`project-manager` of its project, or an `admin`, else `403` (DESIGN §5). A create runs
+the usual validation first (`422`), then this check on the project it ends up with, set
+or inherited, and the move's landing rule into a rack. An `internal` one needs an
+`admin` to create; deleting it, or any container, stays any `tech`'s.
 
 ## API
 
@@ -116,6 +121,8 @@ project must be the item's own too, or the rack is tagged `internal` and carries
   unmounted, then deletes the rack (`422` if the stock-area does not exist).
 - `DELETE /racks/{id}?cascade=true`: deletes the rack and everything in it.
 - Neither: `409`, as for any non-empty container. An empty rack deletes without either.
+- Either choice moves or deletes each item in it, so needs the right to (`403` naming
+  the first project in the way).
 
 A rack-space holding a rack is emptied by moving or deleting that rack first. Every other
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
@@ -296,7 +303,7 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 | `POST /api/v1/reports` `{"type": "project-report", "project_id"}` | an `admin`, or any role on that project |
 | `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by` |
 | `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
-| `DELETE /api/v1/reports/{id}` | the same rule: a report is a snapshot, regenerated at will |
+| `DELETE /api/v1/reports/{id}` | narrower: its creator, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` on each listed report says whether the reader may |
 | `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule |
 | `GET /api/v1/scheduled-reports` | everyone: the schedules they may view, each with its computed `recipients` |
 | `POST /api/v1/scheduled-reports` `{"project_id", "cadence", "last_alerts"}` or `{..., "alerts_from", "alerts_to"}` | an `admin` (any scope, `project_id` null for global), a `system-engineer` / `project-manager` (their project) |

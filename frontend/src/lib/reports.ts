@@ -10,6 +10,8 @@ export interface Report {
 	schedule_id: number | null;
 	created_by: string;
 	created_at: string;
+	/** Read-only: its creator, an admin, or a system-engineer/project-manager of its project. */
+	can_delete: boolean;
 }
 
 export interface Schedule {

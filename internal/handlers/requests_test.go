@@ -741,3 +741,148 @@ func TestRequestLanding(t *testing.T) {
 		t.Errorf("after the refused approval = %v", got)
 	}
 }
+
+// TestCreateDeleteGate: creating or deleting an object follows the move rule
+// (authz.CanMove): a system-engineer or project-manager of its project, set or
+// inherited from its rack, or an admin; an internal one needs an admin to be
+// created (the tag) and anyone who may write to be deleted, as does a
+// container. Creating into a rack follows the move's landing rule too.
+func TestCreateDeleteGate(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	A, B := uint(s.projA), uint(s.projB)
+	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
+	bRack := a.create("racks", fmt.Sprintf(`{"name":"b","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs1, B))
+	u := 0
+	srv := func(rack int, extra string) string {
+		u = u%10 + 1 // every item mounted in passing is deleted again
+		return fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":%d,"rail":"front"%s}`, rack, u, extra)
+	}
+	of := func(p uint) string { return fmt.Sprintf(`,"project_id":%d`, p) }
+	type kinds struct{ own, inh, other, free, container int }
+	bodies := func() []struct{ path, body string } {
+		return []struct{ path, body string }{
+			{"servers", srv(s.four, of(A))},
+			{"servers", srv(s.four, "")}, // A from its rack
+			{"servers", srv(bRack, of(B))},
+			{"servers", srv(s.four, `,"tags":["internal"]`)},
+			{"rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room)},
+		}
+	}
+	for _, tt := range []struct {
+		u              user
+		create, delete kinds // delete: inh unused, judged as own
+	}{
+		{a.user("admin2@example.com", models.RoleAdmin, nil), kinds{201, 201, 201, 201, 201}, kinds{204, 0, 204, 204, 204}},
+		{a.user("tech@example.com", models.RoleTech, nil), kinds{403, 403, 403, 403, 201}, kinds{403, 0, 403, 204, 204}},
+		{a.user("viewer@example.com", models.RoleViewer, map[uint]string{A: models.RoleSystemEngineer}), kinds{403, 403, 403, 403, 403}, kinds{403, 0, 403, 403, 403}},
+		{a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer}), kinds{403, 403, 403, 403, 201}, kinds{403, 0, 403, 204, 204}},
+		{a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer}), kinds{201, 201, 403, 403, 201}, kinds{204, 0, 403, 204, 204}},
+		{a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager}), kinds{201, 201, 403, 403, 201}, kinds{204, 0, 403, 204, 204}},
+		{a.user("se-b@example.com", models.RoleTech, map[uint]string{B: models.RoleSystemEngineer}), kinds{403, 403, 201, 403, 201}, kinds{403, 0, 204, 204, 204}},
+		{a.user("pm-b@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer, B: models.RoleProjectManager}), kinds{403, 403, 201, 403, 201}, kinds{403, 0, 204, 204, 204}},
+	} {
+		c, d := tt.create, tt.delete
+		for i, want := range []int{c.own, c.inh, c.other, c.free, c.container} {
+			b := bodies()[i]
+			r := a.asUser(tt.u, want, "POST", "/api/v1/"+b.path, b.body)
+			if want == 201 {
+				a.must(204, "DELETE", fmt.Sprintf("/api/v1/%s/%v", b.path, r.json["id"]), "")
+			}
+		}
+		for i, want := range []int{d.own, d.other, d.free, d.container} {
+			b := bodies()[[]int{0, 2, 3, 4}[i]]
+			path := fmt.Sprintf("/api/v1/%s/%d", b.path, a.create(b.path, b.body))
+			a.asUser(tt.u, want, "DELETE", path, "")
+			a.must(map[bool]int{true: 404, false: 200}[want == 204], "GET", path, "")
+			if want != 204 {
+				a.must(204, "DELETE", path, "")
+			}
+		}
+	}
+
+	tech := a.user("tech2@example.com", models.RoleTech, nil)
+	se := a.user("se2@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	refused := func(u user, code int, method, path, body, msg string) {
+		t.Helper()
+		if r := a.asUser(u, code, method, path, body); !strings.Contains(r.body, msg) {
+			t.Errorf("%s %s %s: %s, want %q", method, path, body, r.body, msg)
+		}
+	}
+	// M11's open case: a role-less tech posting a server into another project's
+	// rack, inheriting its project or naming its own.
+	refused(tech, 403, "POST", "/api/v1/servers", srv(bRack, ""), fmt.Sprintf(`only a system-engineer or project-manager of project %d \"B\" may create a server`, B))
+	refused(se, 403, "POST", "/api/v1/servers", srv(bRack, ""), fmt.Sprintf(`of project %d \"B\" may create a server`, B))
+	// Every object kind alike; a container stays the generic write.
+	table := a.create("tables", fmt.Sprintf(`{"name":"t","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d}`, room))
+	for _, k := range []struct{ path, kind, body string }{
+		{"racks", "rack", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs2, A)},
+		{"equipment", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":40,"rail":"front"}`, s.four)},
+		{"power-supplies", "power-supply", fmt.Sprintf(`{"name":"p","parent_type":"rack","parent_id":%d,"outlet_count":24,"socket_type":"IEC 60320 C19","size_u":1,"mount_mode":"0u"}`, s.four)},
+		{"non-rack-equipment", "non-rack-equipment", fmt.Sprintf(`{"name":"n","parent_type":"table","parent_id":%d,"project_id":%d}`, table, A)},
+	} {
+		refused(tech, 403, "POST", "/api/v1/"+k.path, k.body, fmt.Sprintf(`of project %d \"A\" may create a %s`, A, k.kind))
+		id := a.asUser(se, 201, "POST", "/api/v1/"+k.path, k.body).json["id"]
+		refused(tech, 403, "DELETE", fmt.Sprintf("/api/v1/%s/%v", k.path, id), "", fmt.Sprintf(`of project %d \"A\" may delete %s %v`, A, k.kind, id))
+		a.asUser(se, 204, "DELETE", fmt.Sprintf("/api/v1/%s/%v", k.path, id), "")
+	}
+	// Validation comes first: no project at all is a 422 whoever asks.
+	refused(tech, 422, "POST", "/api/v1/servers", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"}`, stock), "a server needs a project_id")
+
+	// Where it is created (DESIGN §4-5): as a move would land it.
+	newRack := func(p uint, tags string) int {
+		rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+		owner := ""
+		if p != 0 {
+			owner = of(p)
+		}
+		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s,"tags":[%s]}`, rs, owner, tags))
+	}
+	for _, tt := range []struct {
+		name string
+		rack int    // 0: the stock-area
+		of   string // the destination's project, "" when allowed
+	}{
+		{"own project's rack", s.four, ""},
+		{"internal rack with a::srv", newRack(0, `"internal","b::srv","a::srv"`), ""},
+		{"a stock-area", 0, ""},
+		{"internal rack, no relation", s.two, "no project"},
+		{"internal rack, b::srv only", newRack(0, `"internal","b::srv"`), "no project"},
+		{"other project's rack", bRack, fmt.Sprintf(`project %d \"B\"`, B)},
+	} {
+		body := fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, stock, of(A))
+		if tt.rack != 0 {
+			body = srv(tt.rack, of(A))
+		}
+		if tt.of == "" {
+			a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", a.asUser(se, 201, "POST", "/api/v1/servers", body).json["id"]), "")
+			continue
+		}
+		refused(se, 403, "POST", "/api/v1/servers", body, fmt.Sprintf(`a new server of project %d \"A\" may not move into rack %d of %s: only into a rack of project %d, or one tagged \"internal\" and \"a::srv\"`, A, tt.rack, tt.of, A))
+		a.must(201, "POST", "/api/v1/servers", body) // an admin lands anywhere
+	}
+	a.asUser(se, 201, "POST", "/api/v1/rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room)) // a container lands nowhere
+
+	// Emptying a rack moves or deletes its contents: each is judged as such.
+	aRack := newRack(A, "")
+	path := fmt.Sprint("/api/v1/racks/", aRack)
+	a.must(201, "POST", "/api/v1/servers", srv(aRack, of(A)))
+	a.must(201, "POST", "/api/v1/servers", srv(aRack, `,"tags":["internal"]`)) // anyone's to move
+	bSrv := a.create("servers", srv(aRack, of(B)))
+	for _, q := range []string{"?cascade=true", fmt.Sprint("?to_stock_area=", stock)} {
+		refused(se, 403, "DELETE", path+q, "", fmt.Sprintf(`of project %d \"B\" may empty rack %d of its server`, B, aRack))
+	}
+	refused(se, 409, "DELETE", path, "", "still contains")
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", bSrv), "")
+	a.asUser(se, 204, "DELETE", path+"?cascade=true", "")
+	cRack := newRack(A, "")
+	a.must(201, "POST", "/api/v1/servers", srv(cRack, of(A)))
+	a.asUser(se, 204, "DELETE", fmt.Sprint("/api/v1/racks/", cRack, "?to_stock_area=", stock), "")
+
+	// A broken store refuses (500), never lets through.
+	x := fmt.Sprint("/api/v1/servers/", a.create("servers", srv(s.four, of(A))))
+	a.gdb.Migrator().DropTable(&models.ProjectMembership{})
+	a.asUser(se, 500, "POST", "/api/v1/servers", srv(s.four, of(A)))
+	a.asUser(se, 500, "DELETE", x, "")
+}

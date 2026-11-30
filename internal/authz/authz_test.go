@@ -357,3 +357,35 @@ func TestCanWithdraw(t *testing.T) {
 		}
 	}
 }
+
+// TestCanDeleteReport: a report's creator, an admin, or a system-engineer or
+// project-manager of its project deletes it; an engineer who may view it does
+// not, and a global one (project 0) has no project to lead.
+func TestCanDeleteReport(t *testing.T) {
+	const mine, theirs = "me@x.io", "pm@x.io"
+	for _, tt := range []struct {
+		name    string
+		role    string
+		ms      []models.ProjectMembership
+		by      string
+		project uint
+		want    bool
+	}{
+		{"engineer, a PM's report", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleEngineer)}, theirs, projectA, false},
+		{"engineer, own report", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleEngineer)}, mine, projectA, true},
+		{"engineer, own report, role since lost", models.RoleTech, nil, mine, projectA, true},
+		{"system-engineer of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}, theirs, projectA, true},
+		{"project-manager of A", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleProjectManager)}, theirs, projectA, true},
+		{"project-manager of B", models.RoleTech, []models.ProjectMembership{member(self, projectB, models.RoleProjectManager)}, theirs, projectA, false},
+		{"another account's project-manager row", models.RoleTech, []models.ProjectMembership{member(other, projectA, models.RoleProjectManager)}, theirs, projectA, false},
+		{"system-engineer, a global report", models.RoleTech, []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}, theirs, 0, false},
+		{"admin, no role", models.RoleAdmin, nil, theirs, projectA, true},
+		{"admin, a global report", models.RoleAdmin, nil, theirs, 0, true},
+		{"viewer as system-engineer", models.RoleViewer, []models.ProjectMembership{member(self, projectA, models.RoleSystemEngineer)}, theirs, projectA, false},
+	} {
+		a := models.Account{ID: self, Email: mine, GlobalRole: tt.role}
+		if got := CanDeleteReport(a, tt.ms, tt.by, tt.project); got != tt.want {
+			t.Errorf("%s: CanDeleteReport = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

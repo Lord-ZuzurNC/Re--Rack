@@ -138,6 +138,12 @@ any item in stock:             stock-area (own project required, no inheritance)
   the mount or the project lands nowhere new: no destination check. An `admin` may move
   anything anywhere. An item no project owns, up its whole chain, may be moved anywhere by
   any `tech`. Editing an item's other fields is no move: any `tech` may.
+- **Create & delete scope:** creating an object takes the same role on the project it is
+  created with (set, or inherited from its rack), and lands under the same rule, as if
+  moved into its container. Deleting one takes that role on its project where it is now;
+  emptying a rack (moving its contents out or deleting them with it) is judged per item.
+  An `internal` rack or server is created by an `admin` only (the tag) and deleted by
+  any `tech`, as is any container.
 
 **Request workflow (tech):**
 - Request a specific set of U positions on an existing rack belonging to the filer's own
@@ -350,7 +356,9 @@ in its owning project's color.
 ## 12. Reports
 
 Reports are generated as **PDF**, viewable and exportable from within the app. The reports
-list view carries a **Created by** column.
+list view carries a **Created by** column. A report may be deleted by its creator, an
+`admin`, or (a project-report) a `system engineer` or `project manager` of its project:
+viewing one is not enough.
 
 - **global-report**: only an `admin` can generate one, and only admins can view it.
   - Number of projects currently in use (items placed) vs. in inventory only.

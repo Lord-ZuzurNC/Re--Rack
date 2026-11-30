@@ -33,6 +33,8 @@ type Report struct {
 	CreatedBy  string    `gorm:"not null" json:"created_by"`
 	CreatedAt  time.Time `json:"created_at"`
 	PDF        []byte    `gorm:"not null" json:"-"`
+	// CanDelete is read-only: whether the account reading it may delete it.
+	CanDelete bool `gorm:"-" json:"can_delete"`
 }
 
 // ScheduledReport generates the report of its scope (ProjectID nil: global) on

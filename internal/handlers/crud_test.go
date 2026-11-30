@@ -764,7 +764,8 @@ func TestInternalAndRelationTags(t *testing.T) {
 	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
 	ownA := func(t string) string { return fmt.Sprintf(`,"project_id":%d,"tags":%s`, A, t) }
 	expect(tech, 422, "POST", "/api/v1/racks", rack(rs1, tags(`["noc"]`)), `a rack needs a project_id, or the tag \"internal\"`)
-	id := int(expect(tech, 201, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), "").json["id"].(float64))
+	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), `of project 1 \"A\" may create a rack`) // A's: a lead's to create
+	id := int(expect(se, 201, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), "").json["id"].(float64))
 	path := fmt.Sprint("/api/v1/racks/", id)
 	expect(se, 403, "PUT", path, rack(rs1, `,"project_id":null`+tags(`["noc","internal"]`)), onlyAdmin)
 	if got := fmt.Sprint(a.must(200, "GET", path, "").json["tags"]); got != "[noc]" {

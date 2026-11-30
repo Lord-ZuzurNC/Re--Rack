@@ -65,8 +65,8 @@ type entity[T any] interface {
 // Resource registers POST/GET list, GET/PUT/DELETE by id for T under
 // /api/v1/<path>. PUT replaces the whole entity, except tags when the body
 // leaves them out (see models.Tagged) and project_id when it does without a
-// move (see models.KeepProject); a PUT that moves an item is gated by
-// checkMove. DELETE refuses a container
+// move (see models.KeepProject). Creating, moving and deleting an item are
+// gated alike (checkCreate, checkMove, checkDelete). DELETE refuses a container
 // that still holds anything, except a rack told what to do with its contents
 // (see emptyRack). Each created hook runs in the create transaction
 // after the insert; an error rolls the creation back.
@@ -87,6 +87,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				return err
 			}
 			if err := checkTags(tx, account(r), v); err != nil {
+				return err
+			}
+			if err := checkCreate(tx, account(r), v); err != nil {
 				return err
 			}
 			if err := tx.Create(v).Error; err != nil {
@@ -193,6 +196,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := checkPlan(tx, account(r), v); err != nil {
 				return err
 			}
+			if err := mayTouch(tx, account(r), models.ProjectOf(v), fmt.Sprintf("delete %s %d", v.Kind(), id)); err != nil {
+				return err
+			}
 			if _, ok := any(v).(*models.Rack); ok {
 				if err := emptyRack(tx, r, id); err != nil {
 					return err
@@ -219,6 +225,9 @@ func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
 			return fmt.Errorf("%w: invalid to_stock_area %q", errBadRequest, to)
 		}
 		u := uint(sa)
+		if err := mayEmpty(tx, account(r), id); err != nil {
+			return err
+		}
 		return models.EmptyRack(tx, id, &u)
 	}
 	if cascade == "" {
@@ -227,7 +236,27 @@ func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
 	if cascade != "true" {
 		return fmt.Errorf("%w: cascade must be true, got %q", errBadRequest, cascade)
 	}
+	if err := mayEmpty(tx, account(r), id); err != nil {
+		return err
+	}
 	return models.EmptyRack(tx, id, nil)
+}
+
+// mayEmpty refuses emptying rack id, moving its contents out or deleting them,
+// unless a may move or delete each of them (mayTouch on their projects).
+func mayEmpty(tx *gorm.DB, a models.Account, id uint) error {
+	for _, m := range []models.Model{&models.Server{}, &models.Equipment{}, &models.PowerSupply{}} {
+		var projects []uint // 0: an internal one
+		if err := tx.Model(m).Distinct("COALESCE(project_id, 0)").Where("parent_type = ? AND parent_id = ?", models.KindRack, id).Pluck("COALESCE(project_id, 0)", &projects).Error; err != nil {
+			return err
+		}
+		for _, p := range projects {
+			if err := mayTouch(tx, a, p, fmt.Sprintf("empty rack %d of its %s", id, m.Kind())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // checkTags refuses adding or removing a tag on m that a may not
@@ -281,39 +310,57 @@ func checkPlan(tx *gorm.DB, a models.Account, ms ...models.Model) error {
 	return nil
 }
 
-// checkMove refuses moving m, stored as old (models.Moved), unless
-// authz.CanMove allows it on old's project, then, into a new container, unless
-// checkLanding does. Any other edit passes, and so does any move of an item
-// with no project (an internal rack or server) by whoever may write.
+// checkMove refuses moving m, stored as old (models.Moved), unless mayTouch
+// allows it on old's project, then, into a new container, unless checkLanding
+// does. Any other edit passes; staying in its container (a new mount, a new
+// project) lands nowhere.
 func checkMove(tx *gorm.DB, a models.Account, old, m models.Model) error {
 	if !models.Moved(old, m) {
 		return nil
 	}
 	project := models.ProjectOf(old)
-	ms, err := memberships(tx, a)
-	if err != nil {
+	if err := mayTouch(tx, a, project, fmt.Sprintf("move %s %d", m.Kind(), m.GetID())); err != nil {
 		return err
 	}
-	if !authz.CanMove(a, ms, project) {
-		var p models.Project
-		tx.First(&p, project) // only names it in the refusal: a failed lookup leaves the name blank
-		return fmt.Errorf("%w: only a system-engineer or project-manager of project %d %q may move %s %d", errForbidden, project, p.ProjectName, m.Kind(), m.GetID())
+	k, id := m.(models.Child).ParentRef()
+	if ok, oid := old.(models.Child).ParentRef(); ok == k && oid == id {
+		return nil
 	}
+	return checkLanding(tx, a, project, m)
+}
+
+// checkCreate refuses creating m, validated (its project inherited if it
+// would be), as a move into its container would be refused: mayTouch on its
+// project, then checkLanding. A container, of no project, needs only the
+// generic write; an internal item already needed an admin to be tagged so.
+func checkCreate(tx *gorm.DB, a models.Account, m models.Model) error {
+	project := models.ProjectOf(m)
+	if err := mayTouch(tx, a, project, "create a "+string(m.Kind())); err != nil {
+		return err
+	}
+	return checkLanding(tx, a, project, m)
+}
+
+// mayTouch refuses what (to move, create or delete an item) on project unless
+// authz.CanMove allows a to: an item of no project, whoever may write.
+func mayTouch(tx *gorm.DB, a models.Account, project uint, what string) error {
+	ms, err := memberships(tx, a)
+	if err != nil || authz.CanMove(a, ms, project) {
+		return err
+	}
+	var p models.Project
+	tx.First(&p, project) // only names it in the refusal: a failed lookup leaves the name blank
+	return fmt.Errorf("%w: only a system-engineer or project-manager of project %d %q may %s", errForbidden, project, p.ProjectName, what)
+}
+
+// checkLanding refuses putting m, an item of project, into its container when
+// authz.CanLand denies it: a rack of another project or of none. An admin, or
+// an item of no project, lands anywhere.
+func checkLanding(tx *gorm.DB, a models.Account, project uint, m models.Model) error {
 	if a.GlobalRole == models.RoleAdmin || project == 0 {
 		return nil
 	}
-	return checkLanding(tx, project, old.(models.Child), m)
-}
-
-// checkLanding refuses putting m, an item of project stored in old's container,
-// into a new container that authz.CanLand denies it: a rack of another project
-// or of none. Staying in its container
-// (a new mount, a new project) lands nowhere: nothing to check.
-func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) error {
 	k, id := m.(models.Child).ParentRef()
-	if ok, oid := old.ParentRef(); ok == k && oid == id {
-		return nil
-	}
 	dest := models.New(k)
 	if err := find(tx, dest, id); err != nil {
 		return err
@@ -338,8 +385,12 @@ func checkLanding(tx *gorm.DB, project uint, old models.Child, m models.Model) e
 		tx.First(&owner, destProject) // only names it in the refusal
 		where = fmt.Sprintf("project %d %q", destProject, owner.ProjectName)
 	}
-	return fmt.Errorf("%w: %s %d of project %d %q may not move into %s %d of %s: only into a rack of project %d, or one tagged %q and %q",
-		errForbidden, m.Kind(), m.GetID(), project, item.ProjectName, k, id, where, project, models.TagInternal, item.Tag+"::srv")
+	subject := fmt.Sprintf("%s %d", m.Kind(), m.GetID())
+	if m.GetID() == 0 {
+		subject = "a new " + string(m.Kind())
+	}
+	return fmt.Errorf("%w: %s of project %d %q may not move into %s %d of %s: only into a rack of project %d, or one tagged %q and %q",
+		errForbidden, subject, project, item.ProjectName, k, id, where, project, models.TagInternal, item.Tag+"::srv")
 }
 
 // ponytail: validation and write share a transaction but no row lock, so two

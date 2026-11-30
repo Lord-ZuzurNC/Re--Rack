@@ -18,7 +18,8 @@ import (
 //     "project_id": n} generates one now (authz.CanReport); GET reports lists
 //     the ones the account may view, scheduled ones included, newest first;
 //     GET reports/{id}/pdf downloads one.
-//   - DELETE reports/{id} removes one, under the rule that views it.
+//   - DELETE reports/{id} removes one (authz.CanDeleteReport, narrower than
+//     viewing it); each listed report says whether the reader may.
 //   - GET reports/allowed: the project ids (0: global) the account may report
 //     on and schedule, so the UI only offers those.
 //   - GET, POST scheduled-reports and DELETE scheduled-reports/{id}
@@ -58,7 +59,15 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		if err := db.Omit("pdf").Order("id DESC").Find(&all).Error; err != nil {
 			return 0, nil, err
 		}
-		return visible(db, account(r), all, func(x models.Report) *uint { return x.ProjectID })
+		a := account(r)
+		ms, err := memberships(db, a)
+		if err != nil {
+			return 0, nil, err
+		}
+		for i := range all {
+			all[i].CanDelete = authz.CanDeleteReport(a, ms, all[i].CreatedBy, deref(all[i].ProjectID))
+		}
+		return visible(db, a, all, func(x models.Report) *uint { return x.ProjectID })
 	}))
 
 	mux.Handle("GET /api/v1/reports/{id}/pdf", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +88,6 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		_, _ = w.Write(rep.PDF)
 	}))
 
-	// Whoever may view a report may delete it: it is a snapshot, regenerated at will.
 	mux.Handle("DELETE /api/v1/reports/{id}", serve(func(r *http.Request) (int, any, error) {
 		id, err := pathID(r)
 		if err != nil {
@@ -89,8 +97,13 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		if err := find(db.Omit("pdf"), &rep, id); err != nil {
 			return 0, nil, err
 		}
-		if err := mayReport(db, account(r), deref(rep.ProjectID)); err != nil {
+		a := account(r)
+		ms, err := memberships(db, a)
+		if err != nil {
 			return 0, nil, err
+		}
+		if !authz.CanDeleteReport(a, ms, rep.CreatedBy, deref(rep.ProjectID)) {
+			return 0, nil, fmt.Errorf("%w: only its creator, an admin, or a system-engineer or project-manager of its project may delete report %d", errForbidden, id)
 		}
 		return http.StatusNoContent, nil, db.Delete(&rep).Error
 	}))

@@ -86,6 +86,14 @@ func CanReport(a models.Account, memberships []models.ProjectMembership, project
 	return a.GlobalRole == models.RoleAdmin || ProjectRole(a, memberships, projectID) != ""
 }
 
+// CanDeleteReport reports whether a may delete a report of projectID (0:
+// global) created by createdBy (an email): its creator, an admin, or, on a
+// project, a system-engineer or project-manager of it. Narrower than
+// CanReport: viewing it is not enough.
+func CanDeleteReport(a models.Account, memberships []models.ProjectMembership, createdBy string, projectID uint) bool {
+	return createdBy == a.Email || CanPlan(a, memberships, projectID)
+}
+
 // CanSchedule reports whether a may schedule, or unschedule, a report of
 // projectID (0: global): an admin any scope, a system-engineer or
 // project-manager their own project only.

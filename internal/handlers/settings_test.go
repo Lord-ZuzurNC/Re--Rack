@@ -98,20 +98,49 @@ func TestWithdrawRequest(t *testing.T) {
 	}
 }
 
-// TestDeleteReport: a report is deleted by whoever may view it, and then is
-// gone, PDF included.
+// TestDeleteReport: a report is deleted by its creator, an admin, or a
+// system-engineer or project-manager of its project, not by whoever may view
+// it; each listed report says whether the reader may. Then it is gone, PDF
+// included.
 func TestDeleteReport(t *testing.T) {
 	w := newReports(t)
-	id := w.asUser(w.pm, 201, "POST", "/api/v1/reports", fmt.Sprintf(`{"type":"project-report","project_id":%d}`, w.s.projA)).json["id"]
+	body := fmt.Sprintf(`{"type":"project-report","project_id":%d}`, w.s.projA)
+	byPM := w.asUser(w.pm, 201, "POST", "/api/v1/reports", body).json["id"]
+	byEng := w.asUser(w.eng, 201, "POST", "/api/v1/reports", body).json["id"]
+	byEng2 := w.asUser(w.eng, 201, "POST", "/api/v1/reports", body).json["id"]
 	global := w.must(201, "POST", "/api/v1/reports", `{"type":"global-report"}`).json["id"]
 	url := func(id any) string { return fmt.Sprintf("/api/v1/reports/%v", id) }
-	w.asUser(w.pmB, 403, "DELETE", url(id), "")
-	w.asUser(w.tech, 403, "DELETE", url(id), "")
-	w.asUser(w.viewer, 403, "DELETE", url(id), "")
+	mayDelete := func(u user) map[any]any {
+		m := map[any]any{}
+		for _, x := range w.asUser(u, 200, "GET", "/api/v1/reports", "").jsonList() {
+			m[x["id"]] = x["can_delete"]
+		}
+		return m
+	}
+	for _, tt := range []struct {
+		u    user
+		want map[any]any
+	}{
+		{w.eng, map[any]any{byPM: false, byEng: true, byEng2: true}},
+		{w.se, map[any]any{byPM: true, byEng: true, byEng2: true}},
+		{w.pm, map[any]any{byPM: true, byEng: true, byEng2: true}},
+		{w.admin, map[any]any{byPM: true, byEng: true, byEng2: true, global: true}},
+		{w.pmB, map[any]any{}},
+	} {
+		if got := mayDelete(tt.u); fmt.Sprint(got) != fmt.Sprint(tt.want) {
+			t.Errorf("%s: can_delete %v, want %v", tt.u.acc.Email, got, tt.want)
+		}
+	}
+	for _, u := range []user{w.eng, w.pmB, w.tech, w.viewer} {
+		w.asUser(u, 403, "DELETE", url(byPM), "") // an engineer may view it, not delete it
+	}
 	w.asUser(w.eng, 403, "DELETE", url(global), "")
-	w.asUser(w.eng, 204, "DELETE", url(id), "")
-	w.asUser(w.pm, 404, "GET", url(id)+"/pdf", "")
-	w.asUser(w.pm, 404, "DELETE", url(id), "")
+	w.asUser(w.se, 403, "DELETE", url(global), "") // a global one has no project to lead
+	w.asUser(w.eng, 204, "DELETE", url(byEng), "") // its creator
+	w.asUser(w.se, 204, "DELETE", url(byEng2), "") // a system-engineer of A
+	w.asUser(w.pm, 204, "DELETE", url(byPM), "")
+	w.asUser(w.pm, 404, "GET", url(byPM)+"/pdf", "")
+	w.asUser(w.pm, 404, "DELETE", url(byPM), "")
 	w.asUser(w.pm, 400, "DELETE", url("x"), "")
 	w.must(204, "DELETE", url(global), "")
 	var n int64
@@ -119,6 +148,11 @@ func TestDeleteReport(t *testing.T) {
 	if n != 0 {
 		t.Errorf("%d report rows left", n)
 	}
+	// No memberships table: refused (500), not let through, list and delete alike.
+	id := w.asUser(w.eng, 201, "POST", "/api/v1/reports", body).json["id"]
+	w.gdb.Migrator().DropTable(&models.ProjectMembership{})
+	w.must(500, "GET", "/api/v1/reports", "")
+	w.must(500, "DELETE", url(id), "")
 }
 
 // count is the number of rows of m matching where.

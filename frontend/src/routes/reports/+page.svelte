@@ -56,7 +56,7 @@
 			if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? res.statusText);
 			window.open(URL.createObjectURL(await res.blob()), '_blank');
 		});
-	// Anyone who may view a report may delete it: it is a snapshot, regenerated at will.
+	// Deleting is narrower than viewing (can_delete): its creator, an admin, or a lead of its project.
 	const remove = (r: Report) =>
 		run(async () => {
 			await api('DELETE', `reports/${r.id}`);
@@ -121,7 +121,7 @@
 						<td>{scopeName(r.project_id, projects)}</td>
 						<td>{r.created_by}</td>
 						<td><button onclick={() => open(r)}>Open</button></td>
-						<td><button onclick={() => remove(r)}>Delete</button></td>
+						<td>{#if r.can_delete}<button onclick={() => remove(r)}>Delete</button>{/if}</td>
 					</tr>
 				{:else}
 					<tr><td colspan="6">No report you may view.</td></tr>
