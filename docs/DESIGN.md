@@ -399,6 +399,9 @@ list view carries a **Created by** column.
 ## 13. Navigation
 
 Collapsible left sidebar:
+- **Inventory**: home (buildings) and the rack detail page — the entry points the
+  spatial editors (§6-§7) open from.
+- **Planning**: requests (§5/§6) and the calendar (§11).
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
 - **Settings**: account and alert settings.
