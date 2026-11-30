@@ -142,7 +142,7 @@ on).
 **Done when:** every alert type fires on its trigger condition and reaches at least one
 real channel (mail at minimum); the breathing effect is visible on a live milestone.
 
-## M10 — Reports, PDF Pipeline & Scheduling `[~]`
+## M10 — Reports, PDF Pipeline & Scheduling `[x]`
 **Goal:** DESIGN §12 end to end.
 - Server-side SVG renderer for building/rack-view (single source for both standalone SVG
   export and PDF embedding).
@@ -158,6 +158,12 @@ real channel (mail at minimum); the breathing effect is visible on a live milest
 **Depends on:** M8 (views to screenshot), M9 (alerts to bundle into scheduled reports).
 **Done when:** a `project-report` PDF renders with selectable text over a crisp vector
 plan, and a scheduled report fires on its cadence and reaches its recipient list.
+
+**Known gap (tracked, not blocking):** standalone SVG/PDF export of the 3 views
+themselves (DESIGN §14 — `global-visual`/`rack-view` through the same renderer,
+`device-list` as a native PDF table) was not built this pass. The renderer and the Go
+filter port (`internal/render/`) are ready for it; it's a follow-up wiring task, not a
+redo.
 
 ## M11 — Navigation, Settings, Hardening & Release `[ ]`
 **Goal:** tie the app together and make it deployable as-is.
