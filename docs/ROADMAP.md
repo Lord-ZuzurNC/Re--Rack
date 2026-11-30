@@ -163,7 +163,7 @@ plan, and a scheduled report fires on its cadence and reaches its recipient list
 PDF through the same renderer, `device-list` as a native PDF table, each under the view's
 current filter (and floor / sort), available to every role that sees the view.
 
-## M11 — Navigation, Settings, Hardening & Release `[~]`
+## M11 — Navigation, Settings, Hardening & Release `[x]`
 **Goal:** tie the app together and make it deployable as-is.
 - Collapsible sidebar (Views / Report / Settings) per DESIGN §13.
 - Settings page: account management, alert preferences.
