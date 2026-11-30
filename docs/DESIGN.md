@@ -402,6 +402,10 @@ Collapsible left sidebar:
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
 - **Settings**: account and alert settings.
+- **About**: tool name, link to the GitHub repo, and the running version. Version string
+  is `MAJOR.MINOR` + stage suffix (`b` for beta) — current: `0.1b`. No build pipeline
+  ties this to git tags yet; it's a plain constant bumped by hand until release
+  automation exists.
 
 ## 14. Technology Stack
 
