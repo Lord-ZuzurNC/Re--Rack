@@ -319,16 +319,15 @@ func loadTags(tx *gorm.DB, ms []Model) error {
 	return err
 }
 
-// BeforeUpdate renames the relation tags naming p when a new tag (sent
-// explicitly or re-derived from a new name, see Project.tag) changes it: they
-// are written by the system, never by hand (DESIGN §4), so nothing else would
-// keep them pointing at it.
+// BeforeUpdate renames the relation tags naming p when its tag (resolved by
+// BeforeSave, which runs first) changed: they are written by the system, never by
+// hand (DESIGN §4), so nothing else would keep them pointing at it.
 func (p *Project) BeforeUpdate(tx *gorm.DB) error {
 	var old Project
 	if err := tx.Select("tag").First(&old, p.ID).Error; err != nil {
 		return err
 	}
-	tag := p.tag()
+	tag := p.Tag
 	if tag == old.Tag {
 		return nil
 	}

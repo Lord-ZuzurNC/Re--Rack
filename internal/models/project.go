@@ -44,7 +44,8 @@ func (p *Project) checkTag() error {
 	return nil
 }
 
-// tag is the tag p saves with: its own when set, else its name's, through TagOf.
+// tag is the tag p saves with on create: its own when set, else its name's,
+// through TagOf. An update has its own rule, see BeforeSave.
 func (p *Project) tag() string {
 	if strings.TrimSpace(p.Tag) != "" {
 		return TagOf(p.Tag)
@@ -52,9 +53,31 @@ func (p *Project) tag() string {
 	return TagOf(p.ProjectName)
 }
 
-// BeforeSave writes the tag p saves with, on create and update.
-func (p *Project) BeforeSave(*gorm.DB) error {
-	p.Tag = p.tag()
+// BeforeSave writes the tag p saves with. On create: the client's when sent, else
+// derived from the name. On update: a tag that still reads as the OLD name's own
+// derivation (i.e. nothing ever overrode it) keeps tracking the name, so a rename
+// alone still renames it (and the relation tags following it, see BeforeUpdate);
+// anything else sent as `tag` is an explicit override and stays put across a later
+// rename, same as a tag that was already a sticky override before this save.
+func (p *Project) BeforeSave(tx *gorm.DB) error {
+	if p.ID == 0 {
+		p.Tag = p.tag()
+		return nil
+	}
+	var old Project
+	if err := tx.Select("tag", "project_name").First(&old, p.ID).Error; err != nil {
+		return err
+	}
+	switch {
+	case strings.TrimSpace(p.Tag) == "":
+		p.Tag = TagOf(p.ProjectName) // cleared, or not sent at all: (re)derive from the name
+	case TagOf(p.Tag) != old.Tag:
+		p.Tag = TagOf(p.Tag) // explicitly changed to something new: override, sticks from here on
+	case old.Tag == TagOf(old.ProjectName):
+		p.Tag = TagOf(p.ProjectName) // unchanged, and was already tracking the name: keep tracking it
+	default:
+		p.Tag = old.Tag // unchanged sticky override: a rename alone doesn't touch it
+	}
 	return nil
 }
 
