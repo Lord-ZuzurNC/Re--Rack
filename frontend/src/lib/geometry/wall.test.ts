@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './grid';
-import { addPoint, validatePlan } from './wall';
+import { addPoint, closesLoop, CLOSE_RADIUS_MM, isClosed, validatePlan } from './wall';
 
 const p = (x: number, y: number): Point => ({ x, y });
 
@@ -99,5 +99,31 @@ describe('validatePlan', () => {
 		const plan = raws.reduce(addPoint, [] as readonly Point[]);
 		expect(plan).toEqual([p(0, 0), p(400, 100), p(-300, 500)]);
 		expect(validatePlan(plan)).toEqual([]);
+	});
+});
+
+describe('isClosed', () => {
+	it.each([
+		['empty', [], false],
+		['open', [p(0, 0), p(100, 0), p(100, 100)], false],
+		['back on the first point', [p(0, 0), p(100, 0), p(100, 100), p(0, 0)], true],
+		['a back-and-forth line is not a loop', [p(0, 0), p(100, 0), p(0, 0)], false]
+	])('%s', (_, plan, want) => {
+		expect(isClosed(plan)).toBe(want);
+	});
+});
+
+describe('closesLoop', () => {
+	const tri = [p(0, 0), p(1000, 0), p(1000, 1000)];
+	it('closes a 3-point plan clicked on or near its first point', () => {
+		expect(closesLoop(tri, p(0, 0))).toBe(true);
+		expect(closesLoop(tri, p(140, 140))).toBe(true);
+	});
+	it('does not close when the click is further than CLOSE_RADIUS_MM', () => {
+		expect(closesLoop(tri, p(CLOSE_RADIUS_MM + 1, 0))).toBe(false);
+	});
+	it('needs 3 points, and an open plan', () => {
+		expect(closesLoop([p(0, 0), p(1000, 0)], p(0, 0))).toBe(false);
+		expect(closesLoop([...tri, p(0, 0)], p(0, 0))).toBe(false);
 	});
 });

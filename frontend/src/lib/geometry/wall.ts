@@ -40,3 +40,18 @@ export function validatePlan(plan: readonly Point[]): string[] {
 	});
 	return issues;
 }
+
+/** True once the plan is a closed loop: 4+ points, the last one back on the first. */
+export const isClosed = (plan: readonly Point[]): boolean => plan.length >= 4 && samePoint(plan[0], plan.at(-1)!);
+
+/** How close (mm, 2 grid cells) a click must land to the first point to close the loop. */
+export const CLOSE_RADIUS_MM = 2 * GRID_SIZE_MM;
+
+/**
+ * True when clicking `rawPoint` should close the plan into a loop: it has 3+ points, is
+ * not closed yet, and `rawPoint` lands within CLOSE_RADIUS_MM of the first point. The
+ * caller then appends the first point itself (addPoint(plan, plan[0])).
+ */
+export function closesLoop(plan: readonly Point[], rawPoint: Point): boolean {
+	return plan.length >= 3 && !isClosed(plan) && Math.hypot(rawPoint.x - plan[0].x, rawPoint.y - plan[0].y) <= CLOSE_RADIUS_MM;
+}
