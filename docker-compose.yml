@@ -1,12 +1,13 @@
 services:
-  app:
+  re-rack:
     image: ghcr.io/lord-zuzurnc/re--rack:latest
     build: .
+    container_name: re-rack
     ports:
       - "${PORT:-2463}:${PORT:-2463}"
     environment:
       PORT: ${PORT:-2463}
-      PGHOST: postgres
+      PGHOST: re-rack-db
       PGPORT: "5432"
       PGUSER: ${POSTGRES_USER:-rerack}
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -22,12 +23,13 @@ services:
       REPORT_WEEKLY_SPEC: ${REPORT_WEEKLY_SPEC:-}
       REPORT_MONTHLY_SPEC: ${REPORT_MONTHLY_SPEC:-}
     depends_on:
-      postgres:
+      re-rack-db:
         condition: service_healthy
     restart: unless-stopped
 
-  postgres:
+  re-rack-db:
     image: postgres:18.7-alpine
+    container_name: re-rack-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rerack}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
