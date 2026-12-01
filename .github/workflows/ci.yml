@@ -34,4 +34,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm test
+      # Mutation testing on every push is cheap while the frontend lib is small.
+      # Stryker's runtime grows with the codebase; once it gets slow, move this
+      # step to a scheduled or manually triggered workflow.
+      - run: npm run test:mutation
       - run: npm run build
