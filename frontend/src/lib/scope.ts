@@ -10,6 +10,14 @@ import { watts } from './power';
 export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
 export const OBJ_PATHS: Record<ObjKind, string> = { rack: 'racks', ...PATHS, 'non-rack-equipment': 'non-rack-equipment' };
 
+/** The container kinds each kind but a rack may sit in (DESIGN §3), as the server's `parents`. */
+export const HOLDERS: Record<Exclude<ObjKind, 'rack'>, string[]> = {
+	server: ['rack', 'stock-area'],
+	equipment: ['rack', 'stock-area'],
+	'power-supply': ['rack', 'stock-area', 'power-socket'],
+	'non-rack-equipment': ['table', 'stock-area']
+};
+
 /** Any object as the API returns it; a rack adds height and shape, no U position. */
 export interface Obj extends Omit<Item, 'u_position'>, Owned {
 	u_position?: number | null;

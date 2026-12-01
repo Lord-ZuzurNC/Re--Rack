@@ -3,10 +3,13 @@
 	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
 	// other kind, never the container it sits in. The
 	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
-	// only rows of those kinds; the export gets it too.
+	// only rows of those kinds; the export gets it too. The Rackable and Not-Rackable lists
+	// also create an object of their kinds (CreateObject).
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Views from '#lib/Views.svelte';
+	import CreateObject from '#lib/CreateObject.svelte';
+	import { OBJECT_KINDS } from '#lib/nav';
 	import { COLUMNS, inScope, locate, rowOf, sortRows, type Column } from '#lib/scope';
 
 	const TITLES: Record<Column, string> = { name: 'Name', kind: 'Kind', rack: 'Rack', height: 'Rack height', rackSpace: 'Rack-space', room: 'Room', building: 'Building', project: 'Project' };
@@ -33,6 +36,16 @@
 			desc
 		)}
 		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
+		{#if kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable}
+			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
+			<p>
+				{#if kind === OBJECT_KINDS.rackable}
+					<CreateObject kinds={['server', 'equipment', 'power-supply']} label="rackable object" {racks} {places} {projects} />
+				{:else}
+					<CreateObject kinds={['non-rack-equipment']} label="non-rack equipment" {racks} {places} {projects} />
+				{/if}
+			</p>
+		{/if}
 		<div class="table-wrap"><table>
 			<thead>
 				<tr>

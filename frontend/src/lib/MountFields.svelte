@@ -38,8 +38,8 @@
 		<label>
 			Depth
 			<select bind:value={form.depth}>
-				<option value="half">half (one rail)</option>
-				<option value="full" disabled={twoPosts}>full (both rails)</option>
+				<option value="half">half (front or rear)</option>
+				<option value="full" disabled={twoPosts}>full (front and rear)</option>
 			</select>
 		</label>
 	{/if}

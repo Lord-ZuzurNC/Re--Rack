@@ -368,6 +368,16 @@ scope applies). Anything that names an object (a device-list row, an item drawn 
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
 
+**Creating objects.** The **Rackable** and **Not-Rackable** lists (§13) each have a
+*New* button opening a modal form: pick the kind (`server`, `equipment` or `power-supply`
+on Rackable; Not-Rackable only creates `non-rack-equipment`), then fill just the fields
+that kind has. Where the object goes is part of the same form, since an object always
+sits in a container (§3): a rack (then its depth, rail and U position, §7), a stock-area,
+a table, or a power-socket for a power-supply; the mount fields only show once a rack is
+picked. A refusal (§5, §7) shows in the modal; once created, the object's own page opens.
+The rack page and the building editor keep their own forms for adding an item to the rack
+or table at hand.
+
 **Hover details.** Hovering a rack-space on global-visual previews its rack; hovering (or
 focusing) an object on rack-view shows its details. Both are tooltips that follow the
 pointer, flipping to its other side near a screen edge so they never leave the screen.

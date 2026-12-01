@@ -14,15 +14,8 @@
 	import Cables from '#lib/Cables.svelte';
 	import type { Owned, Project } from '#lib/ownership';
 	import type { Cable, PowerItem } from '#lib/power';
-	import { locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
+	import { HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 
-	// Where each kind may sit (DESIGN §3), besides a rack for the rack-mounted ones.
-	const HOLDERS: Record<string, string[]> = {
-		server: ['rack', 'stock-area'],
-		equipment: ['rack', 'stock-area'],
-		'power-supply': ['rack', 'stock-area', 'power-socket'],
-		'non-rack-equipment': ['table', 'stock-area']
-	};
 	const today = new Date().toISOString().slice(0, 10);
 
 	const kind = $derived(page.url.searchParams.get('kind') as ObjKind);
@@ -116,7 +109,7 @@
 						Move to
 						<select required bind:value={moveTo}>
 							<option value="" disabled>pick a target</option>
-							{#each HOLDERS[kind] as h (h)}
+							{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
 								<optgroup label={h}>
 									{#each h === 'rack' ? racks : (places[h] ?? []) as c (c.id)}
 										<option value="{h}:{c.id}">{h} {c.name}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
