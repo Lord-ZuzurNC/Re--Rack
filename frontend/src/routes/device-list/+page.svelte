@@ -33,7 +33,7 @@
 			desc
 		)}
 		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
-		<table>
+		<div class="table-wrap"><table>
 			<thead>
 				<tr>
 					{#each COLUMNS as c (c)}
@@ -54,35 +54,29 @@
 					<tr><td colspan={COLUMNS.length}>Nothing in scope.</td></tr>
 				{/each}
 			</tbody>
-		</table>
+		</table></div>
 	{/snippet}
 </Views>
 
 <style>
-	table {
-		border-collapse: collapse;
-	}
-	th,
-	td {
-		padding: 0.2em 0.6em;
-		border-bottom: 1px solid #ddd;
-		text-align: left;
-	}
 	th button {
 		font: inherit;
-		font-weight: bold;
+		text-transform: inherit;
+		letter-spacing: inherit;
+		color: inherit;
 		background: none;
 		border: none;
+		box-shadow: none;
 		padding: 0;
-		cursor: pointer;
+	}
+	th[aria-sort='ascending'] button,
+	th[aria-sort='descending'] button {
+		color: var(--accent-text);
 	}
 	tr.link {
 		cursor: pointer;
 	}
 	tr.link:hover {
-		background: #f2f2f2;
-	}
-	.tabular {
-		font-variant-numeric: tabular-nums;
+		background: var(--surface-2);
 	}
 </style>

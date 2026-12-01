@@ -201,7 +201,7 @@
 <main>
 	{#if rack}
 		<h1>Rack {rack.name}</h1>
-		<p>{rack.height}U, {rack.shape}, in {where}.</p>
+		<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
 		<!-- An item placed without a project gets the rack's, once, when it is created. -->
 		{#snippet owned(path: string, item: unknown)}
 			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
@@ -209,14 +209,14 @@
 		<p>{@render owned('racks', rack)}</p>
 
 		{#snippet slots(title: string, list: Placed[])}
-			<section aria-label={title}>
+			<section class="slot" aria-label={title}>
 				<h3>{title}</h3>
-				<ul>
+				<ul class="list">
 					{#each list as p (key(p))}
 						<li>
 							{p.item.u_position === null ? (p.item.mount_mode === '0u' ? '0U' : 'not placed') : `U${p.item.u_position}`}
 							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth}` : ''})
-							<button onclick={() => startMove(p)}>Move</button>
+							<button class="small" onclick={() => startMove(p)}>Move</button>
 							<br />{@render owned(PATHS[p.kind], p.item)}
 							<br /><Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />
 						</li>
@@ -226,15 +226,17 @@
 				</ul>
 			</section>
 		{/snippet}
+		<section class="card">
 		<h2>Contents</h2>
-		<div style="display: flex; gap: 2em">
+		<div class="slots">
 			{@render slots('Front', cols.front)}
 			{#if !twoPosts}{@render slots('Rear', cols.rear)}{/if}
 			{@render slots('Off the U grid', cols.off)}
 		</div>
+		</section>
 
 		{#if selected}
-			<form onsubmit={moveItem} aria-label="Move item">
+			<form class="card" onsubmit={moveItem} aria-label="Move item">
 				<h3>Move {selected.kind} {selected.item.name}</h3>
 				<label>
 					To
@@ -269,6 +271,8 @@
 			</form>
 		{/if}
 
+		<div class="grid">
+		<section class="card">
 		<h2>Place an item</h2>
 		<form onsubmit={place} aria-label="Place an item">
 			<label>
@@ -318,7 +322,10 @@
 			{#if powerUnit === 'V' && powerValue}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
 			<button>Place</button>
 		</form>
+		</section>
 
+		<div>
+		<section class="card">
 		<h2>Move the rack</h2>
 		<form onsubmit={moveRackTo} aria-label="Move the rack">
 			<select required bind:value={rackTo}>
@@ -332,10 +339,12 @@
 			</select>
 			<button>Move rack</button>
 		</form>
+		</section>
 
+		<section class="card">
 		<h2>Delete</h2>
 		{#if !deleting}
-			<button onclick={startDelete}>Delete rack</button>
+			<button class="danger" onclick={startDelete}>Delete rack</button>
 		{:else}
 			<form onsubmit={deleteRack} aria-label="Delete the rack">
 				{#if contents.length}
@@ -347,11 +356,40 @@
 					</select>
 					<label><input type="radio" bind:group={deleteMode} value="cascade" /> Delete everything</label>
 				{/if}
-				<button>Confirm delete</button>
+				<button class="danger">Confirm delete</button>
 				<button type="button" onclick={() => (deleting = false)}>Cancel</button>
 			</form>
 		{/if}
+		</section>
+		</div>
+		</div>
 	{/if}
 
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
+
+<style>
+	.card > h2,
+	.slot > h3 {
+		margin-top: 0;
+	}
+	.slots {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+		gap: var(--space-4);
+	}
+	.slot {
+		padding: var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface-2);
+	}
+	/* Each item's lines (ownership, power) stack, so the rows stay plain blocks. */
+	.slot .list > li {
+		display: block;
+		line-height: 1.9;
+	}
+	form.card {
+		padding: var(--space-5);
+	}
+</style>

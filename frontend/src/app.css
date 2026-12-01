@@ -1,0 +1,450 @@
+/* The app's one design system: tokens, base elements, a few shared classes. Imported once
+   by the root layout. Pages keep only layout that is theirs in scoped styles. Element
+   rules sit in :where() so any scoped page style still wins over them. */
+
+:root {
+	--font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+	--bg: #f6f7fb;
+	--surface: #fff;
+	--surface-2: #f1f3f8;
+	--border: #e3e6ee;
+	--border-strong: #cdd2de;
+	--text: #161b2e;
+	--muted: #5f667a;
+
+	--accent: #4f46e5;
+	--accent-hover: #4338ca;
+	--accent-soft: #eef0ff;
+	--accent-text: #3730a3;
+	--danger: #dc2626;
+	--danger-soft: #fef1f1;
+	--success: #15803d;
+	--success-soft: #ecfdf3;
+	--warning: #b45309;
+	--warning-soft: #fff7e8;
+
+	--radius-sm: 6px;
+	--radius: 10px;
+	--radius-lg: 14px;
+	--shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
+	--shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05);
+	--shadow-lg: 0 12px 32px rgb(16 24 40 / 0.14);
+	--ring: 0 0 0 3px rgb(79 70 229 / 0.25);
+
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.5rem;
+	--space-6: 2rem;
+
+	color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	font: 14px/1.5 var(--font);
+	color: var(--text);
+	background: var(--bg);
+	-webkit-font-smoothing: antialiased;
+}
+
+:where(main) {
+	position: relative;
+	max-width: 1320px;
+	padding: var(--space-6) var(--space-6) 4rem;
+}
+
+:where(h1, h2, h3) {
+	margin: 0 0 var(--space-3);
+	line-height: 1.25;
+	text-wrap: balance;
+}
+:where(h1) {
+	font-size: 1.6rem;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	margin-bottom: var(--space-5);
+}
+:where(h2) {
+	font-size: 1.05rem;
+	font-weight: 650;
+	margin-top: var(--space-5);
+}
+:where(h3) {
+	font-size: 0.95rem;
+	font-weight: 600;
+	margin-top: var(--space-4);
+}
+:where(p) {
+	text-wrap: pretty;
+}
+
+:where(a) {
+	color: var(--accent);
+	text-decoration: none;
+}
+:where(a:hover) {
+	text-decoration: underline;
+}
+
+:where(:focus-visible) {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+:where(code) {
+	font: 0.85em var(--mono);
+	padding: 0.1em 0.45em;
+	border-radius: var(--radius-sm);
+	background: var(--surface-2);
+	border: 1px solid var(--border);
+	white-space: nowrap;
+}
+
+.tabular {
+	font-variant-numeric: tabular-nums;
+}
+.muted,
+.hint {
+	color: var(--muted);
+}
+.hint {
+	max-width: 48em;
+	font-size: 0.9em;
+}
+
+/* Buttons: neutral by default, a form's submit button is the primary action. */
+:where(button) {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
+	font: inherit;
+	font-weight: 550;
+	line-height: 1.2;
+	padding: 0.5rem 0.9rem;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--border-strong);
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: var(--shadow-sm);
+	cursor: pointer;
+	white-space: nowrap;
+	transition:
+		background 0.12s,
+		border-color 0.12s,
+		box-shadow 0.12s;
+}
+:where(button:hover:not(:disabled)) {
+	background: var(--surface-2);
+}
+:where(button:disabled) {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+:where(form button:not([type='button'])),
+.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+:where(form button:not([type='button']):hover:not(:disabled)),
+.primary:hover:not(:disabled) {
+	background: var(--accent-hover);
+}
+:where(button).danger {
+	color: var(--danger);
+	border-color: #f3c4c4;
+	background: var(--surface);
+}
+:where(button).danger:hover:not(:disabled) {
+	background: var(--danger-soft);
+}
+:where(button).small {
+	padding: 0.25rem 0.6rem;
+	font-size: 0.85em;
+}
+
+/* Inputs and selects. */
+:where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+	font: inherit;
+	color: var(--text);
+	min-height: 2.25rem;
+	padding: 0.4rem 0.65rem;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: var(--surface);
+	box-shadow: var(--shadow-sm);
+	min-width: 0;
+}
+:where(input[type='number']) {
+	width: 7em;
+}
+:where(input, select, textarea):focus-visible {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: var(--ring);
+}
+:where(input, select):disabled {
+	background: var(--surface-2);
+	color: var(--muted);
+}
+:where(input[type='checkbox'], input[type='radio']) {
+	accent-color: var(--accent);
+	width: 1rem;
+	height: 1rem;
+	margin: 0;
+}
+
+/* Forms lay their fields out in a wrapping row, each label above its field. */
+:where(main form) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--space-3) var(--space-4);
+	margin: var(--space-3) 0;
+}
+:where(main form) > :where(p, h3, fieldset, span[role='status']) {
+	flex-basis: 100%;
+	margin: 0;
+}
+:where(label) {
+	display: inline-flex;
+	flex-direction: column;
+	gap: var(--space-1);
+	font-size: 0.85em;
+	font-weight: 550;
+	color: var(--muted);
+}
+:where(label) > :where(input, select) {
+	font-size: 14px;
+	font-weight: 400;
+}
+:where(label:has(> input[type='checkbox'], > input[type='radio'])) {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--text);
+	font-weight: 450;
+	font-size: 1em;
+}
+:where(fieldset) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-4);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: var(--space-3) var(--space-4);
+	margin: 0;
+}
+:where(legend) {
+	padding: 0 var(--space-1);
+	font-size: 0.85em;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+/* Cards and layout. */
+.card {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow);
+	padding: var(--space-5);
+	margin-bottom: var(--space-5);
+	min-width: 0;
+}
+.card > :where(h2, h3):first-child {
+	margin-top: 0;
+}
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+	gap: var(--space-5);
+	align-items: start;
+}
+.grid > .card {
+	margin-bottom: 0;
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+}
+
+/* A list of rows, divided. */
+.list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.list > li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-3);
+	padding: var(--space-3) 0;
+	border-bottom: 1px solid var(--border);
+}
+.list > li:first-child {
+	padding-top: 0;
+}
+.list > li:last-child {
+	border-bottom: none;
+	padding-bottom: 0;
+}
+
+/* Data tables. */
+:where(table) {
+	border-collapse: separate;
+	border-spacing: 0;
+	width: 100%;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow-sm);
+	overflow: hidden;
+}
+:where(th, td) {
+	padding: 0.6rem 0.85rem;
+	text-align: left;
+	vertical-align: middle;
+	border-bottom: 1px solid var(--border);
+}
+:where(tbody tr:last-child) > :where(td) {
+	border-bottom: none;
+}
+:where(th) {
+	background: var(--surface-2);
+	font-size: 0.78em;
+	font-weight: 650;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+	white-space: nowrap;
+}
+:where(td) :where(ul) {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.table-wrap {
+	overflow-x: auto;
+}
+
+/* Badges: project tags, roles, statuses. */
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+	padding: 0.1em 0.6em;
+	border-radius: 999px;
+	font-size: 0.8em;
+	font-weight: 600;
+	background: var(--surface-2);
+	color: var(--muted);
+	border: 1px solid var(--border);
+	white-space: nowrap;
+}
+.badge.accent,
+.badge[data-status='pending'] {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	border-color: #d9dcff;
+}
+.badge[data-status='approved'] {
+	background: var(--success-soft);
+	color: var(--success);
+	border-color: #c6ecd4;
+}
+.badge[data-status='rejected'] {
+	background: var(--danger-soft);
+	color: var(--danger);
+	border-color: #f3c4c4;
+}
+
+.swatch {
+	display: inline-block;
+	width: 0.9em;
+	height: 0.9em;
+	border-radius: 4px;
+	vertical-align: middle;
+	box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+}
+
+/* Tabs: a nav of links or buttons, the current one marked aria-current. */
+.tabs {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-1);
+	padding: var(--space-1);
+	margin-bottom: var(--space-4);
+	background: var(--surface-2);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+.tabs > :where(a, button) {
+	padding: 0.4rem 0.85rem;
+	border-radius: var(--radius-sm);
+	border: 1px solid transparent;
+	background: transparent;
+	box-shadow: none;
+	color: var(--muted);
+	font-weight: 550;
+	text-decoration: none;
+}
+.tabs > :where(a, button):hover {
+	color: var(--text);
+	background: transparent;
+}
+.tabs > [aria-current='page'],
+.tabs > [aria-current='page']:hover {
+	background: var(--surface);
+	color: var(--text);
+	border-color: var(--border);
+	box-shadow: var(--shadow-sm);
+}
+
+/* Callouts: the pages' error and status lines. */
+:where(p[role='alert']) {
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--radius);
+	background: var(--danger-soft);
+	border: 1px solid #f3c4c4;
+	color: #991b1b;
+}
+:where(p[role='status']) {
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--radius);
+	background: var(--accent-soft);
+	border: 1px solid #d9dcff;
+	color: var(--accent-text);
+}
+:where(span[role='status']) {
+	color: var(--warning);
+	font-size: 0.9em;
+}
+
+:where(dl) {
+	margin: 0;
+}
+:where(dt) {
+	font-size: 0.78em;
+	font-weight: 650;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+}
+:where(dd) {
+	margin: 0 0 var(--space-3);
+}

@@ -84,54 +84,73 @@
 
 <main>
 	<Bell />
-	<nav aria-label="Views">
+	<h1>{VIEWS[view as keyof typeof VIEWS]}</h1>
+	<nav aria-label="Views" class="tabs">
 		{#each Object.entries(VIEWS) as [v, label] (v)}
-			<a href="/{v}/{query ? `?${query}` : ''}" aria-current={v === view ? 'page' : undefined}>{label}</a>{' '}
+			<a href="/{v}/{query ? `?${query}` : ''}" aria-current={v === view ? 'page' : undefined}>{label}</a>
 		{/each}
 	</nav>
-	<h1>{VIEWS[view as keyof typeof VIEWS]}</h1>
 
 	{#if inv && s}
-		<form aria-label="Filter" onchange={apply} onsubmit={apply}>
-			<label>
-				Project
-				<select name="project" value={filter.project}>
-					<option value="">any</option>
-					{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-				</select>
-			</label>
-			<label>Tag <input name="tag" list="filter-tags" value={filter.tag} /></label>
-			<datalist id="filter-tags">{#each tags as t (t)}<option value={t}></option>{/each}</datalist>
-			<label>Name <input name="name" type="search" value={filter.name} /></label>
-			<label>Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
-			<label>Power at least (W) <input name="power" type="number" min="0" step="any" value={filter.power ?? ''} /></label>
-			<label>
-				Reservation
-				<select name="reservation" value={filter.reservation}>
-					<option value="">any</option>
-					{#each RESERVATIONS as r (r)}<option>{r}</option>{/each}
-				</select>
-			</label>
-			<button>Apply</button>
-			<button type="button" onclick={clear}>Clear</button>
-		</form>
-		<p>
-			{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{' '}{/each}
-		</p>
-		<p role="status" data-scope-count>
-			In scope: <span class="tabular">{shown.filter((e) => e.kind === 'rack').length}</span> rack(s),
-			<span class="tabular">{shown.length}</span> object(s) in all.
-		</p>
+		<div class="card filters">
+			<form aria-label="Filter" onchange={apply} onsubmit={apply}>
+				<label>
+					Project
+					<select name="project" value={filter.project}>
+						<option value="">any</option>
+						{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+					</select>
+				</label>
+				<label>Tag <input name="tag" list="filter-tags" value={filter.tag} /></label>
+				<datalist id="filter-tags">{#each tags as t (t)}<option value={t}></option>{/each}</datalist>
+				<label>Name <input name="name" type="search" value={filter.name} /></label>
+				<label>Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
+				<label>Power at least (W) <input name="power" type="number" min="0" step="any" value={filter.power ?? ''} /></label>
+				<label>
+					Reservation
+					<select name="reservation" value={filter.reservation}>
+						<option value="">any</option>
+						{#each RESERVATIONS as r (r)}<option>{r}</option>{/each}
+					</select>
+				</label>
+				<button>Apply</button>
+				<button type="button" onclick={clear}>Clear</button>
+			</form>
+			<div class="bar">
+				<p role="status" data-scope-count>
+					In scope: <span class="tabular">{shown.filter((e) => e.kind === 'rack').length}</span> rack(s),
+					<span class="tabular">{shown.length}</span> object(s) in all.
+				</p>
+				<p class="row">
+					{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
+				</p>
+			</div>
+		</div>
 		{@render children({ ...inv, scope: s, filter, today, breathing: on })}
 	{/if}
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>
-	form label {
-		margin-right: 1em;
+	.filters form {
+		margin-top: 0;
 	}
-	.tabular {
-		font-variant-numeric: tabular-nums;
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		padding-top: var(--space-3);
+		border-top: 1px solid var(--border);
+	}
+	.bar p {
+		margin: 0;
+	}
+	[data-scope-count] {
+		padding: 0;
+		background: none;
+		border: none;
+		color: var(--muted);
 	}
 </style>

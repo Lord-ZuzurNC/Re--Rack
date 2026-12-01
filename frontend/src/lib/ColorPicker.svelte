@@ -27,40 +27,39 @@
 <button type="button" class="current" bind:this={swatch} popovertarget={id} aria-label="{label}: {value}, change" title={value}>
 	<span class="swatch" style="background: {COLORS[value]}"></span>{value}
 </button>
-<div {id} popover="auto" class="grid" role="group" aria-label={label} bind:this={grid} onbeforetoggle={place}>
+<div {id} popover="auto" class="colors" role="group" aria-label={label} bind:this={grid} onbeforetoggle={place}>
 	{#each others as c (c)}
 		<button type="button" aria-label={c} title={c} onclick={() => choose(c)}><span class="swatch" style="background: {COLORS[c]}"></span></button>
 	{/each}
 </div>
 
 <style>
-	.swatch {
-		display: inline-block;
-		width: 1em;
-		height: 1em;
-		vertical-align: middle;
-		border: 1px solid #0003;
+	/* The global .swatch gives the chip its shape; here only sizes. The grid is not the
+	   global .grid layout class: that one would show the popover while it is closed. */
+	.current {
+		gap: var(--space-2);
 	}
-	.current .swatch {
-		margin-right: 0.3em;
-	}
-	.grid {
+	.colors {
 		position: fixed;
 		inset: auto;
 		margin: 0;
-		padding: 0.3em;
-		border: 1px solid #bbb;
+		padding: var(--space-2);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow-lg);
 		grid-template-columns: repeat(3, auto);
-		gap: 0.3em;
+		gap: var(--space-1);
 	}
-	.grid:popover-open {
+	.colors:popover-open {
 		display: grid;
 	}
-	.grid button {
-		padding: 0.25em;
+	.colors button {
+		padding: var(--space-1);
 		line-height: 0;
+		box-shadow: none;
 	}
-	.grid .swatch {
+	.colors .swatch {
 		width: 1.5em;
 		height: 1.5em;
 	}

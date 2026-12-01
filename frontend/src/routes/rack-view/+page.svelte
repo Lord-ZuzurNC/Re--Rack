@@ -12,7 +12,7 @@
 
 <Views view="rack-view">
 	{#snippet children({ entries, projects, scope, today, breathing })}
-		<div class="racks" data-racks>
+		<div class="racks card" data-racks>
 			{#each entries.filter((e) => e.kind === 'rack' && inScope(e, scope)) as r (r.item.id)}
 				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} onhover={(e) => (hovered = e)} />
 			{:else}
@@ -20,9 +20,9 @@
 			{/each}
 		</div>
 		<!-- No rack to draw them in, but in scope all the same: listed so every view shows the whole set. -->
-		<section aria-label="In scope outside any rack">
+		<section class="card" aria-label="In scope outside any rack">
 			<h2>In scope outside any rack</h2>
-			<ul>
+			<ul class="list">
 				{#each entries.filter((e) => e.kind !== 'rack' && e.item.parent_type !== 'rack' && inScope(e, scope)) as e (e.kind + e.item.id)}
 					<li data-scope={e.kind} onmouseenter={() => (hovered = e)} onmouseleave={() => (hovered = null)}>{e.kind} {e.item.name}, in {e.item.parent_type}</li>
 				{:else}
@@ -30,7 +30,7 @@
 				{/each}
 			</ul>
 		</section>
-		<aside aria-label="Hovered object" data-hover>
+		<aside class="card" aria-label="Hovered object" data-hover>
 			{#if hovered}<ItemInfo entry={hovered} {projects} {today} />{:else}Hover an object for its details.{/if}
 		</aside>
 	{/snippet}
@@ -39,17 +39,21 @@
 <style>
 	.racks {
 		display: flex;
-		gap: 2em;
+		gap: var(--space-6);
 		overflow-x: auto;
-		padding-bottom: 1em;
+	}
+	h2 {
+		margin-top: 0;
 	}
 	aside {
 		position: fixed;
-		right: 1em;
-		bottom: 1em;
-		min-width: 18em;
-		padding: 0.5em;
-		background: #fff;
-		border: 1px solid #888;
+		right: var(--space-5);
+		bottom: var(--space-5);
+		z-index: 5;
+		min-width: 20rem;
+		margin: 0;
+		padding: var(--space-4);
+		box-shadow: var(--shadow-lg);
+		color: var(--muted);
 	}
 </style>

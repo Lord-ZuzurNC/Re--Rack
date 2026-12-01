@@ -7,7 +7,7 @@
 
 <main>
 	<h1>About {APP_NAME}</h1>
-	<dl>
+	<dl class="card">
 		<dt>Tool</dt>
 		<dd data-about="name">{APP_NAME}: rack and room space reservation, before delivery.</dd>
 		<dt>Version</dt>
@@ -18,14 +18,10 @@
 </main>
 
 <style>
-	dt {
-		font-weight: bold;
-		margin-top: 0.5em;
+	dl {
+		max-width: 40rem;
 	}
-	dd {
-		margin-left: 0;
-	}
-	.tabular {
-		font-variant-numeric: tabular-nums;
+	dd:last-child {
+		margin-bottom: 0;
 	}
 </style>

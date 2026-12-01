@@ -50,7 +50,7 @@
 	}
 </script>
 
-<span data-power>
+<span class="power" data-power>
 	Power: {item.power_mode ?? 'single'}{#if kind !== 'power-supply'}, usage {item.power_usage ? label(item.power_usage) : 'not declared'}{/if}.
 	{#if kind === 'power-supply'}
 		Max draw {item.maximum_draw ? label(item.maximum_draw) : 'not declared'};
@@ -70,7 +70,7 @@
 			to power-socket {socketOf(c.provider_id)?.name ?? c.provider_id}
 			{#if socketOf(c.provider_id)?.shared_socket}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
 		{/if}
-		<button onclick={() => unplug(c)}>Unplug</button>{' '}
+		<button class="small" onclick={() => unplug(c)}>Unplug</button>{' '}
 	{:else}none.
 	{/each}
 	{#if mine.length < maxCables(item.power_mode)}
@@ -90,7 +90,7 @@
 				{/each}
 			</optgroup>
 		</select>
-		<button disabled={!plugTo} onclick={plug}>Plug</button>
+		<button class="small primary" disabled={!plugTo} onclick={plug}>Plug</button>
 		{#if target?.load_watts !== undefined}
 			{@const after = preview(target as Parameters<typeof preview>[0], item.power_usage)}
 			<span role="status">
@@ -105,7 +105,16 @@
 </span>
 
 <style>
-	.tabular {
-		font-variant-numeric: tabular-nums;
+	.power {
+		color: var(--muted);
+		font-size: 0.92em;
+	}
+	.power strong {
+		color: var(--danger);
+	}
+	select {
+		min-height: 1.9rem;
+		padding: 0.2rem 0.5rem;
+		font-size: 0.92em;
 	}
 </style>

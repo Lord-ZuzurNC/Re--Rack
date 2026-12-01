@@ -43,25 +43,67 @@
 </span>
 
 <style>
+	/* Caption above, then a box that looks like one input: the chips and the typing field. */
+	.tag-input {
+		display: inline-flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		font-size: 0.85em;
+		font-weight: 550;
+		color: var(--muted);
+	}
 	.chips {
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.25em;
-		margin-left: 0.25em;
+		gap: var(--space-1);
+		min-height: 2.25rem;
+		padding: 0.2rem 0.3rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm);
+		background: var(--surface);
+		box-shadow: var(--shadow-sm);
+		font-size: 14px;
+		font-weight: 400;
+		color: var(--text);
+	}
+	.chips:focus-within {
+		border-color: var(--accent);
+		box-shadow: var(--ring);
 	}
 	.chip {
 		display: inline-flex;
 		align-items: center;
-		border: 1px solid #bbb;
-		border-radius: 0.25em;
-		padding: 0 0 0 0.3em;
-		background: #f2f2f2;
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		padding: 0 0 0 0.2em;
+		background: var(--surface-2);
+	}
+	.chip code {
+		border: none;
+		background: none;
+		padding: 0 0.2em;
 	}
 	.chip button {
 		border: none;
 		background: none;
-		padding: 0 0.3em;
-		cursor: pointer;
+		box-shadow: none;
+		padding: 0 0.45em;
+		color: var(--muted);
+	}
+	.chip button:hover {
+		color: var(--danger);
+	}
+	.chips input {
+		flex: 1;
+		min-width: 6em;
+		min-height: 0;
+		padding: 0.2rem;
+		border: none;
+		box-shadow: none;
+		background: none;
+	}
+	.chips input:focus-visible {
+		box-shadow: none;
 	}
 </style>

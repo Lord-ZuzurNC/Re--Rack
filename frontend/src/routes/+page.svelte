@@ -98,66 +98,97 @@
 <svelte:head><title>Re::Rack</title></svelte:head>
 
 <main>
-	<h1>Re::Rack</h1>
+	<h1>Inventory</h1>
 	<Bell />
-	<h2>Buildings</h2>
-	<ul>
-		{#each buildings as b (b.id)}
-			<li><a href="/building/?id={b.id}">{b.name}</a></li>
-		{/each}
-	</ul>
-	<form onsubmit={create}>
-		<label>New building <input required bind:value={name} /></label>
-		<button>Create</button>
-	</form>
-	<form onsubmit={applyTemplate} aria-label="New building from a template">
-		<label>
-			Template
-			<select required bind:value={fromTemplate.id}>
-				<option value={null} disabled>pick a template</option>
-				{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-			</select>
-		</label>
-		{#if picked && !picked.seeded}<button type="button" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
-		<label>Name <input required bind:value={fromTemplate.name} /></label>
-		<button>Use template</button>
-		<p>Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
-	</form>
-	<h2>Racks</h2>
-	<ul>
-		{#each racks as r (r.id)}
-			<li><a href="/rack/?id={r.id}">{r.name}</a> ({r.parent_type})</li>
-		{/each}
-	</ul>
-	<h2 id="projects">Projects</h2>
-	<ul>
-		{#each projects as p (p.id)}
-			<li>
-				{p.project_code} {p.project_name}, tag <code>{p.tag}</code>{#if p.tags.length}, tags: {#each p.tags as t (t)}<code>{t}</code> {/each}{/if}
-				<button onclick={() => deleteProject(p.id)}>Delete</button>
-				<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />
-			</li>
-		{/each}
-	</ul>
-	<form onsubmit={createProject} aria-label="New project">
-		<label>Code <input required bind:value={project.code} /></label>
-		<label>Name <input required bind:value={project.name} /></label>
-		<label>
-			Tag
-			<input class="tag-preview" value={projectTag} oninput={retag} aria-describedby="tag-source" />
-		</label>
-		<span id="tag-source">
-			{#if project.tag}edited <button type="button" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
-		</span>
-		<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
-		Color <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} />
-		<button>Add project</button>
-	</form>
+	<div class="grid">
+		<section class="card" aria-label="Buildings">
+			<h2>Buildings</h2>
+			<ul class="list">
+				{#each buildings as b (b.id)}
+					<li><a href="/building/?id={b.id}">{b.name}</a></li>
+				{:else}
+					<li class="muted">No building yet.</li>
+				{/each}
+			</ul>
+			<form onsubmit={create}>
+				<label>New building <input required bind:value={name} /></label>
+				<button>Create</button>
+			</form>
+			<h3>From a template</h3>
+			<form onsubmit={applyTemplate} aria-label="New building from a template">
+				<label>
+					Template
+					<select required bind:value={fromTemplate.id}>
+						<option value={null} disabled>pick a template</option>
+						{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+					</select>
+				</label>
+				{#if picked && !picked.seeded}<button type="button" class="danger" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
+				<label>Name <input required bind:value={fromTemplate.name} /></label>
+				<button>Use template</button>
+				<p class="hint">Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
+			</form>
+		</section>
+		<section class="card" aria-label="Racks">
+			<h2>Racks</h2>
+			<ul class="list">
+				{#each racks as r (r.id)}
+					<li><a href="/rack/?id={r.id}">{r.name}</a> <span class="badge">{r.parent_type}</span></li>
+				{:else}
+					<li class="muted">No rack yet.</li>
+				{/each}
+			</ul>
+		</section>
+	</div>
+	<section class="card projects" aria-label="Projects">
+		<h2 id="projects">Projects</h2>
+		<ul class="list">
+			{#each projects as p (p.id)}
+				<li>
+					<strong>{p.project_code}</strong> {p.project_name}, tag <code>{p.tag}</code>{#if p.tags.length}, tags: {#each p.tags as t (t)}<code>{t}</code> {/each}{/if}
+					<button class="danger small" onclick={() => deleteProject(p.id)}>Delete</button>
+					<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />
+				</li>
+			{/each}
+		</ul>
+		<h3>New project</h3>
+		<form onsubmit={createProject} aria-label="New project">
+			<label>Code <input required bind:value={project.code} /></label>
+			<label>Name <input required bind:value={project.name} /></label>
+			<label>
+				Tag
+				<input class="tag-preview" value={projectTag} oninput={retag} aria-describedby="tag-source" />
+			</label>
+			<span id="tag-source" class="hint">
+				{#if project.tag}edited <button type="button" class="small" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
+			</span>
+			<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
+			<span class="field">Color <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
+			<button>Add project</button>
+		</form>
+	</section>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>
+	.grid {
+		margin-bottom: var(--space-5);
+	}
 	.tag-preview {
-		font-family: monospace;
+		font-family: var(--mono);
+	}
+	/* "edited / from the name" sits level with the Tag field it explains. */
+	#tag-source {
+		align-self: center;
+	}
+	/* The color picker is a button, not a labelable field: its caption looks like a label. */
+	.field {
+		display: inline-flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-1);
+		font-size: 0.85em;
+		font-weight: 550;
+		color: var(--muted);
 	}
 </style>

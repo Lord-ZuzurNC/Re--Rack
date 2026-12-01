@@ -51,16 +51,11 @@
 	dl {
 		display: grid;
 		grid-template-columns: auto 1fr;
-		gap: 0 0.75em;
-		margin: 0;
+		align-items: baseline;
+		gap: var(--space-2) var(--space-4);
+		color: var(--text);
 	}
 	dd {
 		margin: 0;
-	}
-	.swatch {
-		display: inline-block;
-		width: 0.9em;
-		height: 0.9em;
-		vertical-align: middle;
 	}
 </style>

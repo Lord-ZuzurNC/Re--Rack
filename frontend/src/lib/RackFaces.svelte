@@ -59,7 +59,7 @@
 	<div class="faces">
 		{#each ['front', 'rear'] as const as face (face)}
 			<div>
-				<div>{face === 'front' ? 'Front' : 'Rear'}</div>
+				<div class="side">{face === 'front' ? 'Front' : 'Rear'}</div>
 				<div class="face" data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)">
 					{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
 					{#each cols[face] as p (keyOf(p))}
@@ -70,7 +70,7 @@
 		{/each}
 	</div>
 	{#if cols.off.length}
-		<div>0U: {#each cols.off as p (keyOf(p))}{@render thing(p, 'display: inline-block')}{' '}{/each}</div>
+		<div class="off">0U: {#each cols.off as p (keyOf(p))}{@render thing(p, 'display: inline-block')}{' '}{/each}</div>
 	{/if}
 </figure>
 
@@ -79,14 +79,37 @@
 		margin: 0;
 		flex: none;
 	}
+	figcaption {
+		margin-bottom: var(--space-2);
+		color: var(--muted);
+		font-size: 0.9em;
+	}
+	figcaption > a {
+		font-weight: 650;
+		font-size: 1.05em;
+		margin-right: var(--space-1);
+	}
 	.faces {
 		display: flex;
-		gap: 0.5em;
+		gap: var(--space-3);
+	}
+	.side,
+	.off {
+		font-size: 0.75em;
+		font-weight: 650;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: var(--muted);
+		margin-bottom: var(--space-1);
+	}
+	.off {
+		margin-top: var(--space-2);
 	}
 	.face {
 		display: grid;
 		width: 9em;
-		border: 2px solid #555;
+		border: 2px solid #4a5063;
+		border-radius: 4px;
 		background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px);
 		position: relative;
 	}
@@ -129,8 +152,5 @@
 		text-align: center;
 		font-size: 10px;
 		color: #666;
-	}
-	.tabular {
-		font-variant-numeric: tabular-nums;
 	}
 </style>

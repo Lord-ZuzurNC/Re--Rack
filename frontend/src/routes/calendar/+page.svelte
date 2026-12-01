@@ -57,10 +57,11 @@
 <main>
 	<Bell />
 	<h1>Calendar</h1>
-	<nav aria-label="Month">
-		<a href="?month={addMonths(month, -1)}">Previous</a>
-		<strong data-month>{month}</strong>
-		<a href="?month={addMonths(month, 1)}">Next</a>
+	<section class="card">
+	<nav aria-label="Month" class="row month-nav">
+		<a href="?month={addMonths(month, -1)}" class="button">‹ Previous</a>
+		<strong data-month class="tabular">{month}</strong>
+		<a href="?month={addMonths(month, 1)}" class="button">Next ›</a>
 	</nav>
 	<table class="month">
 		<thead><tr>{#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as d (d)}<th scope="col">{d}</th>{/each}</tr></thead>
@@ -81,20 +82,23 @@
 			{/each}
 		</tbody>
 	</table>
+	</section>
 
+	<section class="card">
 	<h2>Milestone-events</h2>
-	<ul>
+	<ul class="list">
 		{#each events as ev (ev.id)}
 			<li>
 				<span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span>
 				{ev.name}, {name(ev.project_id)}: <span class="tabular">{ev.from.slice(0, 10)}</span> to <span class="tabular">{ev.to.slice(0, 10)}</span>, alert
 				<span class="tabular">{ev.advance_days}</span> day(s) before
-				<button onclick={() => remove(ev)}>Delete</button>
+				<button class="danger small" onclick={() => remove(ev)}>Delete</button>
 			</li>
 		{:else}
 			<li>None yet.</li>
 		{/each}
 	</ul>
+	<h3>New milestone-event</h3>
 	<form onsubmit={create} aria-label="New milestone-event">
 		<label>
 			Project
@@ -109,48 +113,77 @@
 		<label>Alert days before <input type="number" min="0" required bind:value={form.advance_days} /></label>
 		<button>Add milestone</button>
 	</form>
+	</section>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>
+	.month-nav {
+		margin-bottom: var(--space-4);
+	}
+	.month-nav strong {
+		min-width: 6em;
+		text-align: center;
+		font-size: 1.1em;
+	}
+	.button {
+		padding: 0.4rem 0.8rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm);
+		background: var(--surface);
+		box-shadow: var(--shadow-sm);
+		color: var(--text);
+		font-weight: 550;
+		text-decoration: none;
+	}
+	.button:hover {
+		background: var(--surface-2);
+	}
 	.month {
-		border-collapse: collapse;
 		table-layout: fixed;
-		width: 100%;
-		max-width: 60em;
+		box-shadow: none;
+	}
+	.month th {
+		text-align: center;
 	}
 	.month td {
-		border: 1px solid #ccc;
-		height: 4.5em;
+		height: 6em;
 		vertical-align: top;
-		padding: 2px;
+		padding: var(--space-1);
+		border-right: 1px solid var(--border);
+	}
+	.month td:last-child {
+		border-right: none;
+	}
+	.month td:not([data-day]) {
+		background: var(--surface-2);
 	}
 	.month td.today {
-		outline: 2px solid #222;
-		outline-offset: -2px;
+		background: var(--accent-soft);
+		box-shadow: inset 0 0 0 2px var(--accent);
 	}
-	.num,
-	.tabular {
+	.num {
+		display: block;
+		padding: 0 var(--space-1);
+		font-size: 0.85em;
+		font-weight: 600;
+		color: var(--muted);
 		font-variant-numeric: tabular-nums;
+	}
+	.today .num {
+		color: var(--accent-text);
 	}
 	.event {
 		display: block;
-		margin-top: 2px;
-		padding: 0 3px;
+		margin-top: 3px;
+		padding: 1px 6px;
+		border-radius: 4px;
 		color: #fff;
-		font-size: 0.8em;
+		font-size: 0.78em;
+		font-weight: 600;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
 		text-shadow: 0 0 2px #000;
-	}
-	.swatch {
-		display: inline-block;
-		width: 1em;
-		height: 1em;
-		vertical-align: middle;
-	}
-	form label {
-		margin-right: 1em;
 	}
 </style>

@@ -29,15 +29,69 @@
 
 <svelte:head><title>Log in - Re::Rack</title></svelte:head>
 
-<main>
-	<h1>Log in</h1>
-	<form onsubmit={request}>
-		<label>Email <input type="email" required bind:value={email} /></label>
-		<button>Send login token</button>
-	</form>
-	<form onsubmit={verify}>
-		<label>Login token <input required bind:value={token} /></label>
-		<button>Log in</button>
-	</form>
-	{#if message}<p role="status">{message}</p>{/if}
+<main class="login">
+	<div class="card">
+		<div class="brand"><span class="logo" aria-hidden="true">R</span>Re::Rack</div>
+		<h1>Log in</h1>
+		<p class="hint">Get a one-time login token by mail, then paste it below.</p>
+		<form onsubmit={request}>
+			<label>Email <input type="email" required bind:value={email} /></label>
+			<button>Send login token</button>
+		</form>
+		<form onsubmit={verify}>
+			<label>Login token <input required bind:value={token} /></label>
+			<button>Log in</button>
+		</form>
+		{#if message}<p role="status">{message}</p>{/if}
+	</div>
 </main>
+
+<style>
+	.login {
+		display: grid;
+		place-items: center;
+		min-height: 100vh;
+		max-width: none;
+		padding: var(--space-5);
+	}
+	.card {
+		width: min(100%, 26rem);
+		padding: var(--space-6);
+		box-shadow: var(--shadow-lg);
+	}
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		margin-bottom: var(--space-5);
+		font-weight: 700;
+		font-size: 1.1rem;
+	}
+	.logo {
+		display: grid;
+		place-items: center;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 8px;
+		background: var(--accent);
+		color: #fff;
+	}
+	h1 {
+		margin-bottom: var(--space-2);
+	}
+	form {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	form + form {
+		padding-top: var(--space-4);
+		border-top: 1px solid var(--border);
+	}
+	button {
+		justify-content: center;
+	}
+	[role='status'] {
+		margin-bottom: 0;
+		overflow-wrap: anywhere;
+	}
+</style>

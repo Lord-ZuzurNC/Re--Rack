@@ -9,6 +9,7 @@
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import { ICONS, type IconName } from '#lib/icons';
 	import { current, navGroups } from '#lib/nav';
+	import '../app.css';
 
 	let { children }: { children: Snippet } = $props();
 	const KEY = 'rerack.sidebar';
@@ -40,9 +41,12 @@
 {:else}
 	<div class="shell">
 		<aside class:collapsed={!open}>
-			<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
-				{open ? '«' : '»'}
-			</button>
+			<div class="top">
+				{#if open}<div class="brand"><span class="logo" aria-hidden="true">R</span>Re::Rack</div>{/if}
+				<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
+					{open ? '«' : '»'}
+				</button>
+			</div>
 			<nav id="sidebar" aria-label="Main">
 				{#each nav as g (g.title)}
 					<h2 class:sr-only={!open}>{g.title}</h2>
@@ -50,7 +54,7 @@
 						{#each g.items as item (item.href)}
 							<li>
 								<a href={item.href} title={open ? undefined : item.label} aria-current={here === item.href ? 'page' : undefined}>
-									{@render icon(item.icon)}<span class:sr-only={!open}>{item.label}</span>
+									{@render icon(item.icon)}<span class="label" class:sr-only={!open}>{item.label}</span>
 								</a>
 							</li>
 						{/each}
@@ -75,58 +79,122 @@
 		position: sticky;
 		top: 0;
 		flex: none;
-		width: 13em;
+		display: flex;
+		flex-direction: column;
+		width: 15rem;
 		min-height: 100vh;
-		padding: 0.5em 0.75em;
-		box-sizing: border-box;
-		border-right: 1px solid #ccc;
-		background: #f6f6f6;
+		padding: var(--space-4) var(--space-3);
+		border-right: 1px solid var(--border);
+		background: var(--surface);
 	}
+	/* Collapsed: an icon rail, each link its icon alone (DESIGN §13). */
 	aside.collapsed {
 		width: auto;
-		padding: 0.5em 0.4em;
+		padding: var(--space-4) var(--space-2);
 	}
-	.content {
+	.top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+		padding: 0 var(--space-2) var(--space-3);
+	}
+	.collapsed .top {
+		justify-content: center;
+		padding: 0 0 var(--space-3);
+	}
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		font-weight: 700;
+		font-size: 1.05rem;
+		letter-spacing: -0.01em;
+	}
+	.logo {
+		display: grid;
+		place-items: center;
+		width: 1.75rem;
+		height: 1.75rem;
+		border-radius: 8px;
+		background: var(--accent);
+		color: #fff;
+		font-size: 0.9rem;
+	}
+	.toggle {
+		padding: 0.25rem 0.5rem;
+		font-size: 0.8em;
+		color: var(--muted);
+		box-shadow: none;
+	}
+	nav {
+		display: flex;
+		flex-direction: column;
 		flex: 1;
-		min-width: 0;
-		padding: 0 1em;
 	}
 	h2 {
-		margin: 1em 0 0.25em;
-		font-size: 0.85em;
+		margin: var(--space-4) 0 var(--space-1);
+		padding: 0 var(--space-3);
+		font-size: 0.7rem;
+		font-weight: 650;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: #555;
+		letter-spacing: 0.08em;
+		color: var(--muted);
 	}
 	ul {
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	li {
-		margin: 0.2em 0;
+	.collapsed ul {
+		margin-bottom: var(--space-3);
 	}
 	a,
 	.logout {
-		display: inline-flex;
+		display: flex;
 		align-items: center;
-		gap: 0.4em;
+		gap: var(--space-3);
+		width: 100%;
+		padding: 0.45rem var(--space-3);
+		border-radius: var(--radius-sm);
+		color: var(--text);
+		font-weight: 500;
+		text-decoration: none;
+	}
+	.collapsed a,
+	.collapsed .logout {
+		justify-content: center;
+		padding: 0.45rem;
+	}
+	a:hover {
+		background: var(--surface-2);
+	}
+	a[aria-current='page'] {
+		background: var(--accent-soft);
+		color: var(--accent-text);
+		font-weight: 600;
+	}
+	/* Building names are data: a long one is cut, its full text stays in the link. */
+	.label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	svg {
 		flex: none;
-	}
-	a[aria-current='page'] {
-		font-weight: bold;
-	}
-	.collapsed a[aria-current='page'] {
-		outline: 2px solid currentColor;
-		outline-offset: 1px;
-	}
-	.collapsed ul {
-		margin-bottom: 0.6em;
+		opacity: 0.85;
 	}
 	.logout {
-		margin-top: 1.5em;
+		margin-top: auto;
+		border: none;
+		background: none;
+		box-shadow: none;
+		color: var(--muted);
+	}
+	.content {
+		flex: 1;
+		min-width: 0;
 	}
 	.sr-only {
 		position: absolute;

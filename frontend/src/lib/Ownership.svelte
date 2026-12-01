@@ -59,9 +59,9 @@
 {#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.length}<span data-relations>Hosts for: {#each split.relations as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if !editing}
-	<button type="button" onclick={edit}>{object ? 'Edit project/tags' : 'Edit tags'}</button>
+	<button type="button" class="small" onclick={edit}>{object ? 'Edit project/tags' : 'Edit tags'}</button>
 {:else}
-	<form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} style="display: inline">
+	<form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership">
 		{#if object}
 			<label>
 				Project
@@ -72,8 +72,27 @@
 			</label>
 		{/if}
 		<TagInput bind:tags placeholder="acme, projet1" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
-		<button disabled={refusal !== ''}>Save</button>
-		<button type="button" onclick={() => (editing = false)}>Cancel</button>
+		<button class="small" disabled={refusal !== ''}>Save</button>
+		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form>
 {/if}
+
+<style>
+	/* Sits inline in its line, fields side by side. */
+	.ownership {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: var(--space-2);
+		margin: var(--space-2) 0;
+		padding: var(--space-3);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface-2);
+		vertical-align: top;
+	}
+	.ownership [role='status'] {
+		flex-basis: 100%;
+	}
+</style>

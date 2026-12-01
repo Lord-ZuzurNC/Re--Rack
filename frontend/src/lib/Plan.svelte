@@ -92,7 +92,7 @@
 	});
 </script>
 
-<div style="border: 1px solid #888; width: {WIDTH}px" data-breathing={[...breathing.keys()].join(' ')}>
+<div class="plan" style="width: {WIDTH}px" data-breathing={[...breathing.keys()].join(' ')}>
 	<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onstageclick}>
 		<Layer listening={false}>
 			<Rect width={PLAN_W} height={PLAN_H} fill="#fff" />
@@ -182,3 +182,14 @@
 		</Layer>
 	</Stage>
 </div>
+
+<style>
+	.plan {
+		max-width: 100%;
+		overflow: auto;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow);
+		background: var(--surface);
+	}
+</style>

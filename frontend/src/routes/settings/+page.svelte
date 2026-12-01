@@ -113,11 +113,11 @@
 <main>
 	<h1>Settings</h1>
 	{#if me}
-		<section aria-labelledby="prefs-title">
+		<section class="card" aria-labelledby="prefs-title">
 			<h2 id="prefs-title">Alert preferences</h2>
-			<p>Logged in as <strong>{me.email}</strong> ({me.global_role}).</p>
+			<p>Logged in as <strong>{me.email}</strong> <span class="badge accent">{me.global_role}</span></p>
 			{#if me.global_role === 'viewer'}
-				<p>A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
+				<p class="hint">A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
 			{:else}
 				<form aria-label="Alert preferences" onsubmit={savePrefs}>
 					<fieldset>
@@ -133,9 +133,9 @@
 		</section>
 
 		{#if admin}
-			<section aria-labelledby="accounts-title">
+			<section class="card" aria-labelledby="accounts-title">
 				<h2 id="accounts-title">Accounts</h2>
-				<table>
+				<div class="table-wrap"><table>
 					<thead><tr><th>Email</th><th>Global role</th><th>Webhook URL</th><th>Project roles</th><th>Last login</th><th></th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
@@ -150,21 +150,22 @@
 								<td>
 									<ul>
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
-											<li>{m.role} of {projectName(m.project_id)} <button onclick={() => removeRole(m)}>Remove</button></li>
+											<li><span class="badge accent">{m.role}</span> of {projectName(m.project_id)} <button class="danger small" onclick={() => removeRole(m)}>Remove</button></li>
 										{:else}
-											<li>none</li>
+											<li class="muted">none</li>
 										{/each}
 									</ul>
 								</td>
 								<td class="tabular">{a.last_login_at ? a.last_login_at.slice(0, 16).replace('T', ' ') : 'never'}</td>
-								<td>{#if a.id !== me.id}<button onclick={() => deleteAccount(a)}>Delete</button>{/if}</td>
+								<td>{#if a.id !== me.id}<button class="danger small" onclick={() => deleteAccount(a)}>Delete</button>{/if}</td>
 							</tr>
 						{/each}
 					</tbody>
-				</table>
+				</table></div>
 				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first. Deleting an account also deletes the reports it created. A webhook URL is set here only, never by its account: the server sends a <code>POST</code> to it, so whoever sets it chooses an address the server calls.</p>
 
-				<form aria-label="New account" onsubmit={createAccount}>
+				<div class="grid">
+				<form class="sub" aria-label="New account" onsubmit={createAccount}>
 					<h3>New account</h3>
 					<label>Email <input type="email" required bind:value={newAccount.email} /></label>
 					<label>
@@ -174,7 +175,7 @@
 					<button>Create and mail a login token</button>
 				</form>
 
-				<form aria-label="New project role" onsubmit={addRole}>
+				<form class="sub" aria-label="New project role" onsubmit={addRole}>
 					<h3>New project role</h3>
 					<label>
 						Account
@@ -196,6 +197,7 @@
 					</label>
 					<button>Add role</button>
 				</form>
+				</div>
 			</section>
 		{/if}
 	{/if}
@@ -204,33 +206,27 @@
 </main>
 
 <style>
-	fieldset label,
-	form > label {
-		display: block;
-		margin: 0.25em 0;
+	section h2 {
+		margin-top: 0;
 	}
-	table {
-		border-collapse: collapse;
+	fieldset {
+		flex-direction: column;
 	}
-	th,
 	td {
-		border: 1px solid #ccc;
-		padding: 0.2em 0.5em;
-		text-align: left;
 		vertical-align: top;
 	}
-	td ul {
+	td li + li {
+		margin-top: var(--space-1);
+	}
+	.sub {
 		margin: 0;
-		padding-left: 1em;
+		padding: var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface-2);
+		align-content: flex-start;
 	}
-	.hint {
-		color: #555;
-		max-width: 40em;
-	}
-	.tabular {
-		font-variant-numeric: tabular-nums;
-	}
-	form {
-		margin-top: 1em;
+	.sub h3 {
+		margin: 0;
 	}
 </style>

@@ -32,14 +32,14 @@
 		{@const floor = floors.find((f) => f.id === param('floor')) ?? floors[0]}
 		{@const here = shown.filter((e) => e.item.parent_type !== 'rack' && where(e).floor?.id === floor?.id)}
 		{@const racks = entries.filter((e) => e.kind === 'rack')}
-		<nav aria-label="Buildings">
+		<nav aria-label="Buildings" class="tabs">
 			{#each places.building as b (b.id)}
 				{@const n = shown.filter((e) => e.kind === 'rack' && where(e).building?.id === b.id).length}
-				<button aria-current={b.id === building?.id ? 'page' : undefined} onclick={() => pick('building', b.id)}>{b.name} <span class="tabular">({n})</span></button>
+				<button aria-current={b.id === building?.id ? 'page' : undefined} onclick={() => pick('building', b.id)}>{b.name} <span class="badge tabular">{n}</span></button>
 			{/each}
 		</nav>
 		{#if building}
-			<nav aria-label="Floors">
+			<nav aria-label="Floors" class="tabs">
 				{#each floors as f (f.id)}
 					<button aria-current={f.id === floor?.id ? 'page' : undefined} onclick={() => pick('floor', f.id)}>{f.name}</button>
 				{:else}
@@ -64,9 +64,9 @@
 					preview = rack ? { rack, x: e.evt.clientX, y: e.evt.clientY } : null;
 				}}
 			/>
-			<section aria-label="In scope on this floor">
+			<section class="card" aria-label="In scope on this floor">
 				<h2>In scope on {floor.name}</h2>
-				<ul>
+				<ul class="list">
 					{#each here as e (e.kind + e.item.id)}
 						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
 					{:else}
@@ -84,17 +84,25 @@
 </Views>
 
 <style>
+	.tabs {
+		display: flex;
+		width: fit-content;
+	}
+	section {
+		margin-top: var(--space-5);
+	}
+	section h2 {
+		margin-top: 0;
+	}
 	.preview {
 		position: fixed;
-		z-index: 1;
-		padding: 0.5em;
-		background: #fff;
-		border: 1px solid #888;
-		box-shadow: 0 2px 8px #0003;
+		z-index: 20;
+		padding: var(--space-3);
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow-lg);
 		pointer-events: none;
-	}
-	.tabular {
-		font-variant-numeric: tabular-nums;
 	}
 	.breathing {
 		outline: 3px solid transparent;

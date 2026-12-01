@@ -84,10 +84,10 @@
 <svelte:head><title>Requests · Re::Rack</title></svelte:head>
 
 {#snippet table(label: string, list: Request[])}
-	<section aria-label={label}>
+	<section class="card" aria-label={label}>
 		<h2>{label}</h2>
 		{#if list.length}
-			<table>
+			<div class="table-wrap"><table>
 				<thead><tr><th>#</th><th>Type</th><th>For</th><th>Target</th><th>Item</th><th>Window</th><th>Status</th><th></th></tr></thead>
 				<tbody>
 					{#each list as r (r.id)}
@@ -98,21 +98,21 @@
 							<td>{targetOf(r)}</td>
 							<td>{#if r.type === 'vm'}VMs, no item{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
 							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
-							<td>{r.status}{#if r.decided_by_role}&nbsp;by {r.decided_by_role}{/if}</td>
-							<td>
+							<td><span class="badge" data-status={r.status}>{r.status}</span>{#if r.decided_by_role}&nbsp;by {r.decided_by_role}{/if}</td>
+							<td class="actions">
 								{#each decisions(r) as verb (verb)}
-									<button onclick={() => decide(r, verb)}>
+									<button class:primary={verb === 'approve'} class:danger={verb === 'reject'} class="small" onclick={() => decide(r, verb)}>
 										{r.status === 'pending' ? '' : 'Override: '}{verb === 'approve' ? 'Approve' : 'Reject'}
 									</button>
 								{/each}
-								{#if r.can_delete}<button onclick={() => withdraw(r)}>Delete</button>{/if}
+								{#if r.can_delete}<button class="danger small" onclick={() => withdraw(r)}>Delete</button>{/if}
 							</td>
 						</tr>
 					{/each}
 				</tbody>
-			</table>
+			</table></div>
 		{:else}
-			<p>None.</p>
+			<p class="muted">None.</p>
 		{/if}
 	</section>
 {/snippet}
@@ -125,7 +125,7 @@
 			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 		</select>
 	</label>
-	<p>You may file only against a project you hold a role on.</p>
+	<p class="hint">You may file only against a project you hold a role on.</p>
 	<label>Item name <input required bind:value={filing.name} /></label>
 	<label>Reserved from <input type="date" bind:value={filing.from} /></label>
 	<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
@@ -137,6 +137,8 @@
 	{@render table('Mine', split.mine)}
 	{@render table('All requests', requests)}
 
+	<div class="grid">
+	<section class="card">
 	<h2>Request rack positions</h2>
 	<form onsubmit={file(() => rackPositionRequest(filing, rackId, kind, m))} aria-label="Request rack positions">
 		<label>
@@ -171,7 +173,9 @@
 		{/if}
 		<button>File request</button>
 	</form>
+	</section>
 
+	<section class="card">
 	<h2>Request a rack-space</h2>
 	<form onsubmit={file(() => rackSpaceRequest(filing, rackSpaceId, height, shape))} aria-label="Request a rack-space">
 		<label>
@@ -186,7 +190,9 @@
 		<label>Shape <select bind:value={shape}><option>2-posts</option><option>4-posts</option></select></label>
 		<button>File request</button>
 	</form>
+	</section>
 
+	<section class="card">
 	<h2>Request VM hosting</h2>
 	<form onsubmit={file(() => vmRequest(filing.projectId, serverId))} aria-label="Request VM hosting">
 		<label>
@@ -203,9 +209,23 @@
 				{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 			</select>
 		</label>
-		<p>The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs.</p>
+		<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs.</p>
 		<button>File request</button>
 	</form>
+	</section>
+	</div>
 
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
+
+<style>
+	section h2 {
+		margin-top: 0;
+	}
+	.actions {
+		white-space: nowrap;
+	}
+	.actions button + button {
+		margin-left: var(--space-1);
+	}
+</style>
