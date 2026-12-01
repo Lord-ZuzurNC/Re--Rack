@@ -1,5 +1,6 @@
 services:
   app:
+    image: ghcr.io/lord-zuzurnc/re--rack:latest
     build: .
     ports:
       - "${PORT:-2463}:${PORT:-2463}"

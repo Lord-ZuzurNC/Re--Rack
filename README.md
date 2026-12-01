@@ -13,13 +13,22 @@ Needs Docker with Compose.
 
 ```sh
 cp .env.example .env     # set POSTGRES_PASSWORD and ADMIN_BOOTSTRAP_EMAIL at least
-docker compose up -d --build
+docker compose up -d     # pulls the published image, no Go/Node toolchain needed
 curl localhost:2463/healthz   # {"status":"ok","db":"ok"}
 ```
 
 Open `http://localhost:2463` (or the `PORT` you set). Two services run: `app` (the
 distroless application image, about 33 MB) and `postgres` (data in the `pgdata` volume).
 Both restart unless stopped. The app creates and updates its tables itself on boot.
+
+The `app` image is published to [GHCR](https://github.com/Lord-ZuzurNC/Re--Rack/pkgs/container/re--rack)
+on every push to `main` (tag `latest`) and on every version tag (e.g. `v0.1.0b`, tagged
+identically). See the [Releases](https://github.com/Lord-ZuzurNC/Re--Rack/releases) page for
+notes per version. To build from source instead of pulling, add `--build`:
+
+```sh
+docker compose up -d --build
+```
 
 Stop with `docker compose down`. `docker compose down -v` also deletes the database.
 
