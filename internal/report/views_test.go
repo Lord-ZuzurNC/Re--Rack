@@ -72,6 +72,8 @@ func TestDeviceList(t *testing.T) {
 		{"free U: racks with 2 free and what is in them", ViewQuery{Filter: render.Filter{FreeU: &two, Tag: "internal"}, Sort: "kind"}, "2 object(s) in scope, by kind ascending",
 			rowsOf("ri", "vm-host")},
 		{"nothing", ViewQuery{Filter: render.Filter{Name: "zzz"}}, "0 object(s) in scope, by name ascending", nil},
+		{"only the kinds asked for: no rack holding them", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Kinds: []models.Kind{models.KindServer, models.KindNonRackEquipment}}, "2 object(s) in scope, by name ascending",
+			rowsOf("a-db", "vm-host")},
 	} {
 		d, dr := export(t, w.db, DeviceList, tt.q)
 		if d.Title != "Device list" || !d.Landscape || dr.SVG != nil || len(d.Tables) != 1 || len(d.Views) != 0 {

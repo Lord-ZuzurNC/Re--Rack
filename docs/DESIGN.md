@@ -339,7 +339,9 @@ scope, dims their contents that are out of scope, and lists the in-scope objects
 any rack. device-list has one row per object in scope. Its *rack height* column is a
 rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
 rack page for a rack or anything in one, and otherwise the building plan on the object's
-room (its floor, for a stock-area outside any room).
+room (its floor, for a stock-area outside any room). Its URL may also carry `kind`, a
+comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
+for holding one), in its export too.
 
 **Project color.** Every project has a `color`, required at creation and editable
 afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
@@ -464,9 +466,13 @@ viewing one is not enough.
 
 ## 13. Navigation
 
-Collapsible left sidebar:
-- **Inventory**: home (buildings) and the rack detail page — the entry points the
-  spatial editors (§6-§7) open from.
+Collapsible left sidebar; collapsed, each link stays as its icon alone:
+- **Buildings**: the home page (where a building is added or made from a template), then
+  one link per existing building straight into its editor (§6).
+- **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
+  included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
+  those kinds.
+- **Projects**: the project list on the home page.
 - **Planning**: requests (§5/§6) and the calendar (§11).
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).

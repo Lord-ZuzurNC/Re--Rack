@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,7 +19,8 @@ import (
 // §14): global-visual and rack-view as a standalone SVG or a PDF through the
 // SVG+text pipeline, device-list as a PDF table only. The query carries the
 // view's state as the UI's URL does: the shared filter (render.ReadFilter),
-// building and floor (global-visual), sort and desc=1 (device-list).
+// building and floor (global-visual), sort, desc=1 and kind (device-list: a
+// comma-separated list of object kinds, empty for all).
 //
 // It is a GET, so every role may call it: an export shows what the account
 // already sees on the view, everything being readable by every role.
@@ -31,6 +33,11 @@ func Views(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 			err = fmt.Errorf("%w: %v", errBadRequest, err)
 		}
 		vq := report.ViewQuery{Filter: f, Sort: q.Get("sort"), Desc: q.Get("desc") == "1"}
+		for k := range strings.SplitSeq(q.Get("kind"), ",") {
+			if k != "" {
+				vq.Kinds = append(vq.Kinds, models.Kind(k))
+			}
+		}
 		for k, dst := range map[string]*uint{"building": &vq.Building, "floor": &vq.Floor} {
 			if v := q.Get(k); v != "" && err == nil {
 				id, perr := strconv.ParseUint(v, 10, 0)

@@ -24,12 +24,14 @@ const (
 
 // ViewQuery is a view's state as the UI holds it: the shared filter, the
 // building and floor global-visual shows (0, or one that does not exist: the
-// first), device-list's sort column (Columns; "": name) and direction.
+// first), device-list's sort column (Columns; "": name) and direction, and the
+// object kinds it lists (none: all; the sidebar's Racks, Rackable, Not-Rackable).
 type ViewQuery struct {
 	Filter          render.Filter
 	Building, Floor uint
 	Sort            string
 	Desc            bool
+	Kinds           []models.Kind
 }
 
 // Columns are device-list's columns, by their scope.ts name, and their titles.
@@ -113,7 +115,9 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		t.Header = append(t.Header, c.Title)
 	}
 	for _, o := range shown {
-		t.Rows = append(t.Rows, row(o, at(o), inv))
+		if len(q.Kinds) == 0 || slices.Contains(q.Kinds, o.Kind) {
+			t.Rows = append(t.Rows, row(o, at(o), inv))
+		}
 	}
 	col = max(col, 0)
 	cl := collate.New(language.Und, collate.Numeric)

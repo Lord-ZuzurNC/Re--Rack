@@ -1,39 +1,85 @@
-// The sidebar (DESIGN §13): Views, Report, Settings, About, plus the pages they do not
-// cover, so every page is reachable from it.
+// The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects, then
+// Views, Planning, Report, Settings, About, so every page is reachable from it. Buildings
+// are data, so the groups are built from the list the layout loads.
+import type { IconName } from './icons';
+
+export interface NavItem {
+	href: string;
+	label: string;
+	icon: IconName;
+}
 export interface NavGroup {
 	title: string;
-	items: { href: string; label: string }[];
+	items: NavItem[];
 }
 
-export const NAV: NavGroup[] = [
-	{ title: 'Inventory', items: [{ href: '/', label: 'Buildings, racks, projects' }] },
+/** device-list's kind lists behind the Objects links (DESIGN §3, §10). */
+export const OBJECT_KINDS = {
+	rack: 'rack',
+	rackable: 'server,equipment,power-supply', // anything mounted in a rack, 0U power-supplies too
+	notRackable: 'non-rack-equipment'
+};
+
+const STATIC: NavGroup[] = [
+	{
+		title: 'Objects',
+		items: [
+			{ href: `/device-list/?kind=${OBJECT_KINDS.rack}`, label: 'Racks', icon: 'rack' },
+			{ href: `/device-list/?kind=${OBJECT_KINDS.rackable}`, label: 'Rackable', icon: 'server' },
+			{ href: `/device-list/?kind=${OBJECT_KINDS.notRackable}`, label: 'Not-Rackable', icon: 'desktop' }
+		]
+	},
+	{ title: 'Projects', items: [{ href: '/#projects', label: 'Projects', icon: 'project' }] },
 	{
 		title: 'Views',
 		items: [
-			{ href: '/global-visual/', label: 'Global visual' },
-			{ href: '/rack-view/', label: 'Rack view' },
-			{ href: '/device-list/', label: 'Device list' }
+			{ href: '/global-visual/', label: 'Global visual', icon: 'map' },
+			{ href: '/rack-view/', label: 'Rack view', icon: 'columns' },
+			{ href: '/device-list/', label: 'Device list', icon: 'list' }
 		]
 	},
 	{
 		title: 'Planning',
 		items: [
-			{ href: '/requests/', label: 'Reservation requests' },
-			{ href: '/calendar/', label: 'Calendar' }
+			{ href: '/requests/', label: 'Reservation requests', icon: 'inbox' },
+			{ href: '/calendar/', label: 'Calendar', icon: 'calendar' }
 		]
 	},
-	{ title: 'Report', items: [{ href: '/reports/', label: 'Reports' }] },
-	{ title: 'Settings', items: [{ href: '/settings/', label: 'Account and alerts' }] },
-	{ title: 'About', items: [{ href: '/about/', label: 'About Re::Rack' }] }
+	{ title: 'Report', items: [{ href: '/reports/', label: 'Reports', icon: 'report' }] },
+	{ title: 'Settings', items: [{ href: '/settings/', label: 'Account and alerts', icon: 'settings' }] },
+	{ title: 'About', items: [{ href: '/about/', label: 'About Re::Rack', icon: 'info' }] }
 ];
 
-// Pages reached from another one rather than from the sidebar: a building's plan and a
-// rack's page open from the inventory.
-const PARENT: Record<string, string> = { '/building/': '/', '/rack/': '/' };
+/** The sidebar: one link per building into its editor, the home page (where one is added) first. */
+export const navGroups = (buildings: { id: number; name: string }[]): NavGroup[] => [
+	{
+		title: 'Buildings',
+		items: [
+			{ href: '/', label: 'All buildings', icon: 'home' },
+			...buildings.map((b): NavItem => ({ href: `/building/?id=${b.id}`, label: b.name, icon: 'building' }))
+		]
+	},
+	...STATIC
+];
 
-/** The sidebar link `pathname` belongs to, '' for none (the login page). */
-export const current = (pathname: string): string => {
-	const path = pathname.endsWith('/') ? pathname : `${pathname}/`;
-	const href = PARENT[path] ?? path;
-	return NAV.some((g) => g.items.some((i) => i.href === href)) ? href : '';
-};
+// Pages reached from another one rather than from the sidebar: a building with no link of
+// its own (not loaded yet) belongs to the home page, a rack's page to the Racks list.
+const PARENT: Record<string, string> = { '/building/': '/', '/rack/': `/device-list/?kind=${OBJECT_KINDS.rack}` };
+
+/**
+ * The sidebar link `url` belongs to, '' for none (the login page): the one on its path whose
+ * query parameters `url` all carries, the most specific first (Racks over Device list).
+ */
+export function current(url: URL, groups: NavGroup[]): string {
+	const path = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
+	const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
+	const score = (href: string) => {
+		const h = new URL(href, url);
+		if (h.pathname !== path) return -1;
+		const params = [...h.searchParams];
+		return params.every(([k, v]) => url.searchParams.get(k) === v) ? params.length : -1;
+	};
+	let best = '';
+	for (const href of hrefs) if (score(href) > (best ? score(best) : -1)) best = href;
+	return best || (PARENT[path] && hrefs.includes(PARENT[path]) ? PARENT[path] : '');
+}

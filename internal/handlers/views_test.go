@@ -87,10 +87,12 @@ func TestViewExport(t *testing.T) {
 	}
 	// The sort reaches the table: its title says how it is sorted.
 	if _, err := exec.LookPath("pdftotext"); err == nil {
-		for q, want := range map[string]string{"sort=kind&desc=1": "by kind descending", "sort=kind": "by kind ascending", "desc=0": "by name ascending"} {
+		for q, want := range map[string]string{"sort=kind&desc=1": "2 object(s) in scope, by kind descending", "sort=kind": "2 object(s) in scope, by kind ascending", "desc=0": "2 object(s) in scope, by name ascending",
+			// The kind list reaches it too: both objects are racks.
+			"kind=rack,server": "2 object(s) in scope", "kind=server,": "0 object(s) in scope"} {
 			cmd := exec.Command("pdftotext", "-", "-")
 			cmd.Stdin = get(viewer.token, "/api/v1/views/device-list/export?format=pdf&"+q).Body
-			if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), "2 object(s) in scope, "+want) {
+			if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), want) {
 				t.Errorf("%s: %v %s", q, err, out)
 			}
 		}

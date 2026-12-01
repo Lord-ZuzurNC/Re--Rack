@@ -7,6 +7,7 @@
 	import ColorPicker from '#lib/ColorPicker.svelte';
 	import TagInput from '#lib/TagInput.svelte';
 	import type { BuildingTemplate } from '#lib/templates';
+	import { loadBuildings } from '#lib/buildings.svelte';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
 	let racks = $state<{ id: number; name: string; parent_type: string }[]>([]);
@@ -43,6 +44,7 @@
 		run(async () => {
 			buildings.push(await api('POST', 'buildings', { name }));
 			name = '';
+			await loadBuildings(); // the sidebar links it too
 		});
 	};
 
@@ -127,7 +129,7 @@
 			<li><a href="/rack/?id={r.id}">{r.name}</a> ({r.parent_type})</li>
 		{/each}
 	</ul>
-	<h2>Projects</h2>
+	<h2 id="projects">Projects</h2>
 	<ul>
 		{#each projects as p (p.id)}
 			<li>

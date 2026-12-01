@@ -1,27 +1,38 @@
 <script lang="ts">
 	// device-list (DESIGN §10): one row per object in scope, sortable on any column. A row
 	// opens the object's detail where one already exists: the rack page for a rack or
-	// anything in one, the building plan on its room for anything else (see hrefOf).
+	// anything in one, the building plan on its room for anything else (see hrefOf). The
+	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
+	// only rows of those kinds; the export gets it too.
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import Views from '#lib/Views.svelte';
 	import { COLUMNS, inScope, locate, rowOf, sortRows, type Column } from '#lib/scope';
 
 	const TITLES: Record<Column, string> = { name: 'Name', kind: 'Kind', rack: 'Rack', height: 'Rack height', rackSpace: 'Rack-space', room: 'Room', building: 'Building', project: 'Project' };
 	let sortBy = $state<Column>('name');
 	let desc = $state(false);
+	const kind = $derived(page.url.searchParams.get('kind') ?? '');
+	const kinds = $derived(kind.split(',').filter((k) => k !== ''));
+	const allKinds = $derived.by(() => {
+		const q = new URLSearchParams(page.url.searchParams);
+		q.delete('kind');
+		return q.size ? `?${q}` : './';
+	});
 	const sort = (c: Column) => {
 		desc = sortBy === c && !desc;
 		sortBy = c;
 	};
 </script>
 
-<Views view="device-list" formats={['pdf']} extra={{ sort: sortBy, desc: desc ? '1' : '0' }}>
+<Views view="device-list" formats={['pdf']} extra={{ sort: sortBy, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
 	{#snippet children({ entries, projects, places, scope })}
 		{@const rows = sortRows(
-			entries.filter((e) => inScope(e, scope)).map((e) => rowOf(e, locate(e, entries, places), projects)),
+			entries.filter((e) => inScope(e, scope) && (kinds.length === 0 || kinds.includes(e.kind))).map((e) => rowOf(e, locate(e, entries, places), projects)),
 			sortBy,
 			desc
 		)}
+		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
 		<table>
 			<thead>
 				<tr>

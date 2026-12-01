@@ -1,39 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import { current, NAV } from './nav';
+import { current, navGroups } from './nav';
 
-describe('NAV', () => {
-	it('has the DESIGN §13 groups, plus inventory and planning', () => {
-		expect(NAV.map((g) => g.title)).toEqual(['Inventory', 'Views', 'Planning', 'Report', 'Settings', 'About']);
+const nav = navGroups([
+	{ id: 3, name: 'HQ' },
+	{ id: 7, name: 'Annex' }
+]);
+const at = (path: string) => current(new URL(path, 'http://x'), nav);
+
+describe('navGroups', () => {
+	it('has buildings, objects and projects, then the DESIGN §13 groups', () => {
+		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Views', 'Planning', 'Report', 'Settings', 'About']);
 	});
-	it('links every top-level page once', () => {
-		const hrefs = NAV.flatMap((g) => g.items.map((i) => i.href));
-		expect(hrefs).toEqual(['/', '/global-visual/', '/rack-view/', '/device-list/', '/requests/', '/calendar/', '/reports/', '/settings/', '/about/']);
-		expect(NAV.flatMap((g) => g.items.map((i) => i.label))).toEqual([
-			'Buildings, racks, projects',
-			'Global visual',
-			'Rack view',
-			'Device list',
-			'Reservation requests',
-			'Calendar',
-			'Reports',
-			'Account and alerts',
-			'About Re::Rack'
+	it('links each building into its editor, after the home page', () => {
+		expect(nav[0].items.map((i) => [i.href, i.label])).toEqual([
+			['/', 'All buildings'],
+			['/building/?id=3', 'HQ'],
+			['/building/?id=7', 'Annex']
 		]);
+		expect(navGroups([])[0].items.map((i) => i.href)).toEqual(['/']);
+	});
+	it('opens device-list on racks, rack-mounted kinds (0U power-supply too), and the rest', () => {
+		expect(nav[1].items.map((i) => [i.label, i.href])).toEqual([
+			['Racks', '/device-list/?kind=rack'],
+			['Rackable', '/device-list/?kind=server,equipment,power-supply'],
+			['Not-Rackable', '/device-list/?kind=non-rack-equipment']
+		]);
+	});
+	it('links every other page once, each with an icon', () => {
+		expect(nav.slice(2).flatMap((g) => g.items.map((i) => i.href))).toEqual(['/#projects', '/global-visual/', '/rack-view/', '/device-list/', '/requests/', '/calendar/', '/reports/', '/settings/', '/about/']);
+		expect(nav.flatMap((g) => g.items).every((i) => i.icon)).toBe(true);
 	});
 });
 
 describe('current', () => {
 	it('is the page itself when the sidebar links it', () => {
-		expect(current('/')).toBe('/');
-		expect(current('/rack-view/')).toBe('/rack-view/');
-		expect(current('/settings')).toBe('/settings/');
+		expect(at('/')).toBe('/');
+		expect(at('/rack-view/')).toBe('/rack-view/');
+		expect(at('/settings')).toBe('/settings/');
 	});
-	it('is the inventory for a building or a rack', () => {
-		expect(current('/building/')).toBe('/');
-		expect(current('/rack')).toBe('/');
+	it('is the building link for that building, the home page for another', () => {
+		expect(at('/building/?id=7')).toBe('/building/?id=7');
+		expect(at('/building/?id=9')).toBe('/');
+	});
+	it('is the most specific device-list link, whatever filter rides along', () => {
+		expect(at('/device-list/?kind=rack&project=2')).toBe('/device-list/?kind=rack');
+		expect(at('/device-list/?project=2')).toBe('/device-list/');
+		expect(at('/device-list/?kind=server')).toBe('/device-list/');
+	});
+	it('is Racks for a rack page', () => {
+		expect(at('/rack/?id=2')).toBe('/device-list/?kind=rack');
 	});
 	it('is nothing for a page outside the sidebar', () => {
-		expect(current('/login/')).toBe('');
-		expect(current('/nope/')).toBe('');
+		expect(at('/login/')).toBe('');
+		expect(at('/nope/')).toBe('');
 	});
 });
