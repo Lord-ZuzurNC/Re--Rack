@@ -54,9 +54,26 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      # Notes are generated from the commits since the previous tag (conventional prefixes:
-      # feat:, fix:, sec:...). No separate CHANGELOG.md to keep in sync by hand.
+        with:
+          fetch-depth: 0
+
+      # Built from commits since the previous tag (feat:/fix:/sec:/perf: only). This repo
+      # pushes straight to main with no PRs, so GitHub's PR-based auto-notes stay empty —
+      # no separate CHANGELOG.md to keep in sync by hand either.
+      - name: Build changelog
+        id: changelog
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          RANGE="${PREV_TAG:+$PREV_TAG..}$GITHUB_REF_NAME"
+          {
+            echo "body<<RELEASE_EOF"
+            git log "$RANGE" --no-merges --pretty=format:'%s' \
+              | grep -E '^(feat|fix|sec|perf):' \
+              | sed -E 's/^([a-z]+): (.*)/- **\1**: \2/'
+            echo "RELEASE_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body: ${{ steps.changelog.outputs.body }}
