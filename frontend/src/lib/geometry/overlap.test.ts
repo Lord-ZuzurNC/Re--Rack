@@ -44,4 +44,9 @@ describe('overlaps', () => {
 		expect(overlaps([], [p(0, 0)])).toBe(false);
 		expect(overlaps([p(0, 0)], [])).toBe(false);
 	});
+
+	it('two lone points never overlap: with no side, no axis is ever tested', () => {
+		expect(overlaps([p(0, 0)], [p(500, 500)])).toBe(false);
+		expect(overlaps([p(0, 0)], [p(0, 0)])).toBe(false);
+	});
 });

@@ -12,18 +12,22 @@ import type { Point } from './grid';
  * into its notch reads as overlapping; clip polygons properly if that ever matters.
  */
 export function overlaps(a: readonly Point[], b: readonly Point[]): boolean {
+	let anyAxis = false;
 	for (const poly of [a, b]) {
 		for (const [i, p] of poly.entries()) {
 			const q = poly[(i + 1) % poly.length];
 			const nx = p.y - q.y;
 			const ny = q.x - p.x;
 			if (nx === 0 && ny === 0) continue;
+			anyAxis = true;
 			const [minA, maxA] = span(a, nx, ny);
 			const [minB, maxB] = span(b, nx, ny);
 			if (maxA <= minB || maxB <= minA) return false;
 		}
 	}
-	return a.length > 0 && b.length > 0;
+	// With no side to test (every point in `a` and `b` is the same point, e.g. a lone
+	// point or a fully collapsed shape), there is no area to share.
+	return anyAxis;
 }
 
 function span(poly: readonly Point[], nx: number, ny: number): [number, number] {
