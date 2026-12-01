@@ -3,6 +3,7 @@
 	// the project, or admin), list every report one may view with who created it, open its
 	// PDF; schedule one (admin any scope, system-engineer/project-manager their project).
 	// What is offered comes from the server (reports/allowed), which also enforces it.
+	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
@@ -121,7 +122,7 @@
 						<td>{scopeName(r.project_id, projects)}</td>
 						<td>{r.created_by}</td>
 						<td><button class="small" onclick={() => open(r)}>Open</button></td>
-						<td>{#if r.can_delete}<button class="danger small" onclick={() => remove(r)}>Delete</button>{/if}</td>
+						<td>{#if r.can_delete}<button class="danger icon" onclick={() => remove(r)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
 					</tr>
 				{:else}
 					<tr><td colspan="6">No report you may view.</td></tr>
@@ -142,7 +143,7 @@
 						<td>{windowOf(s)}</td>
 						<td>{s.created_by}</td>
 						<td>{s.recipients.join(', ') || 'nobody yet'}</td>
-						<td>{#if allowed.schedule.includes(s.project_id ?? 0)}<button class="danger small" onclick={() => unschedule(s)}>Delete</button>{/if}</td>
+						<td>{#if allowed.schedule.includes(s.project_id ?? 0)}<button class="danger icon" onclick={() => unschedule(s)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
 					</tr>
 				{:else}
 					<tr><td colspan="6">No scheduled report you may view.</td></tr>

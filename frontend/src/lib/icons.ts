@@ -1,5 +1,6 @@
-// The sidebar's icons (DESIGN §13), one inline SVG path each on a 24×24 grid, drawn as a
-// 2px stroke in the text color: what a collapsed sidebar still shows of each link.
+// The app's icons (DESIGN §13), one inline SVG path each on a 24×24 grid, drawn as a 2px
+// stroke in the text color (Icon.svelte): what a collapsed sidebar still shows of each
+// link, and the whole face of a one-word action button (Delete, Remove, Save, Add).
 export const ICONS = {
 	home: 'M3 11l9-8 9 8M5 9v12h14V9',
 	building: 'M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3',
@@ -15,6 +16,9 @@ export const ICONS = {
 	report: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8',
 	settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',
 	info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7h.01',
-	logout: 'M15 4h5v16h-5M10 8l-4 4 4 4M6 12h11'
+	logout: 'M15 4h5v16h-5M10 8l-4 4 4 4M6 12h11',
+	trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',
+	save: 'M5 3h11l4 4v14H5zM8 3v6h7V3M8 21v-7h8v7',
+	plus: 'M12 5v14M5 12h14'
 };
 export type IconName = keyof typeof ICONS;

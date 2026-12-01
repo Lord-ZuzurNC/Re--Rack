@@ -2,6 +2,7 @@
 	// Calendar (DESIGN §10-11): one month of milestone-events, each highlighted in its
 	// project's color over its window. A system-engineer or project-manager of a project,
 	// or an admin, adds or deletes its events; the server refuses anyone else.
+	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -92,7 +93,7 @@
 				<span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span>
 				{ev.name}, {name(ev.project_id)}: <span class="tabular">{ev.from.slice(0, 10)}</span> to <span class="tabular">{ev.to.slice(0, 10)}</span>, alert
 				<span class="tabular">{ev.advance_days}</span> day(s) before
-				<button class="danger small" onclick={() => remove(ev)}>Delete</button>
+				<button class="danger icon" onclick={() => remove(ev)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>
 			</li>
 		{:else}
 			<li>None yet.</li>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
@@ -108,7 +109,7 @@
 										{r.status === 'pending' ? '' : 'Override: '}{verb === 'approve' ? 'Approve' : 'Reject'}
 									</button>
 								{/each}
-								{#if r.can_delete}<button class="danger small" onclick={() => withdraw(r)}>Delete</button>{/if}
+								{#if r.can_delete}<button class="danger icon" onclick={() => withdraw(r)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}
 							</td>
 						</tr>
 					{/each}

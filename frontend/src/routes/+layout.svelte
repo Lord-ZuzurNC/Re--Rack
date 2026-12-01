@@ -7,7 +7,7 @@
 	import { page } from '$app/state';
 	import { clearToken, getToken } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
-	import { ICONS, type IconName } from '#lib/icons';
+	import Icon from '#lib/Icon.svelte';
 	import { current, navGroups } from '#lib/nav';
 	import '../app.css';
 
@@ -32,10 +32,6 @@
 	};
 </script>
 
-{#snippet icon(name: IconName)}
-	<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[name]} /></svg>
-{/snippet}
-
 {#if page.url.pathname === '/login/'}
 	{@render children()}
 {:else}
@@ -55,14 +51,14 @@
 						{#each g.items as item (item.href)}
 							<li>
 								<a href={item.href} title={open ? undefined : item.label} aria-current={here === item.href ? 'page' : undefined}>
-									{@render icon(item.icon)}<span class="label" class:sr-only={!open}>{item.label}</span>
+									<Icon name={item.icon} /><span class="label" class:sr-only={!open}>{item.label}</span>
 								</a>
 							</li>
 						{/each}
 					</ul>
 				{/each}
 				<button type="button" class="logout" title={open ? undefined : 'Log out'} onclick={logout}>
-					{@render icon('logout')}<span class:sr-only={!open}>Log out</span>
+					<Icon name="logout" /><span class:sr-only={!open}>Log out</span>
 				</button>
 			</nav>
 			</div>

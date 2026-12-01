@@ -2,6 +2,7 @@
 	// Settings (DESIGN §13): the logged-in account's alert preferences (DESIGN §11: which
 	// channels reach it), and for an admin the accounts, their webhook URLs and project roles
 	// (DESIGN §5: only an admin manages accounts; §11: only an admin sets a webhook URL).
+	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
@@ -180,14 +181,14 @@
 								<td>
 									<ul>
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
-											<li><span class="badge accent">{m.role}</span> of {projectName(m.project_id)} <button class="danger small" onclick={() => removeRole(m)}>Remove</button></li>
+											<li><span class="badge accent">{m.role}</span> of {projectName(m.project_id)} <button class="danger icon" onclick={() => removeRole(m)} aria-label="Remove" title="Remove"><Icon name="trash" /></button></li>
 										{:else}
 											<li class="muted">none</li>
 										{/each}
 									</ul>
 								</td>
 								<td class="tabular">{a.last_login_at ? a.last_login_at.slice(0, 16).replace('T', ' ') : 'never'}</td>
-								<td>{#if a.id !== me.id}<button class="danger small" onclick={() => deleteAccount(a)}>Delete</button>{/if}</td>
+								<td>{#if a.id !== me.id}<button class="danger icon" onclick={() => deleteAccount(a)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
 							</tr>
 						{/each}
 					</tbody>

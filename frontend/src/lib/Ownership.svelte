@@ -6,6 +6,7 @@
 	// they are. The server checks both, and the form says up front what it would refuse for
 	// the reader's role and the chosen project (tagRefusal). A container has no project:
 	// neither line nor field.
+	import Icon from '#lib/Icon.svelte';
 	import { api } from '#lib/api';
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 	import TagInput from '#lib/TagInput.svelte';
@@ -72,7 +73,7 @@
 			</label>
 		{/if}
 		<TagInput bind:tags placeholder="acme, projet1" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
-		<button class="small" disabled={refusal !== ''}>Save</button>
+		<button class="icon" disabled={refusal !== ''} aria-label="Save" title="Save"><Icon name="save" /></button>
 		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form>

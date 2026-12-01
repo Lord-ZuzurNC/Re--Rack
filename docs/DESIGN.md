@@ -506,6 +506,13 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone:
   publish workflow from `git describe --tags`; a local build asks git itself). A build past
   a tag shows `git describe`'s `-<n>-g<sha>` suffix; one with no git at all, `0.0.0-dev`.
 
+**Icon buttons.** A button whose whole label is one standard action word shows an icon
+instead of the word: a trash can for **Delete** / **Remove**, a floppy disk for **Save**,
+a `+` for **Add**. The word stays as the button's accessible name and tooltip. The icon is
+drawn in the action's color (red for a deletion) with no button frame. A button with a
+longer label (`Add project`, `Save preferences`...) keeps its text. Icons are the
+sidebar's: inline SVG paths, no icon font, nothing fetched.
+
 ## 14. Technology Stack
 
 - **Backend**: Go. ORM: GORM. Database: PostgreSQL.

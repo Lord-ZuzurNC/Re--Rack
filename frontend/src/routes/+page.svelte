@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
@@ -146,7 +147,7 @@
 			{#each projects as p (p.id)}
 				<li>
 					<strong>{p.project_code}</strong> {p.project_name}, tag <code>{p.tag}</code>{#if p.tags.length}, tags: {#each p.tags as t (t)}<code>{t}</code> {/each}{/if}
-					<button class="danger small" onclick={() => deleteProject(p.id)}>Delete</button>
+					<button class="danger icon" onclick={() => deleteProject(p.id)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>
 					<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />
 				</li>
 			{/each}
