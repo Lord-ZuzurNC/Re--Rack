@@ -22,7 +22,12 @@ describe('overlaps', () => {
 		['apart', rect(0, 0, 100, 100), rect(200, 0, 100, 100)],
 		['sharing a side (wall to wall)', rect(0, 0, 100, 100), rect(100, 0, 100, 100)],
 		['touching at one corner', rect(0, 0, 100, 100), rect(100, 100, 100, 100)],
-		['diagonal neighbours apart along a slanted axis', [p(0, 0), p(100, 0), p(0, 100), p(0, 50)], rect(60, 60, 100, 100)]
+		['diagonal neighbours apart along a slanted axis', [p(0, 0), p(100, 0), p(0, 100), p(0, 50)], rect(60, 60, 100, 100)],
+		['side by side, away from the origin', rect(1000, 1000, 100, 100), rect(1200, 1000, 100, 100)],
+		['one above the other, away from the origin', rect(1000, 1000, 100, 100), rect(1000, 1200, 100, 100)],
+		// Wound opposite ways, the shared side is the only separating axis and it appears
+		// with a single normal direction, so the touching ends must count as apart.
+		['triangles sharing their slanted side, wound opposite ways', [p(0, 0), p(100, 0), p(0, 100)], [p(100, 0), p(0, 100), p(100, 100)]]
 	])('false for %s', (_, a, b) => {
 		expect(overlaps(a, b)).toBe(false);
 		expect(overlaps(b, a)).toBe(false);
@@ -34,5 +39,9 @@ describe('overlaps', () => {
 
 	it('an empty polygon overlaps nothing', () => {
 		expect(overlaps([], rect(0, 0, 100, 100))).toBe(false);
+		expect(overlaps([], [])).toBe(false);
+		// A lone point has no side, so no axis is ever tested.
+		expect(overlaps([], [p(0, 0)])).toBe(false);
+		expect(overlaps([p(0, 0)], [])).toBe(false);
 	});
 });

@@ -122,6 +122,11 @@ describe('closesLoop', () => {
 	it('does not close when the click is further than CLOSE_RADIUS_MM', () => {
 		expect(closesLoop(tri, p(CLOSE_RADIUS_MM + 1, 0))).toBe(false);
 	});
+	it('measures from the first point wherever it is, CLOSE_RADIUS_MM included', () => {
+		const away = [p(1000, 1000), p(2000, 1000), p(2000, 2000)];
+		// 3-4-5 triangle: exactly CLOSE_RADIUS_MM from the first point, off both axes.
+		expect(closesLoop(away, p(1000 + 0.6 * CLOSE_RADIUS_MM, 1000 + 0.8 * CLOSE_RADIUS_MM))).toBe(true);
+	});
 	it('needs 3 points, and an open plan', () => {
 		expect(closesLoop([p(0, 0), p(1000, 0)], p(0, 0))).toBe(false);
 		expect(closesLoop([...tri, p(0, 0)], p(0, 0))).toBe(false);
