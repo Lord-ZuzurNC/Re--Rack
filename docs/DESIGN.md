@@ -28,8 +28,9 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
   `4-posts` (front + rear rails).
 - **table**: a surface within a room holding `non-rack-equipment`. No capacity limit
   enforced by the app (intentional human fact-check).
-- **stock-area**: a receiving zone within a room for any item not mounted in a rack/table
-  (unopened box, rack not yet placed in a rack-space...).
+- **stock-area**: a receiving zone for any item not mounted in a rack/table (unopened box,
+  rack not yet placed in a rack-space...), within a room or directly on a floor, outside
+  any room (a hallway full of boxes waiting to be sorted).
 - **equipment**: generic rack-mounted equipment (neither server nor power supply — network,
   RF...). Depth `front` or `front-to-rear`.
 - **server**: a compute machine. Size 1U-5U. Depth `front` or `front-to-rear`.
@@ -50,47 +51,50 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 `stock-area`, `power-socket` are pure spatial containers and never carry a `project_id`,
 explicit or otherwise.
 
-- **A project is mandatory on every object** — `rack`/`server` excepted when tagged
-  `internal` (§4: that tag means "belongs to no project" by construction, the one
-  deliberate exception). `equipment`/`non-rack-equipment`/`power-supply` have no such
-  exception: they always belong to a real project, no matter what they sit in or on.
+- **Every object belongs to exactly one of: a project, or `internal`** (§4: that tag
+  means "belongs to no project" by construction). Any of the five object kinds may be
+  `internal` — an IT department supplying its own PDU, or a server for its internal
+  operations, is as common as a shared rack. An object with neither is refused.
 - An object left without an explicit `project_id` at creation **inherits its mounting
   rack's** project, if any — the only inheritance link in the whole model, and it only
   ever runs rack → the object mounted in it. A `rack` has nothing above it to inherit
   from (rack-space never owns anything), so a rack always needs its own explicit
   `project_id`, or the `internal` tag. `non-rack-equipment` sits on a `table`/
   `stock-area`, neither of which owns anything either, so it always needs its own
-  explicit `project_id` too — there is nothing to inherit there.
+  explicit `project_id` or `internal` too — there is nothing to inherit there. An
+  `internal` rack has no project to hand down either.
 - An update never inherits: a `PUT` that leaves `project_id` out keeps the stored one.
   An explicit `"project_id": null`, or leaving it out while moving the item to another
-  container, clears it — refused unless a rack or server is tagged `internal` in the
-  same write.
+  container, clears it — refused unless the object is tagged `internal` in the same
+  write.
 
 **Containers (never own anything):**
 
 ```text
 building → floor → room
+floor → stock-area              (outside any room)
 room → rack-space | table | stock-area | power-socket
 rack-space → rack
 ```
 
-**Objects (always own a project, or inherit one from the rack, or are `internal`):**
+**Objects (own a project, inherit one from the rack, or are `internal`):**
 
 ```text
 server/equipment in rack:      rack → position (front | front-to-rear) → height (U)
 power-supply in rack:          rack → position (rear | 0U) → (if not 0U) → height (U)
-power-supply out of rack:      power-socket (own project required, no inheritance)
-non-rack-equipment on table:   table (own project required, no inheritance)
-any item in stock:             stock-area (own project required, no inheritance)
+power-supply out of rack:      power-socket (own project or internal, no inheritance)
+non-rack-equipment on table:   table (own project or internal, no inheritance)
+any item in stock:             stock-area (own project or internal, no inheritance)
 ```
 
 ## 4. Projects, Tags & Relations
 
 - Each project has its own auto-generated tag (from `project_name`).
-- **`internal`**: a special tag restricted to `rack` and `server` entities only — never a
-  project, never any other entity kind. Only `admin` may set or clear it. A rack/server
-  tagged `internal` belongs to **no project** (pure shared infrastructure): `project_id`
-  and the `internal` tag are mutually exclusive on that item.
+- **`internal`**: a special tag valid on any of the five object kinds (`rack`, `server`,
+  `equipment`, `non-rack-equipment`, `power-supply`) — never on a container, never on a
+  project. Only `admin` may set or clear it. An object tagged `internal` belongs to **no
+  project** (the organization's own infrastructure): `project_id` and the `internal` tag
+  are mutually exclusive on that item.
 - **Relation tags**, expressed as `<project_tag>::srv` or `<project_tag>::vm`, mark a piece
   of `internal`-tagged shared infrastructure as used by a project without being owned by
   it:
@@ -99,10 +103,12 @@ any item in stock:             stock-area (own project required, no inheritance)
   - `<project_tag>::vm` on an `internal`-tagged **server**: purely declarative — that
     shared server hosts VMs belonging to that project. No VM entity exists; nothing is
     physically placed through this relation.
-  - A relation tag may only be added to material **already** tagged `internal` — it cannot
-    be used to improvise a landing zone on ordinary, project-owned infrastructure.
-  - Only `system engineer`/`project manager` of the **named** project (the one in the tag),
-    or `admin`, may add or remove that project's own relation tag.
+  - A relation tag only ever sits on material tagged `internal` — it cannot be used to
+    improvise a landing zone on ordinary, project-owned infrastructure.
+  - **Relation tags are written by the system, never by hand**: approving a request adds
+    them (§5, request workflow). No one, `admin` included, adds or removes one through an
+    ordinary tag edit; an edit must keep the item's relation tags as they are. Renaming a
+    project renames the relation tags naming it; deleting a project drops them.
   - A rack/server may carry relation tags from more than one project at once.
 - An item/container can carry multiple tags (its owning project + any shared tags), except
   `internal`, which excludes an owning project by definition.
@@ -134,7 +140,8 @@ any item in stock:             stock-area (own project required, no inheritance)
   or a new explicit project) takes a `system engineer` or `project manager` of the item's
   effective project where it is now. Into a new container, the container must belong to
   that same project, or be an `internal`-tagged **rack** carrying the relation
-  `<item's project tag>::srv`; no other container kind has such a relation. Changing only
+  `<item's project tag>::srv` (gained by a first approved request into it); no other
+  container kind has such a relation. Changing only
   the mount or the project lands nowhere new: no destination check. An `admin` may move
   anything anywhere. An item no project owns, up its whole chain, may be moved anywhere by
   any `tech`. Editing an item's other fields is no move: any `tech` may.
@@ -142,15 +149,25 @@ any item in stock:             stock-area (own project required, no inheritance)
   created with (set, or inherited from its rack), and lands under the same rule, as if
   moved into its container. Deleting one takes that role on its project where it is now;
   emptying a rack (moving its contents out or deleting them with it) is judged per item.
-  An `internal` rack or server is created by an `admin` only (the tag) and deleted by
-  any `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
+  An `internal` object is created by an `admin` only (the tag) and deleted by any
+  `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
   `table` or `stock-area` is deleted by an `admin` only, and only once empty (no cascade:
   the refusal names what it still contains; §7's cascade choice is the rack's alone).
 
 **Request workflow (tech):**
-- Request a specific set of U positions on an existing rack belonging to the filer's own
-  project.
+- Request a specific set of U positions on an existing rack: a rack of the filer's own
+  project, or any `internal` rack (no relation needed to ask — the approval grants it).
 - Request a rack-space of their choice, same scope rule.
+- Request **VM hosting** on an `internal` server: the project's workload runs as VMs on
+  it. Nothing is placed, no item is created; it is its own request type, since nothing
+  about a physical mount says "VM workload".
+- **Approval writes the relation tag** (§4), when the target is `internal` and does not
+  carry it yet: an approved rack-position request into an `internal` rack adds
+  `<project tag>::srv` to that rack (into the project's own rack, nothing); an approved
+  VM-hosting request adds `<project tag>::vm` to the server. A rack-space request relates
+  nothing. A `project manager` overriding an approval into a rejection drops the tag again,
+  unless another approved request of the same project still targets that rack or server;
+  deleting a request undoes nothing, its relation included.
 
 **Account management:**
 - Only `admin` creates/manages accounts.
@@ -177,23 +194,25 @@ any item in stock:             stock-area (own project required, no inheritance)
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
   along that line.
-- **Coordinate frames**: walls and room corners are on the building plan. Everything inside
-  a room (table/stock-area corners, rack-space and power-socket x/y) is stored relative to
-  the room's origin, its first corner, so moving a room carries its contents unchanged.
+- **Coordinate frames**: walls, room corners and the corners of a stock-area on a floor
+  outside any room are on the building plan. Everything inside a room (table/stock-area
+  corners, rack-space and power-socket x/y) is stored relative to the room's origin, its
+  first corner, so moving a room carries its contents unchanged.
 - **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
   corner after a corner, face or body drag, a rack-space while dragged and where it lands,
   and each power-socket of a line (even spacing then holds to within half a cell). Whatever
   sits in a room snaps to the grid of the room's frame.
 - **Containment**: a shape is kept inside its parent's footprint by clamping, never by
-  refusing the drag: a `room` stays within the building's walls; a `table`, `stock-area`,
-  `rack-space` or `power-socket` within its room. The clamp runs right after the grid snap,
+  refusing the drag: a `room`, and a `stock-area` on a floor outside any room, stay within
+  the building's walls; a `table`, `stock-area`, `rack-space` or `power-socket` within its
+  room. The clamp runs right after the grid snap,
   on creation and on every drag (live, so where it lands is where it was shown). A body
   drag slides the whole shape back in unchanged (a shape larger than its parent is aligned
   on the parent's top-left edges, then trimmed); a corner or face drag clamps each corner
   on its own. Approximations: the parent's footprint is its bounding box, exact for the
   rectangular buildings and rooms drawn so far; a rack-space is clamped by its position
-  (its center), not its drawn outline; a `stock-area` is kept in its room, which keeps it
-  in the building too. Resizing or moving a parent does not re-clamp what is already in it.
+  (its center), not its drawn outline; a `stock-area` in a room is kept in its room, which
+  keeps it in the building too. Resizing or moving a parent does not re-clamp what is already in it.
   Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
   a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
   whatever is parked in a `stock-area` has no position at all.
@@ -317,7 +336,7 @@ scope, dims their contents that are out of scope, and lists the in-scope objects
 any rack. device-list has one row per object in scope. Its *rack height* column is a
 rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
 rack page for a rack or anything in one, and otherwise the building plan on the object's
-room.
+room (its floor, for a stock-area outside any room).
 
 **Project color.** Every project has a `color`, required at creation and editable
 afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
@@ -333,7 +352,9 @@ casing included, is invalid), drawn in these values:
 
 Black, white and grey are not project colors: they stay for neutral UI states. An object
 with no project (`internal` or unowned) is drawn grey (`#9e9e9e`). The views draw an object
-in its owning project's color.
+in its owning project's color — on the global-visual plan (and its export), a rack is the
+thick front edge of its rack-space, in its project's color; an empty rack-space's edge is
+neutral.
 
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
   showing room, rack-space, power-socket. Hovering a rack expands a quick preview
@@ -486,27 +507,31 @@ A **building-template** is a named, reusable building layout. Two entry points:
   as saved) and store it as a new template. Template names are unique.
 
 **What a template captures**, in the coordinate frames of §6 (walls and room corners on the
-plan, everything in a room relative to the room's origin): the walls, the floors, the rooms
-with their corners, their stock-areas and tables with their corners, their rack-spaces
-(position and orientation), the rack in each rack-space (name, height, shape) and the
+plan, everything in a room relative to the room's origin): the walls, the floors with their
+stock-areas outside any room, the rooms with their corners, their stock-areas and tables
+with their corners, their rack-spaces (position and orientation), the rack in each rack-space (name, height, shape) and the
 power-supplies mounted in that rack (mount mode, U position, outlet count, socket type,
 power mode; §7). Nothing else: no owner or tag, no `power-socket` (a room fixture, not the
 rack-mounted power-supply), no server or equipment, nothing in a stock-area, no cable.
 
 **Ownership on apply** (§3-4):
 
-- Every rack a template creates is tagged `internal`: it belongs to no project. That tag is
-  an admin's (§4), so only an `admin` can apply a template that has racks.
-- A `power-supply` has no `internal` exception: it always belongs to a real project. So
-  applying a template with at least one power-supply takes a `project_id`, picked from the
-  existing projects, that owns all of them; without one the apply is refused.
+- Every rack and every power-supply a template creates is tagged `internal`: it belongs to
+  no project, so applying asks for no project at all. That tag is an admin's (§4), so only
+  an `admin` can apply a template that has racks. Handing one to a project afterwards is
+  an ordinary edit of its owner.
 - Every created entity goes through the same checks as if created one by one (§5), so
   applying is never a way around them; the first refusal is named and undoes the apply.
 
 Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
 deleting one leaves the buildings made from it as they are.
 
-**Default template**: seeded at startup whenever there is no template at all, named
-`Default test building`: a rectangular building (11 × 6 m), 2 floors, on the first one
-room holding 1 stock-area, 2 tables and 4 rack-spaces in a line, each with a 42U `4-posts`
-rack carrying one 0U power-supply. It is listed with the saved ones.
+**Default template**: seeded at startup, named `Default test building`, and flagged
+`seeded`: that one can be renamed but **never deleted** (refused), so there is always a
+template to fall back to; templates saved afterwards stay deletable. The flag is the
+server's, never set nor cleared by a client. It is seeded whenever no template carries the
+flag (a fresh install); an install from before the flag has its default, found by name
+that one time, flagged instead, or a new one seeded if it deleted it. The layout: a
+rectangular building (11 × 6 m), 2 floors, on the first one room holding 1 stock-area, 2
+tables and 4 rack-spaces in a line, each with a 42U `4-posts` rack carrying one 0U
+power-supply. It is listed with the saved ones.

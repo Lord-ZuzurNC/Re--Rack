@@ -130,6 +130,17 @@ func TestGlobalVisual(t *testing.T) {
 			t.Errorf("%s: %d rack-space(s) lit, want %d", tt.what, n, tt.lit)
 		}
 	}
+	// A rack-space's front edge is its rack's project color (DESIGN §10), as in
+	// every other view: A's ra red, the internal ri grey; an empty one neutral.
+	_, dr := export(t, w.db, GlobalVisual, ViewQuery{})
+	for _, edge := range []string{render.Colors["red"], render.NoProject} {
+		if !strings.Contains(string(dr.SVG), fmt.Sprintf(`stroke="%s" stroke-width="50"`, edge)) {
+			t.Errorf("no rack-space edge in %s", edge)
+		}
+	}
+	if _, dr := export(t, w.db, GlobalVisual, ViewQuery{Floor: w.f2.ID}); !strings.Contains(string(dr.SVG), `stroke="#555" stroke-width="50"`) {
+		t.Error("empty rs3: no neutral edge")
+	}
 	if _, _, err := ExportView(w.db, now, GlobalVisual, ViewQuery{Building: annex.ID}); err == nil || err.Error() != "invalid: no floor to draw" {
 		t.Errorf("a building without floors: %v", err)
 	}

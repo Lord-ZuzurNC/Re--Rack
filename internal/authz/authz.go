@@ -59,7 +59,7 @@ func CanWithdraw(a models.Account, memberships []models.ProjectMembership, req *
 }
 
 // CanMove reports whether a may move an item of project projectID (0: none,
-// an internal rack or server): an admin always; else a system-engineer or
+// an internal object): an admin always; else a system-engineer or
 // project-manager of that project, whoever moved it last; an item of no
 // project, anyone who may write.
 func CanMove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
@@ -128,19 +128,23 @@ func CanLand(p models.Project, k models.Kind, destProject uint, destTags []strin
 		slices.Contains(destTags, models.TagInternal) && slices.Contains(destTags, p.Tag+"::srv")
 }
 
-// CanTag reports whether a may add or remove tag on an item (DESIGN §4): an
-// admin always; internal, no one else; a relation tag, a system-engineer or
-// project-manager of named, the project it names (0: none, so no one);
-// any other tag, anyone who may write.
-func CanTag(a models.Account, memberships []models.ProjectMembership, tag string, named uint) bool {
-	if a.GlobalRole == models.RoleAdmin {
-		return true
-	}
-	if tag == models.TagInternal {
+// CanTarget reports whether a request of project p may target a rack of
+// project rackProject (0: none) tagged rackTags (DESIGN §5-6): the project's
+// own rack, or any internal one, which approving then marks "<p's tag>::srv".
+// Wider than CanLand on purpose: the request is how the relation is gained.
+func CanTarget(p models.Project, rackProject uint, rackTags []string) bool {
+	return rackProject == p.ID || slices.Contains(rackTags, models.TagInternal)
+}
+
+// CanTag reports whether a may add or remove tag on an item by hand (DESIGN
+// §4): a relation tag, no one, approving a request writes it (DESIGN §6);
+// internal, an admin only; any other tag, anyone who may write.
+func CanTag(a models.Account, tag string) bool {
+	if _, ok := models.Relation(tag); ok {
 		return false
 	}
-	if _, ok := models.Relation(tag); ok {
-		return leads(a, memberships, named)
+	if tag == models.TagInternal {
+		return a.GlobalRole == models.RoleAdmin
 	}
 	return canWrite(a.GlobalRole)
 }

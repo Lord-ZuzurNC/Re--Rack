@@ -27,7 +27,7 @@ export const OBJECT_PATHS = ['racks', 'servers', 'equipment', 'non-rack-equipmen
 /** Whether the entities of API resource `path` have a project. */
 export const ownsProject = (path: string): boolean => OBJECT_PATHS.includes(path);
 
-/** One line for an object's project; none only for an internal rack or server. */
+/** One line for an object's project; none only for an internal one. */
 export function ownerLabel(projectId: number | null, projects: Project[]): string {
 	if (projectId === null) return 'none (internal)';
 	const p = projects.find((p) => p.id === projectId);
@@ -59,17 +59,18 @@ export const parseTags = (input: string): string[] =>
 /**
  * Why an account of `globalRole` may not save `tags` and own project `projectId` on an
  * item of API resource `path` that carried `had`, '' when it may. Mirrors what the server
- * can tell from these alone (DESIGN §3-4): `internal` only on a rack or server, added or
- * removed by an admin only, and on an object exactly one of a project or `internal` (the
- * latter on a rack or server only). Relation tags need the reader's project roles: the
- * server judges those.
+ * can tell from these alone (DESIGN §3-4): `internal` only on an object, added or
+ * removed by an admin only, and on an object exactly one of a project or `internal`.
+ * Relation tags (`<project>::srv`/`::vm`) are written by approving a request, never by
+ * hand: adding or removing one is refused to everyone.
  */
 export function tagRefusal(path: string, globalRole: string, had: string[], tags: string[], projectId: number | null): string {
+	const relations = (list: string[]) => [...new Set(splitTags(list).relations)].sort().join();
+	if (relations(tags) !== relations(had)) return 'Relation tags (…::srv, …::vm) are written by approving a request, not by hand.';
 	const internal = tags.includes('internal');
-	const mayBeInternal = path === 'racks' || path === 'servers';
 	if (internal !== had.includes('internal') && globalRole !== 'admin') return 'Only an admin may add or remove internal.';
-	if (internal && !mayBeInternal) return 'Only a rack or a server may be tagged internal.';
+	if (internal && !ownsProject(path)) return 'Only an object (rack, server, equipment, non-rack-equipment, power-supply) may be tagged internal.';
 	if (internal && projectId !== null) return 'An internal item belongs to no project: pick none, or drop internal.';
 	if (internal || projectId !== null || !ownsProject(path)) return '';
-	return mayBeInternal ? 'Pick a project, or tag it internal.' : 'Pick a project.';
+	return 'Pick a project, or tag it internal.';
 }

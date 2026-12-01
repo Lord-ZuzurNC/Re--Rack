@@ -172,7 +172,7 @@ func powerDB(t *testing.T) *gorm.DB {
 	stock := Parent{KindStockArea, 1}
 	for _, m := range []any{
 		&Building{Base: named("b")}, &Floor{Base: named("f"), BuildingID: 1}, &Room{Base: named("r"), FloorID: 1},
-		&StockArea{Base: named("sa"), InRoom: InRoom{1}},
+		&StockArea{Base: named("sa"), Parent: Parent{KindRoom, 1}},
 		&PowerSocket{Base: named("ws1"), InRoom: InRoom{1}, Type: SocketTypes[0]},
 		&PowerSocket{Base: named("ws2"), InRoom: InRoom{1}, Type: SocketTypes[0]},
 		&PowerSupply{Base: named("pdu1"), Parent: stock, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{PowerSingle}, MaximumDraw: pw(1000, "W")},

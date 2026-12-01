@@ -6,12 +6,13 @@
 	import { Stage, Layer, Line, Circle, Group, Rect, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
-	import { flat, roomOrigin, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
+	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import type { Quad } from '#lib/geometry/deformableQuad';
 
 	type Ev<T = MouseEvent> = KonvaEventObject<T>;
 	let {
 		walls,
+		floorId = null,
 		rooms,
 		tables,
 		stockAreas,
@@ -22,6 +23,7 @@
 		marker = null,
 		lit = null,
 		breathing = new Map(),
+		rackColors = null,
 		onstageclick,
 		oncornermove,
 		onshapeend,
@@ -32,9 +34,10 @@
 		onrackhover
 	}: {
 		walls: readonly Point[];
+		floorId?: number | null; // its stock-areas outside any room are drawn on the plan
 		rooms: Room[]; // this floor's
 		tables: Shaped[];
-		stockAreas: Shaped[];
+		stockAreas: StockArea[];
 		rackSpaces: RackSpace[];
 		sockets: Socket[];
 		editable?: boolean; // drag bodies, corners and rack-spaces
@@ -42,6 +45,7 @@
 		marker?: Point | null; // floor-plan point to circle
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
+		rackColors?: Map<number, string> | null; // a view's: rack-space id -> its rack's project color, the front edge's (neutral when empty); null: the editor's red
 		onstageclick?: (e: Ev) => void;
 		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
@@ -61,6 +65,7 @@
 	const PLAN_H = HEIGHT / SCALE;
 	const HANDLE = 6 / SCALE;
 	const ROOM_COLOR = '#3b6ea5';
+	const STOCK_COLOR = '#b8860b';
 	const gridLines = [
 		...Array.from({ length: PLAN_W / GRID_SIZE_MM + 1 }, (_, i) => [i * GRID_SIZE_MM, 0, i * GRID_SIZE_MM, PLAN_H]),
 		...Array.from({ length: PLAN_H / GRID_SIZE_MM + 1 }, (_, i) => [0, i * GRID_SIZE_MM, PLAN_W, i * GRID_SIZE_MM])
@@ -71,7 +76,7 @@
 	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const roomShapes = (r: Room) => [
 		...inRoom(tables, r).map((item) => ({ path: 'tables', kind: 'table', item, color: '#2e8b57' })),
-		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: '#b8860b' }))
+		...stockIn(stockAreas, 'room', r.id).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: STOCK_COLOR }))
 	];
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
 
@@ -137,6 +142,7 @@
 			{/snippet}
 			<!-- Every room first, so no room is drawn over another room's contents. -->
 			{#each rooms as r (r.id)}{@render quad('rooms', null, r, ROOM_COLOR)}{/each}
+			{#each stockIn(stockAreas, 'floor', floorId) as s (s.id)}{@render quad('stock-areas', 'stock-area', s, STOCK_COLOR)}{/each}
 			{#each placedRooms as room (room.id)}
 				{@const o = roomOrigin(room.corners)}
 				<Group x={o.x} y={o.y}>
@@ -160,7 +166,7 @@
 						>
 							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : '#eee'} stroke={r.id === selected ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
 							<!-- Thick edge = front of the rack-space. -->
-							<Line points={[-300, -500, 300, -500]} stroke="#c00" strokeWidth={5} strokeScaleEnabled={false} />
+							<Line points={[-300, -500, 300, -500]} stroke={rackColors ? (rackColors.get(r.id) ?? '#555') : '#c00'} strokeWidth={5} strokeScaleEnabled={false} />
 							{#if breathing.has(`rack-space:${r.id}`)}
 								<Rect x={-360} y={-560} width={720} height={1120} stroke={breathing.get(`rack-space:${r.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
 							{/if}

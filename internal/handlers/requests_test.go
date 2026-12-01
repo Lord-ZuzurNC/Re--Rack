@@ -67,11 +67,36 @@ func (a *api) site() site {
 	return s
 }
 
-// openToA tags the internal rack two a::srv, so A's requests may target it.
+// openToA tags the internal rack two a::srv, as an approved request of A
+// into it would, so A's items may be moved there.
 func (a *api) openToA(s site) {
 	a.t.Helper()
-	two := fmt.Sprint("/api/v1/racks/", s.two)
-	a.must(200, "PUT", two, fmt.Sprintf(`{"name":"two","parent_type":"rack-space","parent_id":%v,"height":12,"shape":"2-posts","tags":["internal","a::srv"]}`, a.must(200, "GET", two, "").json["parent_id"]))
+	a.relate(models.KindRack, s.two, "a::srv")
+}
+
+// newRackIn creates a rack in a new rack-space of room, of project p (0:
+// none), tagged tags (`"x","y"`); its relation tags are written as approving
+// a request would, not through the API, which refuses them.
+func (a *api) newRackIn(room int, p uint, tags string) int {
+	a.t.Helper()
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
+	owner := ""
+	if p != 0 {
+		owner = fmt.Sprintf(`,"project_id":%d`, p)
+	}
+	var plain, relations []string
+	for _, t := range strings.Split(tags, ",") {
+		if _, ok := models.Relation(t); ok {
+			relations = append(relations, strings.Trim(t, `"`))
+		} else if t != "" {
+			plain = append(plain, t)
+		}
+	}
+	id := a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s,"tags":[%s]}`, rs, owner, strings.Join(plain, ",")))
+	for _, t := range relations {
+		a.relate(models.KindRack, id, t)
+	}
+	return id
 }
 
 const window = `"reservation_from":"2099-01-01T00:00:00Z","reservation_to":"2099-02-01T00:00:00Z"`
@@ -389,7 +414,8 @@ func TestFileScope(t *testing.T) {
 	admin := a.user("admin2@example.com", models.RoleAdmin, nil)
 	// An internal rack serving B changes nothing for anyone not on B.
 	four := fmt.Sprint("/api/v1/racks/", s.four)
-	a.must(200, "PUT", four, fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%v,"height":42,"shape":"4-posts","project_id":null,"tags":["internal","b::srv"]}`, a.must(200, "GET", four, "").json["parent_id"]))
+	a.must(200, "PUT", four, fmt.Sprintf(`{"name":"four","parent_type":"rack-space","parent_id":%v,"height":42,"shape":"4-posts","project_id":null,"tags":["internal"]}`, a.must(200, "GET", four, "").json["parent_id"]))
+	a.relate(models.KindRack, s.four, "b::srv")
 	for _, u := range []user{eng, se, pm, nobody, admin} {
 		for _, body := range []string{spaceReq(s.projB, s.rs1), posReq(s.projB, s.four, srv5)} {
 			r := a.asUser(u, 403, "POST", "/api/v1/requests", body)
@@ -618,15 +644,8 @@ func TestMoveGate(t *testing.T) {
 	// Where it lands (DESIGN §4-5): a rack of the item's own project, or one
 	// tagged internal carrying "a::srv"; any other container, freely.
 	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
-	newRack := func(p uint, tags string) int {
-		rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
-		owner := ""
-		if p != 0 {
-			owner = fmt.Sprintf(`,"project_id":%d`, p)
-		}
-		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s,"tags":[%s]}`, rs, owner, tags))
-	}
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d}`, room))
+	newRack := func(p uint, tags string) int { return a.newRackIn(room, p, tags) }
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","parent_type":"room","parent_id":%d}`, room))
 	toStock := fmt.Sprintf(`{"name":"own","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, stock, items[0].more)
 	refusal := func(id int, of string) string {
 		return fmt.Sprintf(`server %s of project %d \"A\" may not move into rack %d of %s: only into a rack of project %d, or one tagged \"internal\" and \"a::srv\"`,
@@ -695,10 +714,11 @@ func TestMoveGate(t *testing.T) {
 	a.must(500, "PUT", items[2].path, at(2, 35))
 }
 
-// TestRequestLanding: a rack-position request lands only where a move of the
-// project's item could (DESIGN §4-5): its own rack, or an internal one
-// carrying its ::srv relation. Re-checked on approval; a rack-space request
-// targets no project's rack and is not concerned.
+// TestRequestLanding: a rack-position request targets its project's own
+// rack, or any internal one, relation or not (DESIGN §5-6): approving it into
+// an internal rack marks the rack "<tag>::srv", into the project's own rack
+// nothing. Re-checked on approval; a rack-space request targets no project's
+// rack and is not concerned.
 func TestRequestLanding(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
@@ -707,37 +727,77 @@ func TestRequestLanding(t *testing.T) {
 	pmB := a.user("pm-b@example.com", models.RoleTech, map[uint]string{B: models.RoleProjectManager})
 	engA := a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
 	pmA := a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager})
-	refused := func(u user, body string, rack int) {
-		t.Helper()
-		r := a.asUser(u, 403, "POST", "/api/v1/requests", body)
-		if !strings.Contains(r.body, fmt.Sprintf(`only target a rack of that project, or one tagged \"internal\" and \"b::srv\"; rack %d is not`, rack)) {
+	refusal := func(rack int) string {
+		return fmt.Sprintf(`only target a rack of that project, or one tagged \"internal\"; rack %d is not`, rack)
+	}
+	tags := func(rack int) string {
+		return fmt.Sprint(a.must(200, "GET", fmt.Sprint("/api/v1/racks/", rack), "").json["tags"])
+	}
+	at := func(u int) string {
+		return fmt.Sprintf(`{"name":"s","size":1,"depth":"front","u_position":%d,"rail":"front"}`, u)
+	}
+	// B into A's rack: refused, by whoever of B files it, nothing stored.
+	for _, u := range []user{engB, pmB} {
+		if r := a.asUser(u, 403, "POST", "/api/v1/requests", posReq(s.projB, s.four, srv5)); !strings.Contains(r.body, refusal(s.four)) {
 			t.Errorf("refusal = %s", r.body)
 		}
 	}
-	// B into A's rack, or into an internal rack without b::srv: refused, by
-	// whoever of B files it, nothing stored.
-	refused(engB, posReq(s.projB, s.four, srv5), s.four)
-	refused(pmB, posReq(s.projB, s.four, srv5), s.four)
-	refused(engB, posReq(s.projB, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"front"}`), s.two)
-	a.openToA(s) // a::srv is A's relation, not B's
-	refused(engB, posReq(s.projB, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"front"}`), s.two)
-	var n int64
-	a.gdb.Model(&models.Request{}).Count(&n)
-	if n != 0 {
+	if n := a.count(&models.Request{}, "1 = 1"); n != 0 {
 		t.Errorf("%d requests stored", n)
 	}
-	// A into its own rack and into the internal rack open to it; B into a rack-space.
-	a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5))
-	id := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"front"}`)).json["id"]
-	a.asUser(engB, 201, "POST", "/api/v1/requests", spaceReq(s.projB, s.rs1))
-
-	// The relation dropped after filing: the approval is refused, the request stays pending.
-	two := fmt.Sprint("/api/v1/racks/", s.two)
-	a.must(200, "PUT", two, fmt.Sprintf(`{"name":"two","parent_type":"rack-space","parent_id":%v,"height":12,"shape":"2-posts","tags":["internal"]}`, a.must(200, "GET", two, "").json["parent_id"]))
-	if r := a.asUser(pmA, 403, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", id), ""); !strings.Contains(r.body, "cannot be approved: forbidden: a request of project") {
-		t.Errorf("approval after the relation is gone = %s", r.body)
+	// A into its own rack; A and B into the internal rack, no relation needed
+	// to ask; B into a rack-space.
+	own := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5)).json["id"]
+	inA := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(1))).json["id"]
+	inB := a.asUser(engB, 201, "POST", "/api/v1/requests", posReq(s.projB, s.two, at(3))).json["id"]
+	space := a.asUser(engB, 201, "POST", "/api/v1/requests", spaceReq(s.projB, s.rs1)).json["id"]
+	approve := func(u user, code int, id any) response {
+		t.Helper()
+		return a.asUser(u, code, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", id), "")
 	}
-	if got := a.asUser(pmA, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json; got["status"] != "pending" || got["item_id"] != nil {
+	approve(pmA, 200, own)
+	approve(pmB, 200, space)
+	if got := tags(s.four); got != "[]" {
+		t.Errorf("A's own rack after an approval into it = %s, want no relation", got)
+	}
+	approve(pmA, 200, inA)
+	approve(pmB, 200, inB)
+	if got := tags(s.two); got != "[a::srv b::srv internal]" {
+		t.Errorf("internal rack after A's and B's approvals = %s", got)
+	}
+
+	// Overriding an approval drops the relation it added, unless another
+	// approved request of the project still targets the rack.
+	seA := a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	inA2 := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(5))).json["id"]
+	approve(seA, 200, inA2)
+	reject := func(id any) {
+		t.Helper()
+		a.asUser(pmA, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", id), "")
+	}
+	reject(inA2)
+	if got := tags(s.two); got != "[a::srv b::srv internal]" {
+		t.Errorf("after one of A's two approvals is overridden = %s, want a::srv kept", got)
+	}
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/requests/%v", inA), "") // withdrawn: undoes nothing, no longer counts
+	inA3 := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(7))).json["id"]
+	approve(seA, 200, inA3)
+	reject(inA3)
+	if got := tags(s.two); got != "[b::srv internal]" {
+		t.Errorf("after A's last approval is overridden = %s, want a::srv dropped", got)
+	}
+
+	// The rack stopped being internal after filing: the approval is refused,
+	// the request stays pending.
+	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
+	three := a.newRackIn(room, 0, `"internal"`)
+	id := a.asUser(engB, 201, "POST", "/api/v1/requests", posReq(s.projB, three, at(1))).json["id"]
+	rs := a.must(200, "GET", fmt.Sprint("/api/v1/racks/", three), "").json["parent_id"]
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", three), fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%v,"height":42,"shape":"4-posts","project_id":%d,"tags":[]}`, rs, A))
+	if r := approve(pmB, 403, id); !strings.Contains(r.body, "cannot be approved: forbidden: a request of project") {
+		t.Errorf("approval after the rack turned A's = %s", r.body)
+	}
+	if got := a.asUser(pmB, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json; got["status"] != "pending" || got["item_id"] != nil {
 		t.Errorf("after the refused approval = %v", got)
 	}
 }
@@ -816,7 +876,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	refused(se, 403, "POST", "/api/v1/servers", srv(bRack, ""), fmt.Sprintf(`of project %d \"B\" may create a server`, B))
 	// Every object kind alike; a container stays the generic write.
 	table := a.create("tables", fmt.Sprintf(`{"name":"t","room_id":%d}`, room))
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","parent_type":"room","parent_id":%d}`, room))
 	for _, k := range []struct{ path, kind, body string }{
 		{"racks", "rack", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs2, A)},
 		{"equipment", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":40,"rail":"front"}`, s.four)},
@@ -832,14 +892,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	refused(tech, 422, "POST", "/api/v1/servers", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"}`, stock), "a server needs a project_id")
 
 	// Where it is created (DESIGN §4-5): as a move would land it.
-	newRack := func(p uint, tags string) int {
-		rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"rs","room_id":%d}`, room))
-		owner := ""
-		if p != 0 {
-			owner = of(p)
-		}
-		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s,"tags":[%s]}`, rs, owner, tags))
-	}
+	newRack := func(p uint, tags string) int { return a.newRackIn(room, p, tags) }
 	for _, tt := range []struct {
 		name string
 		rack int    // 0: the stock-area
@@ -886,4 +939,71 @@ func TestCreateDeleteGate(t *testing.T) {
 	a.gdb.Migrator().DropTable(&models.ProjectMembership{})
 	a.asUser(se, 500, "POST", "/api/v1/servers", srv(s.four, of(A)))
 	a.asUser(se, 500, "DELETE", x, "")
+}
+
+// TestVMRequest: a vm request (DESIGN §6) targets an internal server and
+// creates no item; approving it marks the server "<tag>::vm", overriding the
+// last approval drops it again, and deleting the server forgets its requests.
+func TestVMRequest(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	A := uint(s.projA)
+	engA := a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
+	seA := a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	pmA := a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager})
+	server := func(rack int, extra string) int {
+		return a.create("servers", fmt.Sprintf(`{"name":"host","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front"%s}`, rack, extra))
+	}
+	shared, own := server(s.two, `,"tags":["internal"]`), server(s.four, "")
+	vm := func(srv int, extra string) string {
+		return fmt.Sprintf(`{"type":"vm","project_id":%d,"server_id":%d%s}`, s.projA, srv, extra)
+	}
+	for body, msg := range map[string]string{
+		vm(own, ""):                         fmt.Sprintf(`a vm request targets a server tagged \"internal\"; server %d is not`, own),
+		vm(99, ""):                          "server 99 does not exist",
+		vm(shared, `,"item_kind":"server"`): "a vm request creates no item",
+		vm(shared, ","+window):              "has no reservation window",
+		fmt.Sprintf(`{"type":"vm","project_id":%d,"rack_id":%d}`, s.projA, s.two): "a vm request needs server_id and no other target",
+	} {
+		if r := a.asUser(engA, 422, "POST", "/api/v1/requests", body); !strings.Contains(r.body, msg) {
+			t.Errorf("%s = %s, want %q", body, r.body, msg)
+		}
+	}
+	tags := func() string {
+		return fmt.Sprint(a.must(200, "GET", fmt.Sprint("/api/v1/servers/", shared), "").json["tags"])
+	}
+	decide := func(u user, id any, what string) response {
+		t.Helper()
+		return a.asUser(u, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/%s", id, what), "")
+	}
+
+	first := a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, "")).json["id"]
+	if r := decide(pmA, first, "approve"); r.json["item_id"] != nil || r.json["item_kind"] != "" {
+		t.Errorf("approved vm request = %s, want no item", r.body)
+	}
+	if got := tags(); got != "[a::vm internal]" {
+		t.Errorf("server after approval = %s", got)
+	}
+	second := a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, "")).json["id"]
+	decide(seA, second, "approve")
+	decide(pmA, second, "reject")
+	if got := tags(); got != "[a::vm internal]" {
+		t.Errorf("after overriding one of two approvals = %s, want a::vm kept", got)
+	}
+	if n := a.count(&models.Server{}, "1 = 1"); n != 2 {
+		t.Errorf("%d servers, want the 2 created by hand: a vm request places nothing", n)
+	}
+	third := a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, "")).json["id"]
+	a.asUser(pmA, 204, "DELETE", fmt.Sprintf("/api/v1/requests/%v", first), "")
+	decide(seA, third, "approve")
+	decide(pmA, third, "reject")
+	if got := tags(); got != "[internal]" {
+		t.Errorf("after overriding the last approval = %s, want a::vm dropped", got)
+	}
+
+	a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, ""))
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", shared), "")
+	if n := a.count(&models.Request{}, "server_id = ?", shared); n != 0 {
+		t.Errorf("%d requests still target the deleted server", n)
+	}
 }

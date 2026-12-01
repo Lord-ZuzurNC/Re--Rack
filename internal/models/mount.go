@@ -102,7 +102,7 @@ func Moved(a, b Model) bool { return !reflect.DeepEqual(place(a), place(b)) }
 // and its mount fields. nil for a non-item. Every item embeds Owned.
 func place(m Model) []any {
 	p, ok := m.(interface{ at() Parent })
-	if !ok {
+	if _, object := m.(owned); !ok || !object { // a stock-area has a Parent but is no item
 		return nil
 	}
 	out := []any{p.at(), m.(owned).owner().ProjectID}

@@ -5,7 +5,7 @@
 	import { parseTags, PROJECT_COLORS, type Project, type ProjectColor } from '#lib/ownership';
 	import { COLORS } from '#lib/scope';
 	import Bell from '#lib/Bell.svelte';
-	import { hasPowerSupplies, type BuildingTemplate } from '#lib/templates';
+	import type { BuildingTemplate } from '#lib/templates';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
 	let racks = $state<{ id: number; name: string; parent_type: string }[]>([]);
@@ -14,10 +14,8 @@
 	let project = $state({ code: '', name: '', tags: '', color: '' as ProjectColor | '' });
 	let error = $state('');
 	let templates = $state<BuildingTemplate[]>([]);
-	let fromTemplate = $state({ id: null as number | null, name: '', owner: '' });
+	let fromTemplate = $state({ id: null as number | null, name: '' });
 	const picked = $derived(templates.find((t) => t.id === fromTemplate.id));
-	// DESIGN §3, §15: the template's power-supplies need a real project, never internal.
-	const needsProject = $derived(!!picked && hasPowerSupplies(picked.layout));
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -47,7 +45,7 @@
 	// Creates a whole building from a template, then opens it.
 	const applyTemplate = (e: SubmitEvent) => {
 		e.preventDefault();
-		const body = { name: fromTemplate.name, project_id: needsProject ? Number(fromTemplate.owner) : undefined };
+		const body = { name: fromTemplate.name };
 		run(async () => {
 			const b = await api<{ id: number }>('POST', `building-templates/${fromTemplate.id}/apply`, body);
 			await goto(`/building/?id=${b.id}`);
@@ -64,7 +62,7 @@
 	};
 
 	// A project's own tag is derived from its name by the server; tags are shared ones
-	// such as "noc" (never "internal": that one marks racks and servers only).
+	// such as "acme" (never "internal": that one marks objects only, never a project).
 	const createProject = (e: SubmitEvent) => {
 		e.preventDefault();
 		const body = { project_code: project.code, project_name: project.name, color: project.color, tags: parseTags(project.tags) };
@@ -123,19 +121,10 @@
 				{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
 			</select>
 		</label>
-		{#if picked}<button type="button" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
+		{#if picked && !picked.seeded}<button type="button" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
 		<label>Name <input required bind:value={fromTemplate.name} /></label>
-		{#if needsProject}
-			<label>
-				Project of its power-supplies
-				<select required bind:value={fromTemplate.owner}>
-					<option value="" disabled>pick a project</option>
-					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-				</select>
-			</label>
-		{/if}
 		<button>Use template</button>
-		<p>Its racks are created <code>internal</code>, which only an admin may do.</p>
+		<p>Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
 	</form>
 	<h2>Racks</h2>
 	<ul>
@@ -156,7 +145,7 @@
 	<form onsubmit={createProject} aria-label="New project">
 		<label>Code <input required bind:value={project.code} /></label>
 		<label>Name <input required bind:value={project.name} /></label>
-		<label>Tags <input placeholder="noc" bind:value={project.tags} /></label>
+		<label>Tags <input placeholder="acme" bind:value={project.tags} /></label>
 		{@render swatches('Color', project.color, (c) => (project.color = c), true)}
 		<button>Add project</button>
 	</form>

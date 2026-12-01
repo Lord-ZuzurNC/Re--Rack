@@ -58,8 +58,8 @@ export function columns(contents: Placed[]): Record<Rail | 'off', Placed[]> {
 }
 
 /** The stock-area to pre-select for a room: its only one, or none when it has 0 or 2+. */
-export function defaultStockArea(areas: { id: number; room_id: number }[], roomId: number | undefined): number | null {
-	const here = areas.filter((a) => a.room_id === roomId);
+export function defaultStockArea(areas: { id: number; parent_type: string; parent_id: number }[], roomId: number | undefined): number | null {
+	const here = areas.filter((a) => a.parent_type === 'room' && a.parent_id === roomId);
 	return here.length === 1 ? here[0].id : null;
 }
 

@@ -95,7 +95,7 @@ func newWorld(t *testing.T) *world {
 	rs2 := models.RackSpace{Base: models.Base{Name: "rs2"}, InRoom: models.InRoom{RoomID: r1.ID}, Position: models.Position{X: ptr(2000.0), Y: ptr(1000.0)}}
 	rs3 := models.RackSpace{Base: models.Base{Name: "rs3"}, InRoom: models.InRoom{RoomID: r2.ID}, Position: models.Position{X: ptr(1000.0), Y: ptr(1000.0)}}
 	w.create(&rs1, &rs2, &rs3)
-	w.stock = models.StockArea{Base: models.Base{Name: "dock"}, InRoom: models.InRoom{RoomID: r1.ID}, Shape: models.Shape{Corners: quad(3000, 2000, 2000, 1000)}}
+	w.stock = models.StockArea{Base: models.Base{Name: "dock"}, Parent: models.Parent{ParentType: models.KindRoom, ParentID: r1.ID}, Shape: models.Shape{Corners: quad(3000, 2000, 2000, 1000)}}
 	w.create(&w.stock, &models.PowerSocket{Base: models.Base{Name: "s"}, InRoom: models.InRoom{RoomID: r1.ID}, Type: models.SocketTypes[0]})
 	stock := models.Parent{ParentType: models.KindStockArea, ParentID: w.stock.ID}
 

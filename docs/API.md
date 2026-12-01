@@ -59,9 +59,10 @@ Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas
 `projects`, `power-cables`.
 
 Containers with a single possible parent reference it by id (`building_id`, `floor_id`,
-`room_id`). Items that can sit in several kinds of container use `parent_type` +
+`room_id`). Anything that can sit in several kinds of container uses `parent_type` +
 `parent_id`, e.g. a server: `{"parent_type": "rack", "parent_id": 3}` or
-`{"parent_type": "stock-area", ...}`. Following these references with `GET` walks any item
+`{"parent_type": "stock-area", ...}`; a stock-area: `{"parent_type": "room", ...}`, or
+`{"parent_type": "floor", ...}` for one on a floor outside any room. Following these references with `GET` walks any item
 up to its building.
 
 ```sh
@@ -73,7 +74,8 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_
 Plan fields (DESIGN §6) are in millimetres on one floor-plan coordinate system and are
 `null` until the thing is drawn: a building's `walls` (ordered `[{"x","y"}, ...]`, at least
 2 points, all on the 100 mm grid, no point repeating the previous one), the `corners` of a
-room, table or stock-area (exactly 4 points), and the `x`/`y` of a rack-space or
+room, table or stock-area (exactly 4 points; a stock-area's on the floor plan when it sits
+on a floor, relative to its room's first corner when in a room, as a table's), and the `x`/`y` of a rack-space or
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.
 
@@ -105,8 +107,8 @@ item belongs to now (its stored `project_id`), else `403`. Into a new rack, that
 project must be the item's own too, or the rack is tagged `internal` and carries
 `<item's project tag>::srv`; else `403` naming both projects. Any other container
 (rack-space, stock-area, table, power-socket) belongs to no project and takes the item. An
-`admin` may move anything anywhere, and any `tech` may move an `internal` rack or server
-(it has no project), anywhere. Other edits only need `tech`.
+`admin` may move anything anywhere, and any `tech` may move an `internal` object (it has
+no project), anywhere. Other edits only need `tech`.
 
 | Move                                   | Request                                                             |
 | -------------------------------------- | ------------------------------------------------------------------- |
@@ -170,7 +172,7 @@ Every resource but `projects` carries `tags`, a sorted, deduplicated list of fre
 tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equipment`,
 `power-supply`) also carry `project_id`, their owning project:
 
-- It is mandatory (`422` when `null` or left out), except on a `rack` or `server` tagged
+- It is mandatory (`422` when `null` or left out), except on an object tagged
   `internal`, which has none: an object has exactly one of the two, never both, never
   neither. It must exist (`422`).
 - A `server`, `equipment` or `power-supply` written into a rack with no `project_id`, and
@@ -189,31 +191,26 @@ clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`) is acc
 anywhere and added or removed by anyone who may write. Tags the item keeps unchanged are
 never re-judged, whoever saves it. Two kinds of tag are special:
 
-- `internal` marks a `rack` or `server` as shared infrastructure no project owns: `422` on
-  any other kind, and `422` while the item has a `project_id` of its own, both ways (clear
+- `internal` marks an object as the organization's own, owned by no project: `422` on a
+  container or a project, and `422` while the item has a `project_id` of its own, both ways (clear
   the one before setting the other, in two writes). Only an `admin` may add or remove it
   (`403` otherwise).
-- A relation tag marks `internal` material as used by a project without being owned by it.
-  Checked in this order: the prefix must be an existing project's `tag`, the item must be
-  tagged `internal` (`422` otherwise, also when clearing `internal` would leave it behind),
-  then `<project tag>::srv` only on a `rack` (that project's hardware may be placed there),
-  `<project tag>::vm` only on a `server` (it hosts that project's VMs); any other `::`
-  suffix is refused. Only a `system-engineer` or `project-manager` of the project it names,
-  or an `admin`, may add or remove it (`403` otherwise); relations of several projects
-  may sit on one item.
+- A relation tag marks `internal` material as used by a project without being owned by it:
+  `<project tag>::srv` on a `rack` (that project's hardware may be placed there),
+  `<project tag>::vm` on a `server` (it hosts that project's VMs). Relations of several
+  projects may sit on one item. They are written only by approving a request (below):
+  a `POST`/`PUT` that adds or removes one is refused (`403`) for everyone, an `admin`
+  included, so a `PUT` sending `tags` must keep the item's relation tags as they are.
+  Before that, a `::` tag is checked (`422`): the prefix must be an existing project's
+  `tag`, the item must be tagged `internal` (also when clearing `internal` would leave one
+  behind), `::srv` only on a rack, `::vm` only on a server, no other suffix.
 
 `GET /api/v1/<resource>?tag=<tag>` lists only the items carrying that tag, e.g.
 `/servers?tag=acme::vm` for the servers hosting the `acme` project's VMs.
 
-```sh
-curl -H "$AUTH" -X PUT localhost:2463/api/v1/servers/4 -d '{"name":"web-01","parent_type":"rack",
-  "parent_id":2,"size":1,"depth":"front","u_position":1,"rail":"front",
-  "tags":["internal","acme::vm"]}'
-```
-
-Deleting a project is refused (`409`) while an object has it as `project_id` or a relation
-tag names it. For the same reason, renaming a project so that its `tag` changes
-is refused while relation tags name it. Deleting an item deletes its tags.
+Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
+tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
+the relation tags naming it. Deleting an item deletes its tags.
 
 ### Reservation requests
 
@@ -231,9 +228,20 @@ request's window:
 - `rack-position`: `{"type":"rack-position","rack_id","item_kind":"server|equipment|power-supply","item":{...}}`
   creates that item in the rack; `item` holds the same fields as a `POST` of that kind
   (`size`/`size_u`, `depth`, `rail`, `u_position`, `mount_mode`...).
+- `vm`: `{"type":"vm","server_id"}` asks for the project's workload to run as VMs on that
+  server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
+  no `item_kind`, `item` nor window (`422`).
 
-Both also take `project_id`, `reservation_from` (not in the past) and `reservation_to`.
-`item` cannot set the parent, project, window, id or tags: the request does.
+All take `project_id`; the first two also `reservation_from` (not in the past) and
+`reservation_to`. `item` cannot set the parent, project, window, id or tags: the request
+does.
+
+Approving writes the relation tag of the request's project on an `internal` target that
+lacks it: `<project tag>::srv` on the rack of a `rack-position` request,
+`<project tag>::vm` on the server of a `vm` one (nothing for a rack-space request, nor
+into the project's own rack). A project-manager overriding an approval into a rejection removes
+it again unless another approved request of the project still targets that rack or
+server. Deleting a server deletes the `vm` requests targeting it.
 
 | Route | Who |
 | ----- | --- |
@@ -245,9 +253,9 @@ Both also take `project_id`, `reservation_from` (not in the past) and `reservati
 
 Filing checks the placeholder exactly as a `POST` of it would (fields, container,
 project, placement against the rack's current contents), so an impossible request is
-refused at once (`422` / `409`). A `rack-position` request also lands only where a move of
-the project's item could: the project's own rack, or an `internal` rack carrying
-`<project tag>::srv` (`403` otherwise, at filing and again at approval). A pending request occupies nothing: two may ask for the
+refused at once (`422` / `409`). A `rack-position` request also targets only the project's
+own rack, or any `internal` rack, relation or not (`403` otherwise, at filing and again at
+approval). A pending request occupies nothing: two may ask for the
 same slot. Approving re-checks against the current contents; the first approved wins and
 the other's approval is a `409` naming the item in the way (it stays pending, to be
 rejected). Either role decides alone; there is no sign-off chain. The decision records
@@ -277,7 +285,7 @@ A scheduler in the app checks every `ALERT_INTERVAL` (a Go duration, `5m` by def
 | `milestone-advance` | from `advance_days` before a milestone's `from` to the end of its `to` |
 
 Each newly true trigger reaches every `admin` and every account holding a project role on
-the object's project (admins only for an `internal` rack or server), once per account: a
+the object's project (admins only for an `internal` object), once per account: a
 tick that finds the same condition already alerted does not re-send it, and a condition
 that clears and comes back alerts again. Each recipient gets it in-app, by mail, and as a `POST` of `{"trigger", "object_kind",
 "object_id", "project_id", "message"}` to the account's `webhook_url` when it has one,

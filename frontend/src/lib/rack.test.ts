@@ -53,9 +53,10 @@ describe('columns', () => {
 
 describe('defaultStockArea', () => {
 	const areas = [
-		{ id: 1, room_id: 10 },
-		{ id: 2, room_id: 20 },
-		{ id: 3, room_id: 20 }
+		{ id: 1, parent_type: 'room', parent_id: 10 },
+		{ id: 2, parent_type: 'room', parent_id: 20 },
+		{ id: 3, parent_type: 'room', parent_id: 20 },
+		{ id: 4, parent_type: 'floor', parent_id: 10 } // a floor's, same id as room 10: not that room's
 	];
 	it.each<[number | undefined, number | null]>([
 		[10, 1],

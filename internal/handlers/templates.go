@@ -20,8 +20,7 @@ func Templates(mux *http.ServeMux, db *gorm.DB) {
 			return 0, nil, err
 		}
 		var body struct {
-			Name      string `json:"name"`
-			ProjectID *uint  `json:"project_id"`
+			Name string `json:"name"`
 		}
 		if err := decode(r, &body); err != nil {
 			return 0, nil, err
@@ -32,19 +31,15 @@ func Templates(mux *http.ServeMux, db *gorm.DB) {
 			if err := find(tx, &t, id); err != nil {
 				return err
 			}
-			return apply(tx, account(r), t.Layout, body.Name, body.ProjectID, b)
+			return apply(tx, account(r), t.Layout, body.Name, b)
 		})
 	}))
 }
 
 // apply creates, for a, the building b named name and its whole subtree from
 // l. Every entity goes through insert, so the rules of a plain POST hold: the
-// racks are tagged internal (an admin's tag, DESIGN §4), the power-supplies
-// belong to project, which DESIGN §3 makes mandatory when there are any.
-func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, project *uint, b *models.Building) error {
-	if project == nil && l.HasPowerSupplies() {
-		return fmt.Errorf("%w: this template has power-supplies: pick the project_id that owns them", models.ErrInvalid)
-	}
+// racks and power-supplies are tagged internal (an admin's tag, DESIGN §4).
+func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, b *models.Building) error {
 	base := func(name string) models.Base { return models.Base{Name: name} }
 	put := func(what string, m models.Model) error {
 		if err := insert(tx, a, m); err != nil {
@@ -61,6 +56,11 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, 
 		if err := put("floor "+f.Name, floor); err != nil {
 			return err
 		}
+		for _, s := range f.StockAreas {
+			if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), Parent: models.Parent{ParentType: models.KindFloor, ParentID: floor.ID}, Shape: models.Shape{Corners: s.Corners}}); err != nil {
+				return err
+			}
+		}
 		for _, rm := range f.Rooms {
 			room := &models.Room{Base: base(rm.Name), Shape: models.Shape{Corners: rm.Corners}, FloorID: floor.ID}
 			if err := put("room "+rm.Name, room); err != nil {
@@ -68,7 +68,7 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, 
 			}
 			in := models.InRoom{RoomID: room.ID}
 			for _, s := range rm.StockAreas {
-				if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), InRoom: in, Shape: models.Shape{Corners: s.Corners}}); err != nil {
+				if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), Parent: models.Parent{ParentType: models.KindRoom, ParentID: room.ID}, Shape: models.Shape{Corners: s.Corners}}); err != nil {
 					return err
 				}
 			}
@@ -92,8 +92,9 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, 
 					return err
 				}
 				for _, ps := range tr.PowerSupplies {
-					p := &models.PowerSupply{Base: base(ps.Name), Owned: models.Owned{ProjectID: project}, Parent: models.Parent{ParentType: models.KindRack, ParentID: rack.ID},
+					p := &models.PowerSupply{Base: base(ps.Name), Parent: models.Parent{ParentType: models.KindRack, ParentID: rack.ID},
 						OutletCount: ps.OutletCount, SocketType: ps.SocketType, SizeU: ps.SizeU, MountMode: ps.MountMode, UPosition: ps.UPosition, Powered: models.Powered{PowerMode: ps.PowerMode}}
+					p.Tags = []string{models.TagInternal}
 					if err := put("power-supply "+ps.Name, p); err != nil {
 						return err
 					}

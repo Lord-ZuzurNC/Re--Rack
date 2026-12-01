@@ -306,11 +306,7 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 	lit := s.Lit(inv.objs)
 	for _, f := range inv.floors {
 		plan, building := floorPlan(inv, s, f)
-		on := map[uint]bool{}
-		for _, r := range plan.Rooms {
-			on[r.ID] = true
-		}
-		if litOn(inv, lit, on) {
+		if litOn(inv, lit, plan) {
 			ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Drawings: []render.Drawing{render.FloorPlan(plan)}})
 		}
 	}
@@ -320,13 +316,14 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 
 // floorPlan is floor f's plan under s, and its building's name.
 func floorPlan(inv inventory, s render.Scope, f models.Floor) (render.Plan, string) {
-	rackIn := map[uint]string{}
+	rackIn, rackColor := map[uint]string{}, map[uint]string{}
 	for _, o := range inv.objs {
 		if o.Kind == models.KindRack && o.ParentType == models.KindRackSpace {
 			rackIn[o.ParentID] = o.Name
+			rackColor[o.ParentID] = render.ColorOf(o.ProjectID, inv.scope)
 		}
 	}
-	plan := render.Plan{Lit: s.Lit(inv.objs), RackIn: rackIn, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
+	plan := render.Plan{Floor: f.ID, Lit: s.Lit(inv.objs), RackIn: rackIn, RackColor: rackColor, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
 	for _, r := range inv.rooms {
 		if r.FloorID == f.ID {
 			plan.Rooms = append(plan.Rooms, r)
@@ -357,27 +354,33 @@ func rackViews(inv inventory, racks []render.Obj, s render.Scope) []pdf.View {
 	return views
 }
 
-// litOn reports whether a place in one of the rooms on is lit.
-func litOn(inv inventory, lit map[string]bool, on map[uint]bool) bool {
+// litOn reports whether a place on plan's floor, in one of its rooms or on the
+// floor itself, is lit.
+func litOn(inv inventory, lit map[string]bool, plan render.Plan) bool {
+	on := map[string]bool{fmt.Sprintf("%s:%d", models.KindFloor, plan.Floor): true}
+	for _, r := range plan.Rooms {
+		on[fmt.Sprintf("%s:%d", models.KindRoom, r.ID)] = true
+	}
 	type place struct {
-		kind string
-		id   uint
-		room uint
+		kind  string
+		id    uint
+		where string
 	}
 	var places []place
+	room := func(id uint) string { return fmt.Sprintf("%s:%d", models.KindRoom, id) }
 	for _, x := range inv.rackSpaces {
-		places = append(places, place{"rack-space", x.ID, x.RoomID})
+		places = append(places, place{"rack-space", x.ID, room(x.RoomID)})
 	}
 	for _, x := range inv.tables {
-		places = append(places, place{"table", x.ID, x.RoomID})
+		places = append(places, place{"table", x.ID, room(x.RoomID)})
 	}
 	for _, x := range inv.stockAreas {
-		places = append(places, place{"stock-area", x.ID, x.RoomID})
+		places = append(places, place{"stock-area", x.ID, fmt.Sprintf("%s:%d", x.ParentType, x.ParentID)})
 	}
 	for _, x := range inv.sockets {
-		places = append(places, place{"power-socket", x.ID, x.RoomID})
+		places = append(places, place{"power-socket", x.ID, room(x.RoomID)})
 	}
-	return slices.ContainsFunc(places, func(p place) bool { return on[p.room] && lit[fmt.Sprintf("%s:%d", p.kind, p.id)] })
+	return slices.ContainsFunc(places, func(p place) bool { return on[p.where] && lit[fmt.Sprintf("%s:%d", p.kind, p.id)] })
 }
 
 // Generate is the PDF of Build.

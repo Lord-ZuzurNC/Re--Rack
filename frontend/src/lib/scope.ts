@@ -29,6 +29,8 @@ export interface Place {
 	id: number;
 	name: string;
 	room_id?: number;
+	parent_type?: string; // a stock-area's: a room or a floor
+	parent_id?: number;
 	floor_id?: number;
 	building_id?: number;
 }
@@ -203,19 +205,22 @@ export function locate(e: Entry, entries: Entry[], places: Places): Location {
 	const rack = entries.find((x) => x.kind === 'rack' && x.item.id === id)?.item;
 	const at = rack ?? e.item;
 	const holder = find(at.parent_type, at.parent_id);
-	const room = find('room', holder?.room_id);
-	const floor = find('floor', room?.floor_id);
+	const up = (kind: string) => (holder?.parent_type === kind ? holder.parent_id : undefined);
+	const room = find('room', holder?.room_id ?? up('room'));
+	const floor = find('floor', room ? room.floor_id : up('floor'));
 	const building = find('building', floor?.building_id);
 	return { rack, rackSpace: at.parent_type === 'rack-space' ? holder : undefined, holder, room, floor, building };
 }
 
 /**
  * The existing page showing an object's detail: its rack's page for a rack or anything in
- * one, else the building plan on its room; '' when it sits nowhere on a plan.
+ * one, else the building plan on its room (on its floor, outside any room); '' when it sits
+ * nowhere on a plan.
  */
 export function hrefOf(l: Location): string {
 	if (l.rack) return `/rack/?id=${l.rack.id}`;
-	return l.building ? `/building/?id=${l.building.id}&floor=${l.floor!.id}&room=${l.room!.id}` : '';
+	if (!l.building) return '';
+	return `/building/?id=${l.building.id}&floor=${l.floor!.id}` + (l.room ? `&room=${l.room.id}` : '');
 }
 
 export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
@@ -266,6 +271,10 @@ export const COLORS: Record<ProjectColor, string> = {
 /** An object's display color: its project's, grey for no project (internal). */
 export const projectColor = (id: number | null | undefined, projects: Project[]): string =>
 	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? '#9e9e9e';
+
+/** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (DESIGN §10). */
+export const rackSpaceColors = (entries: Entry[], projects: Project[]): Map<number, string> =>
+	new Map(entries.filter((e) => e.kind === 'rack' && e.item.parent_type === 'rack-space').map((e) => [e.item.parent_id, projectColor(e.item.project_id, projects)]));
 
 /** CSS grid-row of an item at U `u`, `h` U high, in a rack of `height` drawn top first, 2 rows per U. */
 export const gridRow = (height: number, u: number, h: number): string => `${2 * (height + 1 - u - h) + 1} / ${2 * (height + 1 - u) + 1}`;

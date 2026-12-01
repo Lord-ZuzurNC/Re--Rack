@@ -4,7 +4,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
 	import { SOCKET_TYPES, type Kind } from '#lib/rack';
-	import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, toDate, type Filing, type Request } from '#lib/requests';
+	import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
 
@@ -13,6 +13,7 @@
 	let projects = $state<Project[]>([]);
 	let racks = $state<Rack[]>([]);
 	let rackSpaces = $state<{ id: number; name: string }[]>([]);
+	let hosts = $state<{ id: number; name: string }[]>([]); // internal servers, the ones a vm request may target
 	let error = $state('');
 
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
@@ -29,6 +30,8 @@
 	let rackId = $state(0);
 	let kind = $state<Kind>('server');
 	let m = $state({ size: 1, depth: 'front', rail: 'front', outlets: 8, socketType: SOCKET_TYPES[0], mountMode: 'rack-u', uPosition: 1 });
+	// vm form
+	let serverId = $state(0);
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -41,12 +44,13 @@
 	}
 
 	async function load() {
-		[{ id: me }, requests, projects, racks, rackSpaces] = await Promise.all([
+		[{ id: me }, requests, projects, racks, rackSpaces, hosts] = await Promise.all([
 			api<{ id: number }>('GET', 'me'),
 			api<Request[]>('GET', 'requests'),
 			api<Project[]>('GET', 'projects'),
 			api<Rack[]>('GET', 'racks'),
-			api<{ id: number; name: string }[]>('GET', 'rack-spaces')
+			api<{ id: number; name: string }[]>('GET', 'rack-spaces'),
+			api<{ id: number; name: string }[]>('GET', 'servers?tag=internal')
 		]);
 	}
 
@@ -91,8 +95,8 @@
 							<td>{r.id}</td>
 							<td>{r.type}</td>
 							<td>{projectName(r.project_id)}</td>
-							<td>{r.type === 'rack-space' ? `rack-space ${r.rack_space_id}` : `rack ${r.rack_id}`}</td>
-							<td>{r.item_kind} {r.item.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}</td>
+							<td>{targetOf(r)}</td>
+							<td>{#if r.type === 'vm'}VMs, no item{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
 							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
 							<td>{r.status}{#if r.decided_by_role}&nbsp;by {r.decided_by_role}{/if}</td>
 							<td>
@@ -180,6 +184,26 @@
 		{@render common()}
 		<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
 		<label>Shape <select bind:value={shape}><option>2-posts</option><option>4-posts</option></select></label>
+		<button>File request</button>
+	</form>
+
+	<h2>Request VM hosting</h2>
+	<form onsubmit={file(() => vmRequest(filing.projectId, serverId))} aria-label="Request VM hosting">
+		<label>
+			Internal server
+			<select required bind:value={serverId}>
+				<option value={0} disabled>pick an internal server</option>
+				{#each hosts as h (h.id)}<option value={h.id}>{h.name} (id {h.id})</option>{/each}
+			</select>
+		</label>
+		<label>
+			For project
+			<select required bind:value={filing.projectId}>
+				<option value={0} disabled>pick a project</option>
+				{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+			</select>
+		</label>
+		<p>The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs.</p>
 		<button>File request</button>
 	</form>
 

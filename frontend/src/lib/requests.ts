@@ -7,12 +7,13 @@ export interface Request {
 	id: number;
 	account_id: number;
 	project_id: number;
-	type: 'rack-position' | 'rack-space';
+	type: 'rack-position' | 'rack-space' | 'vm';
 	status: 'pending' | 'approved' | 'rejected';
 	rack_space_id: number | null;
 	rack_id: number | null;
-	item_kind: string;
-	item: { name?: string };
+	server_id: number | null;
+	item_kind: string; // '' for a vm request, which creates no item
+	item: { name?: string } | null;
 	item_id: number | null;
 	decided_by: number | null;
 	decided_by_role: '' | 'system-engineer' | 'project-manager';
@@ -59,6 +60,16 @@ export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: Mo
 	item_kind: kind,
 	item: { name: f.name, ...mountFields(kind, m) }
 });
+
+/**
+ * A request to run `projectId`'s workload as VMs on an internal server: it creates no item;
+ * approving it marks the server `<project tag>::vm` (DESIGN §6).
+ */
+export const vmRequest = (projectId: number, serverId: number) => ({ type: 'vm', project_id: projectId, server_id: serverId });
+
+/** What `r` targets, for a list. */
+export const targetOf = (r: Request): string =>
+	r.type === 'rack-space' ? `rack-space ${r.rack_space_id}` : r.type === 'vm' ? `server ${r.server_id}` : `rack ${r.rack_id}`;
 
 /** The requests `me` filed, and those it may decide now. */
 export const splitRequests = (list: Request[], me: number) => ({

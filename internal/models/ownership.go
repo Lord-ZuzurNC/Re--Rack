@@ -8,11 +8,12 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Ownership and tags (DESIGN §3-4). Only an object (rack, server, equipment,
 // non-rack-equipment, power-supply) embeds Owned: its project, mandatory except
-// on a rack or server tagged TagInternal, and the only inheritance there is,
+// on an object tagged TagInternal, and the only inheritance there is,
 // set once at creation: an object created in a rack, left without a project
 // and not internal, gets the rack's; an update leaving it out keeps it. Besides that one owner an entity carries any
 // number of free-form tags: a shared tag (no "::"), the special TagInternal,
@@ -20,7 +21,7 @@ import (
 // "<project tag>::srv" (rack only), each allowed only on an item tagged
 // TagInternal.
 
-// TagInternal marks a rack or server as shared infrastructure that no project
+// TagInternal marks an object as shared infrastructure that no project
 // owns: it excludes a project set on the item itself.
 const TagInternal = "internal"
 
@@ -39,7 +40,7 @@ type owned interface {
 	owner() *Owned
 }
 
-// ProjectOf is m's project, 0 when it has none (an internal rack or server)
+// ProjectOf is m's project, 0 when it has none (an internal object)
 // or cannot have one (a container).
 func ProjectOf(m Model) uint {
 	if o, ok := m.(owned); ok && o.owner().ProjectID != nil {
@@ -78,6 +79,30 @@ func Relation(tag string) (project string, ok bool) {
 	return project, ok
 }
 
+// RelationTag is the relation tag marking an item of kind k (a rack or a
+// server) as used by the project tagged project: "<project>::srv" on a rack,
+// "<project>::vm" on a server.
+func RelationTag(k Kind, project string) string {
+	for suffix, kind := range relations {
+		if kind == k {
+			return project + "::" + suffix
+		}
+	}
+	panic("models: no relation goes on a " + string(k))
+}
+
+// AddRelation tags (k, id) with tag unless it already carries it. It is the
+// only writer of a relation tag (DESIGN §6: approving a request); the item is
+// internal, which the caller has checked.
+func AddRelation(tx *gorm.DB, k Kind, id uint, tag string) error {
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&Tag{k, id, tag}).Error
+}
+
+// DropRelation removes tag from (k, id), if there.
+func DropRelation(tx *gorm.DB, k Kind, id uint, tag string) error {
+	return tx.Where("kind = ? AND item_id = ? AND tag = ?", k, id, tag).Delete(&Tag{}).Error
+}
+
 // ProjectByTag is the id of the project whose tag is tag, 0 when none is.
 func ProjectByTag(tx *gorm.DB, tag string) (uint, error) {
 	var ids []uint
@@ -90,27 +115,22 @@ func ProjectByTag(tx *gorm.DB, tag string) (uint, error) {
 
 // CheckTags reports whether tags may sit together on an entity of kind k
 // whose own project is project (nil: none), and whether that project may be
-// missing. TagInternal goes on a rack or a server with no project; any other
-// object needs a project. A relation tag needs a known suffix, a project with
+// missing. TagInternal goes on any object with no project; any other object
+// needs a project. A relation tag needs a known suffix, a project with
 // its prefix as tag (isProject, only asked for a relation), TagInternal on the
 // same item, and the one kind its suffix goes on.
 func CheckTags(k Kind, project *uint, tags []string, isProject func(string) (bool, error)) error {
 	internal := slices.Contains(tags, TagInternal)
-	mayBeInternal := k == KindRack || k == KindServer
 	_, object := proto(k).(owned)
 	var errs []error
-	if internal && !mayBeInternal {
-		errs = append(errs, invalid("tag %q goes on a rack or a server, not a %s", TagInternal, k))
+	if internal && !object {
+		errs = append(errs, invalid("tag %q goes on a rack, server, equipment, non-rack-equipment or power-supply, not a %s", TagInternal, k))
 	}
 	if internal && project != nil {
 		errs = append(errs, invalid("an item tagged %q belongs to no project: clear project %d or the tag first", TagInternal, *project))
 	}
-	if object && project == nil && !(internal && mayBeInternal) {
-		if mayBeInternal {
-			errs = append(errs, invalid("a %s needs a project_id, or the tag %q", k, TagInternal))
-		} else {
-			errs = append(errs, invalid("a %s needs a project_id", k))
-		}
+	if object && project == nil && !internal {
+		errs = append(errs, invalid("a %s needs a project_id, or the tag %q", k, TagInternal))
 	}
 	for _, tag := range tags {
 		if err := checkTag(k, tag, internal, isProject); err != nil {
@@ -295,24 +315,29 @@ func loadTags(tx *gorm.DB, ms []Model) error {
 	return err
 }
 
-// Check refuses a rename that changes the tag of a project that relation tags
-// still point to: they would silently point to nothing.
-func (p *Project) Check(tx *gorm.DB) error {
-	if p.ID == 0 {
-		return nil
-	}
+// BeforeUpdate renames the relation tags naming p when a new name changes its
+// tag: they are written by the system, never by hand (DESIGN §4), so nothing
+// else would keep them pointing at it.
+func (p *Project) BeforeUpdate(tx *gorm.DB) error {
 	var old Project
-	if err := tx.First(&old, p.ID).Error; err != nil {
+	if err := tx.Select("tag").First(&old, p.ID).Error; err != nil {
 		return err
 	}
-	if TagOf(p.ProjectName) == old.Tag {
+	tag := TagOf(p.ProjectName)
+	if tag == old.Tag {
 		return nil
 	}
-	return relationsTo(tx, p.ID, old.Tag)
+	for suffix := range relations {
+		if err := tx.Model(&Tag{}).Where("tag = ?", old.Tag+"::"+suffix).Update("tag", tag+"::"+suffix).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BeforeDelete refuses deleting a project still referenced: set as the project
-// of any object, request, report or schedule, or named by a relation tag.
+// of any object, request, report or schedule. Relation tags naming it go with
+// it (AfterDelete): nothing of it can be placed anywhere any more.
 func (p *Project) BeforeDelete(tx *gorm.DB) error {
 	refs := []struct {
 		name string
@@ -335,21 +360,15 @@ func (p *Project) BeforeDelete(tx *gorm.DB) error {
 			return fmt.Errorf("%w: project %d is still set on %d %s(s)", ErrConflict, p.ID, n, r.name)
 		}
 	}
-	return relationsTo(tx, p.ID, p.Tag)
+	return nil
 }
 
-// AfterDelete drops the alert history still naming the project: alerts of an
-// object or event since moved to another project (DESIGN §1).
+// AfterDelete drops the alert history still naming the project, alerts of an
+// object or event since moved to another project (DESIGN §1), and the
+// relation tags naming it.
 func (p *Project) AfterDelete(tx *gorm.DB) error {
-	return tx.Where("project_id = ?", p.ID).Delete(&FiredAlert{}).Error
-}
-
-func relationsTo(tx *gorm.DB, id uint, tag string) error {
-	n, err := count(tx.Model(&Tag{}).Where("tag IN ?", []string{tag + "::vm", tag + "::srv"}))
-	if err == nil && n > 0 {
-		err = fmt.Errorf("%w: project %d is still named by %d relation tag(s) %s::vm/::srv", ErrConflict, id, n, tag)
-	}
-	return err
+	return errors.Join(tx.Where("project_id = ?", p.ID).Delete(&FiredAlert{}).Error,
+		tx.Where("tag IN ?", []string{p.Tag + "::vm", p.Tag + "::srv"}).Delete(&Tag{}).Error)
 }
 
 func count(q *gorm.DB) (int64, error) {

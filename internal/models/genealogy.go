@@ -19,7 +19,7 @@ var parents = map[Kind][]Kind{
 	KindRoom:        {KindFloor},
 	KindRackSpace:   {KindRoom},
 	KindTable:       {KindRoom},
-	KindStockArea:   {KindRoom},
+	KindStockArea:   {KindRoom, KindFloor},
 	KindPowerSocket: {KindRoom},
 
 	KindRack:             {KindRackSpace, KindStockArea},
@@ -129,6 +129,8 @@ func forget(tx *gorm.DB, k Kind, id any) error {
 		q = q.Or("rack_id IN (?)", id)
 	case KindRackSpace:
 		q = q.Or("rack_space_id IN (?)", id)
+	case KindServer:
+		q = q.Or("server_id IN (?)", id)
 	}
 	return errors.Join(append(errs, q.Delete(&Request{}).Error)...)
 }

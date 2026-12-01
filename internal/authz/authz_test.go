@@ -202,42 +202,53 @@ func TestCanDecide(t *testing.T) {
 	}
 }
 
-// TestCanTag (DESIGN §4): internal is admin-only; a relation tag takes a
-// system-engineer or project-manager of the project it names, or an admin;
-// any other tag, whoever may write.
-func TestCanTag(t *testing.T) {
-	type want struct{ viewer, tech, eng, se, pm, seOther, admin, unknown bool }
-	ms := []models.ProjectMembership{
-		member(1, projectA, models.RoleEngineer), member(2, projectA, models.RoleSystemEngineer),
-		member(3, projectA, models.RoleProjectManager), member(4, projectB, models.RoleSystemEngineer),
-		member(5, projectA, models.RoleSystemEngineer), member(6, projectA, models.RoleSystemEngineer),
-	}
-	accs := []models.Account{
-		{ID: 5, GlobalRole: models.RoleViewer}, {ID: 9, GlobalRole: models.RoleTech},
-		{ID: 1, GlobalRole: models.RoleTech}, {ID: 2, GlobalRole: models.RoleTech},
-		{ID: 3, GlobalRole: models.RoleTech}, {ID: 4, GlobalRole: models.RoleTech},
-		{ID: 9, GlobalRole: models.RoleAdmin}, {ID: 6, GlobalRole: "root"},
-	}
+// TestCanTarget: a request targets its project's own rack, or any internal
+// one, relation or not; never another project's.
+func TestCanTarget(t *testing.T) {
+	p := models.Project{ID: projectA, Tag: "a"}
+	in := models.TagInternal
 	for _, tt := range []struct {
-		tag   string
-		named uint
-		want  want
+		name string
+		dest uint
+		tags []string
+		want bool
 	}{
-		{models.TagInternal, 0, want{admin: true}},
-		{models.TagInternal, projectA, want{admin: true}},
-		{"noc", 0, want{tech: true, eng: true, se: true, pm: true, seOther: true, admin: true}},
-		{"Internal", 0, want{tech: true, eng: true, se: true, pm: true, seOther: true, admin: true}},
-		{"a::srv", projectA, want{se: true, pm: true, admin: true}},
-		{"a::vm", projectA, want{se: true, pm: true, admin: true}},
-		{"b::srv", projectB, want{seOther: true, admin: true}},
-		{"gone::srv", 0, want{admin: true}},
+		{"own rack", projectA, nil, true},
+		{"other rack", 9, nil, false},
+		{"other rack, a::srv", 9, []string{"a::srv"}, false},
+		{"internal rack", 0, []string{in}, true},
+		{"internal rack with a::srv", 0, []string{in, "a::srv"}, true},
+		{"internal rack, other relations", 0, []string{in, "b::srv"}, true},
+		{"no project, not internal", 0, []string{"a::srv"}, false},
+	} {
+		if got := CanTarget(p, tt.dest, tt.tags); got != tt.want {
+			t.Errorf("%s: CanTarget = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestCanTag (DESIGN §4): internal is admin-only; a relation tag, no one by
+// hand (approval writes it, DESIGN §6); any other tag, whoever may write.
+func TestCanTag(t *testing.T) {
+	type want struct{ viewer, tech, admin, unknown bool }
+	accs := []models.Account{{GlobalRole: models.RoleViewer}, {GlobalRole: models.RoleTech}, {GlobalRole: models.RoleAdmin}, {GlobalRole: "root"}}
+	for _, tt := range []struct {
+		tag  string
+		want want
+	}{
+		{models.TagInternal, want{admin: true}},
+		{"noc", want{tech: true, admin: true}},
+		{"Internal", want{tech: true, admin: true}},
+		{"a::srv", want{}},
+		{"a::vm", want{}},
+		{"::vm", want{}},
 	} {
 		var got want
-		for i, p := range []*bool{&got.viewer, &got.tech, &got.eng, &got.se, &got.pm, &got.seOther, &got.admin, &got.unknown} {
-			*p = CanTag(accs[i], ms, tt.tag, tt.named)
+		for i, p := range []*bool{&got.viewer, &got.tech, &got.admin, &got.unknown} {
+			*p = CanTag(accs[i], tt.tag)
 		}
 		if got != tt.want {
-			t.Errorf("%q on %d: got %+v, want %+v", tt.tag, tt.named, got, tt.want)
+			t.Errorf("%q: got %+v, want %+v", tt.tag, got, tt.want)
 		}
 	}
 }

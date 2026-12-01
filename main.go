@@ -24,6 +24,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := models.MigrateStockAreas(gdb); err != nil {
+		log.Fatalf("db: migrate stock-areas: %v", err)
+	}
 	if err := db.Migrate(gdb, models.Tables()...); err != nil {
 		log.Fatalf("db: migrate: %v", err)
 	}

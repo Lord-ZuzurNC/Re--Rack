@@ -80,6 +80,13 @@ func TestRequestValidate(t *testing.T) {
 		}
 		return r
 	}
+	vm := func(mut func(*Request)) *Request {
+		r := &Request{Type: RequestVM, ServerID: id(1)}
+		if mut != nil {
+			mut(r)
+		}
+		return r
+	}
 	tests := []struct {
 		name string
 		r    *Request
@@ -97,7 +104,15 @@ func TestRequestValidate(t *testing.T) {
 		{"rack-space server", space(func(r *Request) { r.ItemKind = KindServer }), `a rack-space request creates one of ["rack"], got "server"`},
 		{"rack-space needs rack_space_id", space(func(r *Request) { r.RackSpaceID = nil }), "a rack-space request needs rack_space_id and no other target"},
 		{"rack-space with a rack", space(func(r *Request) { r.RackID = id(2) }), "needs rack_space_id and no other target"},
-		{"unknown type", &Request{Type: "rack", RackID: id(1), ItemKind: KindServer}, `type must be "rack-position" or "rack-space", got "rack"`},
+		{"unknown type", &Request{Type: "rack", RackID: id(1), ItemKind: KindServer}, `type must be "rack-position", "rack-space" or "vm", got "rack"`},
+		{"vm", vm(nil), ""},
+		{"vm item null", vm(func(r *Request) { r.Item = json.RawMessage("null") }), ""},
+		{"vm needs server_id", vm(func(r *Request) { r.ServerID = nil }), "a vm request needs server_id and no other target"},
+		{"vm with a rack", vm(func(r *Request) { r.RackID = id(2) }), "needs server_id and no other target"},
+		{"vm with an item kind", vm(func(r *Request) { r.ItemKind = KindServer }), "a vm request creates no item"},
+		{"vm with an item", vm(func(r *Request) { r.Item = json.RawMessage(`{"name":"x"}`) }), "creates no item"},
+		{"vm with a window", vm(func(r *Request) { r.ReservationTo = day(20) }), "a vm request places nothing, so it has no reservation window"},
+		{"rack-position with a server", pos(func(r *Request) { r.ServerID = id(2) }), "needs rack_id and no other target"},
 		{"window", pos(func(r *Request) { r.Reservation = Reservation{day(10), day(20)} }), ""},
 		{"window from today", pos(func(r *Request) { r.Reservation = Reservation{day(10), day(10)} }), ""},
 		{"window from yesterday", pos(func(r *Request) { r.Reservation = Reservation{day(9), day(20)} }), "reservation_from must not be in the past"},

@@ -14,10 +14,13 @@ const DefaultTemplateName = "Default test building"
 
 // BuildingTemplate is a reusable building layout (DESIGN §15). It is no
 // container and owns nothing: applying it creates a new building from Layout.
+// Seeded marks the one SeedTemplates stores, which can never be deleted, so
+// there is always a template to fall back to. It is the server's: see Check.
 type BuildingTemplate struct {
 	ID     uint           `gorm:"primaryKey" json:"id"`
 	Name   string         `gorm:"not null;uniqueIndex" json:"name"`
 	Layout TemplateLayout `gorm:"type:jsonb;serializer:json" json:"layout"`
+	Seeded bool           `gorm:"not null;default:false" json:"seeded"`
 }
 
 func (*BuildingTemplate) Kind() Kind      { return KindBuildingTemplate }
@@ -28,18 +31,42 @@ func (t *BuildingTemplate) SetID(id uint) { t.ID = id }
 // template is applied, by the rules every created entity goes through.
 func (t *BuildingTemplate) Validate() error { return required("name", t.Name) }
 
+// Check keeps Seeded the server's whatever a client sends: a new template is
+// never the seeded one, an update keeps the stored flag.
+func (t *BuildingTemplate) Check(tx *gorm.DB) error {
+	if t.ID == 0 {
+		t.Seeded = false
+		return nil
+	}
+	var old BuildingTemplate
+	err := tx.Select("seeded").First(&old, t.ID).Error
+	t.Seeded = old.Seeded
+	return err
+}
+
+// BeforeDelete refuses deleting the seeded template.
+func (t *BuildingTemplate) BeforeDelete(*gorm.DB) error {
+	if t.Seeded {
+		return fmt.Errorf("%w: building-template %d is the seeded default, kept so there is always one to fall back to", ErrConflict, t.ID)
+	}
+	return nil
+}
+
 // TemplateLayout is what a template captures, in the coordinate frames of
 // DESIGN §6: walls and room corners on the building plan, everything in a
-// room relative to the room's origin. Racks carry no owner and power-supplies
-// no project: both are set when the template is applied.
+// room relative to the room's origin. Racks and power-supplies carry no owner:
+// both are tagged internal when the template is applied.
 type TemplateLayout struct {
 	Walls  []Point         `json:"walls"`
 	Floors []TemplateFloor `json:"floors"`
 }
 
+// TemplateFloor.StockAreas are those on the floor outside any room, their
+// corners on the building plan.
 type TemplateFloor struct {
-	Name  string         `json:"name"`
-	Rooms []TemplateRoom `json:"rooms"`
+	Name       string          `json:"name"`
+	StockAreas []TemplateShape `json:"stock_areas"`
+	Rooms      []TemplateRoom  `json:"rooms"`
 }
 
 type TemplateRoom struct {
@@ -83,20 +110,6 @@ type TemplatePowerSupply struct {
 	PowerMode   string   `json:"power_mode"`
 }
 
-// HasPowerSupplies reports whether applying l needs a project to own them.
-func (l TemplateLayout) HasPowerSupplies() bool {
-	for _, f := range l.Floors {
-		for _, r := range f.Rooms {
-			for _, s := range r.RackSpaces {
-				if s.Rack != nil && len(s.Rack.PowerSupplies) > 0 {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
 // DefaultTemplate is the seeded layout: a rectangular building on 2 floors,
 // on the first one room holding a stock-area, 2 tables and 4 rack-spaces in a
 // line, each with a 42U 4-posts rack and a 0U power-supply on its frame.
@@ -128,18 +141,24 @@ func DefaultTemplate() BuildingTemplate {
 	}}
 }
 
-// SeedTemplates stores DefaultTemplate when there is no template at all, so
-// a fresh install has one to start from (and again whenever every template
-// has been deleted). It reports whether it seeded.
+// SeedTemplates stores DefaultTemplate, flagged Seeded, when no template is
+// flagged so: on a fresh install, and on one from before the flag whose
+// default was deleted since. It reports whether it seeded. On an install from
+// before the flag that still has its default, it flags that one instead, the
+// one time the name is trusted to find it.
 func SeedTemplates(tx *gorm.DB) (bool, error) {
 	seeded := false
 	err := tx.Transaction(func(tx *gorm.DB) error {
 		var n int64
-		if err := tx.Model(&BuildingTemplate{}).Count(&n).Error; err != nil || n > 0 {
+		if err := tx.Model(&BuildingTemplate{}).Where("seeded").Count(&n).Error; err != nil || n > 0 {
 			return err
 		}
+		flag := tx.Model(&BuildingTemplate{}).Where("name = ?", DefaultTemplateName).Update("seeded", true)
+		if flag.Error != nil || flag.RowsAffected > 0 {
+			return flag.Error
+		}
 		t := DefaultTemplate()
-		seeded = true
+		t.Seeded, seeded = true, true
 		return tx.Create(&t).Error
 	})
 	return seeded && err == nil, err

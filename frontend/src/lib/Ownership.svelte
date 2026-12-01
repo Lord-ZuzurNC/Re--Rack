@@ -1,9 +1,11 @@
 <script lang="ts">
 	// An entity's tags and, on an object, its project (DESIGN §3-4), shown apart: one
-	// project line, then shared-tag and relation-tag chips. "Edit" replaces the tags and an
-	// object's project, through a PUT of the whole entity; the server checks both, and the
-	// form says up front what it would refuse for the reader's role and the chosen project
-	// (tagRefusal). A container has no project: neither line nor field.
+	// project line, then shared-tag and relation-tag chips. "Edit" replaces the shared tags
+	// and an object's project, through a PUT of the whole entity; relation tags are written
+	// by approving a request (DESIGN §6), so they are not in the field and are sent back as
+	// they are. The server checks both, and the form says up front what it would refuse for
+	// the reader's role and the chosen project (tagRefusal). A container has no project:
+	// neither line nor field.
 	import { api } from '#lib/api';
 	import { ownerLabel, ownsProject, parseTags, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 
@@ -27,11 +29,12 @@
 	let globalRole = $state('');
 	const object = $derived(ownsProject(path));
 	const split = $derived(splitTags(item.tags ?? []));
-	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], parseTags(tagInput), projectId === '' ? null : Number(projectId)));
+	const tags = $derived([...parseTags(tagInput), ...split.relations]);
+	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], tags, projectId === '' ? null : Number(projectId)));
 
 	function edit() {
 		projectId = item.project_id == null ? '' : String(item.project_id);
-		tagInput = (item.tags ?? []).join(', ');
+		tagInput = split.shared.join(', ');
 		editing = true;
 		if (!globalRole)
 			run(async () => {
@@ -41,7 +44,7 @@
 
 	function save(e: SubmitEvent) {
 		e.preventDefault();
-		const body = { ...item, tags: parseTags(tagInput), ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
+		const body = { ...item, tags, ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
 		run(async () => {
 			await api('PUT', `${path}/${item.id}`, body);
 			editing = false;
@@ -66,7 +69,7 @@
 				</select>
 			</label>
 		{/if}
-		<label>Tags <input placeholder="internal, acme::vm" aria-describedby={refusal ? `tag-refusal-${item.id}` : undefined} bind:value={tagInput} /></label>
+		<label>Tags <input placeholder="acme, projet1" aria-describedby={refusal ? `tag-refusal-${item.id}` : undefined} bind:value={tagInput} /></label>
 		<button disabled={refusal !== ''}>Save</button>
 		<button type="button" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}

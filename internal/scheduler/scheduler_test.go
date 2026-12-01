@@ -223,7 +223,7 @@ func newWorld(t *testing.T) *world {
 	w.mustCreate(&f)
 	room := models.Room{Base: models.Base{Name: "r"}, FloorID: f.ID}
 	w.mustCreate(&room)
-	sa := models.StockArea{Base: models.Base{Name: "s"}, InRoom: models.InRoom{RoomID: room.ID}}
+	sa := models.StockArea{Base: models.Base{Name: "s"}, Parent: models.Parent{ParentType: models.KindRoom, ParentID: room.ID}}
 	w.mustCreate(&sa)
 	w.stock = sa.ID
 	// Accounts: 1 admin (webhook), 2 engineer of A (webhook), 3 PM of B, 4 tech with no
