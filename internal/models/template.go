@@ -30,8 +30,8 @@ func (t *BuildingTemplate) Validate() error { return required("name", t.Name) }
 
 // TemplateLayout is what a template captures, in the coordinate frames of
 // DESIGN §6: walls and room corners on the building plan, everything in a
-// room relative to the room's origin. Racks carry no owner and power-supplies
-// no project: both are set when the template is applied.
+// room relative to the room's origin. Racks and power-supplies carry no owner:
+// both are tagged internal when the template is applied.
 type TemplateLayout struct {
 	Walls  []Point         `json:"walls"`
 	Floors []TemplateFloor `json:"floors"`
@@ -81,20 +81,6 @@ type TemplatePowerSupply struct {
 	MountMode   *string  `json:"mount_mode"`
 	UPosition   *float64 `json:"u_position"`
 	PowerMode   string   `json:"power_mode"`
-}
-
-// HasPowerSupplies reports whether applying l needs a project to own them.
-func (l TemplateLayout) HasPowerSupplies() bool {
-	for _, f := range l.Floors {
-		for _, r := range f.Rooms {
-			for _, s := range r.RackSpaces {
-				if s.Rack != nil && len(s.Rack.PowerSupplies) > 0 {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // DefaultTemplate is the seeded layout: a rectangular building on 2 floors,

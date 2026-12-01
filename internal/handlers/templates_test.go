@@ -30,8 +30,8 @@ func TestSeedTemplates(t *testing.T) {
 }
 
 // TestApplyDefaultTemplate: the default template builds its whole subtree in
-// one go, racks internal, power-supplies of the project picked, which is
-// mandatory (DESIGN §3); a refusal anywhere creates nothing.
+// one go, racks and power-supplies internal, with no project to pick
+// (DESIGN §15); a refusal anywhere creates nothing.
 func TestApplyDefaultTemplate(t *testing.T) {
 	a := newAPI(t)
 	if _, err := models.SeedTemplates(a.gdb); err != nil {
@@ -40,11 +40,9 @@ func TestApplyDefaultTemplate(t *testing.T) {
 	p := a.create("projects", `{"project_code":"P","project_name":"Lab","color":"red"}`)
 	apply := "/api/v1/building-templates/1/apply"
 
-	if r := a.must(422, "POST", apply, `{"name":"B1"}`); !strings.Contains(r.body, "pick the project_id") {
-		t.Errorf("no project = %s", r.body)
-	}
+	a.must(400, "POST", apply, fmt.Sprintf(`{"name":"B1","project_id":%d}`, p)) // no project to pick any more
 	se := a.user("se@example.com", models.RoleTech, map[uint]string{uint(p): models.RoleSystemEngineer})
-	if r := a.asUser(se, 403, "POST", apply, fmt.Sprintf(`{"name":"B1","project_id":%d}`, p)); !strings.Contains(r.body, `rack Rack 1: forbidden: only an admin may add or remove the tag \"internal\"`) {
+	if r := a.asUser(se, 403, "POST", apply, `{"name":"B1"}`); !strings.Contains(r.body, `rack Rack 1: forbidden: only an admin may add or remove the tag \"internal\"`) {
 		t.Errorf("non-admin = %s", r.body)
 	}
 	if n := a.count(&models.Building{}, "1 = 1"); n != 0 {
@@ -52,7 +50,7 @@ func TestApplyDefaultTemplate(t *testing.T) {
 	}
 	a.must(404, "POST", "/api/v1/building-templates/9/apply", `{"name":"B1"}`)
 
-	r := a.must(201, "POST", apply, fmt.Sprintf(`{"name":"B1","project_id":%d}`, p))
+	r := a.must(201, "POST", apply, `{"name":"B1"}`)
 	if r.json["name"] != "B1" || len(r.json["walls"].([]any)) != 5 {
 		t.Errorf("building = %s", r.body)
 	}
@@ -69,21 +67,22 @@ func TestApplyDefaultTemplate(t *testing.T) {
 			t.Errorf("rack = %+v", rk)
 		}
 	}
-	if n := a.count(&models.Tag{}, "kind = ? AND tag = ?", models.KindRack, models.TagInternal); n != 4 {
-		t.Errorf("%d racks tagged internal, want 4", n)
+	for _, k := range []models.Kind{models.KindRack, models.KindPowerSupply} {
+		if n := a.count(&models.Tag{}, "kind = ? AND tag = ?", k, models.TagInternal); n != 4 {
+			t.Errorf("%d %ss tagged internal, want 4", n, k)
+		}
 	}
 	var pdus []models.PowerSupply
 	a.gdb.Find(&pdus)
 	for _, s := range pdus {
-		if s.ProjectID == nil || *s.ProjectID != uint(p) || s.ParentType != models.KindRack || *s.MountMode != models.Mount0U {
+		if s.ProjectID != nil || s.ParentType != models.KindRack || *s.MountMode != models.Mount0U {
 			t.Errorf("power-supply = %+v", s)
 		}
 	}
-	a.must(201, "POST", apply, fmt.Sprintf(`{"name":"B2","project_id":%d}`, p)) // applies again, a second copy
+	a.must(201, "POST", apply, `{"name":"B2"}`) // applies again, a second copy
 }
 
-// TestApplyTemplateChecks: a template with no power-supply needs no project,
-// nor (with no rack) an admin; an empty rack-space stays empty; an entity the
+// TestApplyTemplateChecks: a template with no rack needs no admin; an empty rack-space stays empty; an entity the
 // plain POST would refuse fails the whole apply, named.
 func TestApplyTemplateChecks(t *testing.T) {
 	a := newAPI(t)

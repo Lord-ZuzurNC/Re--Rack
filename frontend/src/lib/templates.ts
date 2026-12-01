@@ -55,13 +55,6 @@ export type Rack = Placed & { height: number; shape: string };
 export type Supply = Placed & Omit<TemplatePowerSupply, 'name'>;
 
 /**
- * Whether applying `layout` creates power-supplies, which then need a project (DESIGN §3:
- * a power-supply always belongs to one, it is never `internal`).
- */
-export const hasPowerSupplies = (layout: Layout): boolean =>
-	(layout.floors ?? []).some((f) => (f.rooms ?? []).some((r) => (r.rack_spaces ?? []).some((s) => !!s.rack?.power_supplies?.length)));
-
-/**
  * The layout of one building, from the lists the editor loaded (every row of each kind;
  * only those under `floors` are kept). Captured: walls, floors, rooms, their stock-areas,
  * tables and rack-spaces, the rack in each rack-space and the power-supplies mounted in

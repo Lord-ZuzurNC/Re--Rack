@@ -497,11 +497,10 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
 
 **Ownership on apply** (§3-4):
 
-- Every rack a template creates is tagged `internal`: it belongs to no project. That tag is
-  an admin's (§4), so only an `admin` can apply a template that has racks.
-- A `power-supply` has no `internal` exception: it always belongs to a real project. So
-  applying a template with at least one power-supply takes a `project_id`, picked from the
-  existing projects, that owns all of them; without one the apply is refused.
+- Every rack and every power-supply a template creates is tagged `internal`: it belongs to
+  no project, so applying asks for no project at all. That tag is an admin's (§4), so only
+  an `admin` can apply a template that has racks. Handing one to a project afterwards is
+  an ordinary edit of its owner.
 - Every created entity goes through the same checks as if created one by one (§5), so
   applying is never a way around them; the first refusal is named and undoes the apply.
 

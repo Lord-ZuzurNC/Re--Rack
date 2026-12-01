@@ -28,22 +28,3 @@ func TestDefaultTemplate(t *testing.T) {
 		t.Errorf("walls: %v", err)
 	}
 }
-
-func TestHasPowerSupplies(t *testing.T) {
-	withRack := func(ps ...TemplatePowerSupply) TemplateLayout {
-		return TemplateLayout{Floors: []TemplateFloor{{Rooms: []TemplateRoom{{RackSpaces: []TemplateRackSpace{{}, {Rack: &TemplateRack{PowerSupplies: ps}}}}}}}}
-	}
-	for name, tt := range map[string]struct {
-		l    TemplateLayout
-		want bool
-	}{
-		"empty":                {TemplateLayout{}, false},
-		"racks, no supply":     {withRack(), false},
-		"a supply on one rack": {withRack(TemplatePowerSupply{Name: "p"}), true},
-		"the default template": {DefaultTemplate().Layout, true},
-	} {
-		if got := tt.l.HasPowerSupplies(); got != tt.want {
-			t.Errorf("%s: %v, want %v", name, got, tt.want)
-		}
-	}
-}

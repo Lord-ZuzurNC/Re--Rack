@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captureLayout, hasPowerSupplies, type Layout, type Rack, type Supply } from './templates';
+import { captureLayout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -71,20 +71,5 @@ describe('captureLayout', () => {
 
 	it('stores no walls as null', () => {
 		expect(captureLayout([], [], [], [], [], [], [], []).walls).toBeNull();
-	});
-});
-
-describe('hasPowerSupplies', () => {
-	it.each<[string, Layout, boolean]>([
-		['nulls everywhere (as the server sends empty lists)', { walls: null, floors: null }, false],
-		['a floor with no rooms', { walls: null, floors: [{ name: 'F', rooms: null }] }, false],
-		[
-			'racks without supplies',
-			{ walls: null, floors: [{ name: 'F', rooms: [{ name: 'R', corners: null, stock_areas: null, tables: null, rack_spaces: [{ name: 'S', x: 0, y: 0, orientation: 0, rack: { name: 'K', height: 42, shape: '4-posts', power_supplies: null } }] }] }] },
-			false
-		],
-		['the captured layout above', captureLayout([], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies), true]
-	])('%s: %s', (_, layout, want) => {
-		expect(hasPowerSupplies(layout)).toBe(want);
 	});
 });
