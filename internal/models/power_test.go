@@ -45,10 +45,10 @@ func TestPowerCableValidate(t *testing.T) {
 
 func TestPowerFieldsValidate(t *testing.T) {
 	srv := func(mode string, u *Power) *Server {
-		return &Server{Base: named("s"), Parent: Parent{KindStockArea, 1}, Size: 1, Depth: "front", Powered: Powered{mode}, PowerUsage: u}
+		return &Server{Base: named("s"), Parent: Parent{KindStockArea, 1}, Size: 1, Depth: "half", Powered: Powered{mode}, PowerUsage: u}
 	}
 	eq := func(mode string, u *Power) *Equipment {
-		return &Equipment{Base: named("e"), Parent: Parent{KindStockArea, 1}, SizeU: 1, Depth: "front", Powered: Powered{mode}, PowerUsage: u}
+		return &Equipment{Base: named("e"), Parent: Parent{KindStockArea, 1}, SizeU: 1, Depth: "half", Powered: Powered{mode}, PowerUsage: u}
 	}
 	nre := func(mode string, u *Power) *NonRackEquipment {
 		return &NonRackEquipment{Base: named("n"), Parent: Parent{KindTable, 1}, Powered: Powered{mode}, PowerUsage: u}
@@ -178,14 +178,14 @@ func powerDB(t *testing.T) *gorm.DB {
 		&PowerSupply{Base: named("pdu1"), Parent: stock, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{PowerSingle}, MaximumDraw: pw(1000, "W")},
 		&PowerSupply{Base: named("pdu2"), Parent: stock, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{PowerRedundant}},
 		&PowerSupply{Base: named("pdu3"), Parent: stock, OutletCount: 8, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{PowerSingle}},
-		&Server{Base: named("single"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerSingle}, PowerUsage: pw(400, "W")},
-		&Server{Base: named("redundant"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerRedundant}, PowerUsage: pw(3, "A")},
-		&Equipment{Base: named("eq"), Parent: stock, SizeU: 1, Depth: "front", Powered: Powered{PowerSingle}, PowerUsage: pw(12, "V")},
+		&Server{Base: named("single"), Parent: stock, Size: 1, Depth: "half", Powered: Powered{PowerSingle}, PowerUsage: pw(400, "W")},
+		&Server{Base: named("redundant"), Parent: stock, Size: 1, Depth: "half", Powered: Powered{PowerRedundant}, PowerUsage: pw(3, "A")},
+		&Equipment{Base: named("eq"), Parent: stock, SizeU: 1, Depth: "half", Powered: Powered{PowerSingle}, PowerUsage: pw(12, "V")},
 		&Table{Base: named("desk"), InRoom: InRoom{1}},
 		&PowerSupply{Base: named("pdu4"), Parent: stock, OutletCount: 2, SocketType: SocketTypes[0], SizeU: 1, Powered: Powered{PowerSingle}},
-		&Server{Base: named("direct"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerSingle}, PowerUsage: pw(5000, "W")},
-		&Server{Base: named("spare"), Parent: stock, Size: 1, Depth: "front", Powered: Powered{PowerSingle}},
-		&Equipment{Base: named("eq2"), Parent: stock, SizeU: 1, Depth: "front", Powered: Powered{PowerSingle}},
+		&Server{Base: named("direct"), Parent: stock, Size: 1, Depth: "half", Powered: Powered{PowerSingle}, PowerUsage: pw(5000, "W")},
+		&Server{Base: named("spare"), Parent: stock, Size: 1, Depth: "half", Powered: Powered{PowerSingle}},
+		&Equipment{Base: named("eq2"), Parent: stock, SizeU: 1, Depth: "half", Powered: Powered{PowerSingle}},
 		&NonRackEquipment{Base: named("workstation"), Parent: Parent{KindTable, 1}, Powered: Powered{PowerSingle}, PowerUsage: pw(60, "W")},
 		&NonRackEquipment{Base: named("nas"), Parent: Parent{KindTable, 1}, Powered: Powered{PowerRedundant}, PowerUsage: pw(0.5, "A")},
 	} {

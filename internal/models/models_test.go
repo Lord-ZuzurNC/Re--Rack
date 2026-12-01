@@ -98,19 +98,19 @@ func TestValidate(t *testing.T) {
 		{"rack bad shape", rack(42, "3-posts"), false},
 		{"rack blank name", &Rack{Height: 42, Shape: "2-posts"}, false},
 
-		{"server 1U front", server(1, "front"), true},
-		{"server 5U front-to-rear", server(5, "front-to-rear"), true},
-		{"server 0U", server(0, "front"), false},
-		{"server 6U", server(6, "front"), false},
+		{"server 1U half", server(1, "half"), true},
+		{"server 5U full", server(5, "full"), true},
+		{"server 0U", server(0, "half"), false},
+		{"server 6U", server(6, "half"), false},
 		{"server bad depth", server(2, "rear"), false},
-		{"server blank name", &Server{Size: 1, Depth: "front"}, false},
+		{"server blank name", &Server{Size: 1, Depth: "half"}, false},
 
-		{"equipment front", &Equipment{Base: named("sw"), SizeU: 1, Depth: "front"}, true},
-		{"equipment front-to-rear", &Equipment{Base: named("sw"), SizeU: 1, Depth: "front-to-rear"}, true},
-		{"equipment 60U", &Equipment{Base: named("sw"), SizeU: 60, Depth: "front"}, true},
-		{"equipment 0U", &Equipment{Base: named("sw"), Depth: "front"}, false},
+		{"equipment front", &Equipment{Base: named("sw"), SizeU: 1, Depth: "half"}, true},
+		{"equipment full", &Equipment{Base: named("sw"), SizeU: 1, Depth: "full"}, true},
+		{"equipment 60U", &Equipment{Base: named("sw"), SizeU: 60, Depth: "half"}, true},
+		{"equipment 0U", &Equipment{Base: named("sw"), Depth: "half"}, false},
 		{"equipment no depth", &Equipment{Base: named("sw"), SizeU: 1}, false},
-		{"equipment blank name", &Equipment{SizeU: 1, Depth: "front"}, false},
+		{"equipment blank name", &Equipment{SizeU: 1, Depth: "half"}, false},
 
 		{"non-rack-equipment", &NonRackEquipment{Base: named("monitor")}, true},
 		{"non-rack-equipment blank name", &NonRackEquipment{}, false},
@@ -292,7 +292,7 @@ func TestPolymorphicParents(t *testing.T) {
 		t.Errorf("stock-area: FirstChild = %q, want rack", k)
 	}
 	// A rack's id must not be confused with a stock-area of the same id.
-	gdb.Create(&Server{Base: named("S"), Parent: Parent{KindRack, r1.ID}, Size: 1, Depth: "front"})
+	gdb.Create(&Server{Base: named("S"), Parent: Parent{KindRack, r1.ID}, Size: 1, Depth: "half"})
 	if k, _ := FirstChild(gdb, KindRack, r1.ID); k != KindServer {
 		t.Errorf("rack with server: FirstChild = %q", k)
 	}

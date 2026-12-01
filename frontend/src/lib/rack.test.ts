@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, defaultStockArea, heightU, mountFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { columns, defaultStockArea, heightU, mountFields, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -27,12 +27,12 @@ describe('heightU', () => {
 
 describe('railsOf', () => {
 	it.each<[string, Placed, string[]]>([
-		['front server', p('server', item(1, { u_position: 1, depth: 'front', rail: 'front' })), ['front']],
-		['rear equipment', p('equipment', item(1, { u_position: 1, depth: 'front', rail: 'rear' })), ['rear']],
-		['front-to-rear', p('server', item(1, { u_position: 1, depth: 'front-to-rear', rail: null })), ['front', 'rear']],
+		['front server', p('server', item(1, { u_position: 1, depth: 'half', rail: 'front' })), ['front']],
+		['rear equipment', p('equipment', item(1, { u_position: 1, depth: 'half', rail: 'rear' })), ['rear']],
+		['full', p('server', item(1, { u_position: 1, depth: 'full', rail: null })), ['front', 'rear']],
 		['rack-u power-supply', p('power-supply', item(1, { u_position: 1, mount_mode: 'rack-u' })), ['rear']],
 		['0u power-supply', p('power-supply', item(1, { mount_mode: '0u' })), []],
-		['never placed', p('server', item(1, { depth: 'front-to-rear' })), []]
+		['never placed', p('server', item(1, { depth: 'full' })), []]
 	])('%s', (_, placed, want) => {
 		expect(railsOf(placed)).toEqual(want);
 	});
@@ -40,11 +40,11 @@ describe('railsOf', () => {
 
 describe('columns', () => {
 	it('lists each rail top first and the rest apart, without changing the input', () => {
-		const low = p('server', item(1, { u_position: 1, depth: 'front', rail: 'front' }));
-		const full = p('equipment', item(2, { u_position: 3.5, depth: 'front-to-rear', rail: null }));
+		const low = p('server', item(1, { u_position: 1, depth: 'half', rail: 'front' }));
+		const full = p('equipment', item(2, { u_position: 3.5, depth: 'full', rail: null }));
 		const pdu = p('power-supply', item(3, { u_position: 2, mount_mode: 'rack-u' }));
 		const zero = p('power-supply', item(4, { mount_mode: '0u' }));
-		const high = p('server', item(5, { u_position: 10, depth: 'front', rail: 'front' }));
+		const high = p('server', item(5, { u_position: 10, depth: 'half', rail: 'front' }));
 		const input = [low, full, pdu, zero, high];
 		expect(columns(input)).toEqual({ front: [high, full, low], rear: [full, pdu], off: [zero] });
 		expect(input).toEqual([low, full, pdu, zero, high]);
@@ -69,15 +69,25 @@ describe('defaultStockArea', () => {
 });
 
 describe('mountFields', () => {
-	const f: MountForm = { size: 2, depth: 'front', rail: 'rear', outlets: 8, socketType: 'IEC 60320 C19', mountMode: 'rack-u', uPosition: 4.5 };
+	const f: MountForm = { size: 2, depth: 'half', rail: 'rear', outlets: 8, socketType: 'IEC 60320 C19', mountMode: 'rack-u', uPosition: 4.5 };
 	it.each<[string, Kind, Partial<MountForm>, Record<string, unknown>]>([
-		['front server', 'server', {}, { size: 2, depth: 'front', u_position: 4.5, rail: 'rear' }],
-		['front-to-rear server, no rail', 'server', { depth: 'front-to-rear' }, { size: 2, depth: 'front-to-rear', u_position: 4.5, rail: null }],
-		['equipment uses size_u', 'equipment', {}, { size_u: 2, depth: 'front', u_position: 4.5, rail: 'rear' }],
+		['half server', 'server', {}, { size: 2, depth: 'half', u_position: 4.5, rail: 'rear' }],
+		['full server, no rail', 'server', { depth: 'full' }, { size: 2, depth: 'full', u_position: 4.5, rail: null }],
+		['equipment uses size_u', 'equipment', {}, { size_u: 2, depth: 'half', u_position: 4.5, rail: 'rear' }],
 		['rack-u power-supply', 'power-supply', {}, { size_u: 2, outlet_count: 8, socket_type: 'IEC 60320 C19', mount_mode: 'rack-u', u_position: 4.5 }],
 		['0U power-supply, no position', 'power-supply', { mountMode: '0u' }, { size_u: 2, outlet_count: 8, socket_type: 'IEC 60320 C19', mount_mode: '0u', u_position: null }]
 	])('%s', (_, kind, over, want) => {
 		expect(mountFields(kind, { ...f, ...over })).toEqual(want);
+	});
+	it('outside a rack keeps the attributes and unsets the mount', () => {
+		expect(mountFields('server', f, false)).toEqual({ size: 2, depth: 'half', u_position: null, rail: null });
+		expect(mountFields('power-supply', f, false)).toEqual({ size_u: 2, outlet_count: 8, socket_type: 'IEC 60320 C19', mount_mode: null, u_position: null });
+	});
+	it('placeFields is the mount alone, as a move sends it', () => {
+		expect(placeFields('equipment', f)).toEqual({ u_position: 4.5, rail: 'rear' });
+		expect(placeFields('equipment', { ...f, depth: 'full' })).toEqual({ u_position: 4.5, rail: null });
+		expect(placeFields('power-supply', { ...f, mountMode: '0u' })).toEqual({ mount_mode: '0u', u_position: null });
+		expect(placeFields('server', null)).toEqual({ u_position: null, rail: null });
 	});
 	it('lists the DESIGN socket types', () => {
 		expect(SOCKET_TYPES).toEqual(['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E']);

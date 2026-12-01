@@ -272,7 +272,7 @@ func pid(id uint) *uint { return &id }
 // server creates a server of project (nil: internal) in the stock-area.
 func (w *world) server(name string, project *uint, to *time.Time, usage *models.Power) *models.Server {
 	s := &models.Server{Base: models.Base{Name: name}, Owned: models.Owned{ProjectID: project},
-		Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock}, Size: 1, Depth: "front",
+		Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock}, Size: 1, Depth: "half",
 		Reservation: models.Reservation{ReservationTo: to}, PowerUsage: usage}
 	w.mustCreate(s)
 	return s

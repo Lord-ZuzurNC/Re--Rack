@@ -2,12 +2,13 @@
 	// Rack detail, /rack/?id=<rack>: its contents per rail, placing a new item, moving an
 	// item or the rack itself, and deleting the rack (DESIGN §7). The server holds the
 	// placement rules: the form only keeps to what the inputs can say (U range, no rear
-	// rail or front-to-rear on 2-posts) and shows the API's rejection as-is.
+	// rail or full depth on 2-posts) and shows the API's rejection as-is.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { columns, defaultStockArea, heightU, mountFields, PATHS, SOCKET_TYPES, type Item, type Kind, type Placed } from '#lib/rack';
+	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
+	import MountFields from '#lib/MountFields.svelte';
 	import { ownerFields, ownerLabel, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import { POWER_UNITS, powerFields, type Cable, type Unit } from '#lib/power';
@@ -52,13 +53,7 @@
 	// Place form.
 	let kind = $state<Kind>('server');
 	let name = $state('');
-	let size = $state(1);
-	let depth = $state('front');
-	let outlets = $state(8);
-	let socketType = $state(SOCKET_TYPES[0]);
-	let mountMode = $state('rack-u');
-	let uPosition = $state(1);
-	let rail = $state('front');
+	let m = $state(newMountForm());
 	let owner = $state(''); // '' takes the rack's project; see ownerFields
 	let powerMode = $state('single');
 	let powerValue = $state<number | null>(null);
@@ -67,9 +62,7 @@
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);
 	let moveTo = $state('');
-	let moveU = $state(1);
-	let moveRail = $state('front');
-	let moveMode = $state('rack-u');
+	let mv = $state(newMountForm());
 	let rackTo = $state('');
 
 	// Delete.
@@ -135,7 +128,7 @@
 			parent_type: 'rack',
 			parent_id: id,
 			...ownerFields(owner),
-			...mountFields(kind, { size, depth, rail, outlets, socketType, mountMode, uPosition }),
+			...mountFields(kind, m),
 			...powerFields(kind, powerMode, powerValue, powerUnit)
 		};
 		run(async () => {
@@ -149,20 +142,14 @@
 	function startMove(p: Placed) {
 		moving = key(p);
 		moveTo = '';
-		moveU = 1;
-		moveRail = p.item.rail ?? 'front';
-		moveMode = p.item.mount_mode ?? 'rack-u';
+		mv = { ...newMountForm(), size: heightU(p), depth: p.item.depth ?? 'half', rail: p.item.rail ?? 'front', mountMode: p.item.mount_mode ?? 'rack-u' };
 	}
 
 	function moveItem(e: SubmitEvent) {
 		e.preventDefault();
 		if (!selected) return;
 		const [parent_type, pid] = moveTo.split(':');
-		const inRack = parent_type === 'rack';
-		const mount =
-			selected.kind === 'power-supply'
-				? { mount_mode: inRack ? moveMode : null, u_position: inRack && moveMode === 'rack-u' ? moveU : null }
-				: { u_position: inRack ? moveU : null, rail: inRack && selected.item.depth !== 'front-to-rear' ? moveRail : null };
+		const mount = placeFields(selected.kind, parent_type === 'rack' ? mv : null);
 		run(async () => {
 			await api('PUT', `${PATHS[selected.kind]}/${selected.item.id}`, { ...selected.item, parent_type, parent_id: Number(pid), ...mount });
 			moving = null;
@@ -215,7 +202,7 @@
 					{#each list as p (key(p))}
 						<li>
 							{p.item.u_position === null ? (p.item.mount_mode === '0u' ? '0U' : 'not placed') : `U${p.item.u_position}`}
-							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth}` : ''})
+							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth} depth` : ''})
 							<button class="small" onclick={() => startMove(p)}>Move</button>
 							<br />{@render owned(PATHS[p.kind], p.item)}
 							<br /><Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />
@@ -255,17 +242,7 @@
 						{/if}
 					</select>
 				</label>
-				{#if moveRack}
-					{#if selected.kind === 'power-supply'}
-						<label>Mount <select bind:value={moveMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
-					{/if}
-					{#if selected.kind !== 'power-supply' || moveMode === 'rack-u'}
-						<label>U position <input type="number" required min="1" max={moveRack.height - heightU(selected) + 1} step="0.5" bind:value={moveU} /></label>
-					{/if}
-					{#if selected.kind !== 'power-supply' && selected.item.depth !== 'front-to-rear'}
-						<label>Rail <select bind:value={moveRail}><option>front</option><option disabled={moveRack.shape === '2-posts'}>rear</option></select></label>
-					{/if}
-				{/if}
+				{#if moveRack}<MountFields kind={selected.kind} bind:form={mv} rack={moveRack} placeOnly />{/if}
 				<button>Move</button>
 				<button type="button" onclick={() => (moving = null)}>Cancel</button>
 			</form>
@@ -293,26 +270,7 @@
 					<option value="internal">none, internal (admin only)</option>
 				</select>
 			</label>
-			<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={size} /></label>
-			{#if kind === 'power-supply'}
-				<label>Outlets <input type="number" required min="1" bind:value={outlets} /></label>
-				<label>Socket type <select bind:value={socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
-				<label>Mount <select bind:value={mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
-			{:else}
-				<label>
-					Depth
-					<select bind:value={depth}>
-						<option>front</option>
-						<option disabled={twoPosts}>front-to-rear</option>
-					</select>
-				</label>
-				{#if depth === 'front'}
-					<label>Rail <select bind:value={rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
-				{/if}
-			{/if}
-			{#if kind !== 'power-supply' || mountMode === 'rack-u'}
-				<label>U position <input type="number" required min="1" max={rack.height - size + 1} step="0.5" bind:value={uPosition} /></label>
-			{/if}
+			<MountFields {kind} bind:form={m} {rack} />
 			<label>Power input <select bind:value={powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
 			<label>
 				{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}

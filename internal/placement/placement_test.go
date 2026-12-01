@@ -16,15 +16,15 @@ func u(human float64) HalfU {
 }
 
 func front(start, span float64) Occupant {
-	return Occupant{Start: u(start), Span: u(span), Depth: DepthFront, Rail: RailFront}
+	return Occupant{Start: u(start), Span: u(span), Depth: DepthHalf, Rail: RailFront}
 }
 
 func rear(start, span float64) Occupant {
-	return Occupant{Start: u(start), Span: u(span), Depth: DepthFront, Rail: RailRear}
+	return Occupant{Start: u(start), Span: u(span), Depth: DepthHalf, Rail: RailRear}
 }
 
 func through(start, span float64) Occupant {
-	return Occupant{Start: u(start), Span: u(span), Depth: DepthFrontToRear}
+	return Occupant{Start: u(start), Span: u(span), Depth: DepthFull}
 }
 
 func TestParseHalfU(t *testing.T) {
@@ -110,17 +110,17 @@ func TestCanPlace(t *testing.T) {
 			Occupant{Start: U, Span: 2, Rail: Rail(2)}, ErrUnknownRail, -1},
 		{"unknown rail, 2-posts", TwoPosts, nil,
 			Occupant{Start: U, Span: 2, Rail: Rail(2)}, ErrUnknownRail, -1},
-		{"front-to-rear ignores its rail", FourPosts, nil,
-			Occupant{Start: U, Span: 2, Depth: DepthFrontToRear, Rail: Rail(9)}, nil, -1},
+		{"full ignores its rail", FourPosts, nil,
+			Occupant{Start: U, Span: 2, Depth: DepthFull, Rail: Rail(9)}, nil, -1},
 
 		// Shape rules.
-		{"front-to-rear on empty 2-posts", TwoPosts, nil, through(1, 1), ErrFrontToRearOnTwoPosts, -1},
-		{"front-to-rear on occupied 2-posts", TwoPosts, []Occupant{front(5, 1)}, through(1, 1),
-			ErrFrontToRearOnTwoPosts, -1},
-		{"front-to-rear on 2-posts, rail set to rear", TwoPosts, nil,
-			Occupant{Start: U, Span: 2, Depth: DepthFrontToRear, Rail: RailRear},
-			ErrFrontToRearOnTwoPosts, -1},
-		{"front-to-rear on 4-posts", FourPosts, nil, through(1, 2), nil, -1},
+		{"full on empty 2-posts", TwoPosts, nil, through(1, 1), ErrFullOnTwoPosts, -1},
+		{"full on occupied 2-posts", TwoPosts, []Occupant{front(5, 1)}, through(1, 1),
+			ErrFullOnTwoPosts, -1},
+		{"full on 2-posts, rail set to rear", TwoPosts, nil,
+			Occupant{Start: U, Span: 2, Depth: DepthFull, Rail: RailRear},
+			ErrFullOnTwoPosts, -1},
+		{"full on 4-posts", FourPosts, nil, through(1, 2), nil, -1},
 		{"rear rail on 2-posts", TwoPosts, nil, rear(1, 1), ErrNoRearRail, -1},
 		{"rear rail on 4-posts", FourPosts, nil, rear(1, 1), nil, -1},
 		{"U-mounted power-supply on 4-posts", FourPosts, nil, PowerSupplyAt(u(1), u(1)), nil, -1},
@@ -147,15 +147,15 @@ func TestCanPlace(t *testing.T) {
 		{"same slot, opposite rails, swapped", FourPosts, []Occupant{rear(2, 1)}, front(2, 1), nil, -1},
 
 		// Front-to-rear takes both rails.
-		{"front-to-rear over a front item", FourPosts, []Occupant{front(2, 1)}, through(2, 1), nil, 0},
-		{"front-to-rear over a rear item", FourPosts, []Occupant{rear(2, 1)}, through(1, 2), nil, 0},
-		{"front item over a front-to-rear", FourPosts, []Occupant{through(2, 1)}, front(2, 1), nil, 0},
-		{"rear item over a front-to-rear", FourPosts, []Occupant{through(2, 1)}, rear(2, 1), nil, 0},
-		{"front-to-rear over a front-to-rear", FourPosts, []Occupant{through(2, 2)}, through(3, 2), nil, 0},
-		{"front-to-rear above a front item", FourPosts, []Occupant{front(2, 1)}, through(3, 1), nil, -1},
-		{"front-to-rear below a rear item", FourPosts, []Occupant{rear(2, 1)}, through(1, 1), nil, -1},
-		{"existing front-to-rear with a stray rear rail still blocks the front", FourPosts,
-			[]Occupant{{Start: 4, Span: 2, Depth: DepthFrontToRear, Rail: RailRear}}, front(2, 1), nil, 0},
+		{"full over a front item", FourPosts, []Occupant{front(2, 1)}, through(2, 1), nil, 0},
+		{"full over a rear item", FourPosts, []Occupant{rear(2, 1)}, through(1, 2), nil, 0},
+		{"front item over a full", FourPosts, []Occupant{through(2, 1)}, front(2, 1), nil, 0},
+		{"rear item over a full", FourPosts, []Occupant{through(2, 1)}, rear(2, 1), nil, 0},
+		{"full over a full", FourPosts, []Occupant{through(2, 2)}, through(3, 2), nil, 0},
+		{"full above a front item", FourPosts, []Occupant{front(2, 1)}, through(3, 1), nil, -1},
+		{"full below a rear item", FourPosts, []Occupant{rear(2, 1)}, through(1, 1), nil, -1},
+		{"existing full with a stray rear rail still blocks the front", FourPosts,
+			[]Occupant{{Start: 4, Span: 2, Depth: DepthFull, Rail: RailRear}}, front(2, 1), nil, 0},
 
 		// Half-U offsets: a 1U item at U1.5 covers U1.5-U2.5.
 		{"U1.5-U2.5 against U2-U3", FourPosts, []Occupant{front(2, 1)}, front(1.5, 1), nil, 0},
@@ -170,7 +170,7 @@ func TestCanPlace(t *testing.T) {
 		{"1U item in a half-U gap", FourPosts,
 			[]Occupant{front(1, 1), front(2.5, 1)}, front(2, 1), nil, 1},
 		{"U1.5-U2.5 against U2-U3, opposite rail", FourPosts, []Occupant{front(2, 1)}, rear(1.5, 1), nil, -1},
-		{"front-to-rear U1.5-U2.5 against rear U2-U3", FourPosts, []Occupant{rear(2, 1)}, through(1.5, 1), nil, 0},
+		{"full U1.5-U2.5 against rear U2-U3", FourPosts, []Occupant{rear(2, 1)}, through(1.5, 1), nil, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -206,7 +206,7 @@ func TestCanPlaceReasonOrder(t *testing.T) {
 		want      error
 	}{
 		{"shape before depth", Shape(5), Occupant{Depth: Depth(5)}, ErrUnknownShape},
-		{"2-posts before span", TwoPosts, Occupant{Depth: DepthFrontToRear}, ErrFrontToRearOnTwoPosts},
+		{"2-posts before span", TwoPosts, Occupant{Depth: DepthFull}, ErrFullOnTwoPosts},
 		{"no rear rail before bounds", TwoPosts, Occupant{Start: 99, Span: 2, Rail: RailRear}, ErrNoRearRail},
 		{"span before bounds", FourPosts, Occupant{Start: 99}, ErrSpan},
 		{"bounds before conflict", FourPosts, front(12, 2), ErrOutOfBounds},

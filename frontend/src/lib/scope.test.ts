@@ -134,8 +134,8 @@ describe('freeU', () => {
 	it('is the height when empty', () => expect(freeU(12, [])).toBe(12));
 	it('takes out every U covered on any rail, overlaps once, half U included', () => {
 		const contents = [
-			p('server', { u_position: 1, size: 2, depth: 'front', rail: 'front' }), // U1-2
-			p('equipment', { u_position: 2, size_u: 1, depth: 'front', rail: 'rear' }), // U2, overlaps on the other rail
+			p('server', { u_position: 1, size: 2, depth: 'half', rail: 'front' }), // U1-2
+			p('equipment', { u_position: 2, size_u: 1, depth: 'half', rail: 'rear' }), // U2, overlaps on the other rail
 			p('power-supply', { u_position: 5.5, size_u: 1, mount_mode: 'rack-u' }), // U5.5-6.5
 			p('power-supply', { u_position: null, size_u: 3, mount_mode: '0u' }) // 0U: no U
 		];
@@ -223,7 +223,7 @@ describe('matches', () => {
 describe('scope', () => {
 	const rack = (id: number, project_id: number | null, height = 10) => e('rack', obj(id, { project_id, height, parent_type: 'rack-space', parent_id: id }));
 	const srv = (id: number, rackId: number, project_id: number, u: number) =>
-		e('server', obj(id, { project_id, parent_type: 'rack', parent_id: rackId, u_position: u, size: 2, depth: 'front-to-rear', rail: null }));
+		e('server', obj(id, { project_id, parent_type: 'rack', parent_id: rackId, u_position: u, size: 2, depth: 'full', rail: null }));
 	const entries = [rack(1, 1), rack(2, 2), rack(3, 2, 6), srv(11, 2, 1, 1), srv(12, 1, 2, 1), e('non-rack-equipment', obj(20, { project_id: 1 }))];
 
 	it('keeps the racks passing, and those holding an object that passes', () => {

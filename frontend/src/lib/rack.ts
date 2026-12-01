@@ -36,14 +36,14 @@ export const heightU = ({ kind, item }: Placed): number =>
 	(kind === 'server' ? item.size : item.size_u) as number;
 
 /**
- * The rails a placed item takes: a front-to-rear item both, a U-mounted power-supply the
+ * The rails a placed item takes: a full-depth item both, a U-mounted power-supply the
  * rear one, anything else its own rail. None when it has no U position (a 0U
  * power-supply, or an item never placed).
  */
 export function railsOf({ kind, item }: Placed): Rail[] {
 	if (item.u_position === null) return [];
 	if (kind === 'power-supply') return ['rear'];
-	if (item.depth === 'front-to-rear') return ['front', 'rear'];
+	if (item.depth === 'full') return ['front', 'rear'];
 	return [item.rail as Rail];
 }
 
@@ -63,7 +63,7 @@ export function defaultStockArea(areas: { id: number; parent_type: string; paren
 	return here.length === 1 ? here[0].id : null;
 }
 
-/** What the "place an item" form holds besides the name. */
+/** What a form placing an item holds besides the name; `depth` is `full` or `half` (DESIGN §7). */
 export interface MountForm {
 	size: number;
 	depth: string;
@@ -75,12 +75,24 @@ export interface MountForm {
 }
 
 /**
- * The API fields of a new `kind` mounted in a rack, name and parent aside. The server
- * clears what the mount makes meaningless; this only leaves out what it would refuse as
- * unknown, or as unset (a front-to-rear rail, a 0U position).
+ * Where a `kind` sits in a rack, as the API takes it: `f`'s U position and rail (none for
+ * full depth) or a power-supply's mount mode (no U position at 0U). `null` is outside any
+ * rack: every mount field unset.
  */
-export function mountFields(kind: Kind, f: MountForm): Record<string, unknown> {
-	if (kind === 'power-supply')
-		return { size_u: f.size, outlet_count: f.outlets, socket_type: f.socketType, mount_mode: f.mountMode, u_position: f.mountMode === '0u' ? null : f.uPosition };
-	return { [kind === 'server' ? 'size' : 'size_u']: f.size, depth: f.depth, u_position: f.uPosition, rail: f.depth === 'front-to-rear' ? null : f.rail };
+export function placeFields(kind: Kind, f: MountForm | null): Record<string, unknown> {
+	if (kind === 'power-supply') return { mount_mode: f?.mountMode ?? null, u_position: !f || f.mountMode === '0u' ? null : f.uPosition };
+	return { u_position: f?.uPosition ?? null, rail: !f || f.depth === 'full' ? null : f.rail };
 }
+
+/**
+ * The API fields of a new `kind`, name and parent aside: its own attributes and, when
+ * `mounted` in a rack, its place there. Only fields the server knows for that kind.
+ */
+export function mountFields(kind: Kind, f: MountForm, mounted = true): Record<string, unknown> {
+	const own = kind === 'power-supply' ? { size_u: f.size, outlet_count: f.outlets, socket_type: f.socketType } : { [kind === 'server' ? 'size' : 'size_u']: f.size, depth: f.depth };
+	return { ...own, ...placeFields(kind, mounted ? f : null) };
+}
+
+/** A blank MountForm: 1U, half depth on the front rail, at U1. */
+export const newMountForm = (): MountForm => ({ size: 1, depth: 'half', rail: 'front', outlets: 8, socketType: SOCKET_TYPES[0], mountMode: 'rack-u', uPosition: 1 });
+

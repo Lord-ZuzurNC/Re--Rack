@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -30,21 +31,21 @@ func TestMountNormalize(t *testing.T) {
 		err  string // substring; "" for valid
 		want Model  // after Validate; nil to skip
 	}{
-		{"server front", srv(inRack(1), "front", Mount{f(12.5), s("front")}), "", srv(inRack(1), "front", Mount{f(12.5), s("front")})},
-		{"server rear", srv(inRack(1), "front", Mount{f(1), s("rear")}), "", nil},
-		{"server front-to-rear drops rail", srv(inRack(1), "front-to-rear", Mount{f(3), s("rear")}), "", srv(inRack(1), "front-to-rear", Mount{f(3), nil})},
-		{"server front-to-rear needs no rail", srv(inRack(1), "front-to-rear", Mount{f(3), nil}), "", nil},
-		{"server front needs rail", srv(inRack(1), "front", Mount{f(3), nil}), "rail is required", nil},
-		{"server bad rail", srv(inRack(1), "front", Mount{f(3), s("side")}), "rail must be one of", nil},
-		{"server needs u_position", srv(inRack(1), "front", Mount{nil, s("front")}), "u_position is required", nil},
-		{"server front-to-rear needs u_position", srv(inRack(1), "front-to-rear", Mount{}), "u_position is required", nil},
-		{"server quarter U", srv(inRack(1), "front", Mount{f(1.25), s("front")}), "u_position: not a positive multiple", nil},
-		{"server U0", srv(inRack(1), "front", Mount{f(0), s("front")}), "u_position", nil},
-		{"server in stock is unmounted", srv(stock, "front", Mount{f(4), s("rear")}), "", srv(stock, "front", Mount{})},
-		{"server in stock with bad mount", srv(stock, "front", Mount{f(0.3), s("side")}), "", srv(stock, "front", Mount{})},
-		{"equipment rear", eq(inRack(2), "front", Mount{f(40), s("rear")}), "", nil},
-		{"equipment needs rail", eq(inRack(2), "front", Mount{f(40), nil}), "rail is required", nil},
-		{"equipment in stock is unmounted", eq(stock, "front-to-rear", Mount{f(4), s("front")}), "", eq(stock, "front-to-rear", Mount{})},
+		{"server front", srv(inRack(1), "half", Mount{f(12.5), s("front")}), "", srv(inRack(1), "half", Mount{f(12.5), s("front")})},
+		{"server rear", srv(inRack(1), "half", Mount{f(1), s("rear")}), "", nil},
+		{"server full drops rail", srv(inRack(1), "full", Mount{f(3), s("rear")}), "", srv(inRack(1), "full", Mount{f(3), nil})},
+		{"server full needs no rail", srv(inRack(1), "full", Mount{f(3), nil}), "", nil},
+		{"server front needs rail", srv(inRack(1), "half", Mount{f(3), nil}), "rail is required", nil},
+		{"server bad rail", srv(inRack(1), "half", Mount{f(3), s("side")}), "rail must be one of", nil},
+		{"server needs u_position", srv(inRack(1), "half", Mount{nil, s("front")}), "u_position is required", nil},
+		{"server full needs u_position", srv(inRack(1), "full", Mount{}), "u_position is required", nil},
+		{"server quarter U", srv(inRack(1), "half", Mount{f(1.25), s("front")}), "u_position: not a positive multiple", nil},
+		{"server U0", srv(inRack(1), "half", Mount{f(0), s("front")}), "u_position", nil},
+		{"server in stock is unmounted", srv(stock, "half", Mount{f(4), s("rear")}), "", srv(stock, "half", Mount{})},
+		{"server in stock with bad mount", srv(stock, "half", Mount{f(0.3), s("side")}), "", srv(stock, "half", Mount{})},
+		{"equipment rear", eq(inRack(2), "half", Mount{f(40), s("rear")}), "", nil},
+		{"equipment needs rail", eq(inRack(2), "half", Mount{f(40), nil}), "rail is required", nil},
+		{"equipment in stock is unmounted", eq(stock, "full", Mount{f(4), s("front")}), "", eq(stock, "full", Mount{})},
 
 		{"psu rack-u", psu(inRack(1), s("rack-u"), f(2.5)), "", psu(inRack(1), s("rack-u"), f(2.5))},
 		{"psu 0u drops u_position", psu(inRack(1), s("0u"), f(2)), "", psu(inRack(1), s("0u"), nil)},
@@ -80,15 +81,15 @@ func TestOccupant(t *testing.T) {
 		m    mounted
 		want *placement.Occupant
 	}{
-		{"server front", &Server{Size: 2, Depth: "front", Mount: Mount{f(12.5), s("front")}}, occ(25, 4, placement.DepthFront, placement.RailFront)},
-		{"server rear", &Server{Size: 1, Depth: "front", Mount: Mount{f(1), s("rear")}}, occ(2, 2, placement.DepthFront, placement.RailRear)},
-		{"server front-to-rear", &Server{Size: 5, Depth: "front-to-rear", Mount: Mount{f(3), nil}}, occ(6, 10, placement.DepthFrontToRear, placement.RailFront)},
-		{"equipment size_u", &Equipment{SizeU: 3, Depth: "front", Mount: Mount{f(10), s("rear")}}, occ(20, 6, placement.DepthFront, placement.RailRear)},
-		{"equipment legacy, rail unset", &Equipment{SizeU: 1, Depth: "front", Mount: Mount{f(10), nil}}, occ(20, 2, placement.DepthFront, placement.RailFront)},
-		{"psu rack-u is rear", &PowerSupply{SizeU: 2, MountMode: s("rack-u"), UPosition: f(7.5)}, occ(15, 4, placement.DepthFront, placement.RailRear)},
+		{"server front", &Server{Size: 2, Depth: "half", Mount: Mount{f(12.5), s("front")}}, occ(25, 4, placement.DepthHalf, placement.RailFront)},
+		{"server rear", &Server{Size: 1, Depth: "half", Mount: Mount{f(1), s("rear")}}, occ(2, 2, placement.DepthHalf, placement.RailRear)},
+		{"server full", &Server{Size: 5, Depth: "full", Mount: Mount{f(3), nil}}, occ(6, 10, placement.DepthFull, placement.RailFront)},
+		{"equipment size_u", &Equipment{SizeU: 3, Depth: "half", Mount: Mount{f(10), s("rear")}}, occ(20, 6, placement.DepthHalf, placement.RailRear)},
+		{"equipment legacy, rail unset", &Equipment{SizeU: 1, Depth: "half", Mount: Mount{f(10), nil}}, occ(20, 2, placement.DepthHalf, placement.RailFront)},
+		{"psu rack-u is rear", &PowerSupply{SizeU: 2, MountMode: s("rack-u"), UPosition: f(7.5)}, occ(15, 4, placement.DepthHalf, placement.RailRear)},
 		{"psu 0u takes no U", &PowerSupply{SizeU: 2, MountMode: s("0u")}, nil},
-		{"server never placed", &Server{Size: 1, Depth: "front"}, nil},
-		{"equipment never placed", &Equipment{SizeU: 1, Depth: "front"}, nil},
+		{"server never placed", &Server{Size: 1, Depth: "half"}, nil},
+		{"equipment never placed", &Equipment{SizeU: 1, Depth: "half"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,13 +111,13 @@ func TestCheckMount(t *testing.T) {
 
 	// Stored contents of four: a 2U front server at U1, a rear 1U PDU at U5,
 	// a 0U PDU, a never-placed legacy server, and a full-depth switch at U8.
-	web := &Server{Base: named("web"), Parent: inRack(four.ID), Size: 2, Depth: "front", Mount: Mount{f(1), s("front")}}
+	web := &Server{Base: named("web"), Parent: inRack(four.ID), Size: 2, Depth: "half", Mount: Mount{f(1), s("front")}}
 	gdb.Create(web)
 	gdb.Create(&PowerSupply{Base: named("pdu"), Parent: inRack(four.ID), SizeU: 1, OutletCount: 8, SocketType: SocketTypes[0], MountMode: s("rack-u"), UPosition: f(5)})
 	gdb.Create(&PowerSupply{Base: named("strip"), Parent: inRack(four.ID), SizeU: 1, OutletCount: 8, SocketType: SocketTypes[0], MountMode: s("0u")})
-	gdb.Create(&Server{Base: named("legacy"), Parent: inRack(four.ID), Size: 5, Depth: "front"})
-	gdb.Create(&Equipment{Base: named("sw"), Parent: inRack(four.ID), SizeU: 1, Depth: "front-to-rear", Mount: Mount{f(8), nil}})
-	gdb.Create(&Server{Base: named("elsewhere"), Parent: inRack(other.ID), Size: 5, Depth: "front-to-rear", Mount: Mount{f(1), nil}})
+	gdb.Create(&Server{Base: named("legacy"), Parent: inRack(four.ID), Size: 5, Depth: "half"})
+	gdb.Create(&Equipment{Base: named("sw"), Parent: inRack(four.ID), SizeU: 1, Depth: "full", Mount: Mount{f(8), nil}})
+	gdb.Create(&Server{Base: named("elsewhere"), Parent: inRack(other.ID), Size: 5, Depth: "full", Mount: Mount{f(1), nil}})
 
 	srv := func(rack *Rack, size int, depth string, u float64, rail *string) *Server {
 		return &Server{Base: named("new"), Parent: inRack(rack.ID), Size: size, Depth: depth, Mount: Mount{f(u), rail}}
@@ -132,26 +133,26 @@ func TestCheckMount(t *testing.T) {
 		want error
 		msg  string
 	}{
-		{"front-to-rear on 2-posts", srv(two, 1, "front-to-rear", 1, nil), ErrInvalid, "needs a 4-posts rack"},
-		{"rear rail on 2-posts", srv(two, 1, "front", 1, s("rear")), ErrInvalid, "no rear rail"},
-		{"front on 2-posts", srv(two, 1, "front", 1, s("front")), nil, ""},
-		{"top unit", srv(two, 1, "front", 10, s("front")), nil, ""},
+		{"full on 2-posts", srv(two, 1, "full", 1, nil), ErrInvalid, "needs a 4-posts rack"},
+		{"rear rail on 2-posts", srv(two, 1, "half", 1, s("rear")), ErrInvalid, "no rear rail"},
+		{"front on 2-posts", srv(two, 1, "half", 1, s("front")), nil, ""},
+		{"top unit", srv(two, 1, "half", 10, s("front")), nil, ""},
 		{"above the top", srv(two, 2, "front", 9.5, s("front")), ErrInvalid, "outside the rack"},
 		{"rack-u psu on 2-posts", psu(two, "rack-u", f(1)), ErrInvalid, "no rear rail"},
 		{"0u psu on 2-posts", psu(two, "0u", nil), nil, ""},
-		{"rear under the front server", srv(four, 2, "front", 1, s("rear")), nil, ""},
-		{"front over the front server", srv(four, 1, "front", 2.5, s("front")), ErrConflict, `U2.5-U3.5 overlaps server 1 "web"`},
-		{"front just above the server", srv(four, 1, "front", 3, s("front")), nil, ""},
-		{"full depth over the server", srv(four, 1, "front-to-rear", 2, nil), ErrConflict, "overlaps server"},
-		{"front beside the rear pdu", srv(four, 1, "front", 5, s("front")), nil, ""},
-		{"rear over the rear pdu", srv(four, 1, "front", 5.5, s("rear")), ErrConflict, `overlaps power-supply 1 "pdu"`},
+		{"rear under the front server", srv(four, 2, "half", 1, s("rear")), nil, ""},
+		{"front over the front server", srv(four, 1, "half", 2.5, s("front")), ErrConflict, `U2.5-U3.5 overlaps server 1 "web"`},
+		{"front just above the server", srv(four, 1, "half", 3, s("front")), nil, ""},
+		{"full depth over the server", srv(four, 1, "full", 2, nil), ErrConflict, "overlaps server"},
+		{"front beside the rear pdu", srv(four, 1, "half", 5, s("front")), nil, ""},
+		{"rear over the rear pdu", srv(four, 1, "half", 5.5, s("rear")), ErrConflict, `overlaps power-supply 1 "pdu"`},
 		{"rack-u psu over the pdu", psu(four, "rack-u", f(4.5)), ErrConflict, "overlaps power-supply"},
 		{"rack-u psu below the pdu", psu(four, "rack-u", f(4)), nil, ""},
-		{"rear under the switch", srv(four, 1, "front", 8, s("rear")), ErrConflict, `overlaps equipment 1 "sw"`},
+		{"rear under the switch", srv(four, 1, "half", 8, s("rear")), ErrConflict, `overlaps equipment 1 "sw"`},
 		{"another 0u psu", psu(four, "0u", nil), nil, ""},
-		{"equipment over the switch", &Equipment{Parent: inRack(four.ID), SizeU: 2, Depth: "front", Mount: Mount{f(7), s("front")}}, ErrConflict, `U7-U9 overlaps equipment 1 "sw"`},
+		{"equipment over the switch", &Equipment{Parent: inRack(four.ID), SizeU: 2, Depth: "half", Mount: Mount{f(7), s("front")}}, ErrConflict, `U7-U9 overlaps equipment 1 "sw"`},
 		{"web moving onto itself", &moved, nil, ""},
-		{"other rack's contents do not count", srv(four, 1, "front", 3, s("rear")), nil, ""},
+		{"other rack's contents do not count", srv(four, 1, "half", 3, s("rear")), nil, ""},
 		{"not in a rack", &Server{Base: named("x"), Parent: Parent{KindStockArea, 1}}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -172,7 +173,7 @@ func TestCheckMount(t *testing.T) {
 		{"same rack", *four, ""},
 		{"taller", Rack{Base: four.Base, Height: 48, Shape: "4-posts"}, ""},
 		{"too short for the switch", Rack{Base: four.Base, Height: 7, Shape: "4-posts"}, `rack 2 still holds equipment 1 "sw": placement is outside the rack`},
-		{"2-posts under a full-depth switch", Rack{Base: four.Base, Height: 10, Shape: "2-posts"}, `still holds equipment 1 "sw": a front-to-rear item needs a 4-posts rack`},
+		{"2-posts under a full-depth switch", Rack{Base: four.Base, Height: 10, Shape: "2-posts"}, `still holds equipment 1 "sw": a full-depth item needs a 4-posts rack`},
 		{"new rack", Rack{Height: 6, Shape: "2-posts"}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,7 +186,7 @@ func TestCheckMount(t *testing.T) {
 
 	sqlDB, _ := gdb.DB()
 	sqlDB.Close()
-	for _, c := range []Checker{srv(four, 1, "front", 3, s("front")), psu(four, "0u", nil), four} {
+	for _, c := range []Checker{srv(four, 1, "half", 3, s("front")), psu(four, "0u", nil), four} {
 		if err := c.Check(gdb); err == nil || errors.Is(err, ErrInvalid) || errors.Is(err, ErrConflict) {
 			t.Errorf("closed db: %T Check = %v, want a db error", c, err)
 		}
@@ -197,7 +198,7 @@ func TestRackContentsQueryError(t *testing.T) {
 	r := &Rack{Base: named("r"), Height: 10, Shape: "4-posts"}
 	gdb.Create(r)
 	gdb.Migrator().DropTable(&PowerSupply{})
-	err := (&Server{Parent: inRack(r.ID), Size: 1, Depth: "front", Mount: Mount{f(1), s("front")}}).Check(gdb)
+	err := (&Server{Parent: inRack(r.ID), Size: 1, Depth: "half", Mount: Mount{f(1), s("front")}}).Check(gdb)
 	if err == nil || errors.Is(err, ErrInvalid) || errors.Is(err, ErrConflict) {
 		t.Errorf("missing power_supplies table = %v, want a db error", err)
 	}
@@ -239,9 +240,9 @@ func TestEmptyRack(t *testing.T) {
 			gdb.Create(&StockArea{Base: named("dock")})
 			gdb.Create(&Rack{Base: named("r1"), Height: 10, Shape: "4-posts"})
 			gdb.Create(&Rack{Base: named("r2"), Height: 10, Shape: "4-posts"})
-			gdb.Create(&Server{Base: named("a"), Parent: inRack(1), Size: 1, Depth: "front", Mount: Mount{f(1), s("rear")}})
-			gdb.Create(&Server{Base: named("b"), Parent: inRack(2), Size: 1, Depth: "front", Mount: Mount{f(1), s("front")}})
-			gdb.Create(&Equipment{Base: named("c"), Parent: inRack(1), SizeU: 1, Depth: "front-to-rear", Mount: Mount{f(3), nil}})
+			gdb.Create(&Server{Base: named("a"), Parent: inRack(1), Size: 1, Depth: "half", Mount: Mount{f(1), s("rear")}})
+			gdb.Create(&Server{Base: named("b"), Parent: inRack(2), Size: 1, Depth: "half", Mount: Mount{f(1), s("front")}})
+			gdb.Create(&Equipment{Base: named("c"), Parent: inRack(1), SizeU: 1, Depth: "full", Mount: Mount{f(3), nil}})
 			gdb.Create(&PowerSupply{Base: named("d"), Parent: inRack(1), SizeU: 1, MountMode: s("rack-u"), UPosition: f(5)})
 			gdb.Create(&PowerSupply{Base: named("e"), Parent: inRack(1), SizeU: 1, MountMode: s("0u")})
 
@@ -284,14 +285,14 @@ func TestEmptyRack(t *testing.T) {
 // any other field change, or re-parenting a non-item, is not.
 func TestMoved(t *testing.T) {
 	srv := func(p Parent, m Mount) *Server {
-		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: "front", Mount: m}
+		return &Server{Base: named("s"), Parent: p, Size: 1, Depth: "half", Mount: m}
 	}
 	psu := func(p Parent, mode *string, u *float64) *PowerSupply {
 		return &PowerSupply{Base: named("p"), Parent: p, SizeU: 1, MountMode: mode, UPosition: u, Powered: Powered{PowerSingle}}
 	}
 	at := Mount{f(3), s("front")}
 	renamed := srv(inRack(1), at)
-	renamed.Name, renamed.Size, renamed.Depth = "other", 2, "front-to-rear"
+	renamed.Name, renamed.Size, renamed.Depth = "other", 2, "full"
 	pid := uint(4)
 	owned := srv(inRack(1), at)
 	owned.ProjectID = &pid
@@ -332,5 +333,38 @@ func TestMoved(t *testing.T) {
 		if got := Moved(tt.a, tt.b); got != tt.want {
 			t.Errorf("%s: Moved = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// TestMigrateDepths: rows and request items stored under the old depth names
+// read half / full afterwards; a second run changes nothing.
+func TestMigrateDepths(t *testing.T) {
+	gdb := testDB(t)
+	stock := Parent{KindStockArea, 1}
+	gdb.Create(&Server{Base: named("a"), Parent: stock, Size: 1, Depth: "front"})
+	gdb.Create(&Equipment{Base: named("b"), Parent: stock, SizeU: 1, Depth: "front-to-rear"})
+	gdb.Create(&Server{Base: named("c"), Parent: stock, Size: 1, Depth: "full"})
+	gdb.Create(&Request{Type: RequestRackPosition, Status: StatusPending, ItemKind: KindServer, Item: json.RawMessage(`{"name":"s","depth":"front-to-rear","u_position":2.5}`)})
+	gdb.Create(&Request{Type: RequestRackSpace, Status: StatusPending, ItemKind: KindRack, Item: json.RawMessage(`{"name":"r","height":42}`)})
+	for range 2 {
+		if err := MigrateDepths(gdb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var srvs []Server
+	var eq Equipment
+	var reqs []Request
+	gdb.Order("id").Find(&srvs)
+	gdb.First(&eq)
+	gdb.Order("id").Find(&reqs)
+	if srvs[0].Depth != "half" || srvs[1].Depth != "full" || eq.Depth != "full" {
+		t.Errorf("depths = %q %q %q", srvs[0].Depth, srvs[1].Depth, eq.Depth)
+	}
+	var item map[string]any
+	if err := json.Unmarshal(reqs[0].Item, &item); err != nil || item["depth"] != "full" || item["u_position"] != 2.5 || item["name"] != "s" {
+		t.Errorf("request item = %s, %v", reqs[0].Item, err)
+	}
+	if string(reqs[1].Item) != `{"name":"r","height":42}` {
+		t.Errorf("rack request item = %s", reqs[1].Item)
 	}
 }

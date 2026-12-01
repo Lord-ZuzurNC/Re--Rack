@@ -38,14 +38,14 @@ describe('rackSpaceRequest', () => {
 
 describe('rackPositionRequest', () => {
 	it('asks for an item at a position, its fields from mountFields', () => {
-		const m = { size: 1, depth: 'front', rail: 'front', outlets: 8, socketType: 'x', mountMode: 'rack-u', uPosition: 5 };
+		const m = { size: 1, depth: 'half', rail: 'front', outlets: 8, socketType: 'x', mountMode: 'rack-u', uPosition: 5 };
 		expect(rackPositionRequest(filing, 2, 'server', m)).toEqual({
 			type: 'rack-position',
 			project_id: 3,
 			...window,
 			rack_id: 2,
 			item_kind: 'server',
-			item: { name: 'n', size: 1, depth: 'front', u_position: 5, rail: 'front' }
+			item: { name: 'n', size: 1, depth: 'half', u_position: 5, rail: 'front' }
 		});
 	});
 });

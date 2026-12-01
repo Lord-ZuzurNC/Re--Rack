@@ -1,0 +1,52 @@
+<script lang="ts">
+	// The fields of a server, equipment or power-supply that depend on its kind (DESIGN §7),
+	// shared by every form that creates or moves one. Depth is `full` (the whole rack depth,
+	// both rails: only a U position to pick) or `half` (one rail's depth: then which rail).
+	// `mounted` is whether it goes in a rack, `rack` that rack when known (its limits);
+	// `placeOnly` leaves out what a move cannot change (height, depth, outlets).
+	import { SOCKET_TYPES, type Kind, type MountForm } from '#lib/rack';
+
+	let {
+		kind,
+		form = $bindable(),
+		rack = null,
+		mounted = true,
+		placeOnly = false
+	}: {
+		kind: Kind;
+		form: MountForm;
+		rack?: { height: number; shape: string } | null;
+		mounted?: boolean;
+		placeOnly?: boolean;
+	} = $props();
+	const twoPosts = $derived(mounted && rack?.shape === '2-posts');
+</script>
+
+{#if !placeOnly}
+	<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={form.size} /></label>
+{/if}
+{#if kind === 'power-supply'}
+	{#if !placeOnly}
+		<label>Outlets <input type="number" required min="1" bind:value={form.outlets} /></label>
+		<label>Socket type <select bind:value={form.socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
+	{/if}
+	{#if mounted}
+		<label>Mount <select bind:value={form.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
+	{/if}
+{:else}
+	{#if !placeOnly}
+		<label>
+			Depth
+			<select bind:value={form.depth}>
+				<option value="half">half (one rail)</option>
+				<option value="full" disabled={twoPosts}>full (both rails)</option>
+			</select>
+		</label>
+	{/if}
+	{#if mounted && form.depth === 'half'}
+		<label>Rail <select bind:value={form.rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
+	{/if}
+{/if}
+{#if mounted && (kind !== 'power-supply' || form.mountMode === 'rack-u')}
+	<label>U position <input type="number" required min="1" max={rack ? rack.height - form.size + 1 : undefined} step="0.5" bind:value={form.uPosition} /></label>
+{/if}

@@ -118,7 +118,7 @@ export const contentsOf = (entries: Entry[], rackId: number): Placed[] =>
 
 /**
  * Free U of a rack of `height`: the half-U slots no item covers on any rail, in U. A U
- * with only a rear item in it is not free (it would refuse a front-to-rear one). Counted
+ * with only a rear item in it is not free (it would refuse a full-depth one). Counted
  * in total, not as one contiguous block.
  */
 export function freeU(height: number, contents: Placed[]): number {

@@ -3,7 +3,8 @@
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
-	import { SOCKET_TYPES, type Kind } from '#lib/rack';
+	import { newMountForm, type Kind } from '#lib/rack';
+	import MountFields from '#lib/MountFields.svelte';
 	import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
@@ -29,7 +30,7 @@
 	// rack-position form
 	let rackId = $state(0);
 	let kind = $state<Kind>('server');
-	let m = $state({ size: 1, depth: 'front', rail: 'front', outlets: 8, socketType: SOCKET_TYPES[0], mountMode: 'rack-u', uPosition: 1 });
+	let m = $state(newMountForm());
 	// vm form
 	let serverId = $state(0);
 
@@ -159,20 +160,7 @@
 			</select>
 		</label>
 		{@render common()}
-		<label>Height (U) <input type="number" required min="1" step="1" bind:value={m.size} /></label>
-		{#if kind === 'power-supply'}
-			<label>Outlets <input type="number" required min="1" bind:value={m.outlets} /></label>
-			<label>Socket type <select bind:value={m.socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
-			<label>Mount <select bind:value={m.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
-		{:else}
-			<label>Depth <select bind:value={m.depth}><option>front</option><option>front-to-rear</option></select></label>
-			{#if m.depth === 'front'}
-				<label>Rail <select bind:value={m.rail}><option>front</option><option>rear</option></select></label>
-			{/if}
-		{/if}
-		{#if kind !== 'power-supply' || m.mountMode === 'rack-u'}
-			<label>U position <input type="number" required min="1" step="0.5" bind:value={m.uPosition} /></label>
-		{/if}
+		<MountFields {kind} bind:form={m} rack={racks.find((r) => r.id === rackId)} />
 		<button>File request</button>
 	</form>
 	</section>

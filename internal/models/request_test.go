@@ -35,10 +35,10 @@ func TestReservationRule(t *testing.T) {
 			return &Rack{Base: named("r"), Height: 42, Shape: "4-posts", Reservation: r}
 		},
 		"server": func(r Reservation) Model {
-			return &Server{Base: named("s"), Parent: Parent{KindStockArea, 1}, Size: 1, Depth: "front", Reservation: r}
+			return &Server{Base: named("s"), Parent: Parent{KindStockArea, 1}, Size: 1, Depth: "half", Reservation: r}
 		},
 		"equipment": func(r Reservation) Model {
-			return &Equipment{Base: named("e"), Parent: Parent{KindStockArea, 1}, SizeU: 1, Depth: "front", Reservation: r}
+			return &Equipment{Base: named("e"), Parent: Parent{KindStockArea, 1}, SizeU: 1, Depth: "half", Reservation: r}
 		},
 		"non-rack-equipment": func(r Reservation) Model { return &NonRackEquipment{Base: named("n"), Reservation: r} },
 		"power-supply": func(r Reservation) Model {
@@ -175,10 +175,10 @@ func TestPlaceholder(t *testing.T) {
 	}{
 		{"rack", req(RequestRackSpace, KindRack, `{"name":"r1","height":42,"shape":"4-posts"}`),
 			&Rack{Base: named("r1"), Owned: owned, Parent: Parent{KindRackSpace, 4}, Height: 42, Shape: "4-posts", Reservation: win}, ""},
-		{"server", req(RequestRackPosition, KindServer, `{"name":"s1","size":2,"depth":"front","u_position":5,"rail":"rear"}`),
-			&Server{Base: named("s1"), Owned: owned, Parent: Parent{KindRack, 3}, Size: 2, Depth: "front", Mount: Mount{f(5), s("rear")}, Reservation: win}, ""},
-		{"equipment", req(RequestRackPosition, KindEquipment, `{"name":"e1","size_u":1,"depth":"front-to-rear","u_position":1.5}`),
-			&Equipment{Base: named("e1"), Owned: owned, Parent: Parent{KindRack, 3}, SizeU: 1, Depth: "front-to-rear", Mount: Mount{UPosition: f(1.5)}, Reservation: win}, ""},
+		{"server", req(RequestRackPosition, KindServer, `{"name":"s1","size":2,"depth":"half","u_position":5,"rail":"rear"}`),
+			&Server{Base: named("s1"), Owned: owned, Parent: Parent{KindRack, 3}, Size: 2, Depth: "half", Mount: Mount{f(5), s("rear")}, Reservation: win}, ""},
+		{"equipment", req(RequestRackPosition, KindEquipment, `{"name":"e1","size_u":1,"depth":"full","u_position":1.5}`),
+			&Equipment{Base: named("e1"), Owned: owned, Parent: Parent{KindRack, 3}, SizeU: 1, Depth: "full", Mount: Mount{UPosition: f(1.5)}, Reservation: win}, ""},
 		{"power-supply", req(RequestRackPosition, KindPowerSupply, `{"name":"p1","outlet_count":8,"socket_type":"IEC 60320 C13","size_u":1,"mount_mode":"0u"}`),
 			&PowerSupply{Base: named("p1"), Owned: owned, Parent: Parent{KindRack, 3}, OutletCount: 8, SocketType: "IEC 60320 C13", SizeU: 1, MountMode: s("0u"), Reservation: win}, ""},
 		{"no window", &Request{Type: RequestRackSpace, RackSpaceID: id(4), ProjectID: 7, ItemKind: KindRack, Item: json.RawMessage(`{"name":"r"}`)},

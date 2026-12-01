@@ -20,14 +20,14 @@ func TestPowerCables(t *testing.T) {
 		return a.create("power-supplies", fmt.Sprintf(`{"name":%q,"parent_type":"stock-area","parent_id":%d,"project_id":%d,"size_u":1,"outlet_count":8,"socket_type":"IEC 60320 C13"%s}`, name, stock, p, extra))
 	}
 	srv := func(name, extra string) int {
-		return a.create("servers", fmt.Sprintf(`{"name":%q,"parent_type":"stock-area","parent_id":%d,"project_id":%d,"size":1,"depth":"front"%s}`, name, stock, p, extra))
+		return a.create("servers", fmt.Sprintf(`{"name":%q,"parent_type":"stock-area","parent_id":%d,"project_id":%d,"size":1,"depth":"half"%s}`, name, stock, p, extra))
 	}
 	pdu1 := psu("pdu1", `,"maximum_draw":{"value":1000,"unit":"W"}`)
 	pdu2 := psu("pdu2", "")
 	single := srv("single", `,"power_usage":{"value":400,"unit":"W"}`)
 	redundant := srv("redundant", `,"power_mode":"redundant","power_usage":{"value":700,"unit":"W"}`)
 	volts := srv("volts", `,"power_usage":{"value":48,"unit":"V"}`)
-	eq := a.create("equipment", fmt.Sprintf(`{"name":"eq","parent_type":"stock-area","parent_id":%d,"project_id":%d,"size_u":1,"depth":"front"}`, stock, p))
+	eq := a.create("equipment", fmt.Sprintf(`{"name":"eq","parent_type":"stock-area","parent_id":%d,"project_id":%d,"size_u":1,"depth":"half"}`, stock, p))
 
 	if got := a.must(200, "GET", fmt.Sprint("/api/v1/servers/", single), "").json["power_mode"]; got != "single" {
 		t.Errorf("omitted power_mode reads %v, want single", got)

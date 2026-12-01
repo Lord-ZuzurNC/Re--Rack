@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -30,7 +31,7 @@ const (
 
 // Mount is where a server or equipment sits in its rack, null until it is in
 // one. UPosition is the human U value of its bottom unit (12.5 is U12.5). Rail
-// is the rail a front-depth item is bolted to; a front-to-rear item takes both
+// is the rail a half-depth item is bolted to; a full-depth item takes both
 // rails, so Validate clears its rail and it is stored null.
 type Mount struct {
 	UPosition *float64 `json:"u_position"`
@@ -38,20 +39,58 @@ type Mount struct {
 }
 
 // normalize clears what means nothing where the item sits, then checks what
-// is left. A rack-mounted item needs a U position, and a rail when front-depth.
+// is left. A rack-mounted item needs a U position, and a rail when half-depth.
 func (m *Mount) normalize(p Parent, depth string) error {
 	if p.ParentType != KindRack {
 		*m = Mount{}
 		return nil
 	}
-	if depth == "front-to-rear" {
+	if depth == "full" {
 		m.Rail = nil
 	} else if m.Rail == nil {
-		return invalid("rail is required for a front-depth item in a rack")
+		return invalid("rail is required for a half-depth item in a rack")
 	} else if err := oneOf("rail", *m.Rail, Rails); err != nil {
 		return err
 	}
 	return checkUPosition(m.UPosition)
+}
+
+// MigrateDepths renames the depth values stored before DESIGN §7 called them
+// half and full (front, front-to-rear), on servers, equipment and the item a
+// request still carries. It runs after AutoMigrate; a second run finds nothing.
+func MigrateDepths(tx *gorm.DB) error {
+	renamed := map[string]string{"front": "half", "front-to-rear": "full"}
+	return tx.Transaction(func(tx *gorm.DB) error {
+		for old, depth := range renamed {
+			for _, m := range []any{&Server{}, &Equipment{}} {
+				if err := tx.Model(m).Where("depth = ?", old).Update("depth", depth).Error; err != nil {
+					return err
+				}
+			}
+		}
+		// The item is free-form JSON, rewritten here rather than in SQL to stay
+		// portable; requests are few.
+		var reqs []Request
+		if err := tx.Where("item_kind IN ?", []Kind{KindServer, KindEquipment}).Find(&reqs).Error; err != nil {
+			return err
+		}
+		for _, r := range reqs {
+			var item map[string]any
+			if json.Unmarshal(r.Item, &item) != nil {
+				continue
+			}
+			old, _ := item["depth"].(string)
+			if renamed[old] == "" {
+				continue
+			}
+			item["depth"] = renamed[old]
+			raw, _ := json.Marshal(item)
+			if err := tx.Model(&Request{}).Where("id = ?", r.ID).Update("item", json.RawMessage(raw)).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func checkUPosition(u *float64) error {
@@ -72,8 +111,8 @@ func (m *Mount) occupant(size int, depth string) *placement.Occupant {
 		return nil
 	}
 	o := placement.Occupant{Start: halfU(*m.UPosition), Span: placement.HalfU(size) * placement.U}
-	if depth == "front-to-rear" {
-		o.Depth = placement.DepthFrontToRear
+	if depth == "full" {
+		o.Depth = placement.DepthFull
 	} else if m.Rail != nil && *m.Rail == "rear" {
 		o.Rail = placement.RailRear
 	}

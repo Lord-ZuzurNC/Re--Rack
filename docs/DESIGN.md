@@ -32,8 +32,8 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
   rack not yet placed in a rack-space...), within a room or directly on a floor, outside
   any room (a hallway full of boxes waiting to be sorted).
 - **equipment**: generic rack-mounted equipment (neither server nor power supply — network,
-  RF...). Depth `front` or `front-to-rear`.
-- **server**: a compute machine. Size 1U-5U. Depth `front` or `front-to-rear`.
+  RF...). Depth `full` or `half` (§7).
+- **server**: a compute machine. Size 1U-5U. Depth `full` or `half` (§7).
 - **non-rack-equipment**: workstation, monitor, etc. — never rack-mounted, placed on a
   `table` or in a `stock-area`.
 - **power-socket**: a power source within a room. Type: `IEC 60320 C13`, `IEC 60320 C19`,
@@ -81,7 +81,7 @@ rack-space → rack
 **Objects (own a project, inherit one from the rack, or are `internal`):**
 
 ```text
-server/equipment in rack:      rack → position (front | front-to-rear) → height (U)
+server/equipment in rack:      rack → depth (full | half → rail: front | rear) → U position → height (U)
 power-supply in rack:          rack → position (rear | 0U) → (if not 0U) → height (U)
 power-supply out of rack:      power-socket (own project or internal, no inheritance)
 non-rack-equipment on table:   table (own project or internal, no inheritance)
@@ -228,10 +228,15 @@ any item in stock:             stock-area (own project or internal, no inheritan
 ## 7. Mounting Equipment
 
 - **rack**: `2-posts` (front rails only) or `4-posts` (front + rear rails). A
-  `front-to-rear` item is **forbidden** in a `2-posts` rack (requires a `4-posts`). A
-  `front`-only item is allowed in a `4-posts` rack without restriction.
+  `full`-depth item is **forbidden** in a `2-posts` rack (requires a `4-posts`). A
+  `half`-depth item is allowed in a `4-posts` rack without restriction, on either rail;
+  in a `2-posts` rack only on the front one.
+- **depth**: a server or equipment is `full` or `half`. `full` occupies the whole rack
+  depth, both rails: only a U position is picked, there is no rail choice. `half`
+  occupies one rail's depth: picking `half` then asks which rail, `front` or `rear`, and
+  the other rail stays free at the same U.
 - **U position**: from bottom (U1) to top (Un), **half-U** granularity (`Un.5`), minimum
-  U1. A 1+U item occupies multiple U. `front-to-rear` occupies both front and rear.
+  U1. A 1+U item occupies multiple U. `full` occupies both front and rear.
 - **power-supply**: two mounting modes —
   - like any equipment, at a U position on the rear rail;
   - or **0U**, placed directly on the rack's own frame (rendered over the frame shape

@@ -105,7 +105,7 @@ func newWorld(t *testing.T) *world {
 	w.create(&w.ra, &w.ri, &w.rc)
 	srv := func(name string, project *uint, at models.Parent, u float64, tags ...string) *models.Server {
 		return &models.Server{Base: models.Base{Name: name, Tagged: models.Tagged{Tags: tags}}, Owned: models.Owned{ProjectID: project}, Parent: at,
-			Size: 1, Depth: "front-to-rear", Mount: models.Mount{UPosition: &u}}
+			Size: 1, Depth: "full", Mount: models.Mount{UPosition: &u}}
 	}
 	w.create(
 		srv("a-db", &w.a.ID, inRack(w.ra), 1),

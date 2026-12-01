@@ -86,16 +86,16 @@ A `server` has a `size` (1-5 U); `equipment` and `power-supply` have a `size_u` 
 
 | Item                   | Fields                                                                    |
 | ---------------------- | ------------------------------------------------------------------------- |
-| `server`, `equipment`  | `u_position` (required) and `rail` (`front` / `rear`, required when `depth` is `front`) |
+| `server`, `equipment`  | `u_position` (required) and `rail` (`front` / `rear`, required when `depth` is `half`) |
 | `power-supply`         | `mount_mode`: `rack-u` with a `u_position` (always on the rear rail, so no `rail` field), or `0u` (on the frame, no `u_position`) |
 
 `u_position` is the human U value of the item's bottom unit, from `1`, in steps of `0.5`
-(`12.5` is U12.5). A `front-to-rear` item takes both rails: its `rail` is ignored and
+(`12.5` is U12.5). `depth` is `full` (the whole rack depth) or `half` (one rail's). A `full` item takes both rails: its `rail` is ignored and
 stored `null`, as is a `0u` power-supply's `u_position`. Anywhere but a rack (stock-area,
 power-socket) these fields mean nothing and are stored `null` whatever is sent.
 
 Every create or update of an item in a rack is checked against the rack and its other
-contents: `422` for a `front-to-rear` item or the rear rail on a `2-posts` rack, or a
+contents: `422` for a `full`-depth item or the rear rail on a `2-posts` rack, or a
 position outside the rack; `409` for an overlap with an item on a shared rail (`conflict:
 U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is refused
 (`409`) when something it holds would no longer fit.

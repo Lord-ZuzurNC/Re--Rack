@@ -47,8 +47,8 @@ const (
 type Depth int
 
 const (
-	DepthFront       Depth = iota // bolted to a single rail
-	DepthFrontToRear              // bolted to both rails
+	DepthHalf Depth = iota // bolted to a single rail
+	DepthFull              // bolted to both rails
 )
 
 // Rail is one of a rack's two mounting rails.
@@ -65,7 +65,7 @@ type Occupant struct {
 	Start HalfU // bottom position; U1 is HalfU(2)
 	Span  HalfU // half-U units covered, at least 1
 	Depth Depth
-	// Rail is the rail a DepthFront occupant is bolted to. A DepthFrontToRear
+	// Rail is the rail a DepthHalf occupant is bolted to. A DepthFull
 	// occupant takes both rails and its Rail is never read; store RailFront,
 	// the zero value, so equal placements compare equal.
 	Rail Rail
@@ -77,20 +77,20 @@ func (o Occupant) end() HalfU { return o.Start + o.Span }
 // PowerSupplyAt is the U-mounted placement of a power-supply: a single-rail
 // item on the rear rail. Its other mount, 0U, goes through CanPlaceZeroU.
 func PowerSupplyAt(start, span HalfU) Occupant {
-	return Occupant{Start: start, Span: span, Depth: DepthFront, Rail: RailRear}
+	return Occupant{Start: start, Span: span, Depth: DepthHalf, Rail: RailRear}
 }
 
 // Rejection reasons. Test for them with errors.Is; a rail conflict is a
 // *ConflictError instead.
 var (
-	ErrNotHalfU              = errors.New("not a positive multiple of half a U")
-	ErrUnknownShape          = errors.New("unknown rack shape")
-	ErrUnknownDepth          = errors.New("unknown item depth")
-	ErrUnknownRail           = errors.New("unknown rail")
-	ErrFrontToRearOnTwoPosts = errors.New("a front-to-rear item needs a 4-posts rack")
-	ErrNoRearRail            = errors.New("a 2-posts rack has no rear rail")
-	ErrSpan                  = errors.New("span must cover at least half a U")
-	ErrOutOfBounds           = errors.New("placement is outside the rack")
+	ErrNotHalfU       = errors.New("not a positive multiple of half a U")
+	ErrUnknownShape   = errors.New("unknown rack shape")
+	ErrUnknownDepth   = errors.New("unknown item depth")
+	ErrUnknownRail    = errors.New("unknown rail")
+	ErrFullOnTwoPosts = errors.New("a full-depth item needs a 4-posts rack")
+	ErrNoRearRail     = errors.New("a 2-posts rack has no rear rail")
+	ErrSpan           = errors.New("span must cover at least half a U")
+	ErrOutOfBounds    = errors.New("placement is outside the rack")
 )
 
 // ConflictError reports that the candidate shares a rail and a U range with
@@ -116,11 +116,11 @@ func CanPlace(height HalfU, shape Shape, existing []Occupant, candidate Occupant
 		return err
 	}
 	switch candidate.Depth {
-	case DepthFrontToRear:
+	case DepthFull:
 		if shape == TwoPosts {
-			return ErrFrontToRearOnTwoPosts
+			return ErrFullOnTwoPosts
 		}
-	case DepthFront:
+	case DepthHalf:
 		switch candidate.Rail {
 		case RailFront:
 		case RailRear:
@@ -167,5 +167,5 @@ func checkShape(shape Shape) error {
 
 // sharesRail reports whether a and b have a rail in common.
 func sharesRail(a, b Occupant) bool {
-	return a.Depth == DepthFrontToRear || b.Depth == DepthFrontToRear || a.Rail == b.Rail
+	return a.Depth == DepthFull || b.Depth == DepthFull || a.Rail == b.Rail
 }

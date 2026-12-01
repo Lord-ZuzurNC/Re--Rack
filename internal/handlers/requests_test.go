@@ -109,12 +109,12 @@ func spaceReq(project, rs int) string {
 	return fmt.Sprintf(`{"type":"rack-space","project_id":%d,"rack_space_id":%d,"item_kind":"rack","item":{"name":"new","height":24,"shape":"2-posts"},%s}`, project, rs, window)
 }
 
-const srv5 = `{"name":"s","size":2,"depth":"front","u_position":5,"rail":"front"}`
+const srv5 = `{"name":"s","size":2,"depth":"half","u_position":5,"rail":"front"}`
 
 func TestFileRequest(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
-	a.create("servers", fmt.Sprintf(`{"name":"there","parent_type":"rack","parent_id":%d,"size":1,"depth":"front-to-rear","u_position":20}`, s.four))
+	a.create("servers", fmt.Sprintf(`{"name":"there","parent_type":"rack","parent_id":%d,"size":1,"depth":"full","u_position":20}`, s.four))
 	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleEngineer})
 	viewer := a.user("viewer@example.com", models.RoleViewer, nil)
 
@@ -142,13 +142,13 @@ func TestFileRequest(t *testing.T) {
 		{"unknown type", fmt.Sprintf(`{"type":"room","project_id":%d}`, s.projA), 422, "type must be"},
 		{"no rack", posReq(s.projA, 999, srv5), 422, "rack 999 does not exist"},
 		{"no project", posReq(999, s.four, srv5), 403, "only be filed against a project you hold a role on"},
-		{"bad item", posReq(s.projA, s.four, `{"name":"s","size":9,"depth":"front","u_position":5,"rail":"front"}`), 422, "size must be between 1 and 5"},
+		{"bad item", posReq(s.projA, s.four, `{"name":"s","size":9,"depth":"half","u_position":5,"rail":"front"}`), 422, "size must be between 1 and 5"},
 		{"item sets parent", posReq(s.projA, s.four, `{"name":"s","parent_id":3}`), 422, "item cannot set parent_id"},
-		{"overlaps a real occupant", posReq(s.projA, s.four, `{"name":"s","size":1,"depth":"front","u_position":20,"rail":"rear"}`), 409,
+		{"overlaps a real occupant", posReq(s.projA, s.four, `{"name":"s","size":1,"depth":"half","u_position":20,"rail":"rear"}`), 409,
 			`U20-U21 overlaps server`},
-		{"outside the rack", posReq(s.projA, s.four, `{"name":"s","size":2,"depth":"front","u_position":42,"rail":"front"}`), 422, "outside the rack"},
-		{"front-to-rear on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front-to-rear","u_position":1}`), 422, "needs a 4-posts rack"},
-		{"rear rail on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"rear"}`), 422, "no rear rail"},
+		{"outside the rack", posReq(s.projA, s.four, `{"name":"s","size":2,"depth":"half","u_position":42,"rail":"front"}`), 422, "outside the rack"},
+		{"full on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"full","u_position":1}`), 422, "needs a 4-posts rack"},
+		{"rear rail on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"half","u_position":1,"rail":"rear"}`), 422, "no rear rail"},
 		{"rack-space taken", spaceReq(s.projA, int(mustRackSpace(a, s.four))), 409, "already holds a rack"},
 		{"no rack-space", spaceReq(s.projA, 999), 422, "rack-space 999 does not exist"},
 		{"from in the past", strings.Replace(spaceReq(s.projA, s.rs1), "2099-01-01", "2000-01-01", 1), 422, "must not be in the past"},
@@ -227,7 +227,7 @@ func TestPendingRequestsRace(t *testing.T) {
 
 	// A target deleted after filing takes the request with it (DESIGN §1).
 	a.openToA(s)
-	gone := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"front","u_position":1,"rail":"front"}`)).json["id"]
+	gone := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"half","u_position":1,"rail":"front"}`)).json["id"]
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/racks/%d", s.two), "")
 	a.asUser(se, 404, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", gone), "")
 }
@@ -325,11 +325,11 @@ func TestApproveCreatesPlaceholder(t *testing.T) {
 	check("racks", r["item_id"], map[string]any{"name": "new", "parent_type": "rack-space", "parent_id": s.rs1, "height": 24, "shape": "2-posts"})
 
 	r = approve(posReq(s.projA, s.four, srv5))
-	check("servers", r["item_id"], map[string]any{"name": "s", "parent_type": "rack", "parent_id": s.four, "size": 2, "depth": "front", "u_position": 5, "rail": "front"})
+	check("servers", r["item_id"], map[string]any{"name": "s", "parent_type": "rack", "parent_id": s.four, "size": 2, "depth": "half", "u_position": 5, "rail": "front"})
 
-	eq := strings.Replace(posReq(s.projA, s.four, `{"name":"e","size_u":1,"depth":"front-to-rear","u_position":10}`), `"server"`, `"equipment"`, 1)
+	eq := strings.Replace(posReq(s.projA, s.four, `{"name":"e","size_u":1,"depth":"full","u_position":10}`), `"server"`, `"equipment"`, 1)
 	r = approve(eq)
-	check("equipment", r["item_id"], map[string]any{"name": "e", "parent_type": "rack", "parent_id": s.four, "size_u": 1, "depth": "front-to-rear", "u_position": 10, "rail": nil})
+	check("equipment", r["item_id"], map[string]any{"name": "e", "parent_type": "rack", "parent_id": s.four, "size_u": 1, "depth": "full", "u_position": 10, "rail": nil})
 
 	a.openToA(s)
 	psu := strings.Replace(posReq(s.projA, s.two, `{"name":"p","outlet_count":8,"socket_type":"IEC 60320 C13","size_u":1,"mount_mode":"0u"}`), `"server"`, `"power-supply"`, 1)
@@ -539,7 +539,7 @@ func TestOverride(t *testing.T) {
 	// and nothing changes.
 	id = decided(spaceReq(s.projA, s.rs2), "approve")
 	item = a.asUser(pm, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json["item_id"]
-	a.create("servers", fmt.Sprintf(`{"name":"in","parent_type":"rack","parent_id":%v,"size":1,"depth":"front","u_position":1,"rail":"front"}`, item))
+	a.create("servers", fmt.Sprintf(`{"name":"in","parent_type":"rack","parent_id":%v,"size":1,"depth":"half","u_position":1,"rail":"front"}`, item))
 	if r := a.asUser(pm, 409, "POST", url(id, "reject"), ""); !strings.Contains(r.body, fmt.Sprintf("request %v cannot be rejected: conflict: rack %v still contains a server", id, item)) {
 		t.Errorf("rejecting an occupied placeholder = %s", r.body)
 	}
@@ -549,7 +549,7 @@ func TestOverride(t *testing.T) {
 
 	// Rejected, then the slot taken: the override's placement check fails.
 	id = decided(posReq(s.projA, s.four, srv5), "reject")
-	a.create("servers", fmt.Sprintf(`{"name":"taker","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":6,"rail":"front"}`, s.four))
+	a.create("servers", fmt.Sprintf(`{"name":"taker","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":6,"rail":"front"}`, s.four))
 	if r := a.asUser(pm, 409, "POST", url(id, "approve"), ""); !strings.Contains(r.body, "cannot be approved: conflict: U5-U7 overlaps server") {
 		t.Errorf("approving into a taken slot = %s", r.body)
 	}
@@ -568,7 +568,7 @@ func TestMoveGate(t *testing.T) {
 	A, B := uint(s.projA), uint(s.projB)
 	ownedRack := a.create("racks", fmt.Sprintf(`{"name":"a","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs1, A))
 	srv := func(name string, rack int, u float64, extra string) string {
-		return fmt.Sprintf(`{"name":%q,"parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":%v,"rail":"front"%s}`, name, rack, u, extra)
+		return fmt.Sprintf(`{"name":%q,"parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":%v,"rail":"front"%s}`, name, rack, u, extra)
 	}
 	type item struct {
 		path       string
@@ -646,7 +646,7 @@ func TestMoveGate(t *testing.T) {
 	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
 	newRack := func(p uint, tags string) int { return a.newRackIn(room, p, tags) }
 	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","parent_type":"room","parent_id":%d}`, room))
-	toStock := fmt.Sprintf(`{"name":"own","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, stock, items[0].more)
+	toStock := fmt.Sprintf(`{"name":"own","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"half"%s}`, stock, items[0].more)
 	refusal := func(id int, of string) string {
 		return fmt.Sprintf(`server %s of project %d \"A\" may not move into rack %d of %s: only into a rack of project %d, or one tagged \"internal\" and \"a::srv\"`,
 			items[0].path[len("/api/v1/servers/"):], A, id, of, A)
@@ -734,7 +734,7 @@ func TestRequestLanding(t *testing.T) {
 		return fmt.Sprint(a.must(200, "GET", fmt.Sprint("/api/v1/racks/", rack), "").json["tags"])
 	}
 	at := func(u int) string {
-		return fmt.Sprintf(`{"name":"s","size":1,"depth":"front","u_position":%d,"rail":"front"}`, u)
+		return fmt.Sprintf(`{"name":"s","size":1,"depth":"half","u_position":%d,"rail":"front"}`, u)
 	}
 	// B into A's rack: refused, by whoever of B files it, nothing stored.
 	for _, u := range []user{engB, pmB} {
@@ -817,7 +817,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	u := 0
 	srv := func(rack int, extra string) string {
 		u = u%10 + 1 // every item mounted in passing is deleted again
-		return fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":%d,"rail":"front"%s}`, rack, u, extra)
+		return fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":%d,"rail":"front"%s}`, rack, u, extra)
 	}
 	of := func(p uint) string { return fmt.Sprintf(`,"project_id":%d`, p) }
 	type kinds struct{ own, inh, other, free, container int }
@@ -879,7 +879,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","parent_type":"room","parent_id":%d}`, room))
 	for _, k := range []struct{ path, kind, body string }{
 		{"racks", "rack", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs2, A)},
-		{"equipment", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":40,"rail":"front"}`, s.four)},
+		{"equipment", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"half","u_position":40,"rail":"front"}`, s.four)},
 		{"power-supplies", "power-supply", fmt.Sprintf(`{"name":"p","parent_type":"rack","parent_id":%d,"outlet_count":24,"socket_type":"IEC 60320 C19","size_u":1,"mount_mode":"0u"}`, s.four)},
 		{"non-rack-equipment", "non-rack-equipment", fmt.Sprintf(`{"name":"n","parent_type":"table","parent_id":%d,"project_id":%d}`, table, A)},
 	} {
@@ -889,7 +889,7 @@ func TestCreateDeleteGate(t *testing.T) {
 		a.asUser(se, 204, "DELETE", fmt.Sprintf("/api/v1/%s/%v", k.path, id), "")
 	}
 	// Validation comes first: no project at all is a 422 whoever asks.
-	refused(tech, 422, "POST", "/api/v1/servers", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"}`, stock), "a server needs a project_id")
+	refused(tech, 422, "POST", "/api/v1/servers", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"half"}`, stock), "a server needs a project_id")
 
 	// Where it is created (DESIGN §4-5): as a move would land it.
 	newRack := func(p uint, tags string) int { return a.newRackIn(room, p, tags) }
@@ -905,7 +905,7 @@ func TestCreateDeleteGate(t *testing.T) {
 		{"internal rack, b::srv only", newRack(0, `"internal","b::srv"`), "no project"},
 		{"other project's rack", bRack, fmt.Sprintf(`project %d \"B\"`, B)},
 	} {
-		body := fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, stock, of(A))
+		body := fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"half"%s}`, stock, of(A))
 		if tt.rack != 0 {
 			body = srv(tt.rack, of(A))
 		}
@@ -952,7 +952,7 @@ func TestVMRequest(t *testing.T) {
 	seA := a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
 	pmA := a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager})
 	server := func(rack int, extra string) int {
-		return a.create("servers", fmt.Sprintf(`{"name":"host","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front"%s}`, rack, extra))
+		return a.create("servers", fmt.Sprintf(`{"name":"host","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":1,"rail":"front"%s}`, rack, extra))
 	}
 	shared, own := server(s.two, `,"tags":["internal"]`), server(s.four, "")
 	vm := func(srv int, extra string) string {

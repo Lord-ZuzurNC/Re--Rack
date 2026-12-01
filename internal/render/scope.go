@@ -44,7 +44,7 @@ type Obj struct {
 // Key is the "<kind>:<id>" identity of o, ids repeating across kinds.
 func (o Obj) Key() string { return fmt.Sprintf("%s:%d", o.Kind, o.ID) }
 
-// RailsOf are the rails a mounted object takes: a front-to-rear one both, a
+// RailsOf are the rails a mounted object takes: a full-depth one both, a
 // U-mounted power-supply the rear one, else its own rail; none without a U
 // position (scope.ts railsOf).
 func RailsOf(k models.Kind, u *float64, depth string, rail *string) []string {
@@ -53,7 +53,7 @@ func RailsOf(k models.Kind, u *float64, depth string, rail *string) []string {
 		return nil
 	case k == models.KindPowerSupply:
 		return []string{"rear"}
-	case depth == "front-to-rear":
+	case depth == "full":
 		return []string{"front", "rear"}
 	}
 	return []string{*rail}

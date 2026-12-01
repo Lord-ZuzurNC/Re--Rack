@@ -286,7 +286,7 @@ func TestDeleteLeavesNothing(t *testing.T) {
 	// the requests into it, pending or not.
 	pending := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5)).json["id"]
 	kept := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1)).json["id"]
-	in := a.create("servers", fmt.Sprintf(`{"name":"in","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":20,"rail":"front"}`, s.four))
+	in := a.create("servers", fmt.Sprintf(`{"name":"in","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":20,"rail":"front"}`, s.four))
 	a.alertRows(models.KindServer, uint(in), admin, A)
 	a.alertRows(models.KindRack, uint(s.four), admin, A)
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/racks/%d?cascade=true", s.four), "")

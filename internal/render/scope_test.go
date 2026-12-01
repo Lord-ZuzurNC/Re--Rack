@@ -56,10 +56,10 @@ func TestRailsOf(t *testing.T) {
 		rail  *string
 		want  []string
 	}{
-		{"no position", models.KindServer, nil, "front", &front, nil},
+		{"no position", models.KindServer, nil, "half", &front, nil},
 		{"power-supply", models.KindPowerSupply, ptr(1.0), "", nil, []string{"rear"}},
-		{"front-to-rear", models.KindServer, ptr(1.0), "front-to-rear", nil, []string{"front", "rear"}},
-		{"own rail", models.KindEquipment, ptr(1.0), "front", &front, []string{"front"}},
+		{"full", models.KindServer, ptr(1.0), "full", nil, []string{"front", "rear"}},
+		{"own rail", models.KindEquipment, ptr(1.0), "half", &front, []string{"front"}},
 	} {
 		if got := RailsOf(c.k, c.u, c.depth, c.rail); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)

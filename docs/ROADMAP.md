@@ -67,7 +67,7 @@ and reloading the page restores the exact layout.
 ## M4 — Rack Mounting & Placement Logic `[x]`
 **Goal:** DESIGN §7 — getting equipment physically into racks.
 - U-position placement, half-U granularity, bottom-up numbering.
-- `2-posts` vs `4-posts` constraint: reject `front-to-rear` items on `2-posts` racks.
+- `2-posts` vs `4-posts` constraint: reject `full`-depth items on `2-posts` racks.
 - power-supply dual mount mode: rear U position, or `0U` on the frame.
 - Moves: rack → rack-space, item → another rack, item → stock-area.
 - Cascading deletion: move-to-stock-area (default) vs hard delete, on a non-empty

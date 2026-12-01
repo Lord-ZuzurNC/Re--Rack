@@ -13,7 +13,7 @@ const (
 
 var (
 	// Depths are the server/equipment mounting depths (DESIGN §2).
-	Depths = []string{"front", "front-to-rear"}
+	Depths = []string{"half", "full"}
 	// Shapes are the rack shapes (DESIGN §2).
 	Shapes = []string{"2-posts", "4-posts"}
 )

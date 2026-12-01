@@ -24,7 +24,7 @@
 		{#if kind === 'rack'}{item.height}U, {item.shape}
 		{:else if item.parent_type !== 'rack'}in {item.parent_type}
 		{:else if item.u_position == null}0U, on the frame
-		{:else}U{item.u_position}, {heightU(entry as Placed)}U{item.depth ? `, ${item.depth}` : ''}{item.rail ? `, ${item.rail} rail` : ''}{/if}
+		{:else}U{item.u_position}, {heightU(entry as Placed)}U{item.depth ? `, ${item.depth} depth` : ''}{item.rail ? `, ${item.rail} rail` : ''}{/if}
 	</dd>
 	{#if kind !== 'rack'}
 		<dt>Power</dt>
