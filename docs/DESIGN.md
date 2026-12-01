@@ -174,6 +174,11 @@ any item in stock:             stock-area (own project required, no inheritance)
 - **Coordinate frames**: walls and room corners are on the building plan. Everything inside
   a room (table/stock-area corners, rack-space and power-socket x/y) is stored relative to
   the room's origin, its first corner, so moving a room carries its contents unchanged.
+- **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
+  corner after a corner, face or body drag, a rack-space while dragged and where it lands,
+  and each power-socket of a line (even spacing then holds to within half a cell). Whatever
+  sits in a room snaps to the grid of the room's
+  frame.
 
 ## 7. Mounting Equipment
 

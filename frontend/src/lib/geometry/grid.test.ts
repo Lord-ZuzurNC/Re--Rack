@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRID_SIZE_MM, snapToGrid } from './grid';
+import { GRID_SIZE_MM, snapAll, snapToGrid } from './grid';
 
 describe('snapToGrid', () => {
 	it('uses a 100 mm grid', () => {
@@ -29,5 +29,19 @@ describe('snapToGrid', () => {
 		const input = Object.freeze({ x: 149, y: 151 });
 		expect(snapToGrid(input)).toEqual({ x: 100, y: 200 });
 		expect(input).toEqual({ x: 149, y: 151 });
+	});
+});
+
+describe('snapAll', () => {
+	it('snaps every point, keeping order and length', () => {
+		const quad = [{ x: 49, y: 51 }, { x: 160, y: -40 }, { x: 0, y: 0 }, { x: -151, y: 250 }] as const;
+		expect(snapAll(quad)).toEqual([{ x: 0, y: 100 }, { x: 200, y: 0 }, { x: 0, y: 0 }, { x: -200, y: 300 }]);
+	});
+
+	it('returns a new array and leaves its input alone', () => {
+		const input = [Object.freeze({ x: 149, y: 151 })];
+		const out = snapAll(input);
+		expect(out).not.toBe(input);
+		expect(input).toEqual([{ x: 149, y: 151 }]);
 	});
 });

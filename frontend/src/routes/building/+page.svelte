@@ -11,7 +11,7 @@
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { snapToGrid, type Point } from '#lib/geometry/grid';
+	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, validatePlan } from '#lib/geometry/wall';
 	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
@@ -205,7 +205,7 @@
 			} else if (!lineStart) {
 				lineStart = at;
 			} else {
-				const points = distributePoints(lineStart, at, socketCount);
+				const points = snapAll(distributePoints(lineStart, at, socketCount));
 				lineStart = null;
 				const first = sockets.length + 1;
 				// One POST per socket, in order, so names follow the line.
@@ -218,10 +218,11 @@
 
 	// The drag is computed from the quad as it was when the drag started, so Ctrl-scaling
 	// projects the pointer onto the original diagonal and Shift picks one axis from it.
+	// Every corner of the result is snapped to the grid, live, so the saved quad is too.
 	let dragStart: Quad | null = null;
 	function onCornerMove(item: { corners: Quad | null }, i: number, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
-		item.corners = dragCorner(dragStart, i as CornerIndex, e.target.position(), modifierOf(e.evt));
+		item.corners = snapAll(dragCorner(dragStart, i as CornerIndex, e.target.position(), modifierOf(e.evt)));
 		e.target.position(item.corners[i]);
 	}
 	function onCornerEnd(path: string, item: Entity) {
@@ -239,9 +240,15 @@
 		e.target.position({ x: 0, y: 0 });
 	}
 
+	// A rack-space snaps to the grid of its room frame while dragged and where it lands.
+	function onRackMove(e: KonvaEventObject<DragEvent>) {
+		e.target.position(snapToGrid(e.target.position()));
+	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
-		r.x = e.target.x();
-		r.y = e.target.y();
+		const p = snapToGrid(e.target.position());
+		e.target.position(p);
+		r.x = p.x;
+		r.y = p.y;
 		save('rack-spaces', r);
 	}
 
@@ -315,6 +322,7 @@
 		oncornermove={onCornerMove}
 		onshapeend={onCornerEnd}
 		onbodymove={onBodyMove}
+		onrackmove={onRackMove}
 		onrackend={onRackEnd}
 		onrackclick={(r) => (selectedRack = r.id)}
 	/>

@@ -18,3 +18,6 @@ const snap = (value: number): number => Math.round(value / GRID_SIZE_MM) * GRID_
 export function snapToGrid(point: Point): Point {
 	return { x: snap(point.x), y: snap(point.y) };
 }
+
+/** Every point of `points` snapped with snapToGrid, in a new array of the same length. */
+export const snapAll = <T extends readonly Point[]>(points: T): T => points.map(snapToGrid) as unknown as T;

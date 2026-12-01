@@ -26,6 +26,7 @@
 		oncornermove,
 		onshapeend,
 		onbodymove,
+		onrackmove,
 		onrackend,
 		onrackclick,
 		onrackhover
@@ -45,6 +46,7 @@
 		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
 		onbodymove?: (item: { corners: Quad | null }, e: Ev<DragEvent>) => void;
+		onrackmove?: (e: Ev<DragEvent>) => void;
 		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackclick?: (r: RackSpace) => void;
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
@@ -146,6 +148,7 @@
 							rotation={r.orientation}
 							opacity={opacity('rack-space', r.id)}
 							draggable={editable}
+							ondragmove={(e) => onrackmove?.(e)}
 							ondragend={(e) => onrackend?.(r, e)}
 							onclick={(e) => {
 								if (!editable || !onrackclick) return;
