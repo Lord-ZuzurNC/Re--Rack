@@ -84,6 +84,7 @@
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
 	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
 	let error = $state('');
+	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
 	const floorRooms = $derived(rooms.filter((r) => r.floor_id === floorId));
@@ -142,7 +143,10 @@
 
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
-		run(load);
+		run(async () => {
+			await load();
+			admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
+		});
 	});
 
 	$effect(() => {
@@ -172,6 +176,17 @@
 
 	const selectFloor = (f: number) =>
 		goto(`?id=${id}&floor=${f}`, { keepFocus: true, noScroll: true });
+
+	// Deletes a container once confirmed, then `after` drops it from the page. The server
+	// refuses one that still holds anything and says what: run shows that as the error.
+	function remove(path: string, kind: string, item: Entity, after: () => void) {
+		if (!confirm(`Delete ${kind} ${item.name}? It must be empty. This cannot be undone.`)) return;
+		run(async () => {
+			await api('DELETE', `${path}/${item.id}`);
+			after();
+		});
+	}
+	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
 
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
 		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
@@ -284,10 +299,13 @@
 
 <main>
 	<h1>{building?.name ?? ''}</h1>
+	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
+		{#if admin}<button onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
+	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 	{/snippet}
-	{#if building}<p>Building: {@render owned('buildings', building)}</p>{/if}
+	{#if building}<p>Building: {@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</p>{/if}
 
 	<nav aria-label="Floors">
 		{#each floors as f (f.id)}
@@ -299,6 +317,13 @@
 			<input required placeholder="New floor" bind:value={floorName} />
 			<button>Add floor</button>
 		</form>
+		{#each floors.filter((f) => f.id === floorId) as f (f.id)}
+			{@render del('floors', 'floor', f, () => {
+				floors = without(floors, f);
+				if (floors.length) selectFloor(floors[0].id);
+				else goto(`?id=${id}`, { keepFocus: true, noScroll: true });
+			})}
+		{/each}
 	</nav>
 
 	<fieldset>
@@ -372,7 +397,18 @@
 	{/if}
 
 	{#if currentRoom}
-		<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)}</p>
+		{@const room = currentRoom}
+		<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
+		{#if admin}
+			<ul aria-label="Tables and stock-areas in {currentRoom.name}">
+				{#each roomTables as t (t.id)}
+					<li>table {t.name} {@render del('tables', 'table', t, () => (tables = without(tables, t)))}</li>
+				{/each}
+				{#each inRoom(stockAreas, currentRoom) as sa (sa.id)}
+					<li>stock-area {sa.name} {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
+				{/each}
+			</ul>
+		{/if}
 		<section aria-label="Non-rack equipment">
 			<h2>Non-rack equipment in {currentRoom.name}</h2>
 			<ul>
@@ -415,7 +451,11 @@
 		</section>
 	{/if}
 	{#if rack}
-		<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)}</p>
+		{@const space = rack}
+		<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)} {@render del('rack-spaces', 'rack-space', space, () => {
+			rackSpaces = without(rackSpaces, space);
+			if (selectedRack === space.id) selectedRack = null;
+		})}</p>
 		<p>
 			{rack.name}: {rack.orientation}&deg;
 			<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>

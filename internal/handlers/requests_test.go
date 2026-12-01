@@ -745,8 +745,9 @@ func TestRequestLanding(t *testing.T) {
 // TestCreateDeleteGate: creating or deleting an object follows the move rule
 // (authz.CanMove): a system-engineer or project-manager of its project, set or
 // inherited from its rack, or an admin; an internal one needs an admin to be
-// created (the tag) and anyone who may write to be deleted, as does a
-// container. Creating into a rack follows the move's landing rule too.
+// created (the tag) and anyone who may write to be deleted. A spatial
+// container is created by anyone who may write, deleted by an admin only.
+// Creating into a rack follows the move's landing rule too.
 func TestCreateDeleteGate(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
@@ -774,13 +775,13 @@ func TestCreateDeleteGate(t *testing.T) {
 		create, delete kinds // delete: inh unused, judged as own
 	}{
 		{a.user("admin2@example.com", models.RoleAdmin, nil), kinds{201, 201, 201, 201, 201}, kinds{204, 0, 204, 204, 204}},
-		{a.user("tech@example.com", models.RoleTech, nil), kinds{403, 403, 403, 403, 201}, kinds{403, 0, 403, 204, 204}},
+		{a.user("tech@example.com", models.RoleTech, nil), kinds{403, 403, 403, 403, 201}, kinds{403, 0, 403, 204, 403}},
 		{a.user("viewer@example.com", models.RoleViewer, map[uint]string{A: models.RoleSystemEngineer}), kinds{403, 403, 403, 403, 403}, kinds{403, 0, 403, 403, 403}},
-		{a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer}), kinds{403, 403, 403, 403, 201}, kinds{403, 0, 403, 204, 204}},
-		{a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer}), kinds{201, 201, 403, 403, 201}, kinds{204, 0, 403, 204, 204}},
-		{a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager}), kinds{201, 201, 403, 403, 201}, kinds{204, 0, 403, 204, 204}},
-		{a.user("se-b@example.com", models.RoleTech, map[uint]string{B: models.RoleSystemEngineer}), kinds{403, 403, 201, 403, 201}, kinds{403, 0, 204, 204, 204}},
-		{a.user("pm-b@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer, B: models.RoleProjectManager}), kinds{403, 403, 201, 403, 201}, kinds{403, 0, 204, 204, 204}},
+		{a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer}), kinds{403, 403, 403, 403, 201}, kinds{403, 0, 403, 204, 403}},
+		{a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer}), kinds{201, 201, 403, 403, 201}, kinds{204, 0, 403, 204, 403}},
+		{a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager}), kinds{201, 201, 403, 403, 201}, kinds{204, 0, 403, 204, 403}},
+		{a.user("se-b@example.com", models.RoleTech, map[uint]string{B: models.RoleSystemEngineer}), kinds{403, 403, 201, 403, 201}, kinds{403, 0, 204, 204, 403}},
+		{a.user("pm-b@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer, B: models.RoleProjectManager}), kinds{403, 403, 201, 403, 201}, kinds{403, 0, 204, 204, 403}},
 	} {
 		c, d := tt.create, tt.delete
 		for i, want := range []int{c.own, c.inh, c.other, c.free, c.container} {

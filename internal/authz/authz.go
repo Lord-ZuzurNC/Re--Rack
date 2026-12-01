@@ -101,6 +101,17 @@ func CanSchedule(a models.Account, memberships []models.ProjectMembership, proje
 	return CanPlan(a, memberships, projectID)
 }
 
+// adminDeletes are the spatial containers only an admin deletes (DESIGN §5).
+var adminDeletes = []models.Kind{models.KindBuilding, models.KindFloor, models.KindRoom,
+	models.KindRackSpace, models.KindTable, models.KindStockArea}
+
+// CanDeleteContainer reports whether a may delete an entity of kind k as far
+// as its kind goes: a building, floor, room, rack-space, table or stock-area
+// takes an admin; any other kind passes here and is judged on its project.
+func CanDeleteContainer(a models.Account, k models.Kind) bool {
+	return a.GlobalRole == models.RoleAdmin || !slices.Contains(adminDeletes, k)
+}
+
 // leads is true for a system-engineer or project-manager of projectID.
 func leads(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	r := ProjectRole(a, memberships, projectID)

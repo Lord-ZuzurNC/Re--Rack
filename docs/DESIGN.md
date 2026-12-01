@@ -143,7 +143,9 @@ any item in stock:             stock-area (own project required, no inheritance)
   moved into its container. Deleting one takes that role on its project where it is now;
   emptying a rack (moving its contents out or deleting them with it) is judged per item.
   An `internal` rack or server is created by an `admin` only (the tag) and deleted by
-  any `tech`, as is any container.
+  any `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
+  `table` or `stock-area` is deleted by an `admin` only, and only once empty (no cascade:
+  the refusal names what it still contains; §7's cascade choice is the rack's alone).
 
 **Request workflow (tech):**
 - Request a specific set of U positions on an existing rack belonging to the filer's own

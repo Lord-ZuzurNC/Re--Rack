@@ -196,6 +196,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := checkPlan(tx, account(r), v); err != nil {
 				return err
 			}
+			if !authz.CanDeleteContainer(account(r), v.Kind()) {
+				return fmt.Errorf("%w: only an admin may delete a %s", errForbidden, v.Kind())
+			}
 			if err := mayTouch(tx, account(r), models.ProjectOf(v), fmt.Sprintf("delete %s %d", v.Kind(), id)); err != nil {
 				return err
 			}

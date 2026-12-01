@@ -102,6 +102,23 @@ func TestCanMoveUnowned(t *testing.T) {
 	}
 }
 
+// TestCanDeleteContainer: the six spatial containers take an admin; the rest,
+// power-socket included, pass to the project rules.
+func TestCanDeleteContainer(t *testing.T) {
+	admin := models.Account{GlobalRole: models.RoleAdmin}
+	tech := models.Account{GlobalRole: models.RoleTech}
+	for _, k := range []models.Kind{models.KindBuilding, models.KindFloor, models.KindRoom, models.KindRackSpace, models.KindTable, models.KindStockArea} {
+		if !CanDeleteContainer(admin, k) || CanDeleteContainer(tech, k) {
+			t.Errorf("%s: admin %v, tech %v; want only the admin", k, CanDeleteContainer(admin, k), CanDeleteContainer(tech, k))
+		}
+	}
+	for _, k := range []models.Kind{models.KindPowerSocket, models.KindRack, models.KindServer, models.KindPowerSupply} {
+		if !CanDeleteContainer(tech, k) {
+			t.Errorf("%s: tech refused, want it judged on its project instead", k)
+		}
+	}
+}
+
 // TestCanLand: into a rack, an item lands only in its own project's, else in
 // one tagged internal carrying exactly "<its tag>::srv"; any other container
 // belongs to no project and takes it.
