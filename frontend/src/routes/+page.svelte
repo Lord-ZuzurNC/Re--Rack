@@ -121,7 +121,7 @@
 				{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
 			</select>
 		</label>
-		{#if picked}<button type="button" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
+		{#if picked && !picked.seeded}<button type="button" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
 		<label>Name <input required bind:value={fromTemplate.name} /></label>
 		<button>Use template</button>
 		<p>Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>

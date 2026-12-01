@@ -524,7 +524,12 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
 Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
 deleting one leaves the buildings made from it as they are.
 
-**Default template**: seeded at startup whenever there is no template at all, named
-`Default test building`: a rectangular building (11 × 6 m), 2 floors, on the first one
-room holding 1 stock-area, 2 tables and 4 rack-spaces in a line, each with a 42U `4-posts`
-rack carrying one 0U power-supply. It is listed with the saved ones.
+**Default template**: seeded at startup, named `Default test building`, and flagged
+`seeded`: that one can be renamed but **never deleted** (refused), so there is always a
+template to fall back to; templates saved afterwards stay deletable. The flag is the
+server's, never set nor cleared by a client. It is seeded whenever no template carries the
+flag (a fresh install); an install from before the flag has its default, found by name
+that one time, flagged instead, or a new one seeded if it deleted it. The layout: a
+rectangular building (11 × 6 m), 2 floors, on the first one room holding 1 stock-area, 2
+tables and 4 rack-spaces in a line, each with a 42U `4-posts` rack carrying one 0U
+power-supply. It is listed with the saved ones.

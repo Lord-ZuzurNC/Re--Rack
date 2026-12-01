@@ -27,6 +27,43 @@ func TestSeedTemplates(t *testing.T) {
 	a.must(422, "POST", "/api/v1/building-templates", `{"name":" ","layout":{}}`)
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/building-templates/", lab), "")
 	a.must(404, "GET", fmt.Sprint("/api/v1/building-templates/", lab), "")
+
+	// The seeded one is never deleted; the flag is the server's, both ways.
+	def := "/api/v1/building-templates/1"
+	if r := a.must(409, "DELETE", def, ""); !strings.Contains(r.body, "is the seeded default") {
+		t.Errorf("delete seeded = %s", r.body)
+	}
+	if r := a.must(200, "PUT", def, `{"name":"Renamed default","layout":{},"seeded":false}`); r.json["seeded"] != true {
+		t.Errorf("seeded flag cleared by a PUT: %s", r.body)
+	}
+	a.must(409, "DELETE", def, "")
+	fake := a.create("building-templates", `{"name":"Fake","layout":{},"seeded":true}`)
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/building-templates/", fake), "")
+	if seeded, err := models.SeedTemplates(a.gdb); seeded || err != nil { // renamed, still flagged: nothing to do
+		t.Errorf("seed after a rename = %v, %v", seeded, err)
+	}
+}
+
+// TestSeedTemplatesBackfill: an install from before the seeded flag gets its
+// default flagged, or, when it deleted it since, a new one.
+func TestSeedTemplatesBackfill(t *testing.T) {
+	a := newAPI(t)
+	old := models.DefaultTemplate() // as stored before the flag
+	a.gdb.Create(&old)
+	a.create("building-templates", `{"name":"Lab","layout":{}}`)
+	if seeded, err := models.SeedTemplates(a.gdb); seeded || err != nil {
+		t.Fatalf("backfill = %v, %v; want the old default flagged, nothing seeded", seeded, err)
+	}
+	a.must(409, "DELETE", fmt.Sprint("/api/v1/building-templates/", old.ID), "")
+
+	b := newAPI(t)
+	b.create("building-templates", `{"name":"Lab","layout":{}}`) // the old default deleted long ago
+	if seeded, err := models.SeedTemplates(b.gdb); !seeded || err != nil {
+		t.Fatalf("no default left = %v, %v; want one seeded", seeded, err)
+	}
+	if n := b.count(&models.BuildingTemplate{}, "seeded"); n != 1 {
+		t.Errorf("%d seeded templates, want 1", n)
+	}
 }
 
 // TestApplyDefaultTemplate: the default template builds its whole subtree in

@@ -42,6 +42,7 @@ export interface BuildingTemplate {
 	id: number;
 	name: string;
 	layout: Layout;
+	seeded: boolean; // the default seeded at startup: never deleted
 }
 
 /** A rack or power-supply as the API lists it, with the fields a template keeps. */
