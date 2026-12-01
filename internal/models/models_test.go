@@ -515,4 +515,10 @@ func TestMigrateStockAreas(t *testing.T) {
 	if gdb.Migrator().HasColumn("stock_areas", "room_id") {
 		t.Error("room_id still there")
 	}
+	cols, _ := gdb.Migrator().ColumnTypes("stock_areas")
+	for _, c := range cols {
+		if n, ok := c.Nullable(); ok && n && (c.Name() == "parent_type" || c.Name() == "parent_id") {
+			t.Errorf("%s is nullable", c.Name())
+		}
+	}
 }

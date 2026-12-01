@@ -222,8 +222,9 @@ func MigrateStockAreas(tx *gorm.DB) error {
 	}
 	return tx.Transaction(func(tx *gorm.DB) error {
 		for _, q := range []string{
-			"ALTER TABLE stock_areas ADD COLUMN parent_type text",
-			"ALTER TABLE stock_areas ADD COLUMN parent_id bigint",
+			// NOT NULL as on a fresh install; the defaults only fill the rows the next line rewrites.
+			"ALTER TABLE stock_areas ADD COLUMN parent_type text NOT NULL DEFAULT ''",
+			"ALTER TABLE stock_areas ADD COLUMN parent_id bigint NOT NULL DEFAULT 0",
 			"UPDATE stock_areas SET parent_type = 'room', parent_id = room_id",
 			"ALTER TABLE stock_areas DROP COLUMN room_id",
 		} {
