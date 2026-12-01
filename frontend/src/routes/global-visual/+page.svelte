@@ -35,7 +35,7 @@
 		<nav aria-label="Buildings" class="tabs">
 			{#each places.building as b (b.id)}
 				{@const n = shown.filter((e) => e.kind === 'rack' && where(e).building?.id === b.id).length}
-				<button aria-current={b.id === building?.id ? 'page' : undefined} onclick={() => pick('building', b.id)}>{b.name} <span class="badge tabular">{n}</span></button>
+				<button aria-current={b.id === building?.id ? 'page' : undefined} onclick={() => pick('building', b.id)}>{b.name} <span class="tabular muted">({n})</span></button>
 			{/each}
 		</nav>
 		{#if building}

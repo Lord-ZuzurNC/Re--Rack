@@ -97,6 +97,7 @@
 	.chips input {
 		flex: 1;
 		min-width: 6em;
+		height: auto;
 		min-height: 0;
 		padding: 0.2rem;
 		border: none;

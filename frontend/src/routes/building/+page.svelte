@@ -473,7 +473,7 @@
 		{/if}
 		<section aria-label="Non-rack equipment">
 			<h3>Non-rack equipment in {currentRoom.name}</h3>
-			<ul class="list blocks">
+			<ul class="list">
 				{#each roomNonRack as n (n.id)}
 					<li>
 						non-rack-equipment {n.name} on table {tableName(n.parent_id)}
@@ -655,9 +655,5 @@
 	}
 	.panels h3 {
 		margin-top: var(--space-5);
-	}
-	.list.blocks > li {
-		display: block;
-		line-height: 1.9;
 	}
 </style>

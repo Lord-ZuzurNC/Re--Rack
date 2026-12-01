@@ -384,11 +384,6 @@
 		border-radius: var(--radius);
 		background: var(--surface-2);
 	}
-	/* Each item's lines (ownership, power) stack, so the rows stay plain blocks. */
-	.slot .list > li {
-		display: block;
-		line-height: 1.9;
-	}
 	form.card {
 		padding: var(--space-5);
 	}

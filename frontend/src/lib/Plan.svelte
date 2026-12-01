@@ -185,8 +185,6 @@
 
 <style>
 	.plan {
-		max-width: 100%;
-		overflow: auto;
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);

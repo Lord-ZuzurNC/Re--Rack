@@ -41,6 +41,7 @@
 {:else}
 	<div class="shell">
 		<aside class:collapsed={!open}>
+			<div class="inner">
 			<div class="top">
 				{#if open}<div class="brand"><span class="logo" aria-hidden="true">R</span>Re::Rack</div>{/if}
 				<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
@@ -64,6 +65,7 @@
 					{@render icon('logout')}<span class:sr-only={!open}>Log out</span>
 				</button>
 			</nav>
+			</div>
 		</aside>
 		<div class="content">{@render children()}</div>
 	</div>
@@ -76,20 +78,27 @@
 		min-height: 100vh;
 	}
 	aside {
-		position: sticky;
-		top: 0;
 		flex: none;
-		display: flex;
-		flex-direction: column;
+		align-self: stretch;
 		width: 15rem;
-		min-height: 100vh;
-		padding: var(--space-4) var(--space-3);
 		border-right: 1px solid var(--border);
 		background: var(--surface);
+	}
+	/* The panel spans the page's height, its contents stay in view while it scrolls. */
+	.inner {
+		position: sticky;
+		top: 0;
+		display: flex;
+		flex-direction: column;
+		height: 100vh;
+		overflow-y: auto;
+		padding: var(--space-4) var(--space-3);
 	}
 	/* Collapsed: an icon rail, each link its icon alone (DESIGN §13). */
 	aside.collapsed {
 		width: auto;
+	}
+	.collapsed .inner {
 		padding: var(--space-4) var(--space-2);
 	}
 	.top {
