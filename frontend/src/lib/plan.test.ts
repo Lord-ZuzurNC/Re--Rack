@@ -73,9 +73,20 @@ describe('roomAt', () => {
 		['inside the second room', { x: 6000, y: 500 }, 2],
 		['on the second room\'s edge', { x: 8000, y: 2000 }, 2],
 		['between the rooms', { x: 4000, y: 1000 }, undefined],
-		['below every room', { x: 1000, y: 2100 }, undefined]
+		['below every room', { x: 1000, y: 2100 }, undefined],
+		["on the first room's low edge (its own corner)", { x: 0, y: 0 }, 1],
+		['just left of the first room', { x: -1, y: 1000 }, undefined],
+		['just above the first room', { x: 1000, y: -1 }, undefined]
 	])('%s', (_, p, want) => {
 		expect(roomAt(rooms, p)?.id).toBe(want);
+	});
+	it('picks the first room on a tie, where two overlap', () => {
+		const overlapping = [room(1, 0, 0), room(2, 1000, 0)]; // both 3000x2000: share x in [1000, 3000]
+		expect(roomAt(overlapping, { x: 1500, y: 500 })?.id).toBe(1);
+	});
+	it('holds nothing for a room with a zero-area (degenerate) footprint', () => {
+		const flat: Room = { id: 3, name: 'R3', floor_id: 1, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 0 }] };
+		expect(roomAt([flat], { x: 50, y: 0 })).toBeUndefined();
 	});
 });
 
