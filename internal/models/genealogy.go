@@ -129,6 +129,8 @@ func forget(tx *gorm.DB, k Kind, id any) error {
 		q = q.Or("rack_id IN (?)", id)
 	case KindRackSpace:
 		q = q.Or("rack_space_id IN (?)", id)
+	case KindServer:
+		q = q.Or("server_id IN (?)", id)
 	}
 	return errors.Join(append(errs, q.Delete(&Request{}).Error)...)
 }

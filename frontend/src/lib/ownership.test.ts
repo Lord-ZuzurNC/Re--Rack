@@ -73,6 +73,7 @@ describe('tagRefusal', () => {
 	const admin = 'Only an admin may add or remove internal.';
 	const kind = 'Only an object (rack, server, equipment, non-rack-equipment, power-supply) may be tagged internal.';
 	const owned = 'An internal item belongs to no project: pick none, or drop internal.';
+	const relation = 'Relation tags (…::srv, …::vm) are written by approving a request, not by hand.';
 	const pickOrInternal = 'Pick a project, or tag it internal.';
 	it.each([
 		['racks', 'tech', [], ['internal'], null, admin],
@@ -80,12 +81,15 @@ describe('tagRefusal', () => {
 		['servers', 'tech', [], ['internal'], null, admin],
 		['racks', 'viewer', [], ['internal'], null, admin],
 		['racks', 'tech', ['internal'], [], 3, admin],
-		['servers', 'tech', ['internal', 'a::vm'], ['a::vm'], null, admin],
+		['servers', 'tech', ['internal', 'a::vm'], ['a::vm', 'internal'], null, ''],
 		['racks', 'admin', [], ['internal'], null, ''],
-		['servers', 'admin', [], ['internal', 'a::vm'], null, ''],
+		// relation tags: kept as they are, never added or removed by hand, an admin included.
+		['servers', 'admin', [], ['internal', 'a::vm'], null, relation],
+		['servers', 'admin', ['internal', 'a::vm'], ['internal'], null, relation],
+		['racks', 'admin', ['internal', 'a::srv'], ['internal', 'a::srv', 'b::srv'], null, relation],
+		['racks', 'tech', ['internal', 'a::srv'], ['a::srv', 'internal', 'noc'], null, ''],
 		['racks', 'admin', ['internal'], [], 3, ''],
 		['racks', 'tech', ['internal'], ['internal', 'noc'], null, ''],
-		['racks', 'tech', ['internal'], ['internal', 'a::srv'], null, ''],
 		['racks', 'tech', [], ['noc'], 3, ''],
 		['equipment', 'tech', [], [], 3, ''],
 		['power-supplies', 'tech', [], [], 0, ''],

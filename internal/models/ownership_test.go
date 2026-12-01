@@ -396,8 +396,6 @@ func TestProjectReferences(t *testing.T) {
 		{"set on a non-rack-equipment", func(t *testing.T, p *Project) any {
 			return &NonRackEquipment{Base: named("n"), Owned: Owned{ProjectID: &p.ID}}
 		}, "still set on 1 non-rack-equipment(s)"},
-		{"::vm relation", func(t *testing.T, p *Project) any { return &Tag{KindServer, 1, "acme::vm"} }, "relation tag(s) acme::vm/::srv"},
-		{"::srv relation", func(t *testing.T, p *Project) any { return &Tag{KindRack, 1, "acme::srv"} }, "still named by 1 relation tag(s)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			gdb := testDB(t)
@@ -416,25 +414,30 @@ func TestProjectReferences(t *testing.T) {
 		})
 	}
 
-	t.Run("rename", func(t *testing.T) {
+	// Relation tags are system-written (DESIGN §4): deleting the project drops
+	// those naming it, renaming it renames them.
+	t.Run("relations follow", func(t *testing.T) {
 		gdb := testDB(t)
-		p := &Project{ProjectCode: "A", ProjectName: "Acme"}
+		p := &Project{ProjectCode: "A", ProjectName: "Acme", Color: "red"}
 		gdb.Create(p)
-		if err := (&Project{ProjectCode: "A2", ProjectName: "Acme"}).Check(gdb); err != nil {
-			t.Errorf("new project: %v", err)
+		for _, tag := range []Tag{{KindServer, 1, "acme::vm"}, {KindRack, 1, "acme::srv"}, {KindRack, 1, "beta::srv"}, {KindRack, 2, "acme"}} {
+			gdb.Create(&tag)
 		}
-		if err := (&Project{ID: p.ID, ProjectCode: "A", ProjectName: "Acme Corp"}).Check(gdb); err != nil {
-			t.Errorf("unreferenced rename: %v", err)
+		tags := func() []string {
+			var out []string
+			gdb.Model(&Tag{}).Order("kind, item_id, tag").Pluck("tag", &out)
+			return out
 		}
-		gdb.Create(&Tag{KindServer, 1, "acme::vm"})
-		if err := (&Project{ID: p.ID, ProjectCode: "A2", ProjectName: "Acme"}).Check(gdb); err != nil {
-			t.Errorf("same tag, new code: %v", err)
+		p.ProjectCode = "A2"
+		if err := gdb.Save(p).Error; err != nil || !slices.Equal(tags(), []string{"acme::srv", "beta::srv", "acme", "acme::vm"}) {
+			t.Errorf("same name: %v, %q", err, tags())
 		}
-		if err := (&Project{ID: p.ID, ProjectCode: "A", ProjectName: "Acme Corp"}).Check(gdb); !errors.Is(err, ErrConflict) {
-			t.Errorf("referenced rename = %v, want conflict", err)
+		p.ProjectName = "Acme Corp"
+		if err := gdb.Save(p).Error; err != nil || !slices.Equal(tags(), []string{"acme_corp::srv", "beta::srv", "acme", "acme_corp::vm"}) {
+			t.Errorf("renamed: %v, %q", err, tags())
 		}
-		if err := (&Project{ID: 99, ProjectName: "x"}).Check(gdb); err == nil {
-			t.Error("missing project: want an error")
+		if err := gdb.Delete(p).Error; err != nil || !slices.Equal(tags(), []string{"beta::srv", "acme"}) {
+			t.Errorf("deleted: %v, %q", err, tags())
 		}
 	})
 

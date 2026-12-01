@@ -267,30 +267,20 @@ func mayEmpty(tx *gorm.DB, a models.Account, id uint) error {
 }
 
 // checkTags refuses adding or removing a tag on m that a may not
-// (authz.CanTag); a relation tag is judged on the project it names, which
-// validate has already found. Tags m keeps as they are pass, whoever saves it.
+// (authz.CanTag): internal unless an admin, and a relation tag ever, approving
+// a request writes those (DESIGN §6). Tags m keeps as they are pass, whoever
+// saves it.
 func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 	changed, err := models.ChangedTags(tx, m)
 	if err != nil {
 		return err
 	}
-	ms, err := memberships(tx, a)
-	if err != nil {
-		return err
-	}
 	for _, tag := range changed {
-		var named uint
-		prefix, relation := models.Relation(tag)
-		if relation {
-			if named, err = models.ProjectByTag(tx, prefix); err != nil {
-				return err
-			}
-		}
-		if authz.CanTag(a, ms, tag, named) {
+		if authz.CanTag(a, tag) {
 			continue
 		}
-		if relation {
-			return fmt.Errorf("%w: only a system-engineer or project-manager of the project tagged %q, or an admin, may add or remove %q", errForbidden, prefix, tag)
+		if _, relation := models.Relation(tag); relation {
+			return fmt.Errorf("%w: the relation tag %q is written by approving a request, never by hand: keep the item's relation tags as they are", errForbidden, tag)
 		}
 		return fmt.Errorf("%w: only an admin may add or remove the tag %q", errForbidden, tag)
 	}

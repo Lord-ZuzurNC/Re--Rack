@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -34,6 +35,7 @@ func (r *Reservation) validateReservation() error {
 const (
 	RequestRackPosition = "rack-position"
 	RequestRackSpace    = "rack-space"
+	RequestVM           = "vm"
 
 	StatusPending  = "pending"
 	StatusApproved = "approved"
@@ -41,18 +43,27 @@ const (
 )
 
 // requestKinds lists the item kinds each request type may create: a rack in a
-// rack-space, or a rack-mounted item at a position in an existing rack.
+// rack-space, or a rack-mounted item at a position in an existing rack. A vm
+// request creates none: its project's workload runs as VMs on an internal
+// server, nothing physical is placed.
 var requestKinds = map[string][]Kind{
 	RequestRackSpace:    {KindRack},
 	RequestRackPosition: {KindServer, KindEquipment, KindPowerSupply},
+	RequestVM:           nil,
 }
+
+// requestTargets is the container kind each request type targets.
+var requestTargets = map[string]Kind{RequestRackSpace: KindRackSpace, RequestRackPosition: KindRack, RequestVM: KindServer}
 
 // Request asks for rack room on behalf of project ProjectID (DESIGN §5). Once
 // approved it creates a placeholder item for the hardware still to arrive:
 // an ItemKind built from Item's own fields (name, size, depth, rail,
 // u_position...), placed in the target (RackSpaceID for a rack-space request,
 // RackID for a rack-position one), owned by ProjectID and carrying the
-// request's reservation window. ItemID is that item once created.
+// request's reservation window. ItemID is that item once created. A vm
+// request (ServerID) creates no item: approving it marks the internal server
+// as hosting the project's VMs, "<project tag>::vm" (DESIGN §6), as approving
+// a rack-position request into an internal rack marks it "<project tag>::srv".
 //
 // AccountID (the requester), Status and the decision fields are set by the
 // server, never by the client. DecidedBy approved or rejected it, per Status,
@@ -67,7 +78,8 @@ type Request struct {
 	Reservation
 	RackSpaceID *uint           `json:"rack_space_id"`
 	RackID      *uint           `json:"rack_id"`
-	ItemKind    Kind            `gorm:"not null" json:"item_kind"`
+	ServerID    *uint           `json:"server_id"`
+	ItemKind    Kind            `gorm:"not null;default:''" json:"item_kind"`
 	Item        json.RawMessage `gorm:"type:jsonb;serializer:json" json:"item"`
 	ItemID      *uint           `json:"item_id"`
 	DecidedBy   *uint           `json:"decided_by"`
@@ -89,17 +101,25 @@ type Request struct {
 func (r *Request) Validate(now time.Time) error {
 	kinds, ok := requestKinds[r.Type]
 	if !ok {
-		return invalid("type must be %q or %q, got %q", RequestRackPosition, RequestRackSpace, r.Type)
+		return invalid("type must be %q, %q or %q, got %q", RequestRackPosition, RequestRackSpace, RequestVM, r.Type)
 	}
 	var errs []error
-	if !slices.Contains(kinds, r.ItemKind) {
+	switch {
+	case r.Type == RequestVM && (r.ItemKind != "" || len(r.Item) > 0 && string(r.Item) != "null"):
+		errs = append(errs, invalid("a %s request creates no item: leave item_kind and item out", r.Type))
+	case r.Type == RequestVM && (r.ReservationFrom != nil || r.ReservationTo != nil):
+		errs = append(errs, invalid("a %s request places nothing, so it has no reservation window", r.Type))
+	case r.Type != RequestVM && !slices.Contains(kinds, r.ItemKind):
 		errs = append(errs, invalid("a %s request creates one of %q, got %q", r.Type, kinds, r.ItemKind))
 	}
-	want, other := "rack_space_id", r.RackID
-	if r.Type == RequestRackPosition {
-		want, other = "rack_id", r.RackSpaceID
+	set := 0
+	for _, id := range []*uint{r.RackSpaceID, r.RackID, r.ServerID} {
+		if id != nil {
+			set++
+		}
 	}
-	if _, id := r.Target(); id == 0 || other != nil {
+	if _, id := r.Target(); id == 0 || set != 1 {
+		want := strings.ReplaceAll(string(requestTargets[r.Type]), "-", "_") + "_id"
 		errs = append(errs, invalid("a %s request needs %s and no other target", r.Type, want))
 	}
 	if from := r.ReservationFrom; from != nil && from.Before(now.UTC().Truncate(24*time.Hour)) {
@@ -108,12 +128,16 @@ func (r *Request) Validate(now time.Time) error {
 	return errors.Join(append(errs, r.validateReservation())...)
 }
 
-// Target is the container r's item goes into: its rack for a rack-position
-// request, else its rack-space. The id is 0 while unset.
+// Target is what r targets: the rack its item goes into for a rack-position
+// request, the server for a vm one, else the rack-space. The id is 0 while
+// unset.
 func (r *Request) Target() (Kind, uint) {
 	k, id := KindRackSpace, r.RackSpaceID
-	if r.Type == RequestRackPosition {
+	switch r.Type {
+	case RequestRackPosition:
 		k, id = KindRack, r.RackID
+	case RequestVM:
+		k, id = KindServer, r.ServerID
 	}
 	if id == nil {
 		return k, 0

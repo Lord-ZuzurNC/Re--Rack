@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -89,7 +91,7 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 	}
 	req = models.Request{
 		AccountID: a.ID, ProjectID: req.ProjectID, Type: req.Type, Status: models.StatusPending,
-		Reservation: req.Reservation, RackSpaceID: req.RackSpaceID, RackID: req.RackID,
+		Reservation: req.Reservation, RackSpaceID: req.RackSpaceID, RackID: req.RackID, ServerID: req.ServerID,
 		ItemKind: req.ItemKind, Item: req.Item,
 	}
 	return http.StatusCreated, &req, rq.db.Transaction(func(tx *gorm.DB) error {
@@ -115,8 +117,12 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 
 // placeholder builds req's item and checks it against the database as the
 // generic POST would: fields, container, project, rack placement; then, into
-// a rack, the landing rule of a move (mayLand).
+// a rack, the landing rule of a move (mayLand). A vm request has no item
+// (nil): its server must be internal (vmHost).
 func placeholder(tx *gorm.DB, req *models.Request) (models.Model, error) {
+	if req.Type == models.RequestVM {
+		return nil, vmHost(tx, req)
+	}
 	item, err := req.Placeholder()
 	if err != nil {
 		return nil, err
@@ -127,10 +133,33 @@ func placeholder(tx *gorm.DB, req *models.Request) (models.Model, error) {
 	return item, mayLand(tx, req)
 }
 
+// vmHost refuses a vm request whose server does not exist or is not
+// internal: a project's VMs on its own server need no request.
+func vmHost(tx *gorm.DB, req *models.Request) error {
+	_, id := req.Target()
+	var n int64
+	if err := tx.Model(&models.Server{}).Where("id = ?", id).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: server %d does not exist", models.ErrInvalid, id)
+	}
+	tags, err := tagsOf(tx, models.KindServer, id)
+	if err != nil || slices.Contains(tags, models.TagInternal) {
+		return err
+	}
+	return fmt.Errorf("%w: a vm request targets a server tagged %q; server %d is not", models.ErrInvalid, models.TagInternal, id)
+}
+
+func tagsOf(tx *gorm.DB, k models.Kind, id uint) ([]string, error) {
+	var tags []string
+	return tags, tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", k, id).Pluck("tag", &tags).Error
+}
+
 // mayLand refuses a rack-position request into a rack its project may not
-// use (authz.CanLand, DESIGN §4-5): only the project's own rack, or an
-// internal one carrying "<its tag>::srv". Checked at filing and again at
-// approval, the rack's tags may have changed in between.
+// target (authz.CanTarget, DESIGN §5-6): only the project's own rack, or an
+// internal one, which approving marks "<its tag>::srv". Checked at filing and
+// again at approval, the rack may have changed in between.
 func mayLand(tx *gorm.DB, req *models.Request) error {
 	if req.Type != models.RequestRackPosition {
 		return nil
@@ -142,11 +171,11 @@ func mayLand(tx *gorm.DB, req *models.Request) error {
 		tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindRack, rack.ID).Pluck("tag", &tags).Error); err != nil {
 		return err
 	}
-	if authz.CanLand(p, models.KindRack, models.ProjectOf(&rack), tags) {
+	if authz.CanTarget(p, models.ProjectOf(&rack), tags) {
 		return nil
 	}
-	return fmt.Errorf("%w: a request of project %d %q may only target a rack of that project, or one tagged %q and %q; rack %d is not",
-		errForbidden, p.ID, p.ProjectName, models.TagInternal, p.Tag+"::srv", rack.ID)
+	return fmt.Errorf("%w: a request of project %d %q may only target a rack of that project, or one tagged %q; rack %d is not",
+		errForbidden, p.ID, p.ProjectName, models.TagInternal, rack.ID)
 }
 
 func (rq requests) list(r *http.Request) (int, any, error) {
@@ -246,7 +275,8 @@ func refusal(a models.Account, ms []models.ProjectMembership, req *models.Reques
 }
 
 // approve creates req's placeholder item, after locking its container row so
-// a concurrent approval into the same rack or rack-space waits for this one.
+// a concurrent approval into the same rack or rack-space waits for this one,
+// then marks an internal target as used by the project (relate).
 func approve(tx *gorm.DB, req *models.Request) error {
 	kind, id := req.Target()
 	if err := models.Lock(tx, kind, id); err != nil {
@@ -256,17 +286,54 @@ func approve(tx *gorm.DB, req *models.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := tx.Create(item).Error; err != nil {
+	if item != nil {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		itemID := item.GetID()
+		req.ItemID = &itemID
+	}
+	return relate(tx, req, true)
+}
+
+// relate adds (add) or drops the relation tag of req's project on its target
+// when that target is internal (DESIGN §4, §6): "<tag>::srv" on a rack for a
+// rack-position request, "<tag>::vm" on a server for a vm one; a rack-space
+// request relates nothing, nor does a request into the project's own rack.
+// Approving adds it, if not there yet; overriding an approval drops it unless
+// another approved request of the project still targets the same item.
+func relate(tx *gorm.DB, req *models.Request, add bool) error {
+	k, id := req.Target()
+	if k == models.KindRackSpace {
+		return nil
+	}
+	var p models.Project
+	tags, err := tagsOf(tx, k, id)
+	if err := errors.Join(err, tx.First(&p, req.ProjectID).Error); err != nil || !slices.Contains(tags, models.TagInternal) {
 		return err
 	}
-	itemID := item.GetID()
-	req.ItemID = &itemID
-	return nil
+	tag := models.RelationTag(k, p.Tag)
+	if add {
+		return models.AddRelation(tx, k, id, tag)
+	}
+	var n int64
+	err = tx.Model(&models.Request{}).Where("project_id = ? AND status = ? AND id <> ?", req.ProjectID, models.StatusApproved, req.ID).
+		Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id).Count(&n).Error
+	if err != nil || n > 0 {
+		return err
+	}
+	return models.DropRelation(tx, k, id, tag)
 }
 
 // unapprove deletes the placeholder an approval of req created, if any and
 // still there, as a plain DELETE would: refused while it contains anything.
+// Overriding an approval also drops the relation it added (relate).
 func unapprove(tx *gorm.DB, req *models.Request) error {
+	if req.Status == models.StatusApproved {
+		if err := relate(tx, req, false); err != nil {
+			return err
+		}
+	}
 	if req.ItemID == nil {
 		return nil
 	}

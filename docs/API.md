@@ -195,27 +195,22 @@ never re-judged, whoever saves it. Two kinds of tag are special:
   container or a project, and `422` while the item has a `project_id` of its own, both ways (clear
   the one before setting the other, in two writes). Only an `admin` may add or remove it
   (`403` otherwise).
-- A relation tag marks `internal` material as used by a project without being owned by it.
-  Checked in this order: the prefix must be an existing project's `tag`, the item must be
-  tagged `internal` (`422` otherwise, also when clearing `internal` would leave it behind),
-  then `<project tag>::srv` only on a `rack` (that project's hardware may be placed there),
-  `<project tag>::vm` only on a `server` (it hosts that project's VMs); any other `::`
-  suffix is refused. Only a `system-engineer` or `project-manager` of the project it names,
-  or an `admin`, may add or remove it (`403` otherwise); relations of several projects
-  may sit on one item.
+- A relation tag marks `internal` material as used by a project without being owned by it:
+  `<project tag>::srv` on a `rack` (that project's hardware may be placed there),
+  `<project tag>::vm` on a `server` (it hosts that project's VMs). Relations of several
+  projects may sit on one item. They are written only by approving a request (below):
+  a `POST`/`PUT` that adds or removes one is refused (`403`) for everyone, an `admin`
+  included, so a `PUT` sending `tags` must keep the item's relation tags as they are.
+  Before that, a `::` tag is checked (`422`): the prefix must be an existing project's
+  `tag`, the item must be tagged `internal` (also when clearing `internal` would leave one
+  behind), `::srv` only on a rack, `::vm` only on a server, no other suffix.
 
 `GET /api/v1/<resource>?tag=<tag>` lists only the items carrying that tag, e.g.
 `/servers?tag=acme::vm` for the servers hosting the `acme` project's VMs.
 
-```sh
-curl -H "$AUTH" -X PUT localhost:2463/api/v1/servers/4 -d '{"name":"web-01","parent_type":"rack",
-  "parent_id":2,"size":1,"depth":"front","u_position":1,"rail":"front",
-  "tags":["internal","acme::vm"]}'
-```
-
-Deleting a project is refused (`409`) while an object has it as `project_id` or a relation
-tag names it. For the same reason, renaming a project so that its `tag` changes
-is refused while relation tags name it. Deleting an item deletes its tags.
+Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
+tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
+the relation tags naming it. Deleting an item deletes its tags.
 
 ### Reservation requests
 
@@ -233,9 +228,20 @@ request's window:
 - `rack-position`: `{"type":"rack-position","rack_id","item_kind":"server|equipment|power-supply","item":{...}}`
   creates that item in the rack; `item` holds the same fields as a `POST` of that kind
   (`size`/`size_u`, `depth`, `rail`, `u_position`, `mount_mode`...).
+- `vm`: `{"type":"vm","server_id"}` asks for the project's workload to run as VMs on that
+  server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
+  no `item_kind`, `item` nor window (`422`).
 
-Both also take `project_id`, `reservation_from` (not in the past) and `reservation_to`.
-`item` cannot set the parent, project, window, id or tags: the request does.
+All take `project_id`; the first two also `reservation_from` (not in the past) and
+`reservation_to`. `item` cannot set the parent, project, window, id or tags: the request
+does.
+
+Approving writes the relation tag of the request's project on an `internal` target that
+lacks it: `<project tag>::srv` on the rack of a `rack-position` request,
+`<project tag>::vm` on the server of a `vm` one (nothing for a rack-space request, nor
+into the project's own rack). A project-manager overriding an approval into a rejection removes
+it again unless another approved request of the project still targets that rack or
+server. Deleting a server deletes the `vm` requests targeting it.
 
 | Route | Who |
 | ----- | --- |
@@ -247,9 +253,9 @@ Both also take `project_id`, `reservation_from` (not in the past) and `reservati
 
 Filing checks the placeholder exactly as a `POST` of it would (fields, container,
 project, placement against the rack's current contents), so an impossible request is
-refused at once (`422` / `409`). A `rack-position` request also lands only where a move of
-the project's item could: the project's own rack, or an `internal` rack carrying
-`<project tag>::srv` (`403` otherwise, at filing and again at approval). A pending request occupies nothing: two may ask for the
+refused at once (`422` / `409`). A `rack-position` request also targets only the project's
+own rack, or any `internal` rack, relation or not (`403` otherwise, at filing and again at
+approval). A pending request occupies nothing: two may ask for the
 same slot. Approving re-checks against the current contents; the first approved wins and
 the other's approval is a `409` naming the item in the way (it stays pending, to be
 rejected). Either role decides alone; there is no sign-off chain. The decision records

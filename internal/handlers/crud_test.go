@@ -101,6 +101,15 @@ func (a *api) as(token, method, path, body string) response {
 	return r
 }
 
+// relate writes relation tag on (k, id) as approving a request does: the only
+// writer there is (DESIGN §6).
+func (a *api) relate(k models.Kind, id int, tag string) {
+	a.t.Helper()
+	if err := models.AddRelation(a.gdb, k, uint(id), tag); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
 // must performs the request and fails the test unless it returns code.
 func (a *api) must(code int, method, path, body string) response {
 	a.t.Helper()
@@ -628,10 +637,11 @@ func TestOwnershipAndTags(t *testing.T) {
 	// Tags: PUT and POST, with dedupe; left out on PUT = kept. internal and a
 	// project of the item's own exclude each other, whichever comes second.
 	a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, it)))
-	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"project_id":null,"tags":["internal","acme::vm","internal"]`))
-	if fmt.Sprint(r.json["tags"]) != "[acme::vm internal]" || r.json["project_id"] != nil {
+	r = a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"project_id":null,"tags":["internal","internal"]`))
+	if fmt.Sprint(r.json["tags"]) != "[internal]" || r.json["project_id"] != nil {
 		t.Errorf("internal server in an owned rack = %s, want no project inherited", r.body)
 	}
+	a.relate(models.KindServer, srv, "acme::vm")
 	if r := a.must(422, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(fmt.Sprintf(`,"project_id":%d`, it))); !strings.Contains(r.body, fmt.Sprintf(`an item tagged \"internal\" belongs to no project: clear project %d or the tag first`, it)) {
 		t.Errorf("project on a stored internal server = %s", r.body)
 	}
@@ -659,7 +669,9 @@ func TestOwnershipAndTags(t *testing.T) {
 		t.Errorf("POST bad tag = %d %s, want 422", r.code, r.body)
 	}
 	srv2 := a.create("servers", strings.Replace(server(fmt.Sprintf(`,"project_id":%d,"tags":["noc"]`, it)), `"u_position":1`, `"u_position":2`, 1))
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"project_id":null,"tags":["internal_it::srv","acme::srv","internal"]`))
+	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"project_id":null,"tags":["internal"]`))
+	a.relate(models.KindRack, rack, "internal_it::srv")
+	a.relate(models.KindRack, rack, "acme::srv")
 	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"Internal IT","color":"red","tags":["noc"]}`)
 	a.must(201, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["noc"]}`, fl))
 
@@ -684,16 +696,20 @@ func TestOwnershipAndTags(t *testing.T) {
 		}
 	}
 
-	// References block a project's deletion and its tag's rename.
+	// References block a project's deletion; relation tags do not, they follow
+	// it: renamed with its tag, dropped with it.
 	if err := a.gdb.Exec("DELETE FROM projects WHERE id = ?", it).Error; !errors.Is(err, gorm.ErrForeignKeyViolated) {
 		t.Errorf("raw delete of a project set on a server = %v, want the foreign key to refuse it", err)
 	}
-	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
-	a.must(409, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"IT","color":"red"}`)
-	a.must(200, "PUT", fmt.Sprint("/api/v1/servers/", srv), server(`,"tags":["internal"]`))
-	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "") // still named on the rack
-	a.must(200, "PUT", fmt.Sprint("/api/v1/racks/", rack), rackBody(`,"tags":["internal"]`))
+	a.must(409, "DELETE", fmt.Sprint("/api/v1/projects/", it), "") // set on srv2
+	a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", it), `{"project_code":"P-2","project_name":"IT","color":"red"}`)
+	if got := fmt.Sprint(get(fmt.Sprint("racks/", rack)).json["tags"]); got != "[acme::srv internal it::srv]" {
+		t.Errorf("rack tags after renaming Internal IT to IT = %s", got)
+	}
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/projects/", acme), "")
+	if got := fmt.Sprint(get(fmt.Sprint("racks/", rack)).json["tags"], get(fmt.Sprint("servers/", srv)).json["tags"]); got != "[internal it::srv] [internal]" {
+		t.Errorf("rack, server tags after deleting acme = %s", got)
+	}
 
 	// Deleting an item drops its tags.
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", srv2), "")
@@ -811,8 +827,8 @@ func TestInternalAndRelationTags(t *testing.T) {
 	server := func(t string) string {
 		return fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":%s}`, id, t)
 	}
-	onlyNamed := func(p string) string {
-		return fmt.Sprintf(`only a system-engineer or project-manager of the project tagged \"%s\", or an admin, may add or remove \"%s::`, p, p)
+	byApproval := func(tag string) string {
+		return fmt.Sprintf(`the relation tag \"%s\" is written by approving a request, never by hand`, tag)
 	}
 	stored := func(path, want string) {
 		t.Helper()
@@ -832,11 +848,12 @@ func TestInternalAndRelationTags(t *testing.T) {
 		{admin, 422, plainPath, rack(rs2, tags(`["a::srv"]`)), `a relation goes only on an item tagged \"internal\"`},
 		{se, 422, path, rack(rs1, tags(`["internal","a::vm"]`)), "goes on a server, not a rack"},
 		{se, 422, srvPath, server(`["internal","a::srv"]`), "goes on a rack, not a server"},
-		// then who: only the named project's system-engineer or project-manager.
-		{tech, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), onlyNamed("a")},
-		{eng, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), onlyNamed("a")},
-		{se, 403, path, rack(rs1, tags(`["internal","b::srv"]`)), onlyNamed("b")},
-		{pm, 403, srvPath, server(`["internal","b::vm"]`), onlyNamed("b")}, // engineer on B is not enough
+		// then who: no one by hand, the named project's leads and an admin included.
+		{tech, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), byApproval("a::srv")},
+		{se, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), byApproval("a::srv")},
+		{eng, 403, path, rack(rs1, tags(`["internal","a::srv"]`)), byApproval("a::srv")},
+		{pm, 403, srvPath, server(`["internal","a::vm"]`), byApproval("a::vm")},
+		{admin, 403, path, rack(rs1, tags(`["internal","b::srv"]`)), byApproval("b::srv")},
 	} {
 		expect(tt.u, tt.code, "PUT", tt.path, tt.body, tt.msg)
 	}
@@ -844,16 +861,17 @@ func TestInternalAndRelationTags(t *testing.T) {
 	stored(plainPath, "[]")
 	stored(srvPath, "[internal]")
 
-	expect(se, 200, "PUT", path, rack(rs1, tags(`["internal","a::srv"]`)), "")
-	expect(pm, 200, "PUT", srvPath, server(`["internal","a::vm"]`), "")
-	a.must(200, "PUT", path, rack(rs1, tags(`["internal","a::srv","b::srv"]`))) // an admin names any project; relations coexist
-	stored(path, "[a::srv b::srv internal]")
-	expect(se, 403, "PUT", path, rack(rs1, tags(`["internal","a::srv"]`)), onlyNamed("b"))    // removing is gated too
-	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","a::srv","b::srv","x"]`)), "") // the rest stays open
-	expect(pm, 200, "PUT", path, rack(rs1, tags(`["internal","b::srv","x"]`)), "")            // A's own, A's PM
-	a.must(422, "PUT", path, rack(rs1, tags(`["b::srv","x"]`)))                               // clearing internal leaves b::srv dangling
-	a.must(200, "PUT", path, rack(rs1, ownA(`[]`)))                                           // both at once, for a project
-	stored(path, "[]")
+	// Written by the system, relations coexist; a write keeping them passes.
+	a.relate(models.KindRack, id, "a::srv")
+	a.relate(models.KindRack, id, "b::srv")
+	a.relate(models.KindServer, srv, "a::vm")
+	stored(path, "[a::srv b::srv internal noc]")
+	expect(admin, 403, "PUT", path, rack(rs1, tags(`["internal","a::srv"]`)), byApproval("b::srv"))             // removing is refused too
+	expect(admin, 403, "PUT", path, rack(rs1, tags(`["internal","noc"]`)), "is written by approving a request") // so is dropping the lot
+	expect(tech, 200, "PUT", path, rack(rs1, tags(`["internal","a::srv","b::srv","x"]`)), "")                   // the rest stays open
+	expect(tech, 200, "PUT", path, strings.Replace(rack(rs1, ""), `"name":"R"`, `"name":"R3"`, 1), "")          // tags left out: kept
+	a.must(422, "PUT", path, rack(rs1, tags(`["a::srv","b::srv","x"]`)))                                        // clearing internal leaves them dangling
+	stored(path, "[a::srv b::srv internal x]")
 	stored(srvPath, "[a::vm internal]")
 }
 
@@ -869,11 +887,7 @@ func TestCheckTagsErrors(t *testing.T) {
 	rack := func(tags string) string {
 		return fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":%s}`, rs, tags)
 	}
-	path := fmt.Sprint("/api/v1/racks/", a.create("racks", rack(`["internal","a::srv"]`)))
-	// Dropping a::srv looks its project up again; validate does not (nothing left to check).
-	a.gdb.Exec("ALTER TABLE projects RENAME TO gone")
-	a.must(500, "PUT", path, rack(`["internal"]`))
-	a.gdb.Exec("ALTER TABLE gone RENAME TO projects")
+	path := fmt.Sprint("/api/v1/racks/", a.create("racks", rack(`["internal"]`)))
 	a.gdb.Migrator().DropTable(&models.Tag{})
 	a.must(500, "PUT", path, rack(`["internal","x"]`))
 }

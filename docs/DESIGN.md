@@ -103,10 +103,12 @@ any item in stock:             stock-area (own project or internal, no inheritan
   - `<project_tag>::vm` on an `internal`-tagged **server**: purely declarative — that
     shared server hosts VMs belonging to that project. No VM entity exists; nothing is
     physically placed through this relation.
-  - A relation tag may only be added to material **already** tagged `internal` — it cannot
-    be used to improvise a landing zone on ordinary, project-owned infrastructure.
-  - Only `system engineer`/`project manager` of the **named** project (the one in the tag),
-    or `admin`, may add or remove that project's own relation tag.
+  - A relation tag only ever sits on material tagged `internal` — it cannot be used to
+    improvise a landing zone on ordinary, project-owned infrastructure.
+  - **Relation tags are written by the system, never by hand**: approving a request adds
+    them (§5, request workflow). No one, `admin` included, adds or removes one through an
+    ordinary tag edit; an edit must keep the item's relation tags as they are. Renaming a
+    project renames the relation tags naming it; deleting a project drops them.
   - A rack/server may carry relation tags from more than one project at once.
 - An item/container can carry multiple tags (its owning project + any shared tags), except
   `internal`, which excludes an owning project by definition.
@@ -138,7 +140,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
   or a new explicit project) takes a `system engineer` or `project manager` of the item's
   effective project where it is now. Into a new container, the container must belong to
   that same project, or be an `internal`-tagged **rack** carrying the relation
-  `<item's project tag>::srv`; no other container kind has such a relation. Changing only
+  `<item's project tag>::srv` (gained by a first approved request into it); no other
+  container kind has such a relation. Changing only
   the mount or the project lands nowhere new: no destination check. An `admin` may move
   anything anywhere. An item no project owns, up its whole chain, may be moved anywhere by
   any `tech`. Editing an item's other fields is no move: any `tech` may.
@@ -152,9 +155,19 @@ any item in stock:             stock-area (own project or internal, no inheritan
   the refusal names what it still contains; §7's cascade choice is the rack's alone).
 
 **Request workflow (tech):**
-- Request a specific set of U positions on an existing rack belonging to the filer's own
-  project.
+- Request a specific set of U positions on an existing rack: a rack of the filer's own
+  project, or any `internal` rack (no relation needed to ask — the approval grants it).
 - Request a rack-space of their choice, same scope rule.
+- Request **VM hosting** on an `internal` server: the project's workload runs as VMs on
+  it. Nothing is placed, no item is created; it is its own request type, since nothing
+  about a physical mount says "VM workload".
+- **Approval writes the relation tag** (§4), when the target is `internal` and does not
+  carry it yet: an approved rack-position request into an `internal` rack adds
+  `<project tag>::srv` to that rack (into the project's own rack, nothing); an approved
+  VM-hosting request adds `<project tag>::vm` to the server. A rack-space request relates
+  nothing. A `project manager` overriding an approval into a rejection drops the tag again,
+  unless another approved request of the same project still targets that rack or server;
+  deleting a request undoes nothing, its relation included.
 
 **Account management:**
 - Only `admin` creates/manages accounts.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, toDate, toTimestamp, type Request } from './requests';
+import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, toTimestamp, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -47,6 +47,19 @@ describe('rackPositionRequest', () => {
 			item_kind: 'server',
 			item: { name: 'n', size: 1, depth: 'front', u_position: 5, rail: 'front' }
 		});
+	});
+});
+
+describe('vmRequest, targetOf', () => {
+	it('files a vm request with no item and no window', () => {
+		expect(vmRequest(3, 7)).toEqual({ type: 'vm', project_id: 3, server_id: 7 });
+	});
+	it.each<[Partial<Request>, string]>([
+		[{ type: 'rack-space', rack_space_id: 4 }, 'rack-space 4'],
+		[{ type: 'rack-position', rack_id: 5 }, 'rack 5'],
+		[{ type: 'vm', server_id: 6 }, 'server 6']
+	])('%j -> %s', (r, want) => {
+		expect(targetOf(r as Request)).toBe(want);
 	});
 });
 

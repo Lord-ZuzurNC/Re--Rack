@@ -61,9 +61,12 @@ export const parseTags = (input: string): string[] =>
  * item of API resource `path` that carried `had`, '' when it may. Mirrors what the server
  * can tell from these alone (DESIGN §3-4): `internal` only on an object, added or
  * removed by an admin only, and on an object exactly one of a project or `internal`.
- * Relation tags need the reader's project roles: the server judges those.
+ * Relation tags (`<project>::srv`/`::vm`) are written by approving a request, never by
+ * hand: adding or removing one is refused to everyone.
  */
 export function tagRefusal(path: string, globalRole: string, had: string[], tags: string[], projectId: number | null): string {
+	const relations = (list: string[]) => [...new Set(splitTags(list).relations)].sort().join();
+	if (relations(tags) !== relations(had)) return 'Relation tags (…::srv, …::vm) are written by approving a request, not by hand.';
 	const internal = tags.includes('internal');
 	if (internal !== had.includes('internal') && globalRole !== 'admin') return 'Only an admin may add or remove internal.';
 	if (internal && !ownsProject(path)) return 'Only an object (rack, server, equipment, non-rack-equipment, power-supply) may be tagged internal.';
