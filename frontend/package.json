@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "node node_modules/vite/bin/vite.js build",
     "test": "node node_modules/vitest/vitest.mjs run",
     "test:mutation": "stryker run"
   },
