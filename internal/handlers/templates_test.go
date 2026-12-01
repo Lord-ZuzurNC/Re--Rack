@@ -1,0 +1,112 @@
+package handlers
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+)
+
+// TestSeedTemplates: the default template is seeded into an empty list once,
+// and listed like any saved one.
+func TestSeedTemplates(t *testing.T) {
+	a := newAPI(t)
+	for i, want := range []bool{true, false} {
+		if seeded, err := models.SeedTemplates(a.gdb); seeded != want || err != nil {
+			t.Fatalf("seed #%d = %v, %v; want %v", i+1, seeded, err, want)
+		}
+	}
+	lab := a.create("building-templates", `{"name":"Lab","layout":{"walls":null,"floors":[]}}`)
+	r := a.must(200, "GET", "/api/v1/building-templates", "")
+	if !strings.Contains(r.body, `"name":"`+models.DefaultTemplateName+`"`) || !strings.Contains(r.body, `"name":"Lab"`) {
+		t.Errorf("list = %s", r.body)
+	}
+	a.must(409, "POST", "/api/v1/building-templates", `{"name":"Lab","layout":{}}`)
+	a.must(400, "POST", "/api/v1/building-templates", `{"name":"Typo","layout":{"florrs":[]}}`)
+	a.must(422, "POST", "/api/v1/building-templates", `{"name":" ","layout":{}}`)
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/building-templates/", lab), "")
+	a.must(404, "GET", fmt.Sprint("/api/v1/building-templates/", lab), "")
+}
+
+// TestApplyDefaultTemplate: the default template builds its whole subtree in
+// one go, racks internal, power-supplies of the project picked, which is
+// mandatory (DESIGN §3); a refusal anywhere creates nothing.
+func TestApplyDefaultTemplate(t *testing.T) {
+	a := newAPI(t)
+	if _, err := models.SeedTemplates(a.gdb); err != nil {
+		t.Fatal(err)
+	}
+	p := a.create("projects", `{"project_code":"P","project_name":"Lab","color":"red"}`)
+	apply := "/api/v1/building-templates/1/apply"
+
+	if r := a.must(422, "POST", apply, `{"name":"B1"}`); !strings.Contains(r.body, "pick the project_id") {
+		t.Errorf("no project = %s", r.body)
+	}
+	se := a.user("se@example.com", models.RoleTech, map[uint]string{uint(p): models.RoleSystemEngineer})
+	if r := a.asUser(se, 403, "POST", apply, fmt.Sprintf(`{"name":"B1","project_id":%d}`, p)); !strings.Contains(r.body, `rack Rack 1: forbidden: only an admin may add or remove the tag \"internal\"`) {
+		t.Errorf("non-admin = %s", r.body)
+	}
+	if n := a.count(&models.Building{}, "1 = 1"); n != 0 {
+		t.Fatalf("refused applies left %d buildings behind", n)
+	}
+	a.must(404, "POST", "/api/v1/building-templates/9/apply", `{"name":"B1"}`)
+
+	r := a.must(201, "POST", apply, fmt.Sprintf(`{"name":"B1","project_id":%d}`, p))
+	if r.json["name"] != "B1" || len(r.json["walls"].([]any)) != 5 {
+		t.Errorf("building = %s", r.body)
+	}
+	for m, want := range map[any]int64{&models.Floor{}: 2, &models.Room{}: 1, &models.StockArea{}: 1, &models.Table{}: 2,
+		&models.RackSpace{}: 4, &models.Rack{}: 4, &models.PowerSupply{}: 4, &models.PowerSocket{}: 0} {
+		if n := a.count(m, "1 = 1"); n != want {
+			t.Errorf("%T: %d rows, want %d", m, n, want)
+		}
+	}
+	var racks []models.Rack
+	a.gdb.Find(&racks)
+	for _, rk := range racks {
+		if rk.ProjectID != nil || rk.ParentType != models.KindRackSpace || rk.Height != 42 || rk.Shape != "4-posts" {
+			t.Errorf("rack = %+v", rk)
+		}
+	}
+	if n := a.count(&models.Tag{}, "kind = ? AND tag = ?", models.KindRack, models.TagInternal); n != 4 {
+		t.Errorf("%d racks tagged internal, want 4", n)
+	}
+	var pdus []models.PowerSupply
+	a.gdb.Find(&pdus)
+	for _, s := range pdus {
+		if s.ProjectID == nil || *s.ProjectID != uint(p) || s.ParentType != models.KindRack || *s.MountMode != models.Mount0U {
+			t.Errorf("power-supply = %+v", s)
+		}
+	}
+	a.must(201, "POST", apply, fmt.Sprintf(`{"name":"B2","project_id":%d}`, p)) // applies again, a second copy
+}
+
+// TestApplyTemplateChecks: a template with no power-supply needs no project,
+// nor (with no rack) an admin; an empty rack-space stays empty; an entity the
+// plain POST would refuse fails the whole apply, named.
+func TestApplyTemplateChecks(t *testing.T) {
+	a := newAPI(t)
+	tech := a.user("tech@example.com", models.RoleTech, nil)
+	room := func(rackSpaces string) string {
+		return `{"name":"R","corners":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":1000},{"x":0,"y":1000}],"rack_spaces":[` + rackSpaces + `]}`
+	}
+	plain := a.create("building-templates", `{"name":"plain","layout":{"floors":[{"name":"F","rooms":[`+room(`{"name":"RS","x":100,"y":100,"orientation":90}`)+`]}]}}`)
+	r := a.asUser(tech, 201, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", plain), `{"name":"Annex"}`)
+	var rs models.RackSpace
+	a.gdb.First(&rs)
+	if r.json["walls"] != nil || rs.Orientation != 90 || *rs.X != 100 || a.count(&models.Rack{}, "1 = 1") != 0 {
+		t.Errorf("plain apply: %s, %+v", r.body, rs)
+	}
+
+	bad := a.create("building-templates", `{"name":"bad","layout":{"floors":[{"name":"F","rooms":[`+room(`{"name":"RS","rack":{"name":"Huge","height":99,"shape":"4-posts"}}`)+`]}]}}`)
+	before := a.count(&models.Building{}, "1 = 1")
+	if r := a.must(422, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":"X"}`); !strings.Contains(r.body, "rack Huge: invalid: height must be between 6 and 48") {
+		t.Errorf("bad rack = %s", r.body)
+	}
+	if n := a.count(&models.Building{}, "1 = 1"); n != before {
+		t.Errorf("a failed apply left a building behind")
+	}
+	a.must(422, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":""}`)
+	a.must(400, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":"X","owner":1}`)
+}

@@ -23,6 +23,7 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
+	import { captureLayout, type Rack, type Supply } from '#lib/templates';
 
 	interface Entity {
 		id: number;
@@ -67,7 +68,7 @@
 	let stockAreas = $state<Shaped[]>([]);
 	let rackSpaces = $state<RackSpace[]>([]);
 	let sockets = $state<Socket[]>([]);
-	let racks = $state<(Entity & { parent_type: string; parent_id: number })[]>([]);
+	let racks = $state<Rack[]>([]);
 	let projects = $state<Project[]>([]);
 	let nonRack = $state<NonRack[]>([]);
 	let supplies = $state<PowerItem[]>([]);
@@ -85,6 +86,7 @@
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
 	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
 	let error = $state('');
+	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
@@ -129,7 +131,7 @@
 			all<Shaped>('stock-areas'),
 			all<RackSpace>('rack-spaces'),
 			all<Socket>('power-sockets'),
-			all<Entity & { parent_type: string; parent_id: number }>('racks'),
+			all<Rack>('racks'),
 			all<Project>('projects'),
 			all<NonRack>('non-rack-equipment'),
 			all<PowerItem>('power-supplies'),
@@ -197,6 +199,17 @@
 		const r = rooms.find((r) => r.id === item.room_id);
 		return r?.corners ? roomBox(r.corners) : null;
 	}
+
+	// Saves this building's layout as a reusable template (DESIGN §15), its walls as saved.
+	const saveTemplate = (e: SubmitEvent) => {
+		e.preventDefault();
+		// The power-supplies list is loaded for cables, but the API sends every field.
+		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies as unknown as Supply[]);
+		run(async () => {
+			await create('building-templates', { name: templateName, layout });
+			templateName = '';
+		});
+	};
 
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
 		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
@@ -318,6 +331,11 @@
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 	{/snippet}
 	{#if building}<p>Building: {@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</p>{/if}
+
+	<form onsubmit={saveTemplate} aria-label="Save as template">
+		<label>Template name <input required bind:value={templateName} /></label>
+		<button>Save as template</button>
+	</form>
 
 	<nav aria-label="Floors">
 		{#each floors as f (f.id)}

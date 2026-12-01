@@ -42,6 +42,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.Project](mux, db, "projects")
 	Resource[models.PowerCable](mux, db, "power-cables")
 	Resource[models.MilestoneEvent](mux, db, "milestone-events")
+	Templates(mux, db)
 	// DESIGN §5: the admin's account creation sends the first login link.
 	Resource[models.Account](mux, db, "accounts", func(ctx context.Context, tx *gorm.DB, a *models.Account) error {
 		return sendLink(ctx, tx, m, a)
@@ -80,22 +81,7 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		}
 		v.SetID(0)
 		return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
-			if err := validate(tx, v); err != nil {
-				return err
-			}
-			if err := checkPlan(tx, account(r), v); err != nil {
-				return err
-			}
-			if err := checkTags(tx, account(r), v); err != nil {
-				return err
-			}
-			if err := checkCreate(tx, account(r), v); err != nil {
-				return err
-			}
-			if err := tx.Create(v).Error; err != nil {
-				return err
-			}
-			if err := models.WriteTags(tx, v); err != nil {
+			if err := insert(tx, account(r), v); err != nil {
 				return err
 			}
 			for _, hook := range created {
@@ -210,6 +196,24 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			return models.Delete(tx, v)
 		})
 	}))
+}
+
+// insert creates m for a, as any POST does: validated, then refused unless a
+// may plan it, tag it and create it there (checkPlan, checkTags, checkCreate),
+// then written with its tags.
+func insert(tx *gorm.DB, a models.Account, m models.Model) error {
+	for _, check := range []func() error{
+		func() error { return validate(tx, m) },
+		func() error { return checkPlan(tx, a, m) },
+		func() error { return checkTags(tx, a, m) },
+		func() error { return checkCreate(tx, a, m) },
+		func() error { return tx.Create(m).Error },
+	} {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	return models.WriteTags(tx, m)
 }
 
 // emptyRack applies a rack DELETE's choice for its contents (DESIGN §7):

@@ -475,3 +475,38 @@ Collapsible left sidebar:
 - **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.
+
+## 15. Building Templates
+
+A **building-template** is a named, reusable building layout. Two entry points:
+
+- **Use template** (home, next to "new building"): pick a template, name the new building,
+  and it is created with its whole layout in one transaction — all of it or nothing.
+- **Save as template** (building editor): name the building's current layout (its walls
+  as saved) and store it as a new template. Template names are unique.
+
+**What a template captures**, in the coordinate frames of §6 (walls and room corners on the
+plan, everything in a room relative to the room's origin): the walls, the floors, the rooms
+with their corners, their stock-areas and tables with their corners, their rack-spaces
+(position and orientation), the rack in each rack-space (name, height, shape) and the
+power-supplies mounted in that rack (mount mode, U position, outlet count, socket type,
+power mode; §7). Nothing else: no owner or tag, no `power-socket` (a room fixture, not the
+rack-mounted power-supply), no server or equipment, nothing in a stock-area, no cable.
+
+**Ownership on apply** (§3-4):
+
+- Every rack a template creates is tagged `internal`: it belongs to no project. That tag is
+  an admin's (§4), so only an `admin` can apply a template that has racks.
+- A `power-supply` has no `internal` exception: it always belongs to a real project. So
+  applying a template with at least one power-supply takes a `project_id`, picked from the
+  existing projects, that owns all of them; without one the apply is refused.
+- Every created entity goes through the same checks as if created one by one (§5), so
+  applying is never a way around them; the first refusal is named and undoes the apply.
+
+Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
+deleting one leaves the buildings made from it as they are.
+
+**Default template**: seeded at startup whenever there is no template at all, named
+`Default test building`: a rectangular building (11 × 6 m), 2 floors, on the first one
+room holding 1 stock-area, 2 tables and 4 rack-spaces in a line, each with a 42U `4-posts`
+rack carrying one 0U power-supply. It is listed with the saved ones.

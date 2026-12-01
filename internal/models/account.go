@@ -189,7 +189,8 @@ type Session struct {
 // Tables lists every table to migrate: the entities plus the tag and auth-only tables.
 func Tables() []any {
 	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &Session{}, &Request{},
-		&MilestoneEvent{}, &Notification{}, &AlertLog{}, &Report{}, &ScheduledReport{}, &FiredAlert{})
+		&MilestoneEvent{}, &Notification{}, &AlertLog{}, &Report{}, &ScheduledReport{}, &FiredAlert{},
+		&BuildingTemplate{})
 }
 
 // BootstrapAdmin creates an admin account for email when no account exists

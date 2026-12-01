@@ -1,0 +1,105 @@
+package handlers
+
+import (
+	"fmt"
+	"net/http"
+
+	"gorm.io/gorm"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+)
+
+// Templates registers the building-template routes (DESIGN §15): the generic
+// CRUD under /api/v1/building-templates, and POST .../{id}/apply, which
+// creates a new building from the template and returns it.
+func Templates(mux *http.ServeMux, db *gorm.DB) {
+	Resource[models.BuildingTemplate](mux, db, "building-templates")
+	mux.Handle("POST /api/v1/building-templates/{id}/apply", serve(func(r *http.Request) (int, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		var body struct {
+			Name      string `json:"name"`
+			ProjectID *uint  `json:"project_id"`
+		}
+		if err := decode(r, &body); err != nil {
+			return 0, nil, err
+		}
+		b := &models.Building{}
+		return http.StatusCreated, b, db.Transaction(func(tx *gorm.DB) error {
+			var t models.BuildingTemplate
+			if err := find(tx, &t, id); err != nil {
+				return err
+			}
+			return apply(tx, account(r), t.Layout, body.Name, body.ProjectID, b)
+		})
+	}))
+}
+
+// apply creates, for a, the building b named name and its whole subtree from
+// l. Every entity goes through insert, so the rules of a plain POST hold: the
+// racks are tagged internal (an admin's tag, DESIGN §4), the power-supplies
+// belong to project, which DESIGN §3 makes mandatory when there are any.
+func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, project *uint, b *models.Building) error {
+	if project == nil && l.HasPowerSupplies() {
+		return fmt.Errorf("%w: this template has power-supplies: pick the project_id that owns them", models.ErrInvalid)
+	}
+	base := func(name string) models.Base { return models.Base{Name: name} }
+	put := func(what string, m models.Model) error {
+		if err := insert(tx, a, m); err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		return nil
+	}
+	*b = models.Building{Base: base(name), Walls: l.Walls}
+	if err := put("building", b); err != nil {
+		return err
+	}
+	for _, f := range l.Floors {
+		floor := &models.Floor{Base: base(f.Name), BuildingID: b.ID}
+		if err := put("floor "+f.Name, floor); err != nil {
+			return err
+		}
+		for _, rm := range f.Rooms {
+			room := &models.Room{Base: base(rm.Name), Shape: models.Shape{Corners: rm.Corners}, FloorID: floor.ID}
+			if err := put("room "+rm.Name, room); err != nil {
+				return err
+			}
+			in := models.InRoom{RoomID: room.ID}
+			for _, s := range rm.StockAreas {
+				if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), InRoom: in, Shape: models.Shape{Corners: s.Corners}}); err != nil {
+					return err
+				}
+			}
+			for _, t := range rm.Tables {
+				if err := put("table "+t.Name, &models.Table{Base: base(t.Name), InRoom: in, Shape: models.Shape{Corners: t.Corners}}); err != nil {
+					return err
+				}
+			}
+			for _, rs := range rm.RackSpaces {
+				space := &models.RackSpace{Base: base(rs.Name), InRoom: in, Position: rs.Position, Orientation: rs.Orientation}
+				if err := put("rack-space "+rs.Name, space); err != nil {
+					return err
+				}
+				if rs.Rack == nil {
+					continue
+				}
+				tr := rs.Rack
+				rack := &models.Rack{Base: base(tr.Name), Parent: models.Parent{ParentType: models.KindRackSpace, ParentID: space.ID}, Height: tr.Height, Shape: tr.Shape}
+				rack.Tags = []string{models.TagInternal}
+				if err := put("rack "+tr.Name, rack); err != nil {
+					return err
+				}
+				for _, ps := range tr.PowerSupplies {
+					p := &models.PowerSupply{Base: base(ps.Name), Owned: models.Owned{ProjectID: project}, Parent: models.Parent{ParentType: models.KindRack, ParentID: rack.ID},
+						OutletCount: ps.OutletCount, SocketType: ps.SocketType, SizeU: ps.SizeU, MountMode: ps.MountMode, UPosition: ps.UPosition, Powered: models.Powered{PowerMode: ps.PowerMode}}
+					if err := put("power-supply "+ps.Name, p); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return models.Annotate(tx, b)
+}

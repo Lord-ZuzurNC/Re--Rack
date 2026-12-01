@@ -27,6 +27,11 @@ func main() {
 	if err := db.Migrate(gdb, models.Tables()...); err != nil {
 		log.Fatalf("db: migrate: %v", err)
 	}
+	if seeded, err := models.SeedTemplates(gdb); err != nil {
+		log.Fatalf("seed templates: %v", err)
+	} else if seeded {
+		log.Printf("seeded building template %q", models.DefaultTemplateName)
+	}
 	if email := os.Getenv("ADMIN_BOOTSTRAP_EMAIL"); email != "" {
 		created, err := models.BootstrapAdmin(gdb, email)
 		if err != nil {
