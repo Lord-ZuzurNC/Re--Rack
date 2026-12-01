@@ -2,16 +2,20 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { parseTags, PROJECT_COLORS, type Project, type ProjectColor } from '#lib/ownership';
-	import { COLORS } from '#lib/scope';
+	import { freeColor, tagOf, type Project, type ProjectColor } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
+	import ColorPicker from '#lib/ColorPicker.svelte';
+	import TagInput from '#lib/TagInput.svelte';
 	import type { BuildingTemplate } from '#lib/templates';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
 	let racks = $state<{ id: number; name: string; parent_type: string }[]>([]);
 	let projects = $state<(Project & { project_code: string; tags: string[] })[]>([]);
 	let name = $state('');
-	let project = $state({ code: '', name: '', tags: '', color: '' as ProjectColor | '' });
+	// tag and color: '' until the user picks one; meanwhile the tag is the name's, the color the first unused.
+	let project = $state({ code: '', name: '', tag: '', tags: [] as string[], color: '' as ProjectColor | '' });
+	const projectTag = $derived(project.tag || tagOf(project.name));
+	const projectColor = $derived(project.color || freeColor(projects));
 	let error = $state('');
 	let templates = $state<BuildingTemplate[]>([]);
 	let fromTemplate = $state({ id: null as number | null, name: '' });
@@ -61,16 +65,19 @@
 		});
 	};
 
-	// A project's own tag is derived from its name by the server; tags are shared ones
-	// such as "acme" (never "internal": that one marks objects only, never a project).
+	// A project's own tag is derived from its name (by the server too), unless the user edits
+	// the live preview; tags are shared ones such as "acme" (never "internal": that one marks
+	// objects only, never a project).
 	const createProject = (e: SubmitEvent) => {
 		e.preventDefault();
-		const body = { project_code: project.code, project_name: project.name, color: project.color, tags: parseTags(project.tags) };
+		const body = { project_code: project.code, project_name: project.name, tag: project.tag || undefined, color: projectColor, tags: project.tags };
 		run(async () => {
 			projects.push(await api('POST', 'projects', body));
-			project = { code: '', name: '', tags: '', color: '' };
+			project = { code: '', name: '', tag: '', tags: [], color: '' };
 		});
 	};
+	// An edited tag follows the project tag rule as it is typed: lowercase, a space is "_".
+	const retag = (e: Event) => (project.tag = (e.currentTarget as HTMLInputElement).value.toLowerCase().replace(/\s/g, '_'));
 
 	// A project's color stays editable, like its name.
 	const recolor = (p: Project, color: ProjectColor) =>
@@ -85,18 +92,6 @@
 		});
 
 </script>
-
-{#snippet swatches(legend: string, value: ProjectColor | '', pick: (c: ProjectColor) => void, required = false)}
-	<fieldset class="swatches">
-		<legend>{legend}</legend>
-		{#each PROJECT_COLORS as c (c)}
-			<label title={c}>
-				<input type="radio" name={legend} value={c} checked={value === c} {required} onchange={() => pick(c)} />
-				<span class="swatch" style="background: {COLORS[c]}"></span>{c}
-			</label>
-		{/each}
-	</fieldset>
-{/snippet}
 
 <svelte:head><title>Re::Rack</title></svelte:head>
 
@@ -138,34 +133,29 @@
 			<li>
 				{p.project_code} {p.project_name}, tag <code>{p.tag}</code>{#if p.tags.length}, tags: {#each p.tags as t (t)}<code>{t}</code> {/each}{/if}
 				<button onclick={() => deleteProject(p.id)}>Delete</button>
-				{@render swatches(`Color of ${p.project_name}`, p.color, (c) => recolor(p, c))}
+				<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />
 			</li>
 		{/each}
 	</ul>
 	<form onsubmit={createProject} aria-label="New project">
 		<label>Code <input required bind:value={project.code} /></label>
 		<label>Name <input required bind:value={project.name} /></label>
-		<label>Tags <input placeholder="acme" bind:value={project.tags} /></label>
-		{@render swatches('Color', project.color, (c) => (project.color = c), true)}
+		<label>
+			Tag
+			<input class="tag-preview" value={projectTag} oninput={retag} aria-describedby="tag-source" />
+		</label>
+		<span id="tag-source">
+			{#if project.tag}edited <button type="button" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
+		</span>
+		<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
+		Color <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} />
 		<button>Add project</button>
 	</form>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>
-	.swatches {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25em 0.75em;
-		border: none;
-		padding: 0;
-	}
-	.swatch {
-		display: inline-block;
-		width: 1em;
-		height: 1em;
-		margin: 0 0.25em;
-		vertical-align: middle;
-		border: 1px solid #0003;
+	.tag-preview {
+		font-family: monospace;
 	}
 </style>

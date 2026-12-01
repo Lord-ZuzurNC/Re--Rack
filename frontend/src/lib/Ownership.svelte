@@ -7,7 +7,8 @@
 	// the reader's role and the chosen project (tagRefusal). A container has no project:
 	// neither line nor field.
 	import { api } from '#lib/api';
-	import { ownerLabel, ownsProject, parseTags, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
+	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
+	import TagInput from '#lib/TagInput.svelte';
 
 	let {
 		path,
@@ -25,16 +26,17 @@
 
 	let editing = $state(false);
 	let projectId = $state('');
-	let tagInput = $state('');
+	let tags = $state<string[]>([]);
 	let globalRole = $state('');
 	const object = $derived(ownsProject(path));
 	const split = $derived(splitTags(item.tags ?? []));
-	const tags = $derived([...parseTags(tagInput), ...split.relations]);
-	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], tags, projectId === '' ? null : Number(projectId)));
+	// The field holds the shared tags only; relation tags go back untouched.
+	const sent = $derived([...tags, ...split.relations]);
+	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], sent, projectId === '' ? null : Number(projectId)));
 
 	function edit() {
 		projectId = item.project_id == null ? '' : String(item.project_id);
-		tagInput = split.shared.join(', ');
+		tags = [...split.shared];
 		editing = true;
 		if (!globalRole)
 			run(async () => {
@@ -44,7 +46,7 @@
 
 	function save(e: SubmitEvent) {
 		e.preventDefault();
-		const body = { ...item, tags, ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
+		const body = { ...item, tags: sent, ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
 		run(async () => {
 			await api('PUT', `${path}/${item.id}`, body);
 			editing = false;
@@ -69,7 +71,7 @@
 				</select>
 			</label>
 		{/if}
-		<label>Tags <input placeholder="acme, projet1" aria-describedby={refusal ? `tag-refusal-${item.id}` : undefined} bind:value={tagInput} /></label>
+		<TagInput bind:tags placeholder="acme, projet1" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
 		<button disabled={refusal !== ''}>Save</button>
 		<button type="button" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}

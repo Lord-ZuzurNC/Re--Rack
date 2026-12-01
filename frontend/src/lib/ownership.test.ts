@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownerFields, ownerLabel, ownsProject, parseTags, splitTags, tagRefusal } from './ownership';
+import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, splitTags, tagOf, tagRefusal, takeTags } from './ownership';
 
 const projects = [
 	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
@@ -58,14 +58,35 @@ describe('splitTags', () => {
 	});
 });
 
-describe('parseTags', () => {
+describe('takeTags', () => {
 	it.each([
-		['', []],
-		[' , ,', []],
-		['internal', ['internal']],
-		[' internal , acme::vm,,x y ', ['internal', 'acme::vm', 'x y']]
-	])('%j -> %j', (input, want) => {
-		expect(parseTags(input)).toEqual(want);
+		['', [], ''],
+		[' , ,', [], ''],
+		['internal', [], 'internal'],
+		['internal ', ['internal'], ''],
+		[' internal , acme::vm,,x y', ['internal', 'acme::vm', 'x'], 'y'],
+		['a\tb\nc ', ['a', 'b', 'c'], '']
+	])('%j -> %j + %j', (input, tags, rest) => {
+		expect(takeTags(input)).toEqual({ tags, rest });
+	});
+});
+
+describe('tagOf', () => {
+	it.each([
+		['Network Ops', 'network_ops'],
+		[' Padded ', 'padded'],
+		['Big  Client\tRack', 'big__client_rack'],
+		['', '']
+	])('%j -> %j', (name, want) => {
+		expect(tagOf(name)).toBe(want);
+	});
+});
+
+describe('freeColor', () => {
+	it('is the first color no project has, else the first', () => {
+		expect(freeColor([])).toBe('red');
+		expect(freeColor([{ color: 'red' }, { color: 'orange' }])).toBe('yellow');
+		expect(freeColor(PROJECT_COLORS.map((color) => ({ color })))).toBe('red');
 	});
 });
 

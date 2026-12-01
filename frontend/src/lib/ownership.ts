@@ -49,12 +49,22 @@ export function splitTags(tags: string[]): { shared: string[]; relations: string
 	return { shared: tags.filter((t) => !t.includes('::')), relations: tags.filter((t) => t.includes('::')) };
 }
 
-/** Tags typed as one comma-separated field. */
-export const parseTags = (input: string): string[] =>
-	input
-		.split(',')
-		.map((t) => t.trim())
-		.filter((t) => t !== '');
+/**
+ * A tag field's text cut into whole tags and the word still being typed (`rest`): a space
+ * (or a comma) ends a tag, never sits inside one (DESIGN §4).
+ */
+export function takeTags(input: string): { tags: string[]; rest: string } {
+	const parts = input.split(/[\s,]+/);
+	const rest = parts.pop() ?? '';
+	return { tags: parts.filter((t) => t !== ''), rest };
+}
+
+/** A project tag from a name (DESIGN §2), as the server derives it: lowercase, each whitespace → `_`. */
+export const tagOf = (name: string): string => name.trim().toLowerCase().replace(/\s/g, '_');
+
+/** The color a new project starts on: the first no project has yet, else the first. */
+export const freeColor = (projects: { color: string }[]): ProjectColor =>
+	PROJECT_COLORS.find((c) => !projects.some((p) => p.color === c)) ?? PROJECT_COLORS[0];
 
 /**
  * Why an account of `globalRole` may not save `tags` and own project `projectId` on an
