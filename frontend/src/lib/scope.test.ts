@@ -15,6 +15,7 @@ import {
 	matches,
 	OBJ_PATHS,
 	projectColor,
+	rackSpaceColors,
 	COLORS,
 	rackOf,
 	readFilter,
@@ -329,6 +330,23 @@ describe('projectColor', () => {
 	it('has one distinct hex per name, none of them grey', () => {
 		expect(Object.keys(COLORS)).toEqual([...PROJECT_COLORS]);
 		expect(new Set([...Object.values(COLORS), '#9e9e9e']).size).toBe(11);
+	});
+});
+
+describe('rackSpaceColors', () => {
+	it("is each rack-space's rack in its project's color, internal grey; nothing for a rack elsewhere", () => {
+		const entries = [
+			e('rack', obj(1, { parent_type: 'rack-space', parent_id: 10, project_id: 2 })),
+			e('rack', obj(2, { parent_type: 'rack-space', parent_id: 11, project_id: null })),
+			e('rack', obj(3, { parent_type: 'stock-area', parent_id: 12, project_id: 1 })),
+			e('server', obj(4, { parent_type: 'rack-space', parent_id: 13, project_id: 1 })) // not a rack: never in one, but kind decides
+		];
+		expect(rackSpaceColors(entries, projects)).toEqual(
+			new Map([
+				[10, '#ec407a'],
+				[11, '#9e9e9e']
+			])
+		);
 	});
 });
 

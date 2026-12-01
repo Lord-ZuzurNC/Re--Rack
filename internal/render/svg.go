@@ -97,6 +97,10 @@ type Plan struct {
 	Lit map[string]bool
 	// RackIn names the rack in a rack-space, by rack-space id: its label.
 	RackIn map[uint]string
+	// RackColor is the project color (ColorOf) of the rack in a rack-space, by
+	// rack-space id: the rack-space's front edge is drawn in it (DESIGN §10),
+	// in neutral grey when the rack-space is empty.
+	RackColor map[uint]string
 }
 
 // The plan's colors and sizes, those of Plan.svelte.
@@ -228,7 +232,11 @@ func FloorPlan(p Plan) Drawing {
 		}
 		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, opacity(key))
 		s.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="20"/>`, -rsW/2, -rsH/2, rsW, rsH, fill)
-		s.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#c00" stroke-width="50"/></g>`, -rsW/2, -rsH/2, rsW/2, -rsH/2)
+		edge, ok := p.RackColor[r.ID]
+		if !ok {
+			edge = "#555"
+		}
+		s.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="50"/></g>`, -rsW/2, -rsH/2, rsW/2, -rsH/2, edge)
 		name := r.Name
 		if rack, ok := p.RackIn[r.ID]; ok {
 			name = rack

@@ -52,8 +52,9 @@ func TestFloorPlan(t *testing.T) {
 			{Base: models.Base{ID: 7}, InRoom: room(7, 1), Position: pos(200, 1900)},
 			{Base: models.Base{ID: 8}, InRoom: room(8, 1)},
 		},
-		Lit:    map[string]bool{"rack-space:3": true, "table:1": true},
-		RackIn: map[uint]string{3: "rack-a"},
+		Lit:       map[string]bool{"rack-space:3": true, "table:1": true},
+		RackIn:    map[uint]string{3: "rack-a"},
+		RackColor: map[uint]string{3: "#8e24aa"},
 	}
 	d := FloorPlan(p)
 	if d.W != 5600 || d.H != 3600 {
@@ -81,7 +82,8 @@ func TestFloorPlan(t *testing.T) {
 		`<polygon points="1000,1000 4000,1000 4000,3000 1000,3000" fill="#3b6ea5" fill-opacity="0.2" stroke="#3b6ea5" stroke-width="20"/>`,
 		`<polygon points="1100,1100 1900,1100 1900,1600 1100,1600" fill="#2e8b57" fill-opacity="0.2" stroke="#2e8b57" stroke-width="20" opacity="1"/>`,
 		`<polygon points="3000,2200 3800,2200 3800,2800 3000,2800" fill="#b8860b" fill-opacity="0.2" stroke="#b8860b" stroke-width="20" opacity="0.25"/>`,
-		`<g transform="translate(2500 1800) rotate(30)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#ffe08a" stroke="#555" stroke-width="20"/><line x1="-300" y1="-500" x2="300" y2="-500" stroke="#c00" stroke-width="50"/></g>`,
+		`<g transform="translate(2500 1800) rotate(30)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#ffe08a" stroke="#555" stroke-width="20"/><line x1="-300" y1="-500" x2="300" y2="-500" stroke="#8e24aa" stroke-width="50"/></g>`, // its rack's project color
+		`<line x1="-300" y1="-500" x2="300" y2="-500" stroke="#555" stroke-width="50"/></g>`, // empty: neutral
 		`<g transform="translate(1500 2500) rotate(0)" opacity="0.25"><rect x="-300" y="-500" width="600" height="1000" fill="#eee"`,
 		`<circle cx="1100" cy="2900" r="60" fill="#c60" stroke="#c00" stroke-width="40"/>`,
 		`<circle cx="1200" cy="2900" r="60" fill="#c60" stroke="#000" stroke-width="10"/>`,

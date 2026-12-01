@@ -9,8 +9,8 @@
 	import Plan from '#lib/Plan.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import type { Point } from '#lib/geometry/grid';
-	import type { RackSpace, Room, Shaped, Socket } from '#lib/plan';
-	import { contentsOf, inScope, litPlaces, locate, projectColor, type Entry, type Place } from '#lib/scope';
+	import type { RackSpace, Room, Shaped, Socket, StockArea } from '#lib/plan';
+	import { contentsOf, inScope, litPlaces, locate, projectColor, rackSpaceColors, type Entry, type Place } from '#lib/scope';
 	import { breathes, breathingPlaces } from '#lib/milestones';
 
 	let preview = $state<{ rack: Entry; x: number; y: number } | null>(null);
@@ -50,12 +50,14 @@
 		{#if floor}
 			<Plan
 				walls={(building as Place & { walls: Point[] | null }).walls ?? []}
+				floorId={floor.id}
 				rooms={(places.room as Room[]).filter((r) => r.floor_id === floor.id)}
 				tables={places.table as Shaped[]}
-				stockAreas={places['stock-area'] as Shaped[]}
+				stockAreas={places['stock-area'] as unknown as StockArea[]}
 				rackSpaces={places['rack-space'] as RackSpace[]}
 				sockets={places['power-socket'] as Socket[]}
 				lit={litPlaces(entries, scope)}
+				rackColors={rackSpaceColors(entries, projects)}
 				breathing={breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
 					const rack = rs && racks.find((r) => r.item.parent_type === 'rack-space' && r.item.parent_id === rs.id);
@@ -66,7 +68,7 @@
 				<h2>In scope on {floor.name}</h2>
 				<ul>
 					{#each here as e (e.kind + e.item.id)}
-						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? ''}</li>
+						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
 					{:else}
 						<li>nothing</li>
 					{/each}

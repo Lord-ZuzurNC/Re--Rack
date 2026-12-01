@@ -272,6 +272,10 @@ export const COLORS: Record<ProjectColor, string> = {
 export const projectColor = (id: number | null | undefined, projects: Project[]): string =>
 	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? '#9e9e9e';
 
+/** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (DESIGN §10). */
+export const rackSpaceColors = (entries: Entry[], projects: Project[]): Map<number, string> =>
+	new Map(entries.filter((e) => e.kind === 'rack' && e.item.parent_type === 'rack-space').map((e) => [e.item.parent_id, projectColor(e.item.project_id, projects)]));
+
 /** CSS grid-row of an item at U `u`, `h` U high, in a rack of `height` drawn top first, 2 rows per U. */
 export const gridRow = (height: number, u: number, h: number): string => `${2 * (height + 1 - u - h) + 1} / ${2 * (height + 1 - u) + 1}`;
 

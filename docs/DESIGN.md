@@ -352,7 +352,9 @@ casing included, is invalid), drawn in these values:
 
 Black, white and grey are not project colors: they stay for neutral UI states. An object
 with no project (`internal` or unowned) is drawn grey (`#9e9e9e`). The views draw an object
-in its owning project's color.
+in its owning project's color — on the global-visual plan (and its export), a rack is the
+thick front edge of its rack-space, in its project's color; an empty rack-space's edge is
+neutral.
 
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
   showing room, rack-space, power-socket. Hovering a rack expands a quick preview

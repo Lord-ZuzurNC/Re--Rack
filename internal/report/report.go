@@ -316,13 +316,14 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 
 // floorPlan is floor f's plan under s, and its building's name.
 func floorPlan(inv inventory, s render.Scope, f models.Floor) (render.Plan, string) {
-	rackIn := map[uint]string{}
+	rackIn, rackColor := map[uint]string{}, map[uint]string{}
 	for _, o := range inv.objs {
 		if o.Kind == models.KindRack && o.ParentType == models.KindRackSpace {
 			rackIn[o.ParentID] = o.Name
+			rackColor[o.ParentID] = render.ColorOf(o.ProjectID, inv.scope)
 		}
 	}
-	plan := render.Plan{Floor: f.ID, Lit: s.Lit(inv.objs), RackIn: rackIn, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
+	plan := render.Plan{Floor: f.ID, Lit: s.Lit(inv.objs), RackIn: rackIn, RackColor: rackColor, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
 	for _, r := range inv.rooms {
 		if r.FloorID == f.ID {
 			plan.Rooms = append(plan.Rooms, r)
