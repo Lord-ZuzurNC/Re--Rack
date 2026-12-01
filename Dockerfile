@@ -4,6 +4,9 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+# The release version the About page shows (.git is not in the build context): the git tag,
+# e.g. v0.2.0b, or `git describe --tags` past one. Left empty, it is a dev build.
+ARG RERACK_VERSION=""
 RUN npm run build
 
 # Stage 2: build a static Go binary.

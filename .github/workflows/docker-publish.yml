@@ -15,7 +15,14 @@ jobs:
       contents: read
       packages: write
     steps:
+      # Full history and tags, for `git describe` below.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The version the About page shows: the pushed tag, or the last tag plus commits past it on main.
+      - name: Compute version
+        run: echo "RERACK_VERSION=$(git describe --tags --always)" >> "$GITHUB_ENV"
 
       # GHCR requires a lowercase image path; github.repository keeps the repo's casing.
       - name: Compute lowercase image name
@@ -44,6 +51,7 @@ jobs:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          build-args: RERACK_VERSION=${{ env.RERACK_VERSION }}
           labels: ${{ steps.meta.outputs.labels }}
 
   release:

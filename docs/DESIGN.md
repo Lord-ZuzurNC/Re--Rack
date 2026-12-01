@@ -469,9 +469,10 @@ Collapsible left sidebar:
 - **Report**: list of available reports (§12).
 - **Settings**: account and alert settings.
 - **About**: tool name, link to the GitHub repo, and the running version. Version string
-  is `MAJOR.MINOR` + stage suffix (`b` for beta) — current: `0.1b`. No build pipeline
-  ties this to git tags yet; it's a plain constant bumped by hand until release
-  automation exists.
+  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
+  its `v`, injected at build time (the Docker build's `RERACK_VERSION` argument, set by the
+  publish workflow from `git describe --tags`; a local build asks git itself). A build past
+  a tag shows `git describe`'s `-<n>-g<sha>` suffix; one with no git at all, `0.0.0-dev`.
 
 ## 14. Technology Stack
 
