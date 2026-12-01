@@ -212,7 +212,7 @@ func TestGlobalRoles(t *testing.T) {
 func TestAccounts(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "POST", "/api/v1/accounts", `{"id":9,"email":"New@Example.com","global_role":"tech"}`)
-	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
+	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
 	// Creating an account sends its first login link.
@@ -222,7 +222,7 @@ func TestAccounts(t *testing.T) {
 	}
 	list := a.must(200, "GET", "/api/v1/accounts", "").body
 	// The admin's session was made without a login; the new account just logged in.
-	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":"`) {
+	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":"`) {
 		t.Errorf("list = %s", list)
 	}
 

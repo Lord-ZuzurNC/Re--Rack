@@ -88,7 +88,7 @@
 		<h2>{label}</h2>
 		{#if list.length}
 			<div class="table-wrap"><table>
-				<thead><tr><th>#</th><th>Type</th><th>For</th><th>Target</th><th>Item</th><th>Window</th><th>Status</th><th></th></tr></thead>
+				<thead><tr><th>#</th><th>Type</th><th>For</th><th>Target</th><th>Item</th><th>Window</th><th>Status</th><th>Requester</th><th>Approver</th><th></th></tr></thead>
 				<tbody>
 					{#each list as r (r.id)}
 						<tr>
@@ -98,7 +98,9 @@
 							<td>{targetOf(r)}</td>
 							<td>{#if r.type === 'vm'}VMs, no item{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
 							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
-							<td><span class="badge" data-status={r.status}>{r.status}</span>{#if r.decided_by_role}&nbsp;by {r.decided_by_role}{/if}</td>
+							<td><span class="badge" data-status={r.status}>{r.status}</span></td>
+							<td data-requester>{r.requester}</td>
+							<td data-approver>{#if r.approver}{r.approver}{#if r.decided_by_role}&nbsp;<span class="muted">({r.decided_by_role})</span>{/if}{:else}–{/if}</td>
 							<td class="actions">
 								{#each decisions(r) as verb (verb)}
 									<button class:primary={verb === 'approve'} class:danger={verb === 'reject'} class="small" onclick={() => decide(r, verb)}>

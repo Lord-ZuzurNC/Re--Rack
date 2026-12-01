@@ -21,6 +21,8 @@ export interface Request {
 	reservation_to: string | null;
 	can_approve: boolean;
 	can_delete: boolean;
+	requester: string; // who filed it, by display name (else email)
+	approver: string; // who approved or rejected it, the same way; '' while pending
 }
 
 /** What both filing forms hold: the project it is for, the item's name, the window. */

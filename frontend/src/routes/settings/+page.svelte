@@ -19,6 +19,7 @@
 
 	let me = $state<Account | null>(null);
 	let prefs = $state<Prefs>({ inApp: true, mail: true, webhook: true });
+	let displayName = $state('');
 	let accounts = $state<Account[]>([]);
 	let memberships = $state<Membership[]>([]);
 	let projects = $state<Project[]>([]);
@@ -64,6 +65,7 @@
 		run(async () => {
 			me = await api<Account>('GET', 'me');
 			prefs = prefsOf(me);
+			displayName = me.display_name;
 			if (admin) await loadAdmin();
 		});
 	});
@@ -71,8 +73,9 @@
 	const savePrefs = (e: SubmitEvent) => {
 		e.preventDefault();
 		run(async () => {
-			me = await api<Account>('PUT', 'me', prefsBody(prefs));
+			me = await api<Account>('PUT', 'me', { display_name: displayName, ...prefsBody(prefs) });
 			prefs = prefsOf(me);
+			displayName = me.display_name;
 			saved = 'Alert preferences saved.';
 		});
 	};
@@ -139,12 +142,14 @@
 	</section>
 	{#if me}
 		<section class="card" aria-labelledby="prefs-title">
-			<h2 id="prefs-title">Alert preferences</h2>
-			<p>Logged in as <strong>{me.email}</strong> <span class="badge accent">{me.global_role}</span></p>
+			<h2 id="prefs-title">Your account</h2>
+			<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name} ({me.email}){/if} <span class="badge accent">{me.global_role}</span></p>
 			{#if me.global_role === 'viewer'}
 				<p class="hint">A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
 			{:else}
 				<form aria-label="Alert preferences" onsubmit={savePrefs}>
+					<label>Display name <input maxlength="100" placeholder={me.email} bind:value={displayName} /></label>
+					<p class="hint">Shown as requester or approver on reservation requests. Left empty, your email is shown.</p>
 					<fieldset>
 						<legend>Send me reservation, power and milestone alerts</legend>
 						<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
@@ -165,7 +170,7 @@
 					<tbody>
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email}>
-								<td>{a.email}</td>
+								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
 								<td>
 									<select aria-label="Global role of {a.email}" value={a.global_role} disabled={a.id === me.id} onchange={(e) => setRole(a, e.currentTarget)}>
 										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}

@@ -92,6 +92,10 @@ type Request struct {
 	CanApprove bool `gorm:"-" json:"can_approve"`
 	// CanDelete is read-only: whether the account reading it may delete it.
 	CanDelete bool `gorm:"-" json:"can_delete"`
+	// Requester and Approver are read-only: the Account.Label of AccountID
+	// and of DecidedBy (who approved or rejected it), "" while pending.
+	Requester string `gorm:"-" json:"requester"`
+	Approver  string `gorm:"-" json:"approver"`
 }
 
 // Validate checks the request's own fields, as filed at now: a known type, an

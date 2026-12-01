@@ -4,6 +4,7 @@ export interface Account {
 	id: number;
 	email: string;
 	global_role: 'viewer' | 'tech' | 'admin';
+	display_name: string; // '' when unset: the app names the account by its email
 	webhook_url: string;
 	mute_mail: boolean;
 	mute_webhook: boolean;

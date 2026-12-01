@@ -41,6 +41,9 @@ type Account struct {
 	ID         uint   `gorm:"primaryKey" json:"id"`
 	Email      string `gorm:"not null;uniqueIndex" json:"email"`
 	GlobalRole string `gorm:"not null" json:"global_role"`
+	// DisplayName is how the app names the account, optional: Label falls back
+	// to the email. The account sets its own, on PUT /me.
+	DisplayName string `gorm:"not null;default:''" json:"display_name"`
 	// WebhookURL, when set, receives a POST for each alert (DESIGN §11).
 	WebhookURL string `gorm:"not null;default:''" json:"webhook_url"`
 	// The alert channels the account opted out of (DESIGN §13 Settings). An
@@ -62,7 +65,19 @@ func (a *Account) Validate() error {
 	if addr, err := mail.ParseAddress(a.Email); err != nil || addr.Address != a.Email {
 		bad = invalid("email must be a plain address, got %q", a.Email)
 	}
+	if len(a.DisplayName) > 100 {
+		bad = errors.Join(bad, invalid("display_name must be at most 100 bytes"))
+	}
 	return errors.Join(bad, oneOf("global_role", a.GlobalRole, GlobalRoles), validWebhook(a.WebhookURL))
+}
+
+// Label is how the app names a: its display name, else its email, as every
+// page named accounts before display names existed.
+func (a *Account) Label() string {
+	if a.DisplayName != "" {
+		return a.DisplayName
+	}
+	return a.Email
 }
 
 // validWebhook accepts no URL, or an absolute http(s) one.
@@ -80,6 +95,7 @@ func validWebhook(raw string) error {
 // BeforeSave stores the email lowercased so lookups and uniqueness ignore case.
 func (a *Account) BeforeSave(*gorm.DB) error {
 	a.Email = NormalizeEmail(a.Email)
+	a.DisplayName = strings.TrimSpace(a.DisplayName)
 	return nil
 }
 

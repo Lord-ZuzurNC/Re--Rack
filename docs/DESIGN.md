@@ -171,9 +171,13 @@ any item in stock:             stock-area (own project or internal, no inheritan
   nothing. A `project manager` overriding an approval into a rejection drops the tag again,
   unless another approved request of the same project still targets that rack or server;
   deleting a request undoes nothing, its relation included.
+- A request names who filed it (**requester**) and who approved or rejected it
+  (**approver**). These are part of the request record itself, not a change history (§1).
 
 **Account management:**
 - Only `admin` creates/manages accounts.
+- Each account may set its own optional **display name** (Settings): the app names the
+  account by it, by its email when unset.
 - The initial MagicLink is sent by the admin at account creation. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
 

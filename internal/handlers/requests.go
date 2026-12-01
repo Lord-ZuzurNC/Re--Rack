@@ -36,21 +36,26 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("POST /api/v1/requests/{id}/approve", serve(rq.decide(models.StatusApproved)))
 	mux.Handle("POST /api/v1/requests/{id}/reject", serve(rq.decide(models.StatusRejected)))
 	mux.Handle("DELETE /api/v1/requests/{id}", serve(rq.withdraw))
-	// PUT /me sets the channel opt-outs only. webhook_url is not among them on
-	// purpose (DESIGN §11): the server POSTs to it, so whoever sets it picks an
-	// address the server will call (SSRF). Only an admin sets it, on /accounts.
+	// PUT /me sets the display name and the channel opt-outs only. webhook_url
+	// is not among them on purpose (DESIGN §11): the server POSTs to it, so
+	// whoever sets it picks an address the server will call (SSRF). Only an
+	// admin sets it, on /accounts.
 	mux.Handle("PUT /api/v1/me", serve(func(r *http.Request) (int, any, error) {
 		var in struct {
-			MuteMail    bool `json:"mute_mail"`
-			MuteWebhook bool `json:"mute_webhook"`
-			MuteInApp   bool `json:"mute_in_app"`
+			DisplayName string `json:"display_name"`
+			MuteMail    bool   `json:"mute_mail"`
+			MuteWebhook bool   `json:"mute_webhook"`
+			MuteInApp   bool   `json:"mute_in_app"`
 		}
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
 		a := account(r)
-		a.MuteMail, a.MuteWebhook, a.MuteInApp = in.MuteMail, in.MuteWebhook, in.MuteInApp
-		return http.StatusOK, &a, db.Model(&a).Select("mute_mail", "mute_webhook", "mute_in_app").Updates(&a).Error
+		a.DisplayName, a.MuteMail, a.MuteWebhook, a.MuteInApp = strings.TrimSpace(in.DisplayName), in.MuteMail, in.MuteWebhook, in.MuteInApp
+		if err := a.Validate(); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, &a, db.Model(&a).Select("display_name", "mute_mail", "mute_webhook", "mute_in_app").Updates(&a).Error
 	}))
 }
 
@@ -202,14 +207,48 @@ func (rq requests) get(r *http.Request) (int, any, error) {
 	return http.StatusOK, &req, rq.annotate(rq.db, account(r), &req)
 }
 
-// annotate sets CanApprove and CanDelete on each request for account a.
+// annotate sets CanApprove and CanDelete on each request for account a, and
+// names its requester and decider.
 func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Request) error {
 	ms, err := memberships(tx, a)
 	for _, req := range reqs {
 		req.CanApprove = authz.CanDecide(a, ms, req)
 		req.CanDelete = authz.CanWithdraw(a, ms, req)
 	}
-	return err
+	return errors.Join(err, name(tx, reqs))
+}
+
+// name sets each request's Requester and Approver to the Label of the account
+// that filed it and of the one that decided it. A decider deleted since
+// (DecidedBy cleared) is models.DeletedAccount; a pending request has none.
+func name(tx *gorm.DB, reqs []*models.Request) error {
+	var ids []uint
+	for _, req := range reqs {
+		ids = append(ids, req.AccountID)
+		if req.DecidedBy != nil {
+			ids = append(ids, *req.DecidedBy)
+		}
+	}
+	var accs []models.Account
+	if len(ids) > 0 {
+		if err := tx.Where("id IN ?", ids).Find(&accs).Error; err != nil {
+			return err
+		}
+	}
+	labels := map[uint]string{}
+	for i := range accs {
+		labels[accs[i].ID] = accs[i].Label()
+	}
+	for _, req := range reqs {
+		req.Requester = labels[req.AccountID]
+		switch {
+		case req.DecidedBy != nil:
+			req.Approver = labels[*req.DecidedBy]
+		case req.Status != models.StatusPending:
+			req.Approver = models.DeletedAccount
+		}
+	}
+	return nil
 }
 
 func memberships(tx *gorm.DB, a models.Account) ([]models.ProjectMembership, error) {

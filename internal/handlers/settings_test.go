@@ -63,6 +63,40 @@ func TestMeSettings(t *testing.T) {
 	}
 }
 
+// TestDisplayName: an account sets its own display name on PUT /me (trimmed,
+// cleared when left out like every other setting); requests name their
+// requester and approver by it, by email when unset, "(deleted account)" for
+// a decider deleted since, nobody while pending.
+func TestDisplayName(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	A := uint(s.projA)
+	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
+	se := a.user("se@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+
+	if r := a.asUser(eng, 200, "PUT", "/api/v1/me", `{"display_name":"  Night shift  ","mute_mail":true}`); r.json["display_name"] != "Night shift" || r.json["mute_mail"] != true {
+		t.Errorf("PUT /me = %s", r.body)
+	}
+	a.asUser(eng, 422, "PUT", "/api/v1/me", fmt.Sprintf(`{"display_name":%q}`, strings.Repeat("x", 101)))
+
+	url := func(id any) string { return fmt.Sprintf("/api/v1/requests/%v", id) }
+	id := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1)).json["id"]
+	if r := a.asUser(eng, 200, "GET", url(id), "").json; r["requester"] != "Night shift" || r["approver"] != "" {
+		t.Errorf("pending = requester %v, approver %v", r["requester"], r["approver"])
+	}
+	a.asUser(se, 200, "POST", url(id)+"/reject", "")
+	for _, r := range a.asUser(eng, 200, "GET", "/api/v1/requests", "").jsonList() {
+		if r["requester"] != "Night shift" || r["approver"] != "se@example.com" {
+			t.Errorf("rejected, listed = requester %v, approver %v", r["requester"], r["approver"])
+		}
+	}
+	a.asUser(eng, 200, "PUT", "/api/v1/me", `{}`)
+	a.gdb.Model(&models.Request{}).Where("id = ?", id).Update("decided_by", nil) // as deleting se does
+	if r := a.asUser(eng, 200, "GET", url(id), "").json; r["requester"] != "eng@example.com" || r["approver"] != models.DeletedAccount {
+		t.Errorf("unnamed filer, deleted decider = requester %v, approver %v", r["requester"], r["approver"])
+	}
+}
+
 // TestAdminSetsWebhook: an admin sets any account's webhook_url on
 // /accounts/{id} (http(s) only); a non-admin may not reach that route.
 func TestAdminSetsWebhook(t *testing.T) {

@@ -264,7 +264,10 @@ approval). A pending request occupies nothing: two may ask for the
 same slot. Approving re-checks against the current contents; the first approved wins and
 the other's approval is a `409` naming the item in the way (it stays pending, to be
 rejected). Either role decides alone; there is no sign-off chain. The decision records
-`decided_by`, `decided_at` and `decided_by_role`. A `project-manager` of the project may
+`decided_by`, `decided_at` and `decided_by_role`. Each request read also names its filer,
+`requester`, and its decider, `approver` (whoever approved or rejected it, `""` while
+pending, `(deleted account)` once that account is gone), by the account's `display_name`,
+else its email. A `project-manager` of the project may
 redo a decision whose `decided_by_role` is `system-engineer`: rejecting an approved request
 deletes its placeholder (a `409` if anything was placed in it since, and nothing changes),
 approving a rejected one creates it as a first approval would. Any other decision on a
@@ -333,8 +336,10 @@ they are the accounts that may view the report and have logged in at least once
 
 ### Settings and deletion
 
-`PUT /api/v1/me` `{"mute_mail", "mute_webhook", "mute_in_app"}` sets the logged-in
-account's own channel opt-outs, the whole set at once: a field left out is cleared.
+`PUT /api/v1/me` `{"display_name", "mute_mail", "mute_webhook", "mute_in_app"}` sets the
+logged-in account's own display name (optional, trimmed, at most 100 bytes, `422` beyond;
+empty names the account by its email) and channel opt-outs, the whole set at once: a field
+left out is cleared.
 Nothing else of the account goes through it (`400` for any other field, `webhook_url`
 included, from an `admin` too). A `viewer` gets `403`: no alert ever reaches one.
 
