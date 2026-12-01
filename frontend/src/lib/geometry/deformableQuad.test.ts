@@ -84,21 +84,52 @@ describe("dragCorner 'ctrl' (ratio-locked resize around the opposite corner)", (
 	});
 });
 
-describe("dragCorner 'shift' (single-face resize, one axis only)", () => {
+describe("dragCorner 'shift' (moves the face through the corner the drag pushes most)", () => {
 	it.each<Case>([
-		['square corner 2, drag mostly +x', SQUARE(), 2, p(250, 130), q([0, 0], [100, 0], [250, 100], [0, 100])],
-		['square corner 2, drag mostly -x', SQUARE(), 2, p(-200, 110), q([0, 0], [100, 0], [-200, 100], [0, 100])],
-		['square corner 2, drag mostly -y', SQUARE(), 2, p(120, -300), q([0, 0], [100, 0], [100, -300], [0, 100])],
-		['square corner 2, drag mostly +y', SQUARE(), 2, p(90, 400), q([0, 0], [100, 0], [100, 400], [0, 100])],
-		['square corner 2, tie goes to x', SQUARE(), 2, p(150, 150), q([0, 0], [100, 0], [150, 100], [0, 100])],
-		['square corner 2, tie with opposite signs goes to x', SQUARE(), 2, p(50, 150), q([0, 0], [100, 0], [50, 100], [0, 100])],
-		['rectangle corner 0, x axis', RECT(), 0, p(-40, 130), q([-40, 100], [500, 100], [500, 300], [100, 300])],
-		['rectangle corner 1, y axis', RECT(), 1, p(510, 20), q([100, 100], [500, 20], [500, 300], [100, 300])],
-		['irregular corner 3, y axis', IRREGULAR(), 3, p(-90, 500), q([0, 0], [400, 100], [300, 400], [-100, 500])],
-		['irregular corner 0, x axis', IRREGULAR(), 0, p(-300, 50), q([-300, 0], [400, 100], [300, 400], [-100, 200])],
+		['square corner 2, mostly +x: right face', SQUARE(), 2, p(250, 130), q([0, 0], [250, 0], [250, 100], [0, 100])],
+		['square corner 2, mostly -x: right face past the left one', SQUARE(), 2, p(-200, 110), q([0, 0], [-200, 0], [-200, 100], [0, 100])],
+		['square corner 2, mostly -y: bottom face', SQUARE(), 2, p(120, -300), q([0, 0], [100, 0], [100, -300], [0, -300])],
+		['square corner 2, mostly +y: bottom face', SQUARE(), 2, p(90, 400), q([0, 0], [100, 0], [100, 400], [0, 400])],
+		['square corner 2, tie goes to the face to the previous corner', SQUARE(), 2, p(150, 150), q([0, 0], [150, 0], [150, 100], [0, 100])],
+		['square corner 0, tie goes to the face to the previous corner', SQUARE(), 0, p(-50, -50), q([-50, 0], [100, 0], [100, 100], [-50, 100])],
+		['rectangle corner 0, left face', RECT(), 0, p(-40, 130), q([-40, 100], [500, 100], [500, 300], [-40, 300])],
+		['rectangle corner 1, top face', RECT(), 1, p(510, 20), q([100, 20], [500, 20], [500, 300], [100, 300])],
+		['rectangle corner 3, bottom face', RECT(), 3, p(90, 700), q([100, 100], [500, 100], [500, 700], [100, 700])],
 		['irregular corner 1, no movement', IRREGULAR(), 1, p(400, 100), IRREGULAR()]
 	])('%s', (_, quad, index, newPos, expected) => {
 		expect(dragCorner(quad, index, newPos, 'shift')).toEqual(expected);
+	});
+
+	it('on a slanted face, moves both its corners by one vector along its normal', () => {
+		const quad = IRREGULAR();
+		// Corner 1's faces run to corner 0 and to corner 2; this drag pushes the second most.
+		const result = dragCorner(quad, 1, p(500, 150), 'shift');
+		expect(result[0]).toEqual(quad[0]);
+		expect(result[3]).toEqual(quad[3]);
+		const m1 = p(result[1].x - quad[1].x, result[1].y - quad[1].y);
+		const m2 = p(result[2].x - quad[2].x, result[2].y - quad[2].y);
+		expect(m1.x).toBeCloseTo(105, 9);
+		expect(m1.y).toBeCloseTo(35, 9);
+		expect(m2.x).toBeCloseTo(m1.x, 9);
+		expect(m2.y).toBeCloseTo(m1.y, 9);
+		// Perpendicular to the face corner 1 -> corner 2, (-100, 300).
+		expect(m1.x * -100 + m1.y * 300).toBeCloseTo(0, 9);
+	});
+
+	it('never grabs a face of zero length', () => {
+		// Corners 1 and 2 coincide: from corner 1 only the face to corner 0 has a normal.
+		const quad = q([0, 0], [100, 0], [100, 0], [0, 100]);
+		expect(dragCorner(quad, 1, p(130, 500), 'shift')).toEqual(q([0, 500], [100, 500], [100, 0], [0, 100]));
+	});
+
+	it.each<[string, Quad, Point]>([
+		['both faces have zero length', q([7, 7], [7, 7], [100, 100], [7, 7]), p(50, 50)],
+		['newPos is NaN', SQUARE(), p(NaN, 0)],
+		['newPos is infinite', SQUARE(), p(0, -Infinity)]
+	])('returns an unchanged copy when %s', (_, quad, newPos) => {
+		const result = dragCorner(quad, 1, newPos, 'shift');
+		expect(result).toEqual(quad);
+		expect(result).not.toBe(quad);
 	});
 });
 

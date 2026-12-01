@@ -28,11 +28,14 @@ export type DragModifier = 'none' | 'ctrl' | 'shift';
  *     unchanged instead. Same when the dragged corner already sits on the anchor
  *     (no diagonal to project onto) or `newPos` is not finite.
  *
- * 'shift' - single-face resize. INTERPRETATION of "resizes by moving a single face
- * only": the dragged corner moves along ONE axis only, the axis on which
- * `newPos - corner` is larger in absolute value (x on a tie). Its other coordinate and
- * the three other corners stay put, so one face changes length and the opposite face
- * does not move.
+ * 'shift' - single-face move. A Shift+drag started from a corner grabs one of the two
+ * faces (sides) through that corner and moves that whole face: both of its corners move
+ * by the same vector, perpendicular to the face, and the other two corners stay put. The
+ * vector is the drag `newPos - corner` projected onto the face's normal. The face grabbed
+ * is the one that projection moves furthest, i.e. the one the drag pushes or pulls most
+ * squarely (the face to the previous corner on a tie); it is picked again on every move.
+ * A face of zero length has no normal and is never grabbed; with neither face usable, or
+ * `newPos` not finite, the quad is returned unchanged.
  */
 export function dragCorner(
 	quad: Readonly<Quad>,
@@ -55,10 +58,21 @@ export function dragCorner(
 		})) as Quad;
 	}
 
-	let target = newPos;
 	if (modifier === 'shift') {
-		const alongX = Math.abs(newPos.x - corner.x) >= Math.abs(newPos.y - corner.y);
-		target = alongX ? { x: newPos.x, y: corner.y } : { x: corner.x, y: newPos.y };
+		const dx = newPos.x - corner.x;
+		const dy = newPos.y - corner.y;
+		let best: { other: number; t: number; nx: number; ny: number } | null = null;
+		for (const other of [(cornerIndex + 3) % 4, (cornerIndex + 1) % 4]) {
+			// Unit normal of the face corner -> quad[other].
+			const len = Math.hypot(quad[other].x - corner.x, quad[other].y - corner.y);
+			const nx = -(quad[other].y - corner.y) / len;
+			const ny = (quad[other].x - corner.x) / len;
+			const t = dx * nx + dy * ny;
+			if (Number.isFinite(t) && (!best || Math.abs(t) > Math.abs(best.t))) best = { other, t, nx, ny };
+		}
+		if (!best) return quad.map((c) => ({ ...c })) as Quad;
+		const { other, t, nx, ny } = best;
+		return quad.map((c, i) => (i === cornerIndex || i === other ? { x: c.x + t * nx, y: c.y + t * ny } : { ...c })) as Quad;
 	}
-	return quad.map((c, i) => (i === cornerIndex ? { ...target } : { ...c })) as Quad;
+	return quad.map((c, i) => (i === cornerIndex ? { ...newPos } : { ...c })) as Quad;
 }

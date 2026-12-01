@@ -166,7 +166,11 @@ any item in stock:             stock-area (own project required, no inheritance)
   - dragging one corner deforms freely (loses ratio);
   - dragging all 4 corners together, or holding `Ctrl` while dragging a corner, resizes
     while keeping the ratio;
-  - holding `Shift` while dragging resizes by moving a single face only.
+  - holding `Shift` while dragging a corner moves a single face: of the two faces through
+    that corner, the one the drag pushes most squarely (largest move along its normal).
+    Both corners of that face move together by the same vector, perpendicular to the face;
+    the opposite face's two corners stay fixed. No separate edge handle: Shift turns a
+    corner handle into a handle on its faces.
 - **rack-space**: positioned (x/y + orientation) within a room, able to hold a rack. Can
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
@@ -177,8 +181,7 @@ any item in stock:             stock-area (own project required, no inheritance)
 - **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
   corner after a corner, face or body drag, a rack-space while dragged and where it lands,
   and each power-socket of a line (even spacing then holds to within half a cell). Whatever
-  sits in a room snaps to the grid of the room's
-  frame.
+  sits in a room snaps to the grid of the room's frame.
 
 ## 7. Mounting Equipment
 

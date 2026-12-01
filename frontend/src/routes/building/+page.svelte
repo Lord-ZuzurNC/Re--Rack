@@ -217,7 +217,7 @@
 	}
 
 	// The drag is computed from the quad as it was when the drag started, so Ctrl-scaling
-	// projects the pointer onto the original diagonal and Shift picks one axis from it.
+	// projects the pointer onto the original diagonal and Shift picks the face it moves.
 	// Every corner of the result is snapped to the grid, live, so the saved quad is too.
 	let dragStart: Quad | null = null;
 	function onCornerMove(item: { corners: Quad | null }, i: number, e: KonvaEventObject<DragEvent>) {
@@ -347,8 +347,8 @@
 		</p>
 	{:else if mode === 'edit'}
 		<p>
-			Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag to move one
-			face. Drag a rack-space to move it, click it to select it, click elsewhere to deselect.
+			Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
+			move the side through it that the drag pushes most. Drag a rack-space to move it, click it to select it, click elsewhere to deselect.
 		</p>
 	{:else if mode !== 'room'}
 		<p>
