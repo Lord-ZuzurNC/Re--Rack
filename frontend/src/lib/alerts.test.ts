@@ -5,7 +5,10 @@ import { describe, expect, it } from 'vitest';
 // last child of main. Placed anywhere else, it sat below the fold of a long page and the
 // refusal looked silent.
 describe('error alerts', () => {
-	const files = import.meta.glob(['/src/routes/**/*.svelte', '/src/lib/*.svelte'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+	// Only full pages (every one has its own <main>) get the viewport-pin treatment. A
+	// dialog's own alert (e.g. CreateObject.svelte) is already visible inside the dialog
+	// without scrolling, so it's intentionally exempt.
+	const files = import.meta.glob('/src/routes/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 	const withAlert = Object.entries(files).filter(([, src]) => src.includes('role="alert"'));
 	it('covers the requests and rack pages', () => {
 		expect(withAlert.map(([path]) => path)).toEqual(expect.arrayContaining(['/src/routes/requests/+page.svelte', '/src/routes/rack/+page.svelte']));
