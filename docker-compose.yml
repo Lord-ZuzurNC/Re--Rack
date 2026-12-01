@@ -1,4 +1,3 @@
-# Every setting comes from .env (see .env.example); only POSTGRES_PASSWORD is required.
 services:
   app:
     build: .
