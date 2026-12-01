@@ -87,6 +87,6 @@ export function current(url: URL, groups: NavGroup[]): string {
 	};
 	let best = '';
 	for (const href of hrefs) if (score(href) > (best ? score(best) : -1)) best = href;
-	const parent = PARENT[path]?.(url) ?? '';
-	return best || (hrefs.includes(parent) ? parent : '');
+	const parent = PARENT[path]?.(url);
+	return best || (hrefs.find((h) => h === parent) ?? '');
 }

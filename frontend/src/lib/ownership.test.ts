@@ -109,6 +109,7 @@ describe('tagRefusal', () => {
 		['servers', 'admin', ['internal', 'a::vm'], ['internal'], null, relation],
 		['racks', 'admin', ['internal', 'a::srv'], ['internal', 'a::srv', 'b::srv'], null, relation],
 		['racks', 'tech', ['internal', 'a::srv'], ['a::srv', 'internal', 'noc'], null, ''],
+		['racks', 'tech', ['internal', 'b::srv', 'a::vm'], ['a::vm', 'internal', 'b::srv'], null, ''], // reordered, not changed
 		['racks', 'admin', ['internal'], [], 3, ''],
 		['racks', 'tech', ['internal'], ['internal', 'noc'], null, ''],
 		['racks', 'tech', [], ['noc'], 3, ''],

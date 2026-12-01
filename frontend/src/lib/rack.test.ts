@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, defaultStockArea, heightU, mountFields, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { columns, defaultStockArea, heightU, mountFields, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -88,6 +88,10 @@ describe('mountFields', () => {
 		expect(placeFields('equipment', { ...f, depth: 'full' })).toEqual({ u_position: 4.5, rail: null });
 		expect(placeFields('power-supply', { ...f, mountMode: '0u' })).toEqual({ mount_mode: '0u', u_position: null });
 		expect(placeFields('server', null)).toEqual({ u_position: null, rail: null });
+	});
+	it('starts a new mount blank: 1U, half depth on the front rail, at U1, a fresh form each time', () => {
+		expect(newMountForm()).toEqual({ size: 1, depth: 'half', rail: 'front', outlets: 8, socketType: 'IEC 60320 C13', mountMode: 'rack-u', uPosition: 1 });
+		expect(newMountForm()).not.toBe(newMountForm());
 	});
 	it('lists the DESIGN socket types', () => {
 		expect(SOCKET_TYPES).toEqual(['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E']);

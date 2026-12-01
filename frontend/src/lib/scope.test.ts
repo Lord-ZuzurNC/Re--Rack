@@ -14,7 +14,9 @@ import {
 	keyOf,
 	locate,
 	matches,
+	HOLDERS,
 	OBJ_PATHS,
+	PLACE_PATHS,
 	projectColor,
 	rackColors,
 	rackSpaceColors,
@@ -43,6 +45,23 @@ const acme: Project = { id: 1, project_name: 'Acme', tag: 'acme', color: 'red', 
 const vega: Project = { id: 2, project_name: 'Vega', tag: 'vega', color: 'pink' };
 const projects = [acme, vega];
 const ctx: Ctx = { projects, free: new Map([[10, 4]]), today: '2026-06-15' };
+
+describe('HOLDERS', () => {
+	it("is the server's parents of each kind but a rack", () => {
+		expect(HOLDERS).toEqual({
+			server: ['rack', 'stock-area'],
+			equipment: ['rack', 'stock-area'],
+			'power-supply': ['rack', 'stock-area', 'power-socket'],
+			'non-rack-equipment': ['table', 'stock-area']
+		});
+	});
+});
+
+describe('PLACE_PATHS', () => {
+	it('is the API resource of each container kind', () => {
+		expect(PLACE_PATHS).toEqual({ building: 'buildings', floor: 'floors', room: 'rooms', 'rack-space': 'rack-spaces', table: 'tables', 'stock-area': 'stock-areas', 'power-socket': 'power-sockets' });
+	});
+});
 
 describe('OBJ_PATHS', () => {
 	it('maps the five object kinds to API resources', () => {

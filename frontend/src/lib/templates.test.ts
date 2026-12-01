@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { captureLayout, type Rack, type Supply } from './templates';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { captureLayout, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -11,7 +11,10 @@ const rooms: Room[] = [
 	{ id: 10, name: 'R', floor_id: 1, corners: quad },
 	{ id: 11, name: 'Elsewhere', floor_id: 99, corners: null }
 ];
-const tables: Shaped[] = [{ id: 20, name: 'T', room_id: 10, corners: quad }];
+const tables: Shaped[] = [
+	{ id: 20, name: 'T', room_id: 10, corners: quad },
+	{ id: 21, name: 'Next door', room_id: 11, corners: null }
+];
 const stockAreas: StockArea[] = [
 	{ id: 30, name: 'S', parent_type: 'room', parent_id: 10, corners: quad },
 	{ id: 31, name: 'Other', parent_type: 'room', parent_id: 11, corners: null },
@@ -20,7 +23,8 @@ const stockAreas: StockArea[] = [
 ];
 const rackSpaces: RackSpace[] = [
 	{ id: 40, name: 'RS1', room_id: 10, x: 100, y: 200, orientation: 90 },
-	{ id: 41, name: 'RS2', room_id: 10, x: null, y: null, orientation: 0 }
+	{ id: 41, name: 'RS2', room_id: 10, x: null, y: null, orientation: 0 },
+	{ id: 42, name: 'Next door', room_id: 11, x: 0, y: 0, orientation: 0 }
 ];
 const racks: Rack[] = [
 	{ id: 50, name: 'K', parent_type: 'rack-space', parent_id: 40, height: 42, shape: '4-posts' },
@@ -30,11 +34,17 @@ const pdu = { outlet_count: 8, socket_type: 'IEC 60320 C13', size_u: 1, power_mo
 const supplies: Supply[] = [
 	{ id: 60, name: 'P0', parent_type: 'rack', parent_id: 50, mount_mode: '0u', u_position: null, ...pdu },
 	{ id: 61, name: 'PU', parent_type: 'rack', parent_id: 50, mount_mode: 'rack-u', u_position: 3, ...pdu },
-	{ id: 62, name: 'Wall', parent_type: 'power-socket', parent_id: 1, mount_mode: null, u_position: null, ...pdu }
+	{ id: 62, name: 'Wall', parent_type: 'power-socket', parent_id: 1, mount_mode: null, u_position: null, ...pdu },
+	{ id: 63, name: 'Other rack', parent_type: 'rack', parent_id: 51, mount_mode: '0u', u_position: null, ...pdu },
+	{ id: 64, name: 'Stocked', parent_type: 'stock-area', parent_id: 50, mount_mode: null, u_position: null, ...pdu } // stock-area 50, not rack 50
 ];
 
 describe('captureLayout', () => {
-	const layout = captureLayout([{ x: 0, y: 0 }, { x: 100, y: 0 }], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
+	// Built in a hook, not at collection, so a capture that throws fails the tests.
+	let layout: Layout;
+	beforeAll(() => {
+		layout = captureLayout([{ x: 0, y: 0 }, { x: 100, y: 0 }], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
+	});
 
 	it('keeps the walls and every floor, empty ones included', () => {
 		expect(layout.walls).toEqual([{ x: 0, y: 0 }, { x: 100, y: 0 }]);

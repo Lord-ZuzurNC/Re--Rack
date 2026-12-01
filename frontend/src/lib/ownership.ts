@@ -54,8 +54,8 @@ export function splitTags(tags: string[]): { shared: string[]; relations: string
  * (or a comma) ends a tag, never sits inside one (DESIGN §4).
  */
 export function takeTags(input: string): { tags: string[]; rest: string } {
-	const parts = input.split(/[\s,]+/);
-	const rest = parts.pop() ?? '';
+	const parts = input.split(/[\s,]/);
+	const rest = parts.pop()!; // split always yields at least one part
 	return { tags: parts.filter((t) => t !== ''), rest };
 }
 

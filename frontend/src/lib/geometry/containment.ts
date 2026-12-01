@@ -51,8 +51,8 @@ export const clampCorners = <T extends readonly Point[]>(points: T, box: Box | n
 export function clampMove<T extends readonly Point[]>(points: T, box: Box | null): T {
 	if (!box || !points.length) return points.map((p) => ({ ...p })) as unknown as T;
 	const own = extent(points);
-	const shift = (lo: number, hi: number, boxLo: number, boxHi: number) =>
-		lo < boxLo ? boxLo - lo : hi > boxHi ? Math.max(boxHi - hi, boxLo - lo) : 0;
+	// In from the low side first: a shape wider than the box ends aligned on boxLo.
+	const shift = (lo: number, hi: number, boxLo: number, boxHi: number) => Math.max(boxLo - lo, Math.min(0, boxHi - hi));
 	const dx = shift(own.minX, own.maxX, box.minX, box.maxX);
 	const dy = shift(own.minY, own.maxY, box.minY, box.maxY);
 	return clampCorners(points.map((p) => ({ x: p.x + dx, y: p.y + dy })), box) as unknown as T;

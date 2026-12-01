@@ -26,8 +26,18 @@ describe('navGroups', () => {
 			['Not-Rackable', '/device-list/?kind=non-rack-equipment']
 		]);
 	});
-	it('links every other page once, each with an icon', () => {
-		expect(nav.slice(2).flatMap((g) => g.items.map((i) => i.href))).toEqual(['/#projects', '/global-visual/', '/rack-view/', '/device-list/', '/requests/', '/calendar/', '/reports/', '/settings/', '/about/']);
+	it('links every other page once, each with its label and icon', () => {
+		expect(nav.slice(2).flatMap((g) => g.items.map((i) => [i.href, i.label, i.icon]))).toEqual([
+			['/#projects', 'Projects', 'project'],
+			['/global-visual/', 'Global visual', 'map'],
+			['/rack-view/', 'Rack view', 'columns'],
+			['/device-list/', 'Device list', 'list'],
+			['/requests/', 'Reservation requests', 'inbox'],
+			['/calendar/', 'Calendar', 'calendar'],
+			['/reports/', 'Reports', 'report'],
+			['/settings/', 'Account and alerts', 'settings'],
+			['/about/', 'About Re::Rack', 'info']
+		]);
 		expect(nav.flatMap((g) => g.items).every((i) => i.icon)).toBe(true);
 	});
 });
