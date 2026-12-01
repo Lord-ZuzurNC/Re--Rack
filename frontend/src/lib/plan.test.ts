@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flat, modifierOf, offset, rectQuad, roomOrigin, toRoom } from './plan';
+import { flat, modifierOf, offset, rectQuad, roomBox, roomOrigin, toRoom } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -51,5 +51,16 @@ describe('toRoom', () => {
 	it('undoes offset by the origin', () => {
 		const o = { x: 1234, y: -56 };
 		expect(toRoom(offset({ x: 7, y: 8 }, o), o)).toEqual({ x: 7, y: 8 });
+	});
+});
+
+describe('roomBox', () => {
+	it('is the room footprint relative to its first corner', () => {
+		expect(roomBox(rectQuad({ x: 1500, y: 700 }, 3000, 2000))).toEqual({ minX: 0, minY: 0, maxX: 3000, maxY: 2000 });
+	});
+	it('reaches behind the origin when the first corner is not the top-left one', () => {
+		const corners = rectQuad({ x: 1000, y: 1000 }, 400, 300).reverse() as ReturnType<typeof rectQuad>;
+		// First corner is now (1000, 1300): the room spans up and to the right of it.
+		expect(roomBox(corners)).toEqual({ minX: 0, minY: -300, maxX: 400, maxY: 0 });
 	});
 });

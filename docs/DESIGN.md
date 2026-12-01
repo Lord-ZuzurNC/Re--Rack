@@ -184,6 +184,19 @@ any item in stock:             stock-area (own project required, no inheritance)
   corner after a corner, face or body drag, a rack-space while dragged and where it lands,
   and each power-socket of a line (even spacing then holds to within half a cell). Whatever
   sits in a room snaps to the grid of the room's frame.
+- **Containment**: a shape is kept inside its parent's footprint by clamping, never by
+  refusing the drag: a `room` stays within the building's walls; a `table`, `stock-area`,
+  `rack-space` or `power-socket` within its room. The clamp runs right after the grid snap,
+  on creation and on every drag (live, so where it lands is where it was shown). A body
+  drag slides the whole shape back in unchanged (a shape larger than its parent is aligned
+  on the parent's top-left edges, then trimmed); a corner or face drag clamps each corner
+  on its own. Approximations: the parent's footprint is its bounding box, exact for the
+  rectangular buildings and rooms drawn so far; a rack-space is clamped by its position
+  (its center), not its drawn outline; a `stock-area` is kept in its room, which keeps it
+  in the building too. Resizing or moving a parent does not re-clamp what is already in it.
+  Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
+  a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
+  whatever is parked in a `stock-area` has no position at all.
 
 ## 7. Mounting Equipment
 

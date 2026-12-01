@@ -15,8 +15,9 @@
 	import { addPoint, validatePlan } from '#lib/geometry/wall';
 	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
+	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { modifierOf, offset, rectQuad, roomOrigin, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
+	import { modifierOf, offset, rectQuad, roomBox, roomOrigin, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
@@ -188,6 +189,15 @@
 	}
 	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
 
+	// The box an item is kept inside, snapped first then clamped (DESIGN §6, Containment): a
+	// room in the building's walls; a table, stock-area, rack-space or socket in its room, in
+	// the room's frame. No box (walls or room not drawn yet) keeps nothing in.
+	function boxOf(item: object): Box | null {
+		if (!('room_id' in item)) return bbox(walls);
+		const r = rooms.find((r) => r.id === item.room_id);
+		return r?.corners ? roomBox(r.corners) : null;
+	}
+
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
 		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
 		if (!raw) return;
@@ -197,7 +207,7 @@
 			if (!floorId) return void (error = 'Add a floor first.');
 			return void run(async () => {
 				const name = `Room ${floorRooms.length + 1}`;
-				const r = await create<Room>('rooms', { name, floor_id: floorId, corners: rectQuad(snapToGrid(raw), 3000, 2000) });
+				const r = await create<Room>('rooms', { name, floor_id: floorId, corners: clampMove(rectQuad(snapToGrid(raw), 3000, 2000), bbox(walls)) });
 				rooms.push(r);
 				roomId = r.id;
 			});
@@ -205,14 +215,15 @@
 		if (!roomId) return void (error = 'Add a room first.');
 		if (!currentRoom) return void (error = 'This room has no shape yet.');
 		const room_id = roomId;
-		// Contents snap to the grid of their own room frame.
-		const at = snapToGrid(toRoom(raw, roomOrigin(currentRoom.corners)));
+		// Contents snap to the grid of their own room frame, and are kept inside the room.
+		const box = roomBox(currentRoom.corners);
+		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(currentRoom.corners))), box);
 		run(async () => {
 			if (mode === 'table') {
-				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners: rectQuad(at, 1600, 800) }));
+				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners: clampMove(rectQuad(at, 1600, 800), box) }));
 			} else if (mode === 'stock-area') {
 				const name = `Stock ${stockAreas.length + 1}`;
-				stockAreas.push(await create('stock-areas', { name, room_id, corners: rectQuad(at, 2000, 1000) }));
+				stockAreas.push(await create('stock-areas', { name, room_id, corners: clampMove(rectQuad(at, 2000, 1000), box) }));
 			} else if (mode === 'rack-space') {
 				const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 				rackSpaces.push(r);
@@ -237,7 +248,7 @@
 	let dragStart: Quad | null = null;
 	function onCornerMove(item: { corners: Quad | null }, i: number, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
-		item.corners = snapAll(dragCorner(dragStart, i as CornerIndex, e.target.position(), modifierOf(e.evt)));
+		item.corners = clampCorners(snapAll(dragCorner(dragStart, i as CornerIndex, e.target.position(), modifierOf(e.evt))), boxOf(item));
 		e.target.position(item.corners[i]);
 	}
 	function onCornerEnd(path: string, item: Entity) {
@@ -251,16 +262,17 @@
 	function onBodyMove(item: { corners: Quad | null }, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
 		const d = snapToGrid(e.target.position());
-		item.corners = dragStart.map((p) => offset(p, d)) as unknown as Quad;
+		item.corners = clampMove(dragStart.map((p) => offset(p, d)) as unknown as Quad, boxOf(item));
 		e.target.position({ x: 0, y: 0 });
 	}
 
-	// A rack-space snaps to the grid of its room frame while dragged and where it lands.
-	function onRackMove(e: KonvaEventObject<DragEvent>) {
-		e.target.position(snapToGrid(e.target.position()));
+	// A rack-space snaps to the grid of its room frame and stays in its room, while dragged
+	// and where it lands.
+	function onRackMove(r: RackSpace, e: KonvaEventObject<DragEvent>) {
+		e.target.position(clampPoint(snapToGrid(e.target.position()), boxOf(r)));
 	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
-		const p = snapToGrid(e.target.position());
+		const p = clampPoint(snapToGrid(e.target.position()), boxOf(r));
 		e.target.position(p);
 		r.x = p.x;
 		r.y = p.y;

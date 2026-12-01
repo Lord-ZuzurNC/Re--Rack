@@ -1,5 +1,6 @@
 import type { Point } from './geometry/grid';
 import type { DragModifier, Quad } from './geometry/deformableQuad';
+import { bbox, type Box } from './geometry/containment';
 
 /** Maps the keys held during a corner drag to a drag mode. Ctrl wins over Shift. */
 export const modifierOf = (e: { ctrlKey: boolean; shiftKey: boolean }): DragModifier =>
@@ -30,6 +31,9 @@ export const roomOrigin = (corners: Quad): Point => corners[0];
 
 /** A floor-plan point in the frame of the room whose origin is `origin`. */
 export const toRoom = (p: Point, origin: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
+
+/** A room's footprint in its own frame, the box its contents are kept in (DESIGN §6). */
+export const roomBox = (corners: Quad): Box | null => bbox(corners.map((c) => toRoom(c, roomOrigin(corners))));
 
 // Plan entities as the API returns them (coordinates in mm, see roomOrigin).
 interface Named {
