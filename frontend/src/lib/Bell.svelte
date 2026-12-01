@@ -77,7 +77,7 @@
 		padding: 0 0.4em;
 		border-radius: 999px;
 		background: var(--danger);
-		color: #fff;
+		color: var(--on-accent);
 		font-size: 0.8em;
 		text-align: center;
 	}

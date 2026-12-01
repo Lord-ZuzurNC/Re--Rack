@@ -74,7 +74,7 @@
 		height: 2rem;
 		border-radius: 8px;
 		background: var(--accent);
-		color: #fff;
+		color: var(--on-accent);
 	}
 	h1 {
 		margin-bottom: var(--space-2);

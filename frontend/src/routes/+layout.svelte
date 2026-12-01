@@ -127,7 +127,7 @@
 		height: 1.75rem;
 		border-radius: 8px;
 		background: var(--accent);
-		color: #fff;
+		color: var(--on-accent);
 		font-size: 0.9rem;
 	}
 	.toggle {

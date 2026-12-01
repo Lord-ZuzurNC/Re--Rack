@@ -3,6 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Before first paint, so the page never flashes the default flavor (Settings sets it).
+      document.documentElement.dataset.theme = localStorage.getItem('rerack.theme') || 'macchiato';
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

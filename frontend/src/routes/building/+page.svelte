@@ -615,7 +615,7 @@
 	}
 	.tools label:has(:checked) {
 		background: var(--accent);
-		color: #fff;
+		color: var(--on-accent);
 		box-shadow: var(--shadow-sm);
 	}
 	.tools label:has(:focus-visible) {
@@ -647,7 +647,7 @@
 	}
 	.warn {
 		background: var(--warning-soft);
-		border-color: #f5dcae;
+		border-color: var(--warning-line);
 		color: var(--warning);
 	}
 	.panels {

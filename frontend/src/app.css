@@ -6,24 +6,31 @@
 	--font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
 	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
-	--bg: #f6f7fb;
-	--surface: #fff;
-	--surface-2: #f1f3f8;
-	--border: #e3e6ee;
-	--border-strong: #cdd2de;
-	--text: #161b2e;
-	--muted: #5f667a;
+	/* Colors: the same Catppuccin roles in every flavor (palettes below). Cards are base on
+	   a mantle page, so they sit lighter than the page in Latte and darker-flavors alike. */
+	--bg: var(--ctp-mantle);
+	--surface: var(--ctp-base);
+	--surface-2: var(--ctp-surface0);
+	--border: var(--ctp-surface1);
+	--border-strong: var(--ctp-overlay0);
+	--text: var(--ctp-text);
+	--muted: var(--ctp-subtext0);
 
-	--accent: #4f46e5;
-	--accent-hover: #4338ca;
-	--accent-soft: #eef0ff;
-	--accent-text: #3730a3;
-	--danger: #dc2626;
-	--danger-soft: #fef1f1;
-	--success: #15803d;
-	--success-soft: #ecfdf3;
-	--warning: #b45309;
-	--warning-soft: #fff7e8;
+	--accent: var(--ctp-mauve);
+	--accent-hover: color-mix(in srgb, var(--ctp-mauve) 85%, var(--ctp-text));
+	--accent-text: var(--ctp-mauve);
+	--on-accent: var(--ctp-base);
+	--danger: var(--ctp-red);
+	--success: var(--ctp-green);
+	--warning: var(--ctp-peach);
+	--accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+	--danger-soft: color-mix(in srgb, var(--danger) 12%, var(--surface));
+	--success-soft: color-mix(in srgb, var(--success) 12%, var(--surface));
+	--warning-soft: color-mix(in srgb, var(--warning) 12%, var(--surface));
+	--accent-line: color-mix(in srgb, var(--accent) 35%, var(--surface));
+	--danger-line: color-mix(in srgb, var(--danger) 35%, var(--surface));
+	--success-line: color-mix(in srgb, var(--success) 35%, var(--surface));
+	--warning-line: color-mix(in srgb, var(--warning) 35%, var(--surface));
 
 	--radius-sm: 6px;
 	--radius: 10px;
@@ -31,7 +38,7 @@
 	--shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
 	--shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05);
 	--shadow-lg: 0 12px 32px rgb(16 24 40 / 0.14);
-	--ring: 0 0 0 3px rgb(79 70 229 / 0.25);
+	--ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 
 	--space-1: 0.25rem;
 	--space-2: 0.5rem;
@@ -40,7 +47,132 @@
 	--space-5: 1.5rem;
 	--space-6: 2rem;
 
+	color-scheme: dark;
+}
+
+/* Catppuccin flavors (catppuccin.com/palette), picked in Settings: data-theme on <html>,
+   set before first paint by app.html. Macchiato is the default. */
+:root,
+[data-theme='macchiato'] {
+	--ctp-rosewater: #f4dbd6;
+	--ctp-flamingo: #f0c6c6;
+	--ctp-pink: #f5bde6;
+	--ctp-mauve: #c6a0f6;
+	--ctp-red: #ed8796;
+	--ctp-maroon: #ee99a0;
+	--ctp-peach: #f5a97f;
+	--ctp-yellow: #eed49f;
+	--ctp-green: #a6da95;
+	--ctp-teal: #8bd5ca;
+	--ctp-sky: #91d7e3;
+	--ctp-sapphire: #7dc4e4;
+	--ctp-blue: #8aadf4;
+	--ctp-lavender: #b7bdf8;
+	--ctp-text: #cad3f5;
+	--ctp-subtext1: #b8c0e0;
+	--ctp-subtext0: #a5adcb;
+	--ctp-overlay2: #939ab7;
+	--ctp-overlay1: #8087a2;
+	--ctp-overlay0: #6e738d;
+	--ctp-surface2: #5b6078;
+	--ctp-surface1: #494d64;
+	--ctp-surface0: #363a4f;
+	--ctp-base: #24273a;
+	--ctp-mantle: #1e2030;
+	--ctp-crust: #181926;
+}
+[data-theme='latte'] {
+	--ctp-rosewater: #dc8a78;
+	--ctp-flamingo: #dd7878;
+	--ctp-pink: #ea76cb;
+	--ctp-mauve: #8839ef;
+	--ctp-red: #d20f39;
+	--ctp-maroon: #e64553;
+	--ctp-peach: #fe640b;
+	--ctp-yellow: #df8e1d;
+	--ctp-green: #40a02b;
+	--ctp-teal: #179299;
+	--ctp-sky: #04a5e5;
+	--ctp-sapphire: #209fb5;
+	--ctp-blue: #1e66f5;
+	--ctp-lavender: #7287fd;
+	--ctp-text: #4c4f69;
+	--ctp-subtext1: #5c5f77;
+	--ctp-subtext0: #6c6f85;
+	--ctp-overlay2: #7c7f93;
+	--ctp-overlay1: #8c8fa1;
+	--ctp-overlay0: #9ca0b0;
+	--ctp-surface2: #acb0be;
+	--ctp-surface1: #bcc0cc;
+	--ctp-surface0: #ccd0da;
+	--ctp-base: #eff1f5;
+	--ctp-mantle: #e6e9ef;
+	--ctp-crust: #dce0e8;
+
+	/* Latte's accents are tuned as fills, too light for text on a light page: text in
+	   them is pulled toward text color to reach 4.5:1 (subtext0 on base is 4.4:1). */
+	--muted: var(--ctp-subtext1);
+	--accent-text: color-mix(in srgb, var(--ctp-mauve) 60%, var(--ctp-text));
+	--danger: color-mix(in srgb, var(--ctp-red) 60%, var(--ctp-text));
+	--success: color-mix(in srgb, var(--ctp-green) 40%, var(--ctp-text));
+	--warning: color-mix(in srgb, var(--ctp-peach) 40%, var(--ctp-text));
 	color-scheme: light;
+}
+[data-theme='frappe'] {
+	--ctp-rosewater: #f2d5cf;
+	--ctp-flamingo: #eebebe;
+	--ctp-pink: #f4b8e4;
+	--ctp-mauve: #ca9ee6;
+	--ctp-red: #e78284;
+	--ctp-maroon: #ea999c;
+	--ctp-peach: #ef9f76;
+	--ctp-yellow: #e5c890;
+	--ctp-green: #a6d189;
+	--ctp-teal: #81c8be;
+	--ctp-sky: #99d1db;
+	--ctp-sapphire: #85c1dc;
+	--ctp-blue: #8caaee;
+	--ctp-lavender: #babbf1;
+	--ctp-text: #c6d0f5;
+	--ctp-subtext1: #b5bfe2;
+	--ctp-subtext0: #a5adce;
+	--ctp-overlay2: #949cbb;
+	--ctp-overlay1: #838ba7;
+	--ctp-overlay0: #737994;
+	--ctp-surface2: #626880;
+	--ctp-surface1: #51576d;
+	--ctp-surface0: #414559;
+	--ctp-base: #303446;
+	--ctp-mantle: #292c3c;
+	--ctp-crust: #232634;
+}
+[data-theme='mocha'] {
+	--ctp-rosewater: #f5e0dc;
+	--ctp-flamingo: #f2cdcd;
+	--ctp-pink: #f5c2e7;
+	--ctp-mauve: #cba6f7;
+	--ctp-red: #f38ba8;
+	--ctp-maroon: #eba0ac;
+	--ctp-peach: #fab387;
+	--ctp-yellow: #f9e2af;
+	--ctp-green: #a6e3a1;
+	--ctp-teal: #94e2d5;
+	--ctp-sky: #89dceb;
+	--ctp-sapphire: #74c7ec;
+	--ctp-blue: #89b4fa;
+	--ctp-lavender: #b4befe;
+	--ctp-text: #cdd6f4;
+	--ctp-subtext1: #bac2de;
+	--ctp-subtext0: #a6adc8;
+	--ctp-overlay2: #9399b2;
+	--ctp-overlay1: #7f849c;
+	--ctp-overlay0: #6c7086;
+	--ctp-surface2: #585b70;
+	--ctp-surface1: #45475a;
+	--ctp-surface0: #313244;
+	--ctp-base: #1e1e2e;
+	--ctp-mantle: #181825;
+	--ctp-crust: #11111b;
 }
 
 *,
@@ -89,7 +221,7 @@ body {
 }
 
 :where(a) {
-	color: var(--accent);
+	color: var(--accent-text);
 	text-decoration: none;
 }
 :where(a:hover) {
@@ -153,7 +285,7 @@ body {
 .primary {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: #fff;
+	color: var(--on-accent);
 }
 :where(form button:not([type='button']):hover:not(:disabled)),
 .primary:hover:not(:disabled) {
@@ -161,7 +293,7 @@ body {
 }
 :where(button).danger {
 	color: var(--danger);
-	border-color: #f3c4c4;
+	border-color: var(--danger-line);
 	background: var(--surface);
 }
 :where(button).danger:hover:not(:disabled) {
@@ -363,17 +495,17 @@ body {
 .badge[data-status='pending'] {
 	background: var(--accent-soft);
 	color: var(--accent-text);
-	border-color: #d9dcff;
+	border-color: var(--accent-line);
 }
 .badge[data-status='approved'] {
 	background: var(--success-soft);
 	color: var(--success);
-	border-color: #c6ecd4;
+	border-color: var(--success-line);
 }
 .badge[data-status='rejected'] {
 	background: var(--danger-soft);
 	color: var(--danger);
-	border-color: #f3c4c4;
+	border-color: var(--danger-line);
 }
 
 .swatch {
@@ -424,14 +556,14 @@ body {
 	padding: var(--space-3) var(--space-4);
 	border-radius: var(--radius);
 	background: var(--danger-soft);
-	border: 1px solid #f3c4c4;
-	color: #991b1b;
+	border: 1px solid var(--danger-line);
+	color: var(--danger);
 }
 :where(p[role='status']) {
 	padding: var(--space-3) var(--space-4);
 	border-radius: var(--radius);
 	background: var(--accent-soft);
-	border: 1px solid #d9dcff;
+	border: 1px solid var(--accent-line);
 	color: var(--accent-text);
 }
 :where(span[role='status']) {

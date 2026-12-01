@@ -27,6 +27,22 @@
 	let error = $state('');
 	let saved = $state('');
 
+	// The Catppuccin flavor (DESIGN §13), this browser's choice: app.html applies it before
+	// first paint, picking one here applies it at once.
+	const THEME_KEY = 'rerack.theme';
+	const THEMES = [
+		['latte', 'Latte (light)'],
+		['frappe', 'Frappé'],
+		['macchiato', 'Macchiato'],
+		['mocha', 'Mocha']
+	] as const;
+	let theme = $state(document.documentElement.dataset.theme ?? 'macchiato');
+	const pickTheme = (t: string) => {
+		theme = t;
+		document.documentElement.dataset.theme = t;
+		localStorage.setItem(THEME_KEY, t);
+	};
+
 	const admin = $derived(me?.global_role === 'admin');
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
 
@@ -112,6 +128,15 @@
 
 <main>
 	<h1>Settings</h1>
+	<section class="card" aria-labelledby="theme-title">
+		<h2 id="theme-title">Theme</h2>
+		<fieldset>
+			<legend>Color theme, for this browser</legend>
+			{#each THEMES as [id, label] (id)}
+				<label><input type="radio" name="theme" value={id} checked={theme === id} onchange={() => pickTheme(id)} /> {label}{#if id === 'macchiato'} <span class="badge">default</span>{/if}</label>
+			{/each}
+		</fieldset>
+	</section>
 	{#if me}
 		<section class="card" aria-labelledby="prefs-title">
 			<h2 id="prefs-title">Alert preferences</h2>

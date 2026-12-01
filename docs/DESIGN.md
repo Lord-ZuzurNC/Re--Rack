@@ -476,7 +476,12 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone:
 - **Planning**: requests (§5/§6) and the calendar (§11).
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
-- **Settings**: account and alert settings.
+- **Settings**: account and alert settings, and the color theme: one of the four
+  [Catppuccin](https://catppuccin.com/palette/) flavors, Latte (light), Frappé, Macchiato
+  (the default) or Mocha. The choice belongs to the browser (kept in its local storage,
+  like the sidebar's collapsed state), applies at once and before the first paint of every
+  later page. Rack faces and the floor plan stay drawn on white in every flavor: they are
+  the drawings the view exports reproduce.
 - **About**: tool name, link to the GitHub repo, and the running version. Version string
   is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
   its `v`, injected at build time (the Docker build's `RERACK_VERSION` argument, set by the
