@@ -10,7 +10,7 @@
     "dev": "vite dev",
     "build": "node node_modules/vite/bin/vite.js build",
     "test": "node node_modules/vitest/vitest.mjs run",
-    "test:mutation": "stryker run"
+    "test:mutation": "node node_modules/@stryker-mutator/core/bin/stryker.js run"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",
