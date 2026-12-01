@@ -70,3 +70,25 @@ export interface Socket extends InRoom {
 	type: string;
 	shared_socket: boolean; // 2+ cables on it, any kind (DESIGN §8)
 }
+
+/**
+ * The room whose footprint holds the floor-plan point `p` (edges included), the first one
+ * on a tie; undefined when `p` is in none. Rooms without corners hold nothing.
+ */
+export const roomAt = <R extends Room>(rooms: readonly R[], p: Point): (R & { corners: Quad }) | undefined =>
+	rooms.find((r): r is R & { corners: Quad } => {
+		if (!r.corners) return false;
+		const { x, y } = toRoom(p, roomOrigin(r.corners));
+		const box = roomBox(r.corners);
+		return box !== null && x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
+	});
+
+/** A rack-space's footprint, 600 x 1000 mm centred on its point, as Plan draws it. */
+export const RACK_FOOTPRINT = rectQuad({ x: -300, y: -500 }, 600, 1000);
+
+/** The corners of a placed rack-space's footprint in its room's frame, turned by its orientation (clockwise, y down, as Konva). */
+export function rackQuad(r: { x: number; y: number; orientation: number }): Quad {
+	const a = (r.orientation * Math.PI) / 180;
+	const [cos, sin] = [Math.cos(a), Math.sin(a)];
+	return RACK_FOOTPRINT.map((c) => ({ x: r.x + c.x * cos - c.y * sin, y: r.y + c.x * sin + c.y * cos })) as Quad;
+}

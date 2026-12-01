@@ -21,10 +21,13 @@
 		editable = false,
 		selected = null,
 		marker = null,
+		wallPreview = null,
+		closable = false,
 		lit = null,
 		breathing = new Map(),
 		rackColors,
 		onstageclick,
+		onstagemove,
 		oncornermove,
 		onshapeend,
 		onbodymove,
@@ -43,10 +46,13 @@
 		editable?: boolean; // drag bodies, corners and rack-spaces
 		selected?: number | null; // rack-space id
 		marker?: Point | null; // floor-plan point to circle
+		wallPreview?: Point | null; // where the next wall point would land: a dashed segment from the last one
+		closable?: boolean; // ring the first wall point: clicking it closes the loop
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
 		onstageclick?: (e: Ev) => void;
+		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
 		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
 		onbodymove?: (item: { corners: Quad | null }, e: Ev<DragEvent>) => void;
@@ -93,7 +99,7 @@
 </script>
 
 <div class="plan" style="width: {WIDTH}px" data-breathing={[...breathing.keys()].join(' ')}>
-	<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onstageclick}>
+	<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onstageclick} onmousemove={onstagemove} onmouseleave={() => onstagemove?.(null)}>
 		<Layer listening={false}>
 			<Rect width={PLAN_W} height={PLAN_H} fill="#fff" />
 			{#each gridLines as points, i (i)}
@@ -103,6 +109,10 @@
 			{#each walls as p, i (i)}
 				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill="#222" />
 			{/each}
+			{#if wallPreview && walls.length}
+				<Line points={flat([walls.at(-1)!, wallPreview])} stroke="#222" strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
+			{/if}
+			{#if closable}<Circle {...walls[0]} radius={2 * HANDLE} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
 			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
 		</Layer>
 		<Layer>

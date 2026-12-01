@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flat, modifierOf, offset, rectQuad, roomBox, roomOrigin, toRoom } from './plan';
+import { flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, toRoom, type Room } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -62,5 +62,29 @@ describe('roomBox', () => {
 		const corners = rectQuad({ x: 1000, y: 1000 }, 400, 300).reverse() as ReturnType<typeof rectQuad>;
 		// First corner is now (1000, 1300): the room spans up and to the right of it.
 		expect(roomBox(corners)).toEqual({ minX: 0, minY: -300, maxX: 400, maxY: 0 });
+	});
+});
+
+describe('roomAt', () => {
+	const room = (id: number, x: number, y: number): Room => ({ id, name: `R${id}`, floor_id: 1, corners: rectQuad({ x, y }, 3000, 2000) });
+	const rooms = [{ id: 9, name: 'unplaced', floor_id: 1, corners: null }, room(1, 0, 0), room(2, 5000, 0)];
+	it.each([
+		['inside the first room', { x: 1500, y: 1000 }, 1],
+		['inside the second room', { x: 6000, y: 500 }, 2],
+		['on the second room\'s edge', { x: 8000, y: 2000 }, 2],
+		['between the rooms', { x: 4000, y: 1000 }, undefined],
+		['below every room', { x: 1000, y: 2100 }, undefined]
+	])('%s', (_, p, want) => {
+		expect(roomAt(rooms, p)?.id).toBe(want);
+	});
+});
+
+describe('rackQuad', () => {
+	it('centres the 600 x 1000 footprint on the rack-space', () => {
+		expect(rackQuad({ x: 1000, y: 2000, orientation: 0 })).toEqual(rectQuad({ x: 700, y: 1500 }, 600, 1000));
+	});
+	it('turns it clockwise (y down) by the orientation', () => {
+		const q = rackQuad({ x: 0, y: 0, orientation: 90 }).map((c) => ({ x: Math.round(c.x), y: Math.round(c.y) }));
+		expect(q).toEqual([{ x: 500, y: -300 }, { x: 500, y: 300 }, { x: -500, y: 300 }, { x: -500, y: -300 }]);
 	});
 });

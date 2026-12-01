@@ -12,12 +12,13 @@
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
 	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
-	import { addPoint, validatePlan } from '#lib/geometry/wall';
+	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
+	import { overlaps } from '#lib/geometry/overlap';
 	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { modifierOf, offset, rectQuad, roomBox, roomOrigin, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
@@ -83,7 +84,8 @@
 	let stockOnFloor = $state(false); // a new stock-area goes on the floor, outside any room
 	let socketCount = $state(3);
 	let socketType = $state(SOCKET_TYPES[0]);
-	let lineStart = $state<Point | null>(null);
+	let lineStart = $state<{ room: Room & { corners: Quad }; at: Point } | null>(null); // first click of a socket line, in its room's frame
+	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls
 	let selectedRack = $state<number | null>(null);
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
 	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
@@ -104,6 +106,11 @@
 	const tableName = (id: number) => tables.find((t) => t.id === id)?.name ?? `#${id}`;
 	const roomNonRack = $derived(nonRack.filter((n) => n.parent_type === 'table' && roomTables.some((t) => t.id === n.parent_id)));
 	const wallIssues = $derived(validatePlan(walls));
+	const wallsClosed = $derived(isClosed(walls));
+	// Where a click would put the next wall point: the first one when it closes the loop.
+	const wallPreview = $derived(
+		mode === 'walls' && cursor && walls.length && !wallsClosed ? (closesLoop(walls, cursor) ? walls[0] : snapToGrid(cursor)) : null
+	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
@@ -204,6 +211,28 @@
 		return r?.corners ? roomBox(r.corners) : null;
 	}
 
+	// What must not overlap a shape (DESIGN §6): on a floor, its rooms and the stock-areas
+	// outside them (plan coordinates); in a room, its tables, stock-areas and rack-spaces (the
+	// room's frame). Sockets are points and overlap nothing.
+	type Where = 'floor' | number; // a room id
+	function shapesIn(where: Where): { item: object; name: string; quad: Quad }[] {
+		const shaped = <T extends Entity & { corners: Quad | null }>(list: T[]) =>
+			list.flatMap((item) => (item.corners ? [{ item, name: item.name, quad: item.corners }] : []));
+		if (where === 'floor') return [...shaped(floorRooms), ...shaped(stockIn(stockAreas, 'floor', floorId))];
+		return [
+			...shaped(tables.filter((t) => t.room_id === where)),
+			...shaped(stockIn(stockAreas, 'room', where)),
+			...rackSpaces.flatMap((r) => (r.room_id === where && r.x !== null && r.y !== null ? [{ item: r, name: r.name, quad: rackQuad({ x: r.x, y: r.y, orientation: r.orientation }) }] : []))
+		];
+	}
+	const whereOf = (item: object): Where =>
+		'floor_id' in item ? 'floor' : 'parent_type' in item ? ((item as StockArea).parent_type === 'floor' ? 'floor' : (item as StockArea).parent_id) : (item as InRoom).room_id;
+	// "Overlaps <name>." when `quad` would overlap a shape in `where` other than `self`, else ''.
+	function clash(where: Where, quad: readonly Point[], self?: object): string {
+		const hit = shapesIn(where).find((s) => s.item !== self && overlaps(s.quad, quad));
+		return hit ? `Overlaps ${hit.name}.` : '';
+	}
+
 	// Saves this building's layout as a reusable template (DESIGN §15), its walls as saved.
 	const saveTemplate = (e: SubmitEvent) => {
 		e.preventDefault();
@@ -218,47 +247,55 @@
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
 		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
 		if (!raw) return;
-		if (mode === 'walls') return void (walls = addPoint(walls, raw));
+		if (mode === 'walls') {
+			// A closed loop ends drawing: Undo point reopens it.
+			if (!wallsClosed) walls = closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw);
+			return;
+		}
 		if (mode === 'edit') return void (selectedRack = null);
-		if (mode === 'room') {
+		if (mode === 'room' || (mode === 'stock-area' && stockOnFloor)) {
 			if (!floorId) return void (error = 'Add a floor first.');
-			return void run(async () => {
-				const name = `Room ${floorRooms.length + 1}`;
-				const r = await create<Room>('rooms', { name, floor_id: floorId, corners: clampMove(rectQuad(snapToGrid(raw), 3000, 2000), bbox(walls)) });
-				rooms.push(r);
-				roomId = r.id;
-			});
-		}
-		if (mode === 'stock-area' && stockOnFloor) {
-			if (!floorId) return void (error = 'Add a floor first.');
-			const parent_id = floorId;
+			const floor_id = floorId;
 			const box = bbox(walls);
-			const at = clampPoint(snapToGrid(raw), box);
+			const corners = mode === 'room' ? clampMove(rectQuad(snapToGrid(raw), 3000, 2000), box) : clampMove(rectQuad(clampPoint(snapToGrid(raw), box), 2000, 1000), box);
+			const hit = clash('floor', corners);
+			if (hit) return void (error = hit);
 			return void run(async () => {
-				const name = `Stock ${stockAreas.length + 1}`;
-				stockAreas.push(await create('stock-areas', { name, parent_type: 'floor', parent_id, corners: clampMove(rectQuad(at, 2000, 1000), box) }));
+				if (mode === 'room') {
+					const r = await create<Room>('rooms', { name: `Room ${floorRooms.length + 1}`, floor_id, corners });
+					rooms.push(r);
+					roomId = r.id;
+				} else {
+					stockAreas.push(await create('stock-areas', { name: `Stock ${stockAreas.length + 1}`, parent_type: 'floor', parent_id: floor_id, corners }));
+				}
 			});
 		}
-		if (!roomId) return void (error = 'Add a room first.');
-		if (!currentRoom) return void (error = 'This room has no shape yet.');
-		const room_id = roomId;
+		// The room clicked in, not the one picked in the room panel; a socket line ends in
+		// the room it started in.
+		const room = lineStart?.room ?? roomAt(placedRooms, raw);
+		if (!room) return void (error = floorRooms.length ? 'Click inside a room.' : 'Add a room first.');
+		roomId = room.id;
+		const room_id = room.id;
 		// Contents snap to the grid of their own room frame, and are kept inside the room.
-		const box = roomBox(currentRoom.corners);
-		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(currentRoom.corners))), box);
+		const box = roomBox(room.corners);
+		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), box);
+		const corners = clampMove(mode === 'table' ? rectQuad(at, 1600, 800) : rectQuad(at, 2000, 1000), box);
+		const hit = mode === 'rack-space' ? clash(room_id, rackQuad({ ...at, orientation: 0 })) : mode === 'sockets' ? '' : clash(room_id, corners);
+		if (hit) return void (error = hit);
 		run(async () => {
 			if (mode === 'table') {
-				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners: clampMove(rectQuad(at, 1600, 800), box) }));
+				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners }));
 			} else if (mode === 'stock-area') {
 				const name = `Stock ${stockAreas.length + 1}`;
-				stockAreas.push(await create('stock-areas', { name, parent_type: 'room', parent_id: room_id, corners: clampMove(rectQuad(at, 2000, 1000), box) }));
+				stockAreas.push(await create('stock-areas', { name, parent_type: 'room', parent_id: room_id, corners }));
 			} else if (mode === 'rack-space') {
 				const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 				rackSpaces.push(r);
 				selectedRack = r.id;
 			} else if (!lineStart) {
-				lineStart = at;
+				lineStart = { room, at };
 			} else {
-				const points = snapAll(distributePoints(lineStart, at, socketCount));
+				const points = snapAll(distributePoints(lineStart.at, at, socketCount));
 				lineStart = null;
 				const first = sockets.length + 1;
 				// One POST per socket, in order, so names follow the line.
@@ -278,8 +315,16 @@
 		item.corners = clampCorners(snapAll(dragCorner(dragStart, i as CornerIndex, e.target.position(), modifierOf(e.evt))), boxOf(item));
 		e.target.position(item.corners[i]);
 	}
+	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
 	function onCornerEnd(path: string, item: Entity) {
+		const start = dragStart;
 		dragStart = null;
+		const shape = item as Entity & { corners: Quad };
+		const hit = clash(whereOf(item), shape.corners, item);
+		if (hit) {
+			if (start) shape.corners = start;
+			return void (error = hit);
+		}
 		save(path, item);
 	}
 
@@ -300,6 +345,11 @@
 	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
 		const p = clampPoint(snapToGrid(e.target.position()), boxOf(r));
+		const hit = clash(r.room_id, rackQuad({ ...p, orientation: r.orientation }), r);
+		if (hit) {
+			e.target.position({ x: r.x!, y: r.y! });
+			return void (error = hit);
+		}
 		e.target.position(p);
 		r.x = p.x;
 		r.y = p.y;
@@ -329,7 +379,10 @@
 
 	function rotate(by: number) {
 		if (!rack) return;
-		rack.orientation = normalizeAngleDeg(rack.orientation + by);
+		const orientation = normalizeAngleDeg(rack.orientation + by);
+		const hit = rack.x !== null && rack.y !== null ? clash(rack.room_id, rackQuad({ x: rack.x, y: rack.y, orientation }), rack) : '';
+		if (hit) return void (error = hit);
+		rack.orientation = orientation;
 		save('rack-spaces', rack);
 	}
 </script>
@@ -392,8 +445,11 @@
 		rackColors={rackColors(racks, projects)}
 		editable={mode === 'edit'}
 		selected={selectedRack}
-		marker={lineStart && currentRoom ? offset(lineStart, roomOrigin(currentRoom.corners)) : null}
+		marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
+		{wallPreview}
+		closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
 		onstageclick={onStageClick}
+		onstagemove={(e) => (cursor = e && mode === 'walls' ? (e.target.getStage() as Konva.Stage).getRelativePointerPosition() : null)}
 		oncornermove={onCornerMove}
 		onshapeend={onCornerEnd}
 		onbodymove={onBodyMove}
@@ -411,7 +467,13 @@
 	<!-- Below the canvas so switching tools never moves it. -->
 	{#if mode === 'walls'}
 		<p class="hintbar">
-			Click to add grid points.
+			{#if wallsClosed}
+				Loop closed. Save the walls, or Undo point to keep drawing.
+			{:else if walls.length >= 3}
+				Click to add grid points; click the ringed first point to close the loop.
+			{:else}
+				Click to add grid points.
+			{/if}
 			<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
 			<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
 			<button class="primary" onclick={saveWalls} disabled={!wallsDirty || (walls.length > 0 && wallIssues.length > 0)}>
@@ -427,12 +489,7 @@
 		</p>
 	{:else if mode !== 'room'}
 		<p class="hintbar">
-			<label>
-				Room
-				<select bind:value={roomId} onchange={() => (lineStart = null)}>
-					{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
-				</select>
-			</label>
+			{#if mode === 'table' || mode === 'rack-space' || (mode === 'stock-area' && !stockOnFloor)}Click inside a room to place it there.{/if}
 			{#if mode === 'stock-area'}
 				<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
 			{/if}
@@ -444,7 +501,7 @@
 						{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
 					</select>
 				</label>
-				{lineStart ? 'Click the end of the line.' : 'Click the start of the line.'}
+				{lineStart ? `Click the end of the line, in ${lineStart.room.name}.` : 'Click inside a room for the start of the line.'}
 			{/if}
 		</p>
 	{/if}
@@ -462,7 +519,9 @@
 	{#if currentRoom}
 		{@const room = currentRoom}
 		<section class="card">
-		<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
+		<p>
+			<label>Room <select bind:value={roomId}>{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select></label>
+			{@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
 		{#if admin}
 			<ul class="list" aria-label="Tables and stock-areas in {currentRoom.name}">
 				{#each roomTables as t (t.id)}

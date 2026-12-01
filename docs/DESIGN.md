@@ -224,6 +224,19 @@ any item in stock:             stock-area (own project or internal, no inheritan
   Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
   a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
   whatever is parked in a `stock-area` has no position at all.
+- **Drawing walls**: after the first point, a dashed segment previews where the next
+  click lands (snapped). From 3 points on, the first point is ringed; a click on it (within
+  2 cells) closes the loop and ends drawing until a point is undone.
+- **Placing in a room**: a table, stock-area, rack-space or socket line goes in the room
+  the click lands in (its footprint box), whichever room the panel shows; a click outside
+  every room is refused. A socket line ends in the room it started in.
+- **No overlap**: shapes sharing a container may touch but not overlap — on a floor, its
+  rooms and the stock-areas outside any room; in a room, its tables, stock-areas and
+  rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation). Checked on
+  creation, on the drop of a corner, face or body drag and on a rotation (not while
+  dragging); an overlap is refused naming the shape in the way, and a dropped shape goes
+  back where the drag started. Client-side only: the server does not check geometry. A
+  free-deformed non-convex quad counts as its convex hull.
 
 ## 7. Mounting Equipment
 
