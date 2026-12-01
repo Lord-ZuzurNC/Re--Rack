@@ -83,8 +83,9 @@ func Standalone(d Drawing) []byte {
 
 // Plan is what one floor's plan draws (global-visual, DESIGN §6, §10), in
 // millimetres: room corners on the floor plan, anything in a room relative to
-// the room's first corner.
+// the room's first corner. A stock-area on Floor itself is on the floor plan.
 type Plan struct {
+	Floor      uint
 	Walls      []models.Point
 	Rooms      []models.Room
 	Tables     []models.Table
@@ -146,7 +147,14 @@ func FloorPlan(p Plan) Drawing {
 		}
 	}
 	for _, s := range p.StockAreas {
-		if c := shapes(s.Corners, s.RoomID); c != nil {
+		c := shapes(s.Corners, s.ParentID)
+		if s.ParentType == models.KindFloor {
+			c = nil
+			if s.ParentID == p.Floor && len(s.Corners) == 4 {
+				c = s.Corners
+			}
+		}
+		if c != nil {
 			quads = append(quads, quad{"stock-area", s.ID, s.Name, c, "#b8860b"})
 			pts = append(pts, c...)
 		}

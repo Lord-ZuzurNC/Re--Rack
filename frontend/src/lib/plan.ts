@@ -50,6 +50,15 @@ export interface InRoom extends Named {
 export interface Shaped extends InRoom {
 	corners: Quad | null;
 }
+/** A stock-area: in a room (corners in the room's frame), or on a floor outside any room (corners on the plan). */
+export interface StockArea extends Named {
+	parent_type: 'room' | 'floor';
+	parent_id: number;
+	corners: Quad | null;
+}
+/** The stock-areas sitting directly in (`kind`, `id`). */
+export const stockIn = <T extends { parent_type: string; parent_id: number }>(list: T[], kind: 'room' | 'floor', id: number | null | undefined): T[] =>
+	list.filter((s) => s.parent_type === kind && s.parent_id === id);
 export interface RackSpace extends InRoom {
 	x: number | null;
 	y: number | null;

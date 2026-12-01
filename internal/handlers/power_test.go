@@ -13,7 +13,7 @@ func TestPowerCables(t *testing.T) {
 	b := a.create("buildings", `{"name":"HQ"}`)
 	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","parent_type":"room","parent_id":%d}`, room))
 	ws := a.create("power-sockets", fmt.Sprintf(`{"name":"W1","room_id":%d,"type":"IEC 60320 C13"}`, room))
 	p := a.create("projects", `{"project_code":"P","project_name":"P","color":"red"}`)
 	psu := func(name, extra string) int {
@@ -117,7 +117,7 @@ func TestPowerCablesObjects(t *testing.T) {
 	b := a.create("buildings", `{"name":"HQ"}`)
 	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","parent_type":"room","parent_id":%d}`, room))
 	desk := a.create("tables", fmt.Sprintf(`{"name":"desk","room_id":%d}`, room))
 	ws := a.create("power-sockets", fmt.Sprintf(`{"name":"W1","room_id":%d,"type":"IEC 60320 C13"}`, room))
 	p := a.create("projects", `{"project_code":"P","project_name":"P","color":"red"}`)

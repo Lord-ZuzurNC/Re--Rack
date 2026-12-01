@@ -28,8 +28,9 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
   `4-posts` (front + rear rails).
 - **table**: a surface within a room holding `non-rack-equipment`. No capacity limit
   enforced by the app (intentional human fact-check).
-- **stock-area**: a receiving zone within a room for any item not mounted in a rack/table
-  (unopened box, rack not yet placed in a rack-space...).
+- **stock-area**: a receiving zone for any item not mounted in a rack/table (unopened box,
+  rack not yet placed in a rack-space...), within a room or directly on a floor, outside
+  any room (a hallway full of boxes waiting to be sorted).
 - **equipment**: generic rack-mounted equipment (neither server nor power supply — network,
   RF...). Depth `front` or `front-to-rear`.
 - **server**: a compute machine. Size 1U-5U. Depth `front` or `front-to-rear`.
@@ -71,6 +72,7 @@ explicit or otherwise.
 
 ```text
 building → floor → room
+floor → stock-area              (outside any room)
 room → rack-space | table | stock-area | power-socket
 rack-space → rack
 ```
@@ -179,23 +181,25 @@ any item in stock:             stock-area (own project or internal, no inheritan
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
   along that line.
-- **Coordinate frames**: walls and room corners are on the building plan. Everything inside
-  a room (table/stock-area corners, rack-space and power-socket x/y) is stored relative to
-  the room's origin, its first corner, so moving a room carries its contents unchanged.
+- **Coordinate frames**: walls, room corners and the corners of a stock-area on a floor
+  outside any room are on the building plan. Everything inside a room (table/stock-area
+  corners, rack-space and power-socket x/y) is stored relative to the room's origin, its
+  first corner, so moving a room carries its contents unchanged.
 - **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
   corner after a corner, face or body drag, a rack-space while dragged and where it lands,
   and each power-socket of a line (even spacing then holds to within half a cell). Whatever
   sits in a room snaps to the grid of the room's frame.
 - **Containment**: a shape is kept inside its parent's footprint by clamping, never by
-  refusing the drag: a `room` stays within the building's walls; a `table`, `stock-area`,
-  `rack-space` or `power-socket` within its room. The clamp runs right after the grid snap,
+  refusing the drag: a `room`, and a `stock-area` on a floor outside any room, stay within
+  the building's walls; a `table`, `stock-area`, `rack-space` or `power-socket` within its
+  room. The clamp runs right after the grid snap,
   on creation and on every drag (live, so where it lands is where it was shown). A body
   drag slides the whole shape back in unchanged (a shape larger than its parent is aligned
   on the parent's top-left edges, then trimmed); a corner or face drag clamps each corner
   on its own. Approximations: the parent's footprint is its bounding box, exact for the
   rectangular buildings and rooms drawn so far; a rack-space is clamped by its position
-  (its center), not its drawn outline; a `stock-area` is kept in its room, which keeps it
-  in the building too. Resizing or moving a parent does not re-clamp what is already in it.
+  (its center), not its drawn outline; a `stock-area` in a room is kept in its room, which
+  keeps it in the building too. Resizing or moving a parent does not re-clamp what is already in it.
   Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
   a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
   whatever is parked in a `stock-area` has no position at all.
@@ -319,7 +323,7 @@ scope, dims their contents that are out of scope, and lists the in-scope objects
 any rack. device-list has one row per object in scope. Its *rack height* column is a
 rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
 rack page for a rack or anything in one, and otherwise the building plan on the object's
-room.
+room (its floor, for a stock-area outside any room).
 
 **Project color.** Every project has a `color`, required at creation and editable
 afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
@@ -488,9 +492,9 @@ A **building-template** is a named, reusable building layout. Two entry points:
   as saved) and store it as a new template. Template names are unique.
 
 **What a template captures**, in the coordinate frames of §6 (walls and room corners on the
-plan, everything in a room relative to the room's origin): the walls, the floors, the rooms
-with their corners, their stock-areas and tables with their corners, their rack-spaces
-(position and orientation), the rack in each rack-space (name, height, shape) and the
+plan, everything in a room relative to the room's origin): the walls, the floors with their
+stock-areas outside any room, the rooms with their corners, their stock-areas and tables
+with their corners, their rack-spaces (position and orientation), the rack in each rack-space (name, height, shape) and the
 power-supplies mounted in that rack (mount mode, U position, outlet count, socket type,
 power mode; §7). Nothing else: no owner or tag, no `power-socket` (a room fixture, not the
 rack-mounted power-supply), no server or equipment, nothing in a stock-area, no cable.

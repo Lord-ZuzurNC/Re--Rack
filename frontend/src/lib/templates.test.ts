@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captureLayout, type Rack, type Supply } from './templates';
-import { rectQuad, type RackSpace, type Room, type Shaped } from './plan';
+import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
 const floors = [
@@ -12,9 +12,11 @@ const rooms: Room[] = [
 	{ id: 11, name: 'Elsewhere', floor_id: 99, corners: null }
 ];
 const tables: Shaped[] = [{ id: 20, name: 'T', room_id: 10, corners: quad }];
-const stockAreas: Shaped[] = [
-	{ id: 30, name: 'S', room_id: 10, corners: quad },
-	{ id: 31, name: 'Other', room_id: 11, corners: null }
+const stockAreas: StockArea[] = [
+	{ id: 30, name: 'S', parent_type: 'room', parent_id: 10, corners: quad },
+	{ id: 31, name: 'Other', parent_type: 'room', parent_id: 11, corners: null },
+	{ id: 32, name: 'Hall', parent_type: 'floor', parent_id: 2, corners: quad }, // on F2, outside any room
+	{ id: 33, name: 'Same id', parent_type: 'floor', parent_id: 10, corners: quad } // floor 10 is not room 10
 ];
 const rackSpaces: RackSpace[] = [
 	{ id: 40, name: 'RS1', room_id: 10, x: 100, y: 200, orientation: 90 },
@@ -38,6 +40,10 @@ describe('captureLayout', () => {
 		expect(layout.walls).toEqual([{ x: 0, y: 0 }, { x: 100, y: 0 }]);
 		expect(layout.floors!.map((f) => f.name)).toEqual(['F1', 'F2']);
 		expect(layout.floors![1].rooms).toEqual([]);
+	});
+
+	it("keeps a floor's stock-areas outside any room on that floor", () => {
+		expect(layout.floors!.map((f) => f.stock_areas)).toEqual([[], [{ name: 'Hall', corners: quad }]]);
 	});
 
 	it("keeps only the building's own rooms and what sits in them, with no ids", () => {

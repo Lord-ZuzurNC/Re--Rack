@@ -59,9 +59,10 @@ Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas
 `projects`, `power-cables`.
 
 Containers with a single possible parent reference it by id (`building_id`, `floor_id`,
-`room_id`). Items that can sit in several kinds of container use `parent_type` +
+`room_id`). Anything that can sit in several kinds of container uses `parent_type` +
 `parent_id`, e.g. a server: `{"parent_type": "rack", "parent_id": 3}` or
-`{"parent_type": "stock-area", ...}`. Following these references with `GET` walks any item
+`{"parent_type": "stock-area", ...}`; a stock-area: `{"parent_type": "room", ...}`, or
+`{"parent_type": "floor", ...}` for one on a floor outside any room. Following these references with `GET` walks any item
 up to its building.
 
 ```sh
@@ -73,7 +74,8 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_
 Plan fields (DESIGN §6) are in millimetres on one floor-plan coordinate system and are
 `null` until the thing is drawn: a building's `walls` (ordered `[{"x","y"}, ...]`, at least
 2 points, all on the 100 mm grid, no point repeating the previous one), the `corners` of a
-room, table or stock-area (exactly 4 points), and the `x`/`y` of a rack-space or
+room, table or stock-area (exactly 4 points; a stock-area's on the floor plan when it sits
+on a floor, relative to its room's first corner when in a room, as a table's), and the `x`/`y` of a rack-space or
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.
 

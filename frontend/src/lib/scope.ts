@@ -29,6 +29,8 @@ export interface Place {
 	id: number;
 	name: string;
 	room_id?: number;
+	parent_type?: string; // a stock-area's: a room or a floor
+	parent_id?: number;
 	floor_id?: number;
 	building_id?: number;
 }
@@ -203,19 +205,22 @@ export function locate(e: Entry, entries: Entry[], places: Places): Location {
 	const rack = entries.find((x) => x.kind === 'rack' && x.item.id === id)?.item;
 	const at = rack ?? e.item;
 	const holder = find(at.parent_type, at.parent_id);
-	const room = find('room', holder?.room_id);
-	const floor = find('floor', room?.floor_id);
+	const up = (kind: string) => (holder?.parent_type === kind ? holder.parent_id : undefined);
+	const room = find('room', holder?.room_id ?? up('room'));
+	const floor = find('floor', room ? room.floor_id : up('floor'));
 	const building = find('building', floor?.building_id);
 	return { rack, rackSpace: at.parent_type === 'rack-space' ? holder : undefined, holder, room, floor, building };
 }
 
 /**
  * The existing page showing an object's detail: its rack's page for a rack or anything in
- * one, else the building plan on its room; '' when it sits nowhere on a plan.
+ * one, else the building plan on its room (on its floor, outside any room); '' when it sits
+ * nowhere on a plan.
  */
 export function hrefOf(l: Location): string {
 	if (l.rack) return `/rack/?id=${l.rack.id}`;
-	return l.building ? `/building/?id=${l.building.id}&floor=${l.floor!.id}&room=${l.room!.id}` : '';
+	if (!l.building) return '';
+	return `/building/?id=${l.building.id}&floor=${l.floor!.id}` + (l.room ? `&room=${l.room.id}` : '');
 }
 
 export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;

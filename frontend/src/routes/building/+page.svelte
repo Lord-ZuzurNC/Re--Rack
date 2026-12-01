@@ -17,7 +17,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { modifierOf, offset, rectQuad, roomBox, roomOrigin, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
+	import { modifierOf, offset, rectQuad, roomBox, roomOrigin, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
@@ -65,7 +65,7 @@
 	let floors = $state<Floor[]>([]);
 	let rooms = $state<Room[]>([]);
 	let tables = $state<Shaped[]>([]);
-	let stockAreas = $state<Shaped[]>([]);
+	let stockAreas = $state<StockArea[]>([]);
 	let rackSpaces = $state<RackSpace[]>([]);
 	let sockets = $state<Socket[]>([]);
 	let racks = $state<Rack[]>([]);
@@ -79,6 +79,7 @@
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
 	let floorName = $state('');
+	let stockOnFloor = $state(false); // a new stock-area goes on the floor, outside any room
 	let socketCount = $state(3);
 	let socketType = $state(SOCKET_TYPES[0]);
 	let lineStart = $state<Point | null>(null);
@@ -128,7 +129,7 @@
 			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
 			all<Room>('rooms'),
 			all<Shaped>('tables'),
-			all<Shaped>('stock-areas'),
+			all<StockArea>('stock-areas'),
 			all<RackSpace>('rack-spaces'),
 			all<Socket>('power-sockets'),
 			all<Rack>('racks'),
@@ -192,11 +193,13 @@
 	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
 
 	// The box an item is kept inside, snapped first then clamped (DESIGN §6, Containment): a
-	// room in the building's walls; a table, stock-area, rack-space or socket in its room, in
-	// the room's frame. No box (walls or room not drawn yet) keeps nothing in.
+	// room, or a stock-area on the floor outside any room, in the building's walls; a table,
+	// stock-area, rack-space or socket in its room, in the room's frame. No box (walls or room
+	// not drawn yet) keeps nothing in.
 	function boxOf(item: object): Box | null {
-		if (!('room_id' in item)) return bbox(walls);
-		const r = rooms.find((r) => r.id === item.room_id);
+		const room = 'room_id' in item ? item.room_id : 'parent_type' in item && item.parent_type === 'room' ? (item as StockArea).parent_id : null;
+		if (room === null) return bbox(walls);
+		const r = rooms.find((r) => r.id === room);
 		return r?.corners ? roomBox(r.corners) : null;
 	}
 
@@ -225,6 +228,16 @@
 				roomId = r.id;
 			});
 		}
+		if (mode === 'stock-area' && stockOnFloor) {
+			if (!floorId) return void (error = 'Add a floor first.');
+			const parent_id = floorId;
+			const box = bbox(walls);
+			const at = clampPoint(snapToGrid(raw), box);
+			return void run(async () => {
+				const name = `Stock ${stockAreas.length + 1}`;
+				stockAreas.push(await create('stock-areas', { name, parent_type: 'floor', parent_id, corners: clampMove(rectQuad(at, 2000, 1000), box) }));
+			});
+		}
 		if (!roomId) return void (error = 'Add a room first.');
 		if (!currentRoom) return void (error = 'This room has no shape yet.');
 		const room_id = roomId;
@@ -236,7 +249,7 @@
 				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners: clampMove(rectQuad(at, 1600, 800), box) }));
 			} else if (mode === 'stock-area') {
 				const name = `Stock ${stockAreas.length + 1}`;
-				stockAreas.push(await create('stock-areas', { name, room_id, corners: clampMove(rectQuad(at, 2000, 1000), box) }));
+				stockAreas.push(await create('stock-areas', { name, parent_type: 'room', parent_id: room_id, corners: clampMove(rectQuad(at, 2000, 1000), box) }));
 			} else if (mode === 'rack-space') {
 				const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 				rackSpaces.push(r);
@@ -365,6 +378,7 @@
 
 	<Plan
 		{walls}
+		{floorId}
 		rooms={floorRooms}
 		{tables}
 		{stockAreas}
@@ -413,6 +427,9 @@
 					{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 				</select>
 			</label>
+			{#if mode === 'stock-area'}
+				<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
+			{/if}
 			{#if mode === 'sockets'}
 				<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
 				<label>
@@ -426,6 +443,13 @@
 		</p>
 	{/if}
 
+	{#if admin && stockIn(stockAreas, 'floor', floorId).length}
+		<ul aria-label="Stock-areas on this floor, outside any room">
+			{#each stockIn(stockAreas, 'floor', floorId) as sa (sa.id)}
+				<li>stock-area {sa.name} (on the floor) {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
+			{/each}
+		</ul>
+	{/if}
 	{#if currentRoom}
 		{@const room = currentRoom}
 		<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
@@ -434,7 +458,7 @@
 				{#each roomTables as t (t.id)}
 					<li>table {t.name} {@render del('tables', 'table', t, () => (tables = without(tables, t)))}</li>
 				{/each}
-				{#each inRoom(stockAreas, currentRoom) as sa (sa.id)}
+				{#each stockIn(stockAreas, 'room', currentRoom.id) as sa (sa.id)}
 					<li>stock-area {sa.name} {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
 				{/each}
 			</ul>
@@ -467,6 +491,7 @@
 						<select required bind:value={nre.owner}>
 							<option value="" disabled>pick a project</option>
 							{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+							<option value="internal">none, internal (admin only)</option>
 						</select>
 					</label>
 					<label>Power input <select bind:value={nre.mode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>

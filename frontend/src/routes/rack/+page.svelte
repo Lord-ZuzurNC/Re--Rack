@@ -30,6 +30,11 @@
 	interface Socket extends InRoom {
 		shared_socket: boolean;
 	}
+	// In a room, or on a floor outside any room (DESIGN §3).
+	interface StockArea extends Entity {
+		parent_type: string;
+		parent_id: number;
+	}
 	// Same list as models.SocketTypes on the server.
 
 	const id = Number(page.url.searchParams.get('id'));
@@ -37,7 +42,7 @@
 	let racks = $state<Rack[]>([]);
 	let contents = $state<Placed[]>([]);
 	let rackSpaces = $state<InRoom[]>([]);
-	let stockAreas = $state<InRoom[]>([]);
+	let stockAreas = $state<StockArea[]>([]);
 	let sockets = $state<Socket[]>([]);
 	let supplies = $state<Item[]>([]); // every power-supply, wherever it sits
 	let cables = $state<Cable[]>([]);
@@ -74,9 +79,12 @@
 
 	const twoPosts = $derived(rack?.shape === '2-posts');
 	const cols = $derived(columns(contents));
-	const roomId = $derived(
-		rack && (rack.parent_type === 'rack-space' ? rackSpaces : stockAreas).find((c) => c.id === rack!.parent_id)?.room_id
-	);
+	// The room the rack sits in: its rack-space's, or its stock-area's when that one is in a room.
+	const roomId = $derived.by(() => {
+		if (rack?.parent_type === 'rack-space') return rackSpaces.find((c) => c.id === rack!.parent_id)?.room_id;
+		const s = stockAreas.find((c) => c.id === rack?.parent_id);
+		return s?.parent_type === 'room' ? s.parent_id : undefined;
+	});
 	const where = $derived(
 		rack && `${rack.parent_type} ${(rack.parent_type === 'rack-space' ? rackSpaces : stockAreas).find((c) => c.id === rack!.parent_id)?.name ?? rack.parent_id}`
 	);
@@ -106,7 +114,7 @@
 			all<Item>('equipment').then(mine('equipment')),
 			all<Item>('power-supplies'),
 			all<InRoom>('rack-spaces'),
-			all<InRoom>('stock-areas'),
+			all<StockArea>('stock-areas'),
 			all<Socket>('power-sockets'),
 			all<Project>('projects'),
 			all<Cable>('power-cables')

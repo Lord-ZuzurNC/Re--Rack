@@ -253,7 +253,7 @@ func TestPolymorphicParents(t *testing.T) {
 	room := &Room{Base: named("R")}
 	gdb.Create(room)
 	rs1, rs2 := &RackSpace{Base: named("A1"), InRoom: InRoom{room.ID}}, &RackSpace{Base: named("A2"), InRoom: InRoom{room.ID}}
-	stock := &StockArea{Base: named("dock"), InRoom: InRoom{room.ID}}
+	stock := &StockArea{Base: named("dock"), Parent: Parent{KindRoom, room.ID}}
 	gdb.Create(rs1)
 	gdb.Create(rs2)
 	gdb.Create(stock)
@@ -476,5 +476,43 @@ func TestDeleteAndNew(t *testing.T) {
 	sqlDB.Close()
 	if err := Delete(gdb, empty); err == nil || errors.Is(err, ErrConflict) {
 		t.Errorf("query error = %v", err)
+	}
+}
+
+// TestMigrateStockAreas: a stock-area table from before DESIGN §3 let one sit
+// on a floor keeps its rows, now in their room by parent_type/parent_id; a
+// second run, or a fresh database, changes nothing.
+func TestMigrateStockAreas(t *testing.T) {
+	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, _ := gdb.DB()
+	sqlDB.SetMaxOpenConns(1)
+	if err := MigrateStockAreas(gdb); err != nil { // no table yet
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"CREATE TABLE stock_areas (id integer PRIMARY KEY, name text NOT NULL, corners text, room_id integer NOT NULL)",
+		"INSERT INTO stock_areas (id, name, room_id) VALUES (1, 'dock', 7)",
+	} {
+		if err := gdb.Exec(q).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := MigrateStockAreas(gdb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := gdb.AutoMigrate(Tables()...); err != nil {
+		t.Fatal(err)
+	}
+	var s StockArea
+	if err := gdb.First(&s, 1).Error; err != nil || s.Name != "dock" || s.ParentType != KindRoom || s.ParentID != 7 {
+		t.Errorf("migrated = %+v, %v", s, err)
+	}
+	if gdb.Migrator().HasColumn("stock_areas", "room_id") {
+		t.Error("room_id still there")
 	}
 }

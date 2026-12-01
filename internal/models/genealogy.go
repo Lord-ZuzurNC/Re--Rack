@@ -19,7 +19,7 @@ var parents = map[Kind][]Kind{
 	KindRoom:        {KindFloor},
 	KindRackSpace:   {KindRoom},
 	KindTable:       {KindRoom},
-	KindStockArea:   {KindRoom},
+	KindStockArea:   {KindRoom, KindFloor},
 	KindPowerSocket: {KindRoom},
 
 	KindRack:             {KindRackSpace, KindStockArea},

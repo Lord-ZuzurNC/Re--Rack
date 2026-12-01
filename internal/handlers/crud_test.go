@@ -196,9 +196,12 @@ func TestContainerChain(t *testing.T) {
 	b := a.create("buildings", `{"name":"HQ"}`)
 	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
 	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d}`, f))
-	for _, p := range []string{"rack-spaces", "tables", "stock-areas"} {
+	for _, p := range []string{"rack-spaces", "tables"} {
 		a.create(p, fmt.Sprintf(`{"name":"x","room_id":%d}`, room))
 	}
+	// A stock-area sits in a room, or directly on a floor (DESIGN §3), nowhere else.
+	a.create("stock-areas", fmt.Sprintf(`{"name":"x","parent_type":"room","parent_id":%d}`, room))
+	hall := a.create("stock-areas", fmt.Sprintf(`{"name":"hallway","parent_type":"floor","parent_id":%d}`, f))
 	a.create("power-sockets", fmt.Sprintf(`{"name":"S1","room_id":%d,"type":"IEC 60320 C13"}`, room))
 
 	r := a.must(200, "GET", fmt.Sprintf("/api/v1/rooms/%d", room), "")
@@ -211,12 +214,15 @@ func TestContainerChain(t *testing.T) {
 		{"floors", `{"name":"F2"}`},
 		{"rooms", `{"name":"R2","floor_id":99}`},
 		{"rack-spaces", `{"name":"x","room_id":99}`},
+		{"stock-areas", `{"name":"x","parent_type":"floor","parent_id":99}`},
+		{"stock-areas", fmt.Sprintf(`{"name":"x","parent_type":"building","parent_id":%d}`, b)},
 		{"power-sockets", fmt.Sprintf(`{"name":"S","room_id":%d,"type":"USB-C"}`, room)},
 	} {
 		if r := a.do("POST", "/api/v1/"+tt.path, tt.body); r.code != 422 {
 			t.Errorf("POST %s %s = %d %s, want 422", tt.path, tt.body, r.code, r.body)
 		}
 	}
+	a.must(400, "POST", "/api/v1/stock-areas", fmt.Sprintf(`{"name":"x","room_id":%d}`, room)) // the old field is gone
 	// Moving a floor under a missing building is rejected too.
 	a.must(422, "PUT", fmt.Sprintf("/api/v1/floors/%d", f), `{"name":"F1","building_id":99}`)
 
@@ -231,6 +237,11 @@ func TestContainerChain(t *testing.T) {
 		a.must(204, "DELETE", "/api/v1/"+p, "")
 	}
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/rooms/%d", room), "")
+	// The hallway's stock-area still holds the floor.
+	if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/floors/%d", f), ""); !strings.Contains(r.body, "still contains a stock-area") {
+		t.Errorf("floor with a stock-area on it = %s", r.body)
+	}
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d", hall), "")
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/floors/%d", f), "")
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/buildings/%d", b), "")
 }
@@ -279,7 +290,7 @@ func TestFullChain(t *testing.T) {
 
 	// The other genealogies of DESIGN §3.
 	table := a.create("tables", fmt.Sprintf(`{"name":"bench","room_id":%d}`, room))
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","parent_type":"room","parent_id":%d}`, room))
 	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"wall-1","room_id":%d,"type":"IEC 60309 32/30 3+E"}`, room))
 	a.create("non-rack-equipment", fmt.Sprintf(`{"name":"monitor","parent_type":"table","parent_id":%d,"project_id":%d}`, table, p))
 	a.create("power-supplies", fmt.Sprintf(`{"name":"ups","parent_type":"power-socket","parent_id":%d,"size_u":2,"outlet_count":8,"socket_type":"IEC 60320 C13","project_id":%d}`, sock, p))
@@ -445,7 +456,7 @@ func TestSpatialRoundTrip(t *testing.T) {
 		{fmt.Sprint("rooms/", room), "", `{"id":1,"name":"R1","tags":[],"corners":` + corners + `,"floor_id":1}`},
 		{"tables", `{"name":"T","room_id":1,"corners":` + corners + `}`,
 			`{"id":1,"name":"T","tags":[],"room_id":1,"corners":` + corners + `}`},
-		{"stock-areas", `{"name":"S","room_id":1}`, `{"id":1,"name":"S","tags":[],"room_id":1,"corners":null}`},
+		{"stock-areas", `{"name":"S","parent_type":"room","parent_id":1}`, `{"id":1,"name":"S","tags":[],"parent_type":"room","parent_id":1,"corners":null}`},
 		{"rack-spaces", `{"name":"RS","room_id":1,"x":1200.5,"y":300,"orientation":90}`,
 			`{"id":1,"name":"RS","tags":[],"room_id":1,"x":1200.5,"y":300,"orientation":90}`},
 		{"rack-spaces", `{"name":"empty","room_id":1}`,
@@ -480,7 +491,7 @@ func TestRackMounting(t *testing.T) {
 	rs1 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
 	rs2 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A2","room_id":%d}`, room))
 	rs3 := a.create("rack-spaces", fmt.Sprintf(`{"name":"A3","room_id":%d}`, room))
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","parent_type":"room","parent_id":%d}`, room))
 	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"S1","room_id":%d,"type":"IEC 60320 C13"}`, room))
 	p := a.create("projects", `{"project_code":"P","project_name":"P","color":"red"}`)
 	rack := func(rs int, shape string) int {
@@ -707,7 +718,7 @@ func TestContainersHaveNoProject(t *testing.T) {
 		{"rooms", fmt.Sprintf(`{"name":"x","floor_id":%d`, f)},
 		{"rack-spaces", fmt.Sprintf(`{"name":"x","room_id":%d`, room)},
 		{"tables", fmt.Sprintf(`{"name":"x","room_id":%d`, room)},
-		{"stock-areas", fmt.Sprintf(`{"name":"x","room_id":%d`, room)},
+		{"stock-areas", fmt.Sprintf(`{"name":"x","parent_type":"room","parent_id":%d`, room)},
 		{"power-sockets", fmt.Sprintf(`{"name":"x","room_id":%d,"type":"IEC 60320 C13"`, room)},
 	} {
 		r := a.do("POST", "/api/v1/"+tt.path, fmt.Sprintf(`%s,"project_id":%d}`, tt.body, p))

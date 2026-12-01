@@ -194,12 +194,12 @@ type loc struct {
 // locator is the loc of each object of inv, up its container chain.
 func locator(inv inventory) func(render.Obj) loc {
 	type up struct {
-		name string
-		room uint
+		name        string
+		room, floor uint // floor: only for a stock-area on a floor, outside any room
 	}
 	holders := map[string]up{}
 	add := func(k models.Kind, id uint, name string, room uint) {
-		holders[fmt.Sprintf("%s:%d", k, id)] = up{name, room}
+		holders[fmt.Sprintf("%s:%d", k, id)] = up{name, room, 0}
 	}
 	for _, x := range inv.rackSpaces {
 		add(models.KindRackSpace, x.ID, x.Name, x.RoomID)
@@ -208,7 +208,11 @@ func locator(inv inventory) func(render.Obj) loc {
 		add(models.KindTable, x.ID, x.Name, x.RoomID)
 	}
 	for _, x := range inv.stockAreas {
-		add(models.KindStockArea, x.ID, x.Name, x.RoomID)
+		if x.ParentType == models.KindFloor {
+			holders[fmt.Sprintf("%s:%d", models.KindStockArea, x.ID)] = up{x.Name, 0, x.ParentID}
+		} else {
+			add(models.KindStockArea, x.ID, x.Name, x.ParentID)
+		}
 	}
 	for _, x := range inv.sockets {
 		add(models.KindPowerSocket, x.ID, x.Name, x.RoomID)
@@ -233,17 +237,18 @@ func locator(inv inventory) func(render.Obj) loc {
 		if at.ParentType == models.KindRackSpace {
 			l.rackSpace = h.name
 		}
+		floor := h.floor
 		for _, r := range inv.rooms {
 			if r.ID == h.room {
-				l.roomName = r.Name
-				for _, f := range inv.floors {
-					if f.ID == r.FloorID {
-						l.floor = f.ID
-						for _, b := range inv.buildings {
-							if b.ID == f.BuildingID {
-								l.buildingName = b.Name
-							}
-						}
+				l.roomName, floor = r.Name, r.FloorID
+			}
+		}
+		for _, f := range inv.floors {
+			if f.ID == floor {
+				l.floor = f.ID
+				for _, b := range inv.buildings {
+					if b.ID == f.BuildingID {
+						l.buildingName = b.Name
 					}
 				}
 			}

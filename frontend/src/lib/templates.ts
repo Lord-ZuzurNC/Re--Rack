@@ -1,6 +1,6 @@
 // Building templates (DESIGN §15): what a template captures, as the API stores it.
 import type { Point } from './geometry/grid';
-import type { RackSpace, Room, Shaped } from './plan';
+import { stockIn, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 export interface TemplateShape {
 	name: string;
@@ -33,10 +33,10 @@ export interface TemplateRoom extends TemplateShape {
 	tables: TemplateShape[] | null;
 	rack_spaces: TemplateRackSpace[] | null;
 }
-// The server sends an empty list as null.
+// The server sends an empty list as null. A floor's stock_areas are those outside any room.
 export interface Layout {
 	walls: Point[] | null;
-	floors: { name: string; rooms: TemplateRoom[] | null }[] | null;
+	floors: { name: string; stock_areas?: TemplateShape[] | null; rooms: TemplateRoom[] | null }[] | null;
 }
 export interface BuildingTemplate {
 	id: number;
@@ -56,7 +56,8 @@ export type Supply = Placed & Omit<TemplatePowerSupply, 'name'>;
 
 /**
  * The layout of one building, from the lists the editor loaded (every row of each kind;
- * only those under `floors` are kept). Captured: walls, floors, rooms, their stock-areas,
+ * only those under `floors` are kept). Captured: walls, floors and their stock-areas outside
+ * any room, rooms, their stock-areas,
  * tables and rack-spaces, the rack in each rack-space and the power-supplies mounted in
  * it. Left out: owners and tags, power-sockets, and anything else in a rack or a stock-area.
  */
@@ -65,7 +66,7 @@ export function captureLayout(
 	floors: { id: number; name: string }[],
 	rooms: Room[],
 	tables: Shaped[],
-	stockAreas: Shaped[],
+	stockAreas: StockArea[],
 	rackSpaces: RackSpace[],
 	racks: Rack[],
 	supplies: Supply[]
@@ -85,11 +86,12 @@ export function captureLayout(
 		walls: walls.length ? [...walls] : null,
 		floors: floors.map((f) => ({
 			name: f.name,
+			stock_areas: stockIn(stockAreas, 'floor', f.id).map(shape),
 			rooms: rooms
 				.filter((r) => r.floor_id === f.id)
 				.map((r) => ({
 					...shape(r),
-					stock_areas: inRoom(stockAreas, r.id).map(shape),
+					stock_areas: stockIn(stockAreas, 'room', r.id).map(shape),
 					tables: inRoom(tables, r.id).map(shape),
 					rack_spaces: inRoom(rackSpaces, r.id).map((s) => ({ name: s.name, x: s.x, y: s.y, orientation: s.orientation, rack: rackIn(s.id) }))
 				}))

@@ -124,9 +124,10 @@ func (b *Building) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Shape holds the 4 corners of a deformable quad, null until placed. A room's corners
-// are on the floor plan; a table's or stock-area's are relative to its room's origin,
-// the room's first corner (Room.Corners[0]).
+// Shape holds the 4 corners of a deformable quad, null until placed. A room's corners,
+// and those of a stock-area sitting on a floor, are on the floor plan; a table's or a
+// stock-area's in a room are relative to its room's origin, the room's first corner
+// (Room.Corners[0]).
 type Shape struct {
 	Corners []Point `gorm:"type:jsonb;serializer:json" json:"corners"`
 }
@@ -204,10 +205,34 @@ type Table struct {
 func (*Table) Kind() Kind        { return KindTable }
 func (t *Table) Validate() error { return errors.Join(t.Base.Validate(), t.validateCorners()) }
 
+// StockArea sits in a room, or directly on a floor outside any room (DESIGN §3).
 type StockArea struct {
 	Base
-	InRoom
+	Parent
 	Shape
+}
+
+// MigrateStockAreas moves the room_id of a stock-area table from before a
+// stock-area could sit on a floor to parent_type/parent_id, before AutoMigrate
+// (which cannot fill the new NOT NULL columns nor drop the old one). A table
+// already migrated, or none yet, is left alone.
+func MigrateStockAreas(tx *gorm.DB) error {
+	if !tx.Migrator().HasColumn("stock_areas", "room_id") {
+		return nil
+	}
+	return tx.Transaction(func(tx *gorm.DB) error {
+		for _, q := range []string{
+			"ALTER TABLE stock_areas ADD COLUMN parent_type text",
+			"ALTER TABLE stock_areas ADD COLUMN parent_id bigint",
+			"UPDATE stock_areas SET parent_type = 'room', parent_id = room_id",
+			"ALTER TABLE stock_areas DROP COLUMN room_id",
+		} {
+			if err := tx.Exec(q).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (*StockArea) Kind() Kind        { return KindStockArea }

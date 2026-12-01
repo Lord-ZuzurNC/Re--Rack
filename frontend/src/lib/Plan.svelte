@@ -6,12 +6,13 @@
 	import { Stage, Layer, Line, Circle, Group, Rect, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
-	import { flat, roomOrigin, type RackSpace, type Room, type Shaped, type Socket } from '#lib/plan';
+	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import type { Quad } from '#lib/geometry/deformableQuad';
 
 	type Ev<T = MouseEvent> = KonvaEventObject<T>;
 	let {
 		walls,
+		floorId = null,
 		rooms,
 		tables,
 		stockAreas,
@@ -32,9 +33,10 @@
 		onrackhover
 	}: {
 		walls: readonly Point[];
+		floorId?: number | null; // its stock-areas outside any room are drawn on the plan
 		rooms: Room[]; // this floor's
 		tables: Shaped[];
-		stockAreas: Shaped[];
+		stockAreas: StockArea[];
 		rackSpaces: RackSpace[];
 		sockets: Socket[];
 		editable?: boolean; // drag bodies, corners and rack-spaces
@@ -61,6 +63,7 @@
 	const PLAN_H = HEIGHT / SCALE;
 	const HANDLE = 6 / SCALE;
 	const ROOM_COLOR = '#3b6ea5';
+	const STOCK_COLOR = '#b8860b';
 	const gridLines = [
 		...Array.from({ length: PLAN_W / GRID_SIZE_MM + 1 }, (_, i) => [i * GRID_SIZE_MM, 0, i * GRID_SIZE_MM, PLAN_H]),
 		...Array.from({ length: PLAN_H / GRID_SIZE_MM + 1 }, (_, i) => [0, i * GRID_SIZE_MM, PLAN_W, i * GRID_SIZE_MM])
@@ -71,7 +74,7 @@
 	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const roomShapes = (r: Room) => [
 		...inRoom(tables, r).map((item) => ({ path: 'tables', kind: 'table', item, color: '#2e8b57' })),
-		...inRoom(stockAreas, r).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: '#b8860b' }))
+		...stockIn(stockAreas, 'room', r.id).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: STOCK_COLOR }))
 	];
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
 
@@ -137,6 +140,7 @@
 			{/snippet}
 			<!-- Every room first, so no room is drawn over another room's contents. -->
 			{#each rooms as r (r.id)}{@render quad('rooms', null, r, ROOM_COLOR)}{/each}
+			{#each stockIn(stockAreas, 'floor', floorId) as s (s.id)}{@render quad('stock-areas', 'stock-area', s, STOCK_COLOR)}{/each}
 			{#each placedRooms as room (room.id)}
 				{@const o = roomOrigin(room.corners)}
 				<Group x={o.x} y={o.y}>

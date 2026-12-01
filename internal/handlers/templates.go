@@ -56,6 +56,11 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, 
 		if err := put("floor "+f.Name, floor); err != nil {
 			return err
 		}
+		for _, s := range f.StockAreas {
+			if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), Parent: models.Parent{ParentType: models.KindFloor, ParentID: floor.ID}, Shape: models.Shape{Corners: s.Corners}}); err != nil {
+				return err
+			}
+		}
 		for _, rm := range f.Rooms {
 			room := &models.Room{Base: base(rm.Name), Shape: models.Shape{Corners: rm.Corners}, FloorID: floor.ID}
 			if err := put("room "+rm.Name, room); err != nil {
@@ -63,7 +68,7 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, 
 			}
 			in := models.InRoom{RoomID: room.ID}
 			for _, s := range rm.StockAreas {
-				if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), InRoom: in, Shape: models.Shape{Corners: s.Corners}}); err != nil {
+				if err := put("stock-area "+s.Name, &models.StockArea{Base: base(s.Name), Parent: models.Parent{ParentType: models.KindRoom, ParentID: room.ID}, Shape: models.Shape{Corners: s.Corners}}); err != nil {
 					return err
 				}
 			}

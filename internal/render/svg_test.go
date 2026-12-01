@@ -13,6 +13,7 @@ func quadAt(x, y, w, h float64) []models.Point {
 }
 
 func room(_, in uint) models.InRoom { return models.InRoom{RoomID: in} }
+func inRoom(in uint) models.Parent  { return models.Parent{ParentType: models.KindRoom, ParentID: in} }
 
 func pos(x, y float64) models.Position { return models.Position{X: &x, Y: &y} }
 
@@ -32,10 +33,14 @@ func TestFloorPlan(t *testing.T) {
 	r1 := models.Room{Base: models.Base{ID: 1, Name: "R1"}, Shape: models.Shape{Corners: quadAt(1000, 1000, 3000, 2000)}}
 	unplaced := models.Room{Base: models.Base{ID: 2, Name: "nowhere"}}
 	p := Plan{
-		Walls:      []models.Point{{X: 0, Y: 0}, {X: 5000, Y: 0}, {X: 5000, Y: 3000}},
-		Rooms:      []models.Room{r1, unplaced},
-		Tables:     []models.Table{{Base: models.Base{ID: 1, Name: "T1"}, InRoom: room(1, 1), Shape: models.Shape{Corners: quadAt(100, 100, 800, 500)}}, {Base: models.Base{ID: 9, Name: "lost"}, InRoom: room(9, 2), Shape: models.Shape{Corners: quadAt(0, 0, 1, 1)}}},
-		StockAreas: []models.StockArea{{Base: models.Base{ID: 2, Name: "S1"}, InRoom: room(2, 1), Shape: models.Shape{Corners: quadAt(2000, 1200, 800, 600)}}, {Base: models.Base{ID: 8, Name: "unshaped"}, InRoom: room(8, 1)}},
+		Floor:  5,
+		Walls:  []models.Point{{X: 0, Y: 0}, {X: 5000, Y: 0}, {X: 5000, Y: 3000}},
+		Rooms:  []models.Room{r1, unplaced},
+		Tables: []models.Table{{Base: models.Base{ID: 1, Name: "T1"}, InRoom: room(1, 1), Shape: models.Shape{Corners: quadAt(100, 100, 800, 500)}}, {Base: models.Base{ID: 9, Name: "lost"}, InRoom: room(9, 2), Shape: models.Shape{Corners: quadAt(0, 0, 1, 1)}}},
+		StockAreas: []models.StockArea{{Base: models.Base{ID: 2, Name: "S1"}, Parent: inRoom(1), Shape: models.Shape{Corners: quadAt(2000, 1200, 800, 600)}}, {Base: models.Base{ID: 8, Name: "unshaped"}, Parent: inRoom(1)},
+			// On the floor itself, outside any room: on the floor plan as stored; another floor's is not drawn.
+			{Base: models.Base{ID: 10, Name: "hall"}, Parent: models.Parent{ParentType: models.KindFloor, ParentID: 5}, Shape: models.Shape{Corners: quadAt(100, 100, 500, 500)}},
+			{Base: models.Base{ID: 11, Name: "upstairs"}, Parent: models.Parent{ParentType: models.KindFloor, ParentID: 6}, Shape: models.Shape{Corners: quadAt(100, 100, 500, 500)}}},
 		RackSpaces: []models.RackSpace{
 			{Base: models.Base{ID: 3, Name: "RS1"}, InRoom: room(3, 1), Position: pos(1500, 800), Orientation: 30},
 			{Base: models.Base{ID: 4, Name: "RS2"}, InRoom: room(4, 1), Position: pos(500, 1500)},
@@ -58,6 +63,7 @@ func TestFloorPlan(t *testing.T) {
 		{"R1", 1350, 1350, 2900, 300},
 		{"T1", 1400, 1400, 800, 500},
 		{"S1", 3300, 2500, 800, 600},
+		{"hall", 400, 400, 500, 500},
 		{"rack-a", 2500, 1800, 600, 600},
 		{"RS2", 1500, 2500, 600, 600},
 	}
@@ -89,7 +95,7 @@ func TestFloorPlan(t *testing.T) {
 	if strings.Contains(svg, "<text") || !strings.HasPrefix(svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox=`) {
 		t.Error("text or a root width in the SVG")
 	}
-	if n := strings.Count(svg, "<polygon"); n != 3 {
+	if n := strings.Count(svg, "<polygon"); n != 4 {
 		t.Errorf("%d polygons: the room without corners or the shapes without a room drawn", n)
 	}
 }

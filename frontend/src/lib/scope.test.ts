@@ -253,7 +253,10 @@ describe('locate, hrefOf, rowOf', () => {
 		floor: [{ id: 2, name: 'F0', building_id: 1 }],
 		room: [{ id: 3, name: 'R1', floor_id: 2 }],
 		'rack-space': [{ id: 4, name: 'RS1', room_id: 3 }],
-		'stock-area': [{ id: 5, name: 'S1', room_id: 3 }],
+		'stock-area': [
+			{ id: 5, name: 'S1', parent_type: 'room', parent_id: 3 },
+			{ id: 7, name: 'hall', parent_type: 'floor', parent_id: 2 }
+		],
 		table: [{ id: 6, name: 'T1', room_id: 3 }]
 	};
 	const rack = e('rack', obj(9, { name: 'r9', height: 42, parent_type: 'rack-space', parent_id: 4, project_id: 1 }));
@@ -270,6 +273,14 @@ describe('locate, hrefOf, rowOf', () => {
 	});
 	it('walks a non-rack object up from its table, no rack-space', () => {
 		expect(locate(onTable, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: t1, room: r1, floor: f0, building: hq });
+	});
+	it('walks a stocked object up from its stock-area, in a room or on the floor', () => {
+		const inRoom = e('server', obj(5, { parent_type: 'stock-area', parent_id: 5 }));
+		const onFloor = e('server', obj(6, { parent_type: 'stock-area', parent_id: 7 }));
+		const [s1, hall] = places['stock-area'];
+		expect(locate(inRoom, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: s1, room: r1, floor: f0, building: hq });
+		expect(locate(onFloor, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: hall, room: undefined, floor: f0, building: hq });
+		expect(hrefOf(locate(onFloor, entries, places))).toBe('/building/?id=1&floor=2');
 	});
 	it('stops where the chain breaks', () => {
 		expect(locate(lost, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: undefined, room: undefined, floor: undefined, building: undefined });

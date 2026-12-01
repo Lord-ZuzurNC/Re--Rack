@@ -37,9 +37,12 @@ type TemplateLayout struct {
 	Floors []TemplateFloor `json:"floors"`
 }
 
+// TemplateFloor.StockAreas are those on the floor outside any room, their
+// corners on the building plan.
 type TemplateFloor struct {
-	Name  string         `json:"name"`
-	Rooms []TemplateRoom `json:"rooms"`
+	Name       string          `json:"name"`
+	StockAreas []TemplateShape `json:"stock_areas"`
+	Rooms      []TemplateRoom  `json:"rooms"`
 }
 
 type TemplateRoom struct {

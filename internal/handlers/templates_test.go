@@ -90,12 +90,15 @@ func TestApplyTemplateChecks(t *testing.T) {
 	room := func(rackSpaces string) string {
 		return `{"name":"R","corners":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":1000},{"x":0,"y":1000}],"rack_spaces":[` + rackSpaces + `]}`
 	}
-	plain := a.create("building-templates", `{"name":"plain","layout":{"floors":[{"name":"F","rooms":[`+room(`{"name":"RS","x":100,"y":100,"orientation":90}`)+`]}]}}`)
+	plain := a.create("building-templates", `{"name":"plain","layout":{"floors":[{"name":"F","stock_areas":[{"name":"hall","corners":null}],"rooms":[`+room(`{"name":"RS","x":100,"y":100,"orientation":90}`)+`]}]}}`)
 	r := a.asUser(tech, 201, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", plain), `{"name":"Annex"}`)
 	var rs models.RackSpace
 	a.gdb.First(&rs)
 	if r.json["walls"] != nil || rs.Orientation != 90 || *rs.X != 100 || a.count(&models.Rack{}, "1 = 1") != 0 {
 		t.Errorf("plain apply: %s, %+v", r.body, rs)
+	}
+	if n := a.count(&models.StockArea{}, "parent_type = ? AND name = ?", models.KindFloor, "hall"); n != 1 {
+		t.Errorf("%d stock-areas on the floor, want 1", n)
 	}
 
 	bad := a.create("building-templates", `{"name":"bad","layout":{"floors":[{"name":"F","rooms":[`+room(`{"name":"RS","rack":{"name":"Huge","height":99,"shape":"4-posts"}}`)+`]}]}}`)

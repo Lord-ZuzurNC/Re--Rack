@@ -626,7 +626,7 @@ func TestMoveGate(t *testing.T) {
 		}
 		return a.create("racks", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts"%s,"tags":[%s]}`, rs, owner, tags))
 	}
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","parent_type":"room","parent_id":%d}`, room))
 	toStock := fmt.Sprintf(`{"name":"own","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"front"%s}`, stock, items[0].more)
 	refusal := func(id int, of string) string {
 		return fmt.Sprintf(`server %s of project %d \"A\" may not move into rack %d of %s: only into a rack of project %d, or one tagged \"internal\" and \"a::srv\"`,
@@ -816,7 +816,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	refused(se, 403, "POST", "/api/v1/servers", srv(bRack, ""), fmt.Sprintf(`of project %d \"B\" may create a server`, B))
 	// Every object kind alike; a container stays the generic write.
 	table := a.create("tables", fmt.Sprintf(`{"name":"t","room_id":%d}`, room))
-	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","room_id":%d}`, room))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"sa","parent_type":"room","parent_id":%d}`, room))
 	for _, k := range []struct{ path, kind, body string }{
 		{"racks", "rack", fmt.Sprintf(`{"name":"r","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","project_id":%d}`, s.rs2, A)},
 		{"equipment", "equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":40,"rail":"front"}`, s.four)},
