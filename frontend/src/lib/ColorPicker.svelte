@@ -27,7 +27,7 @@
 <button type="button" class="current" bind:this={swatch} popovertarget={id} aria-label="{label}: {value}, change" title={value}>
 	<span class="swatch" style="background: {COLORS[value]}"></span>{value}
 </button>
-<div {id} popover="auto" class="grid" role="group" aria-label={label} bind:this={grid} ontoggle={place}>
+<div {id} popover="auto" class="grid" role="group" aria-label={label} bind:this={grid} onbeforetoggle={place}>
 	{#each others as c (c)}
 		<button type="button" aria-label={c} title={c} onclick={() => choose(c)}><span class="swatch" style="background: {COLORS[c]}"></span></button>
 	{/each}
