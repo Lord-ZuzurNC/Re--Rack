@@ -560,6 +560,14 @@ body {
 	border: 1px solid var(--danger-line);
 	color: var(--danger);
 }
+/* Every page puts its error last in main: pinned to the bottom of the viewport so a
+   refusal (a taken U position, a 403...) is seen without scrolling down to it. */
+main > p[role='alert'] {
+	position: sticky;
+	bottom: var(--space-4);
+	z-index: 1;
+	box-shadow: var(--shadow);
+}
 :where(p[role='status']) {
 	padding: var(--space-3) var(--space-4);
 	border-radius: var(--radius);

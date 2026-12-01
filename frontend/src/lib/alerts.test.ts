@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest';
+
+// A refused write (a taken U position: 409 "U5-U6 overlaps server ...") is shown in the
+// page's role="alert" line, which app.css pins to the bottom of the viewport only as the
+// last child of main. Placed anywhere else, it sat below the fold of a long page and the
+// refusal looked silent.
+describe('error alerts', () => {
+	const files = import.meta.glob(['/src/routes/**/*.svelte', '/src/lib/*.svelte'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+	const withAlert = Object.entries(files).filter(([, src]) => src.includes('role="alert"'));
+	it('covers the requests and rack pages', () => {
+		expect(withAlert.map(([path]) => path)).toEqual(expect.arrayContaining(['/src/routes/requests/+page.svelte', '/src/routes/rack/+page.svelte']));
+	});
+	it.each(withAlert)('%s keeps its alert last in main', (_, src) => {
+		expect(src).toMatch(/<p role="alert">\{error\}<\/p>\{\/if\}\s*<\/main>/);
+	});
+});
