@@ -20,12 +20,12 @@
 		projects: Project[];
 		lit?: Set<string> | null; // keyOf of the objects in scope
 		breathing?: Set<number>; // projects in a milestone window: their objects pulse
-		onhover?: (e: Entry | null) => void;
+		onhover?: (e: Entry | null, ev: Event) => void; // ev: where, for a tooltip
 	} = $props();
 
 	const height = $derived(rack.height as number);
 	const cols = $derived(columns(contents));
-	const hover = (e: Entry | null) => () => onhover?.(e);
+	const hover = (e: Entry | null) => (ev: Event) => onhover?.(e, ev);
 </script>
 
 {#snippet thing(e: Entry, style: string)}

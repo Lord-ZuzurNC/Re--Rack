@@ -360,6 +360,10 @@ room (its floor, for a stock-area outside any room). Its URL may also carry `kin
 comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
 for holding one), in its export too.
 
+**Hover details.** Hovering a rack-space on global-visual previews its rack; hovering (or
+focusing) an object on rack-view shows its details. Both are tooltips that follow the
+pointer, flipping to its other side near a screen edge so they never leave the screen.
+
 **Project color.** Every project has a `color`, required at creation and editable
 afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
 casing included, is invalid), drawn in these values:

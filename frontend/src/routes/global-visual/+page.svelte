@@ -1,13 +1,15 @@
 <script lang="ts">
 	// global-visual (DESIGN §10): one tab per building, one sub-tab per floor, the floor's
 	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
-	// Hovering a rack-space that holds a rack previews that rack, front and rear.
+	// Hovering a rack-space that holds a rack previews that rack, front and rear, in a tooltip
+	// that follows the pointer.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import Views from '#lib/Views.svelte';
 	import Plan from '#lib/Plan.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
+	import Tip from '#lib/Tip.svelte';
 	import type { Point } from '#lib/geometry/grid';
 	import type { RackSpace, Room, Shaped, Socket, StockArea } from '#lib/plan';
 	import { contentsOf, inScope, litPlaces, locate, projectColor, rackSpaceColors, type Entry, type Place } from '#lib/scope';
@@ -76,9 +78,9 @@
 			</section>
 		{/if}
 		{#if preview}
-			<div class="preview" role="tooltip" data-preview={preview.rack.item.name} style="left: {preview.x + 16}px; top: {preview.y + 16}px">
+			<Tip x={preview.x} y={preview.y} data-preview={preview.rack.item.name}>
 				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} />
-			</div>
+			</Tip>
 		{/if}
 	{/snippet}
 </Views>
@@ -93,16 +95,6 @@
 	}
 	section h2 {
 		margin-top: 0;
-	}
-	.preview {
-		position: fixed;
-		z-index: 20;
-		padding: var(--space-3);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow-lg);
-		pointer-events: none;
 	}
 	.breathing {
 		outline: 3px solid transparent;

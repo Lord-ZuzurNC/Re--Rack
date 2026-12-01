@@ -1,0 +1,37 @@
+<script lang="ts">
+	// A tooltip panel that follows the pointer (DESIGN §10): it starts at (`x`, `y`), where
+	// the hover began (or the focused element, for the keyboard), then tracks every mouse
+	// move, clamped inside the viewport (tipPosition). It never takes the pointer itself.
+	import type { Snippet } from 'svelte';
+	import { tipPosition } from '#lib/tip';
+
+	let { x, y, children, ...rest }: { x: number; y: number; children: Snippet; [attr: string]: unknown } = $props();
+	let at = $state({ x: 0, y: 0 });
+	$effect.pre(() => {
+		at = { x, y };
+	});
+	let w = $state(0);
+	let h = $state(0);
+	let vw = $state(0);
+	let vh = $state(0);
+	const pos = $derived(tipPosition(at.x, at.y, w, h, vw, vh));
+</script>
+
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onmousemove={(e) => (at = { x: e.clientX, y: e.clientY })} />
+
+<div class="tip" role="tooltip" bind:offsetWidth={w} bind:offsetHeight={h} style="left: {pos.left}px; top: {pos.top}px" {...rest}>
+	{@render children()}
+</div>
+
+<style>
+	.tip {
+		position: fixed;
+		z-index: 20;
+		padding: var(--space-3);
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow-lg);
+		pointer-events: none;
+	}
+</style>
