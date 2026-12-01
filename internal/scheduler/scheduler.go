@@ -254,6 +254,31 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 		}
 	}
 
+	// An approved vm request's window: the time its "<tag>::vm" hosting is meant
+	// for, alerted on the request itself, which is all that carries it.
+	var vms []struct {
+		ID            uint
+		ProjectID     uint
+		ServerID      uint
+		ReservationTo time.Time
+	}
+	if err := tx.Model(&models.Request{}).Where("type = ? AND status = ? AND reservation_to IS NOT NULL", models.RequestVM, models.StatusApproved).
+		Order("id").Find(&vms).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range vms {
+		trigger := ReservationTrigger(now, r.ReservationTo)
+		if trigger == "" {
+			continue
+		}
+		what := fmt.Sprintf("request %d (vm hosting on server %d)", r.ID, r.ServerID)
+		msg := fmt.Sprintf("%s: reservation ends %s, in %d day(s)", what, day(r.ReservationTo).Format(time.DateOnly), daysUntil(now, r.ReservationTo))
+		if trigger == Expired {
+			msg = fmt.Sprintf("%s: reservation expired on %s", what, day(r.ReservationTo).Format(time.DateOnly))
+		}
+		out = append(out, Alert{trigger, models.KindRequest, r.ID, r.ProjectID, msg})
+	}
+
 	var psus []models.PowerSupply
 	if err := tx.Order("id").Find(&psus).Error; err != nil {
 		return nil, err

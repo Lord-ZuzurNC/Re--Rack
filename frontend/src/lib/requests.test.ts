@@ -51,8 +51,9 @@ describe('rackPositionRequest', () => {
 });
 
 describe('vmRequest, targetOf', () => {
-	it('files a vm request with no item and no window', () => {
-		expect(vmRequest(3, 7)).toEqual({ type: 'vm', project_id: 3, server_id: 7 });
+	it('files a vm request with no item, with the window of its hosting', () => {
+		expect(vmRequest(filing, 7)).toEqual({ type: 'vm', project_id: 3, ...window, server_id: 7 });
+		expect(vmRequest({ ...filing, from: '', to: '' }, 7)).toEqual({ type: 'vm', project_id: 3, reservation_from: null, reservation_to: null, server_id: 7 });
 	});
 	it.each<[Partial<Request>, string]>([
 		[{ type: 'rack-space', rack_space_id: 4 }, 'rack-space 4'],

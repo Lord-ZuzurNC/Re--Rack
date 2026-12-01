@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // Reservation is the reservation window of DESIGN §9, on rack, server,
@@ -30,6 +32,10 @@ func (r *Reservation) validateReservation() error {
 	}
 	return nil
 }
+
+// KindRequest is the object kind of a vm request's reservation alerts
+// (DESIGN §9): it has a window but no item to carry it.
+const KindRequest Kind = "request"
 
 // Request types (DESIGN §5) and statuses.
 const (
@@ -64,6 +70,9 @@ var requestTargets = map[string]Kind{RequestRackSpace: KindRackSpace, RequestRac
 // request (ServerID) creates no item: approving it marks the internal server
 // as hosting the project's VMs, "<project tag>::vm" (DESIGN §6), as approving
 // a rack-position request into an internal rack marks it "<project tag>::srv".
+// Its window stays on the request: the time that hosting is meant for, alerted
+// on as an item's reservation is (KindRequest) once approved. Its end removes
+// nothing, as an item's does not.
 //
 // AccountID (the requester), Status and the decision fields are set by the
 // server, never by the client. DecidedBy approved or rejected it, per Status,
@@ -111,8 +120,6 @@ func (r *Request) Validate(now time.Time) error {
 	switch {
 	case r.Type == RequestVM && (r.ItemKind != "" || len(r.Item) > 0 && string(r.Item) != "null"):
 		errs = append(errs, invalid("a %s request creates no item: leave item_kind and item out", r.Type))
-	case r.Type == RequestVM && (r.ReservationFrom != nil || r.ReservationTo != nil):
-		errs = append(errs, invalid("a %s request places nothing, so it has no reservation window", r.Type))
 	case r.Type != RequestVM && !slices.Contains(kinds, r.ItemKind):
 		errs = append(errs, invalid("a %s request creates one of %q, got %q", r.Type, kinds, r.ItemKind))
 	}
@@ -187,4 +194,12 @@ var newItem = map[Kind]func() Model{
 	KindServer:      func() Model { return &Server{} },
 	KindEquipment:   func() Model { return &Equipment{} },
 	KindPowerSupply: func() Model { return &PowerSupply{} },
+}
+
+// AfterDelete drops the reservation alerts of a deleted vm request.
+func (r *Request) AfterDelete(tx *gorm.DB) error {
+	if r.ID == 0 { // a bulk delete: forget handles it
+		return nil
+	}
+	return ForgetAlerts(tx, KindRequest, r.ID)
 }

@@ -119,20 +119,31 @@ func Delete(tx *gorm.DB, m Model) error {
 // subquery of them (DESIGN §1, no history): its alerts (in-app notifications,
 // the alert log and history) and the requests that created it or target it.
 func forget(tx *gorm.DB, k Kind, id any) error {
+	requests := func() *gorm.DB {
+		q := tx.Session(&gorm.Session{NewDB: true}).Model(&Request{}).Where("item_kind = ? AND item_id IN (?)", k, id)
+		switch k {
+		case KindRack:
+			q = q.Or("rack_id IN (?)", id)
+		case KindRackSpace:
+			q = q.Or("rack_space_id IN (?)", id)
+		case KindServer:
+			q = q.Or("server_id IN (?)", id)
+		}
+		return q
+	}
+	// A vm request's own reservation alerts go with it (Request.AfterDelete
+	// does not see the ids of a bulk delete).
+	return errors.Join(ForgetAlerts(tx, k, id), ForgetAlerts(tx, KindRequest, requests().Select("id")), requests().Delete(&Request{}).Error)
+}
+
+// ForgetAlerts drops the alerts on (k, id), id one id or a subquery of them:
+// in-app notifications, the alert log and history.
+func ForgetAlerts(tx *gorm.DB, k Kind, id any) error {
 	var errs []error
 	for _, m := range []any{&Notification{}, &AlertLog{}, &FiredAlert{}} {
-		errs = append(errs, tx.Where("object_kind = ? AND object_id IN (?)", k, id).Delete(m).Error)
+		errs = append(errs, tx.Session(&gorm.Session{NewDB: true}).Where("object_kind = ? AND object_id IN (?)", k, id).Delete(m).Error)
 	}
-	q := tx.Where("item_kind = ? AND item_id IN (?)", k, id)
-	switch k {
-	case KindRack:
-		q = q.Or("rack_id IN (?)", id)
-	case KindRackSpace:
-		q = q.Or("rack_space_id IN (?)", id)
-	case KindServer:
-		q = q.Or("server_id IN (?)", id)
-	}
-	return errors.Join(append(errs, q.Delete(&Request{}).Error)...)
+	return errors.Join(errs...)
 }
 
 // New returns an empty model of kind k.

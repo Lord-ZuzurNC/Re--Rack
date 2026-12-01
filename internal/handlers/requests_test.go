@@ -942,7 +942,7 @@ func TestCreateDeleteGate(t *testing.T) {
 }
 
 // TestVMRequest: a vm request (DESIGN §6) targets an internal server and
-// creates no item; approving it marks the server "<tag>::vm", overriding the
+// creates no item, its window kept on the request; approving it marks the server "<tag>::vm", overriding the
 // last approval drops it again, and deleting the server forgets its requests.
 func TestVMRequest(t *testing.T) {
 	a := newAPI(t)
@@ -962,7 +962,7 @@ func TestVMRequest(t *testing.T) {
 		vm(own, ""):                         fmt.Sprintf(`a vm request targets a server tagged \"internal\"; server %d is not`, own),
 		vm(99, ""):                          "server 99 does not exist",
 		vm(shared, `,"item_kind":"server"`): "a vm request creates no item",
-		vm(shared, ","+window):              "has no reservation window",
+		vm(shared, `,"reservation_from":"2000-01-01T00:00:00Z","reservation_to":"2099-02-01T00:00:00Z"`): "reservation_from must not be in the past",
 		fmt.Sprintf(`{"type":"vm","project_id":%d,"rack_id":%d}`, s.projA, s.two): "a vm request needs server_id and no other target",
 	} {
 		if r := a.asUser(engA, 422, "POST", "/api/v1/requests", body); !strings.Contains(r.body, msg) {
@@ -996,12 +996,20 @@ func TestVMRequest(t *testing.T) {
 	third := a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, "")).json["id"]
 	a.asUser(pmA, 204, "DELETE", fmt.Sprintf("/api/v1/requests/%v", first), "")
 	decide(seA, third, "approve")
+	thirdID := uint(third.(float64))
+	a.alertRows(models.KindRequest, thirdID, 1, A) // its window alerted, as the scheduler would
 	decide(pmA, third, "reject")
 	if got := tags(); got != "[internal]" {
 		t.Errorf("after overriding the last approval = %s, want a::vm dropped", got)
 	}
+	if n := a.alertsOn(models.KindRequest, thirdID); n != 0 {
+		t.Errorf("%d alert rows left on the overridden vm request", n)
+	}
 
-	a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, ""))
+	// A window, as on any request: kept on the request, which alerts on it (scheduler).
+	if r := a.asUser(engA, 201, "POST", "/api/v1/requests", vm(shared, ","+window)).json; r["reservation_from"] != "2099-01-01T00:00:00Z" || r["reservation_to"] != "2099-02-01T00:00:00Z" {
+		t.Errorf("vm request with a window = %v", r)
+	}
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", shared), "")
 	if n := a.count(&models.Request{}, "server_id = ?", shared); n != 0 {
 		t.Errorf("%d requests still target the deleted server", n)

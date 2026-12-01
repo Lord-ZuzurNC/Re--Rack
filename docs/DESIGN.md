@@ -163,7 +163,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - Request a rack-space of their choice, same scope rule.
 - Request **VM hosting** on an `internal` server: the project's workload runs as VMs on
   it. Nothing is placed, no item is created; it is its own request type, since nothing
-  about a physical mount says "VM workload".
+  about a physical mount says "VM workload". It takes the same reservation window as the
+  other requests (§9).
 - **Approval writes the relation tag** (§4), when the target is `internal` and does not
   carry it yet: an approved rack-position request into an `internal` rack adds
   `<project tag>::srv` to that rack (into the project's own rack, nothing); an approved
@@ -311,6 +312,13 @@ settings:
 - `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if
   `from` is set**).
 - Applies to rack, server, equipment, non-rack-equipment, and power-supply.
+- A request carries the window of what it asks for. A rack-space or rack-position request
+  hands it to the placeholder item it creates. A **VM-hosting** request creates no item, so
+  its window stays on the request: it is the time during which the project's
+  `<project tag>::vm` hosting on that server is meant to be in use. Once the request is
+  approved, its window raises the same reservation alerts as an item's (§11), on the
+  request itself. As for an item, the end of the window removes nothing: the `::vm` tag
+  stays until a `project manager` overrides the approval or the request is deleted.
 
 ## 10. Views
 
@@ -382,7 +390,8 @@ neutral.
 - **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
   Push/VAPID, no external push service.
 - **account**: creation, OTP, report, alert — by mail.
-- **reservation-alert**: near-expiration, expired — by push, webhook, mail. "Near-
+- **reservation-alert**: near-expiration, expired — by push, webhook, mail; on an item's
+  window, and on an approved VM-hosting request's (§9). "Near-
   expiration" is a fixed lead time before `reservation_to` (a named constant in code,
   not a per-reservation setting) — a tunable per-user/global setting would belong on the
   M11 Settings page, not built here.

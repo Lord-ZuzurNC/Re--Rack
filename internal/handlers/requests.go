@@ -366,10 +366,12 @@ func relate(tx *gorm.DB, req *models.Request, add bool) error {
 
 // unapprove deletes the placeholder an approval of req created, if any and
 // still there, as a plain DELETE would: refused while it contains anything.
-// Overriding an approval also drops the relation it added (relate).
+// Overriding an approval also drops the relation it added (relate) and a vm
+// request's reservation alerts.
 func unapprove(tx *gorm.DB, req *models.Request) error {
 	if req.Status == models.StatusApproved {
-		if err := relate(tx, req, false); err != nil {
+		// A vm request's reservation alerts go, as an item's go with it.
+		if err := errors.Join(relate(tx, req, false), models.ForgetAlerts(tx, models.KindRequest, req.ID)); err != nil {
 			return err
 		}
 	}

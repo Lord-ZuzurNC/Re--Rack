@@ -196,7 +196,7 @@
 
 	<section class="card">
 	<h2>Request VM hosting</h2>
-	<form onsubmit={file(() => vmRequest(filing.projectId, serverId))} aria-label="Request VM hosting">
+	<form onsubmit={file(() => vmRequest(filing, serverId))} aria-label="Request VM hosting">
 		<label>
 			Internal server
 			<select required bind:value={serverId}>
@@ -211,7 +211,9 @@
 				{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 			</select>
 		</label>
-		<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs.</p>
+		<label>Reserved from <input type="date" bind:value={filing.from} /></label>
+		<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
+		<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs; the window is the time that hosting is meant for, alerted on as it nears its end like any reservation.</p>
 		<button>File request</button>
 	</form>
 	</section>

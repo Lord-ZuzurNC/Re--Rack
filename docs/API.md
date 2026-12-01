@@ -235,10 +235,10 @@ request's window:
   (`size`/`size_u`, `depth`, `rail`, `u_position`, `mount_mode`...).
 - `vm`: `{"type":"vm","server_id"}` asks for the project's workload to run as VMs on that
   server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
-  no `item_kind`, `item` nor window (`422`).
+  no `item_kind` nor `item` (`422`). Its window stays on the request: once approved, the
+  reservation alerts fire on it with `object_kind` `request` and the request's id.
 
-All take `project_id`; the first two also `reservation_from` (not in the past) and
-`reservation_to`. `item` cannot set the parent, project, window, id or tags: the request
+All take `project_id`, `reservation_from` (not in the past) and `reservation_to`. `item` cannot set the parent, project, window, id or tags: the request
 does.
 
 Approving writes the relation tag of the request's project on an `internal` target that
@@ -291,6 +291,10 @@ A scheduler in the app checks every `ALERT_INTERVAL` (a Go duration, `5m` by def
 | `reservation-expired` | `reservation_to`'s day is past |
 | `power-alert` | a power-supply's `power_alert` (DESIGN §8) is set |
 | `milestone-advance` | from `advance_days` before a milestone's `from` to the end of its `to` |
+
+The two reservation triggers watch every object with a `reservation_to`, and every
+approved `vm` request with one (`object_kind` `request`, for the request's project).
+Overriding that approval or deleting the request drops its alerts.
 
 Each newly true trigger reaches every `admin` and every account holding a project role on
 the object's project (admins only for an `internal` object), once per account: a

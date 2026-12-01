@@ -494,6 +494,59 @@ func TestPowerAndMilestone(t *testing.T) {
 	}
 }
 
+// TestVMReservation: an approved vm request's window alerts like an item's
+// reservation, on the request (it has no item), to the project's role holders
+// and the admins; a pending one never does. Overriding the approval or
+// deleting the request drops its alerts, as deleting an item drops its own.
+func TestVMReservation(t *testing.T) {
+	w := newWorld(t)
+	host := w.server("host", nil, nil, nil)
+	vm := func(status string, to time.Time) *models.Request {
+		r := &models.Request{AccountID: 2, ProjectID: w.pa, Type: models.RequestVM, Status: status, ServerID: &host.ID,
+			Reservation: models.Reservation{ReservationTo: &to}}
+		w.mustCreate(r)
+		return r
+	}
+	approved := vm(models.StatusApproved, days(3))
+	vm(models.StatusPending, days(3))
+	vm(models.StatusApproved, days(30))
+	w.mustTick()
+	want := []string{fmt.Sprintf("reservation-near-expiration request:%d", approved.ID)}
+	if got := w.inbox(); !slices.Equal(got[1], want) || !slices.Equal(got[2], want) || len(got[3]) != 0 || len(got[4]) != 0 {
+		t.Errorf("in-app = %v, want %v for accounts 1, 2 and 5 only", got, want)
+	}
+	var n models.Notification
+	w.db.First(&n)
+	if want := fmt.Sprintf("request %d (vm hosting on server %d): reservation ends 2026-12-03, in 3 day(s)", approved.ID, host.ID); n.Message != want {
+		t.Errorf("message = %q, want %q", n.Message, want)
+	}
+	w.al.Now = func() time.Time { return days(4) }
+	w.mustTick()
+	if got := w.inbox()[2]; !slices.Contains(got, fmt.Sprintf("reservation-expired request:%d", approved.ID)) {
+		t.Errorf("after its end = %v, want it expired", got)
+	}
+	if err := w.db.Delete(approved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := w.inbox(); len(got) != 0 {
+		t.Errorf("after deleting the request = %v, want its alerts gone", got)
+	}
+	// Deleting the server deletes its vm requests, their alerts with them.
+	vm(models.StatusApproved, days(6))
+	w.mustTick()
+	if got := w.inbox(); len(got[1]) != 1 {
+		t.Errorf("before deleting the server = %v, want one alert", got)
+	}
+	if err := models.Delete(w.db, host); err != nil {
+		t.Fatal(err)
+	}
+	var left int64
+	w.db.Model(&models.Request{}).Count(&left)
+	if got := w.inbox(); len(got) != 0 || left != 0 {
+		t.Errorf("after deleting the server = %v, %d request(s), want nothing left", got, left)
+	}
+}
+
 // TestChannelFailures: a failed mail, a refused or unreachable webhook are
 // reported by Tick, not retried; the in-app notification is still written.
 func TestChannelFailures(t *testing.T) {

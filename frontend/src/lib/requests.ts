@@ -25,7 +25,7 @@ export interface Request {
 	approver: string; // who approved or rejected it, the same way; '' while pending
 }
 
-/** What both filing forms hold: the project it is for, the item's name, the window. */
+/** What the filing forms hold: the project it is for, the item's name (none for vm), the window. */
 export interface Filing {
 	projectId: number;
 	name: string;
@@ -64,10 +64,11 @@ export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: Mo
 });
 
 /**
- * A request to run `projectId`'s workload as VMs on an internal server: it creates no item;
- * approving it marks the server `<project tag>::vm` (DESIGN §6).
+ * A request to run the project's workload as VMs on an internal server: it creates no item;
+ * approving it marks the server `<project tag>::vm` (DESIGN §6). Its window is the time that
+ * hosting is meant for, alerted on like an item's reservation (DESIGN §9).
  */
-export const vmRequest = (projectId: number, serverId: number) => ({ type: 'vm', project_id: projectId, server_id: serverId });
+export const vmRequest = (f: Filing, serverId: number) => ({ type: 'vm', ...common(f), server_id: serverId });
 
 /** What `r` targets, for a list. */
 export const targetOf = (r: Request): string =>
