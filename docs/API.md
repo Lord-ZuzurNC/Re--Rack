@@ -105,8 +105,8 @@ item belongs to now (its stored `project_id`), else `403`. Into a new rack, that
 project must be the item's own too, or the rack is tagged `internal` and carries
 `<item's project tag>::srv`; else `403` naming both projects. Any other container
 (rack-space, stock-area, table, power-socket) belongs to no project and takes the item. An
-`admin` may move anything anywhere, and any `tech` may move an `internal` rack or server
-(it has no project), anywhere. Other edits only need `tech`.
+`admin` may move anything anywhere, and any `tech` may move an `internal` object (it has
+no project), anywhere. Other edits only need `tech`.
 
 | Move                                   | Request                                                             |
 | -------------------------------------- | ------------------------------------------------------------------- |
@@ -170,7 +170,7 @@ Every resource but `projects` carries `tags`, a sorted, deduplicated list of fre
 tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equipment`,
 `power-supply`) also carry `project_id`, their owning project:
 
-- It is mandatory (`422` when `null` or left out), except on a `rack` or `server` tagged
+- It is mandatory (`422` when `null` or left out), except on an object tagged
   `internal`, which has none: an object has exactly one of the two, never both, never
   neither. It must exist (`422`).
 - A `server`, `equipment` or `power-supply` written into a rack with no `project_id`, and
@@ -189,8 +189,8 @@ clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`) is acc
 anywhere and added or removed by anyone who may write. Tags the item keeps unchanged are
 never re-judged, whoever saves it. Two kinds of tag are special:
 
-- `internal` marks a `rack` or `server` as shared infrastructure no project owns: `422` on
-  any other kind, and `422` while the item has a `project_id` of its own, both ways (clear
+- `internal` marks an object as the organization's own, owned by no project: `422` on a
+  container or a project, and `422` while the item has a `project_id` of its own, both ways (clear
   the one before setting the other, in two writes). Only an `admin` may add or remove it
   (`403` otherwise).
 - A relation tag marks `internal` material as used by a project without being owned by it.
@@ -277,7 +277,7 @@ A scheduler in the app checks every `ALERT_INTERVAL` (a Go duration, `5m` by def
 | `milestone-advance` | from `advance_days` before a milestone's `from` to the end of its `to` |
 
 Each newly true trigger reaches every `admin` and every account holding a project role on
-the object's project (admins only for an `internal` rack or server), once per account: a
+the object's project (admins only for an `internal` object), once per account: a
 tick that finds the same condition already alerted does not re-send it, and a condition
 that clears and comes back alerts again. Each recipient gets it in-app, by mail, and as a `POST` of `{"trigger", "object_kind",
 "object_id", "project_id", "message"}` to the account's `webhook_url` when it has one,

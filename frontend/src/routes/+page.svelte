@@ -64,7 +64,7 @@
 	};
 
 	// A project's own tag is derived from its name by the server; tags are shared ones
-	// such as "noc" (never "internal": that one marks racks and servers only).
+	// such as "noc" (never "internal": that one marks objects only, never a project).
 	const createProject = (e: SubmitEvent) => {
 		e.preventDefault();
 		const body = { project_code: project.code, project_name: project.name, color: project.color, tags: parseTags(project.tags) };

@@ -278,7 +278,7 @@
 				<select required={rack.project_id === null} bind:value={owner}>
 					<option value="" disabled={rack.project_id === null}>{rack.project_id === null ? 'pick a project' : `the rack's: ${ownerLabel(rack.project_id, projects)}`}</option>
 					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-					{#if kind === 'server'}<option value="internal">none, internal (admin only)</option>{/if}
+					<option value="internal">none, internal (admin only)</option>
 				</select>
 			</label>
 			<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={size} /></label>

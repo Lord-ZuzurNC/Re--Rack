@@ -50,21 +50,22 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 `stock-area`, `power-socket` are pure spatial containers and never carry a `project_id`,
 explicit or otherwise.
 
-- **A project is mandatory on every object** — `rack`/`server` excepted when tagged
-  `internal` (§4: that tag means "belongs to no project" by construction, the one
-  deliberate exception). `equipment`/`non-rack-equipment`/`power-supply` have no such
-  exception: they always belong to a real project, no matter what they sit in or on.
+- **Every object belongs to exactly one of: a project, or `internal`** (§4: that tag
+  means "belongs to no project" by construction). Any of the five object kinds may be
+  `internal` — an IT department supplying its own PDU, or a server for its internal
+  operations, is as common as a shared rack. An object with neither is refused.
 - An object left without an explicit `project_id` at creation **inherits its mounting
   rack's** project, if any — the only inheritance link in the whole model, and it only
   ever runs rack → the object mounted in it. A `rack` has nothing above it to inherit
   from (rack-space never owns anything), so a rack always needs its own explicit
   `project_id`, or the `internal` tag. `non-rack-equipment` sits on a `table`/
   `stock-area`, neither of which owns anything either, so it always needs its own
-  explicit `project_id` too — there is nothing to inherit there.
+  explicit `project_id` or `internal` too — there is nothing to inherit there. An
+  `internal` rack has no project to hand down either.
 - An update never inherits: a `PUT` that leaves `project_id` out keeps the stored one.
   An explicit `"project_id": null`, or leaving it out while moving the item to another
-  container, clears it — refused unless a rack or server is tagged `internal` in the
-  same write.
+  container, clears it — refused unless the object is tagged `internal` in the same
+  write.
 
 **Containers (never own anything):**
 
@@ -74,23 +75,24 @@ room → rack-space | table | stock-area | power-socket
 rack-space → rack
 ```
 
-**Objects (always own a project, or inherit one from the rack, or are `internal`):**
+**Objects (own a project, inherit one from the rack, or are `internal`):**
 
 ```text
 server/equipment in rack:      rack → position (front | front-to-rear) → height (U)
 power-supply in rack:          rack → position (rear | 0U) → (if not 0U) → height (U)
-power-supply out of rack:      power-socket (own project required, no inheritance)
-non-rack-equipment on table:   table (own project required, no inheritance)
-any item in stock:             stock-area (own project required, no inheritance)
+power-supply out of rack:      power-socket (own project or internal, no inheritance)
+non-rack-equipment on table:   table (own project or internal, no inheritance)
+any item in stock:             stock-area (own project or internal, no inheritance)
 ```
 
 ## 4. Projects, Tags & Relations
 
 - Each project has its own auto-generated tag (from `project_name`).
-- **`internal`**: a special tag restricted to `rack` and `server` entities only — never a
-  project, never any other entity kind. Only `admin` may set or clear it. A rack/server
-  tagged `internal` belongs to **no project** (pure shared infrastructure): `project_id`
-  and the `internal` tag are mutually exclusive on that item.
+- **`internal`**: a special tag valid on any of the five object kinds (`rack`, `server`,
+  `equipment`, `non-rack-equipment`, `power-supply`) — never on a container, never on a
+  project. Only `admin` may set or clear it. An object tagged `internal` belongs to **no
+  project** (the organization's own infrastructure): `project_id` and the `internal` tag
+  are mutually exclusive on that item.
 - **Relation tags**, expressed as `<project_tag>::srv` or `<project_tag>::vm`, mark a piece
   of `internal`-tagged shared infrastructure as used by a project without being owned by
   it:
@@ -142,8 +144,8 @@ any item in stock:             stock-area (own project required, no inheritance)
   created with (set, or inherited from its rack), and lands under the same rule, as if
   moved into its container. Deleting one takes that role on its project where it is now;
   emptying a rack (moving its contents out or deleting them with it) is judged per item.
-  An `internal` rack or server is created by an `admin` only (the tag) and deleted by
-  any `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
+  An `internal` object is created by an `admin` only (the tag) and deleted by any
+  `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
   `table` or `stock-area` is deleted by an `admin` only, and only once empty (no cascade:
   the refusal names what it still contains; §7's cascade choice is the rack's alone).
 

@@ -75,13 +75,14 @@ func TestCheckTags(t *testing.T) {
 		{KindBuilding, nil, nil, ""},
 		{KindRackSpace, nil, []string{"noc"}, ""},
 		{KindProject, nil, nil, ""},
-		// internal: kind and the project invariant, exactly one of the two.
+		// internal: on any object, never with a project; on no container.
 		{KindRack, nil, []string{in}, ""},
 		{KindServer, nil, []string{in, "noc"}, ""},
-		{KindEquipment, id(3), []string{in}, `tag "internal" goes on a rack or a server, not a equipment`},
-		{KindEquipment, nil, []string{in}, "not a equipment\ninvalid: a equipment needs a project_id"}, // internal is no excuse there
-		{KindPowerSupply, id(3), []string{in}, "not a power-supply"},
-		{KindNonRackEquipment, nil, []string{in}, "not a non-rack-equipment\ninvalid: a non-rack-equipment needs a project_id"},
+		{KindEquipment, nil, []string{in}, ""},
+		{KindPowerSupply, nil, []string{in}, ""},
+		{KindNonRackEquipment, nil, []string{in}, ""},
+		{KindEquipment, id(3), []string{in}, `an item tagged "internal" belongs to no project: clear project 3 or the tag first`},
+		{KindPowerSupply, nil, nil, `a power-supply needs a project_id, or the tag "internal"`},
 		{KindRackSpace, nil, []string{in}, "not a rack-space"},
 		{KindRoom, nil, []string{in}, "not a room"},
 		{KindProject, nil, []string{in}, "not a project"},
@@ -104,7 +105,7 @@ func TestCheckTags(t *testing.T) {
 		{KindServer, nil, []string{in, "acme::"}, `unknown relation ""`},
 		{KindServer, nil, []string{in, "acme::vm::vm"}, `unknown relation "vm::vm"`},
 		// every error is reported.
-		{KindEquipment, id(3), []string{in, "", "acme::srv"}, "not a equipment\ninvalid: an item tagged \"internal\" belongs to no project: clear project 3 or the tag first\ninvalid: a tag cannot be blank\ninvalid: tag \"acme::srv\": a ::srv relation goes on a rack"},
+		{KindEquipment, id(3), []string{in, "", "acme::srv"}, "invalid: an item tagged \"internal\" belongs to no project: clear project 3 or the tag first\ninvalid: a tag cannot be blank\ninvalid: tag \"acme::srv\": a ::srv relation goes on a rack"},
 	}
 	for _, tt := range tests {
 		err := CheckTags(tt.kind, tt.project, tt.tags, func(p string) (bool, error) { return projects[p], nil })

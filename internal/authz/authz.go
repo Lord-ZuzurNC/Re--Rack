@@ -59,7 +59,7 @@ func CanWithdraw(a models.Account, memberships []models.ProjectMembership, req *
 }
 
 // CanMove reports whether a may move an item of project projectID (0: none,
-// an internal rack or server): an admin always; else a system-engineer or
+// an internal object): an admin always; else a system-engineer or
 // project-manager of that project, whoever moved it last; an item of no
 // project, anyone who may write.
 func CanMove(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {

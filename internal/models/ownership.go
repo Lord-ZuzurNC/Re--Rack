@@ -12,7 +12,7 @@ import (
 
 // Ownership and tags (DESIGN §3-4). Only an object (rack, server, equipment,
 // non-rack-equipment, power-supply) embeds Owned: its project, mandatory except
-// on a rack or server tagged TagInternal, and the only inheritance there is,
+// on an object tagged TagInternal, and the only inheritance there is,
 // set once at creation: an object created in a rack, left without a project
 // and not internal, gets the rack's; an update leaving it out keeps it. Besides that one owner an entity carries any
 // number of free-form tags: a shared tag (no "::"), the special TagInternal,
@@ -20,7 +20,7 @@ import (
 // "<project tag>::srv" (rack only), each allowed only on an item tagged
 // TagInternal.
 
-// TagInternal marks a rack or server as shared infrastructure that no project
+// TagInternal marks an object as shared infrastructure that no project
 // owns: it excludes a project set on the item itself.
 const TagInternal = "internal"
 
@@ -39,7 +39,7 @@ type owned interface {
 	owner() *Owned
 }
 
-// ProjectOf is m's project, 0 when it has none (an internal rack or server)
+// ProjectOf is m's project, 0 when it has none (an internal object)
 // or cannot have one (a container).
 func ProjectOf(m Model) uint {
 	if o, ok := m.(owned); ok && o.owner().ProjectID != nil {
@@ -90,27 +90,22 @@ func ProjectByTag(tx *gorm.DB, tag string) (uint, error) {
 
 // CheckTags reports whether tags may sit together on an entity of kind k
 // whose own project is project (nil: none), and whether that project may be
-// missing. TagInternal goes on a rack or a server with no project; any other
-// object needs a project. A relation tag needs a known suffix, a project with
+// missing. TagInternal goes on any object with no project; any other object
+// needs a project. A relation tag needs a known suffix, a project with
 // its prefix as tag (isProject, only asked for a relation), TagInternal on the
 // same item, and the one kind its suffix goes on.
 func CheckTags(k Kind, project *uint, tags []string, isProject func(string) (bool, error)) error {
 	internal := slices.Contains(tags, TagInternal)
-	mayBeInternal := k == KindRack || k == KindServer
 	_, object := proto(k).(owned)
 	var errs []error
-	if internal && !mayBeInternal {
-		errs = append(errs, invalid("tag %q goes on a rack or a server, not a %s", TagInternal, k))
+	if internal && !object {
+		errs = append(errs, invalid("tag %q goes on a rack, server, equipment, non-rack-equipment or power-supply, not a %s", TagInternal, k))
 	}
 	if internal && project != nil {
 		errs = append(errs, invalid("an item tagged %q belongs to no project: clear project %d or the tag first", TagInternal, *project))
 	}
-	if object && project == nil && !(internal && mayBeInternal) {
-		if mayBeInternal {
-			errs = append(errs, invalid("a %s needs a project_id, or the tag %q", k, TagInternal))
-		} else {
-			errs = append(errs, invalid("a %s needs a project_id", k))
-		}
+	if object && project == nil && !internal {
+		errs = append(errs, invalid("a %s needs a project_id, or the tag %q", k, TagInternal))
 	}
 	for _, tag := range tags {
 		if err := checkTag(k, tag, internal, isProject); err != nil {

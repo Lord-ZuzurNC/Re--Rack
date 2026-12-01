@@ -579,7 +579,7 @@ func TestRackMounting(t *testing.T) {
 }
 
 // TestOwnershipAndTags (DESIGN §3-4): a project only on an object, mandatory
-// but for an internal rack or server; a server mounted with none gets its
+// but for an internal one; a server mounted with none gets its
 // rack's, once, on write.
 func TestOwnershipAndTags(t *testing.T) {
 	a := newAPI(t)
@@ -729,7 +729,7 @@ func TestContainersHaveNoProject(t *testing.T) {
 }
 
 // TestInternalAndRelationTags (DESIGN §4): only an admin sets or clears
-// internal, on a rack or server only; a relation tag goes on internal material
+// internal, on an object only; a relation tag goes on internal material
 // only, added or removed by a system-engineer or project-manager of the project
 // it names, or an admin; other tags stay open to a tech.
 func TestInternalAndRelationTags(t *testing.T) {
@@ -782,10 +782,15 @@ func TestInternalAndRelationTags(t *testing.T) {
 	expect(admin, 422, "PUT", path, rack(rs1, fmt.Sprintf(`,"project_id":%d`, A)), fmt.Sprintf("clear project %d or the tag first", A))
 	expect(admin, 422, "POST", "/api/v1/racks", rack(rs2, fmt.Sprintf(`,"project_id":%d,"tags":["internal"]`, A)), "belongs to no project")
 	srv := a.create("servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"front","u_position":1,"rail":"front","tags":["internal"]}`, id))
-	expect(admin, 422, "POST", "/api/v1/equipment", fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":2,"rail":"front","tags":["internal"]}`, id),
-		`goes on a rack or a server, not a equipment\ninvalid: a equipment needs a project_id`) // and the internal rack hands down nothing
-	expect(admin, 422, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, f), "goes on a rack or a server, not a room")
-	expect(admin, 422, "POST", "/api/v1/projects", `{"project_code":"I","project_name":"IT","color":"red","tags":["internal"]}`, "goes on a rack or a server, not a project")
+	equipment := func(t string) string {
+		return fmt.Sprintf(`{"name":"e","parent_type":"rack","parent_id":%d,"size_u":1,"depth":"front","u_position":2,"rail":"front","tags":%s}`, id, t)
+	}
+	expect(admin, 422, "POST", "/api/v1/equipment", equipment(`[]`), `a equipment needs a project_id, or the tag \"internal\"`) // the internal rack hands down nothing
+	expect(tech, 403, "POST", "/api/v1/equipment", equipment(`["internal"]`), onlyAdmin)
+	expect(admin, 201, "POST", "/api/v1/equipment", equipment(`["internal"]`), "") // any object may be internal
+	expect(admin, 201, "POST", "/api/v1/power-supplies", fmt.Sprintf(`{"name":"p","parent_type":"rack","parent_id":%d,"outlet_count":8,"socket_type":"IEC 60320 C13","size_u":1,"mount_mode":"0u","tags":["internal"]}`, id), "")
+	expect(admin, 422, "POST", "/api/v1/rooms", fmt.Sprintf(`{"name":"R2","floor_id":%d,"tags":["internal"]}`, f), "not a room")
+	expect(admin, 422, "POST", "/api/v1/projects", `{"project_code":"I","project_name":"IT","color":"red","tags":["internal"]}`, "not a project")
 
 	// Relation tags: judged on the project they name, which must exist, on an
 	// item already internal, of the right kind; never on the item's own anything.

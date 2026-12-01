@@ -71,10 +71,9 @@ describe('parseTags', () => {
 
 describe('tagRefusal', () => {
 	const admin = 'Only an admin may add or remove internal.';
-	const kind = 'Only a rack or a server may be tagged internal.';
+	const kind = 'Only an object (rack, server, equipment, non-rack-equipment, power-supply) may be tagged internal.';
 	const owned = 'An internal item belongs to no project: pick none, or drop internal.';
 	const pickOrInternal = 'Pick a project, or tag it internal.';
-	const pick = 'Pick a project.';
 	it.each([
 		['racks', 'tech', [], ['internal'], null, admin],
 		['racks', 'tech', ['noc'], ['noc', 'internal'], 3, admin],
@@ -92,17 +91,19 @@ describe('tagRefusal', () => {
 		['power-supplies', 'tech', [], [], 0, ''],
 		['racks', 'admin', [], ['internal'], 3, owned],
 		['servers', 'tech', ['internal'], ['internal'], 0, owned],
-		['equipment', 'admin', [], ['internal'], null, kind],
-		['power-supplies', 'admin', ['internal'], ['internal'], null, kind],
+		['equipment', 'admin', [], ['internal'], null, ''],
+		['power-supplies', 'admin', ['internal'], ['internal'], null, ''],
+		['non-rack-equipment', 'tech', ['internal'], ['internal', 'noc'], null, ''],
+		['equipment', 'admin', [], ['internal'], 3, owned],
 		['rack-spaces', 'admin', [], ['internal'], null, kind],
 		['projects', 'admin', [], ['internal'], null, kind],
-		// an object has a project, or is an internal rack or server: never neither.
+		// an object has a project, or is internal: never neither.
 		['racks', 'tech', [], [], null, pickOrInternal],
 		['servers', 'admin', [], ['noc'], null, pickOrInternal],
 		['racks', 'admin', ['internal'], [], null, pickOrInternal],
-		['equipment', 'admin', [], [], null, pick],
-		['non-rack-equipment', 'tech', [], ['noc'], null, pick],
-		['power-supplies', 'tech', [], [], null, pick],
+		['equipment', 'admin', [], [], null, pickOrInternal],
+		['non-rack-equipment', 'tech', [], ['noc'], null, pickOrInternal],
+		['power-supplies', 'tech', [], [], null, pickOrInternal],
 		// a container never has one, and needs none.
 		['buildings', 'tech', [], ['noc'], null, ''],
 		['rack-spaces', 'tech', [], [], null, '']
