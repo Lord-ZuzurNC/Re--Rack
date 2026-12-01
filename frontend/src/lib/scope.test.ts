@@ -15,6 +15,7 @@ import {
 	matches,
 	OBJ_PATHS,
 	projectColor,
+	rackColors,
 	rackSpaceColors,
 	COLORS,
 	rackOf,
@@ -347,6 +348,35 @@ describe('rackSpaceColors', () => {
 				[11, '#9e9e9e']
 			])
 		);
+	});
+});
+
+describe('rackColors', () => {
+	it('colors from the plain rack list the building editor loads', () => {
+		const racks = [
+			{ parent_type: 'rack-space', parent_id: 10, project_id: 2 },
+			{ parent_type: 'rack-space', parent_id: 11 },
+			{ parent_type: 'stock-area', parent_id: 12, project_id: 1 }
+		];
+		expect(rackColors(racks, projects)).toEqual(
+			new Map([
+				[10, '#ec407a'],
+				[11, '#9e9e9e']
+			])
+		);
+	});
+});
+
+// The editor once drew every rack-space edge red because it never passed rackColors:
+// every page that draws a Plan must hand it the rack colors.
+describe('pages drawing a Plan', () => {
+	const pages = import.meta.glob('/src/routes/**/*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+	const plans = Object.entries(pages).flatMap(([path, src]) => [...src.matchAll(/<Plan\b[\s\S]*?\/>/g)].map((m) => [path, m[0]] as const));
+	it('includes the building editor', () => {
+		expect(plans.map(([path]) => path)).toContain('/src/routes/building/+page.svelte');
+	});
+	it.each(plans)('%s passes rackColors', (_, tag) => {
+		expect(tag).toMatch(/\brackColors=/);
 	});
 });
 

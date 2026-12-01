@@ -24,6 +24,7 @@
 	import Cables from '#lib/Cables.svelte';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { captureLayout, type Rack, type Supply } from '#lib/templates';
+	import { rackColors } from '#lib/scope';
 
 	interface Entity {
 		id: number;
@@ -388,6 +389,7 @@
 		{stockAreas}
 		{rackSpaces}
 		{sockets}
+		rackColors={rackColors(racks, projects)}
 		editable={mode === 'edit'}
 		selected={selectedRack}
 		marker={lineStart && currentRoom ? offset(lineStart, roomOrigin(currentRoom.corners)) : null}

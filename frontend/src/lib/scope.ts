@@ -274,7 +274,11 @@ export const projectColor = (id: number | null | undefined, projects: Project[])
 
 /** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (DESIGN §10). */
 export const rackSpaceColors = (entries: Entry[], projects: Project[]): Map<number, string> =>
-	new Map(entries.filter((e) => e.kind === 'rack' && e.item.parent_type === 'rack-space').map((e) => [e.item.parent_id, projectColor(e.item.project_id, projects)]));
+	rackColors(entries.filter((e) => e.kind === 'rack').map((e) => e.item), projects);
+
+/** The same, from a plain list of racks as the API returns them (the building editor's). */
+export const rackColors = (racks: { parent_type: string; parent_id: number; project_id?: number | null }[], projects: Project[]): Map<number, string> =>
+	new Map(racks.filter((r) => r.parent_type === 'rack-space').map((r) => [r.parent_id, projectColor(r.project_id, projects)]));
 
 /** CSS grid-row of an item at U `u`, `h` U high, in a rack of `height` drawn top first, 2 rows per U. */
 export const gridRow = (height: number, u: number, h: number): string => `${2 * (height + 1 - u - h) + 1} / ${2 * (height + 1 - u) + 1}`;

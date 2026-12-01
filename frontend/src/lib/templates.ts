@@ -52,7 +52,7 @@ export interface Placed {
 	parent_type: string;
 	parent_id: number;
 }
-export type Rack = Placed & { height: number; shape: string };
+export type Rack = Placed & { height: number; shape: string; project_id?: number | null };
 export type Supply = Placed & Omit<TemplatePowerSupply, 'name'>;
 
 /**

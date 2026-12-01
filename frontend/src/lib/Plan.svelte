@@ -23,7 +23,7 @@
 		marker = null,
 		lit = null,
 		breathing = new Map(),
-		rackColors = null,
+		rackColors,
 		onstageclick,
 		oncornermove,
 		onshapeend,
@@ -45,7 +45,7 @@
 		marker?: Point | null; // floor-plan point to circle
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
-		rackColors?: Map<number, string> | null; // a view's: rack-space id -> its rack's project color, the front edge's (neutral when empty); null: the editor's red
+		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
 		onstageclick?: (e: Ev) => void;
 		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
@@ -166,7 +166,7 @@
 						>
 							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : '#eee'} stroke={r.id === selected ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
 							<!-- Thick edge = front of the rack-space. -->
-							<Line points={[-300, -500, 300, -500]} stroke={rackColors ? (rackColors.get(r.id) ?? '#555') : '#c00'} strokeWidth={5} strokeScaleEnabled={false} />
+							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? '#555'} strokeWidth={5} strokeScaleEnabled={false} />
 							{#if breathing.has(`rack-space:${r.id}`)}
 								<Rect x={-360} y={-560} width={720} height={1120} stroke={breathing.get(`rack-space:${r.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
 							{/if}
