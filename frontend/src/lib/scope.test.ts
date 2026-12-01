@@ -7,7 +7,8 @@ import {
 	contentsOf,
 	freeU,
 	gridRow,
-	hrefOf,
+	objectHref,
+	placeHref,
 	inScope,
 	litPlaces,
 	keyOf,
@@ -249,7 +250,7 @@ describe('scope', () => {
 	});
 });
 
-describe('locate, hrefOf, rowOf', () => {
+describe('locate, placeHref, objectHref, rowOf', () => {
 	const places: Places = {
 		building: [{ id: 1, name: 'HQ' }],
 		floor: [{ id: 2, name: 'F0', building_id: 1 }],
@@ -282,23 +283,29 @@ describe('locate, hrefOf, rowOf', () => {
 		const [s1, hall] = places['stock-area'];
 		expect(locate(inRoom, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: s1, room: r1, floor: f0, building: hq });
 		expect(locate(onFloor, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: hall, room: undefined, floor: f0, building: hq });
-		expect(hrefOf(locate(onFloor, entries, places))).toBe('/building/?id=1&floor=2');
+		expect(placeHref(locate(onFloor, entries, places))).toBe('/building/?id=1&floor=2');
 	});
 	it('stops where the chain breaks', () => {
 		expect(locate(lost, entries, places)).toEqual({ rack: undefined, rackSpace: undefined, holder: undefined, room: undefined, floor: undefined, building: undefined });
 	});
-	it('links to the rack page, else the building plan on the room, else nowhere', () => {
-		expect(hrefOf(locate(mounted, entries, places))).toBe('/rack/?id=9');
-		expect(hrefOf(locate(onTable, entries, places))).toBe('/building/?id=1&floor=2&room=3');
-		expect(hrefOf({})).toBe('');
+	it('finds where it is: the rack page, else the building plan on the room, else nowhere', () => {
+		expect(placeHref(locate(mounted, entries, places))).toBe('/rack/?id=9');
+		expect(placeHref(locate(onTable, entries, places))).toBe('/building/?id=1&floor=2&room=3');
+		expect(placeHref({})).toBe('');
+	});
+	it('links every object to its own page, never to its container', () => {
+		expect(objectHref(rack)).toBe('/rack/?id=9');
+		expect(objectHref(mounted)).toBe('/object/?kind=server&id=1');
+		expect(objectHref(zeroU)).toBe('/object/?kind=power-supply&id=2');
+		expect(objectHref(onTable)).toBe('/object/?kind=non-rack-equipment&id=3');
 	});
 	it('fills the device-list columns', () => {
 		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects);
 		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', height: '42U', rackSpace: 'RS1', room: 'R1', building: 'HQ', project: 'Acme' });
 		expect(row(mounted)).toMatchObject({ rack: 'r9', height: 'U12.5', project: 'Vega' });
 		expect(row(zeroU)).toMatchObject({ height: '0U', project: 'none (internal)' });
-		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/building/?id=1&floor=2&room=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', room: 'R1', building: 'HQ', project: 'Acme' });
-		expect(row(lost)).toMatchObject({ rack: '', height: '', room: '', building: '', href: '' });
+		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', room: 'R1', building: 'HQ', project: 'Acme' });
+		expect(row(lost)).toMatchObject({ rack: '', height: '', room: '', building: '', href: '/object/?kind=server&id=4' });
 	});
 });
 

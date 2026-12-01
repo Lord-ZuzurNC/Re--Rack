@@ -9,7 +9,7 @@
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, type Milestone } from '#lib/milestones';
-	import { exportQuery, inScope, OBJ_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { exportQuery, inScope, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 
 	// `formats` the view exports in (DESIGN §14), `extra` its own state the export needs (device-list's sort).
 	let {
@@ -25,7 +25,6 @@
 	} = $props();
 
 	const VIEWS = { 'global-visual': 'Global visual', 'rack-view': 'Rack view', 'device-list': 'Device list' };
-	const PLACES = { building: 'buildings', floor: 'floors', room: 'rooms', 'rack-space': 'rack-spaces', table: 'tables', 'stock-area': 'stock-areas', 'power-socket': 'power-sockets' };
 	const today = new Date().toISOString().slice(0, 10);
 
 	let inv = $state<Inventory | null>(null);
@@ -44,7 +43,7 @@
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			const [objs, places, projects, events] = await Promise.all([
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
-				Promise.all(Object.entries(PLACES).map(async ([k, path]) => [k, await api('GET', path)])),
+				Promise.all(Object.entries(PLACE_PATHS).map(async ([k, path]) => [k, await api('GET', path)])),
 				api<Project[]>('GET', 'projects'),
 				api<Milestone[]>('GET', 'milestone-events')
 			]);

@@ -8,7 +8,7 @@
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Tip from '#lib/Tip.svelte';
 	import { anchorOf } from '#lib/tip';
-	import { contentsOf, inScope, type Entry } from '#lib/scope';
+	import { contentsOf, inScope, objectHref, type Entry } from '#lib/scope';
 
 	let hovered = $state<{ entry: Entry; x: number; y: number } | null>(null);
 	const hover = (entry: Entry | null, ev: Event) => (hovered = entry && { entry, ...anchorOf(ev) });
@@ -28,7 +28,7 @@
 			<h2>In scope outside any rack</h2>
 			<ul class="list">
 				{#each entries.filter((e) => e.kind !== 'rack' && e.item.parent_type !== 'rack' && inScope(e, scope)) as e (e.kind + e.item.id)}
-					<li data-scope={e.kind} onmouseenter={(ev) => hover(e, ev)} onmouseleave={(ev) => hover(null, ev)}>{e.kind} {e.item.name}, in {e.item.parent_type}</li>
+					<li data-scope={e.kind} onmouseenter={(ev) => hover(e, ev)} onmouseleave={(ev) => hover(null, ev)}>{e.kind} <a href={objectHref(e)}>{e.item.name}</a>, in {e.item.parent_type}</li>
 				{:else}
 					<li>nothing</li>
 				{/each}

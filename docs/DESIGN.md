@@ -355,10 +355,18 @@ scope on the floor; rack contents show in the hover preview. rack-view draws the
 scope, dims their contents that are out of scope, and lists the in-scope objects outside
 any rack. device-list has one row per object in scope. Its *rack height* column is a
 rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
-rack page for a rack or anything in one, and otherwise the building plan on the object's
-room (its floor, for a stock-area outside any room). Its URL may also carry `kind`, a
+object's own page (below). Its URL may also carry `kind`, a
 comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
 for holding one), in its export too.
+
+**Object pages.** Every object has a page of its own: the rack page for a `rack`, and one
+shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power-supply`
+or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
+power cables, its reservation window, and where it physically is, as a link to that rack
+or to the building plan on its room; a form there moves it to another container (§5 move
+scope applies). Anything that names an object (a device-list row, an item drawn in a rack
+face, the rack page's own contents, the views' lists) links to the object's page, never
+straight to the container it sits in.
 
 **Hover details.** Hovering a rack-space on global-visual previews its rack; hovering (or
 focusing) an object on rack-view shows its details. Both are tooltips that follow the

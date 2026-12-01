@@ -9,6 +9,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
+	import { objectHref } from '#lib/scope';
 	import { ownerFields, ownerLabel, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import { POWER_UNITS, powerFields, type Cable, type Unit } from '#lib/power';
@@ -202,7 +203,7 @@
 					{#each list as p (key(p))}
 						<li>
 							{p.item.u_position === null ? (p.item.mount_mode === '0u' ? '0U' : 'not placed') : `U${p.item.u_position}`}
-							{p.kind} {p.item.name} ({heightU(p)}U{p.item.depth ? `, ${p.item.depth} depth` : ''})
+							{p.kind} <a href={objectHref(p)}>{p.item.name}</a> ({heightU(p)}U{p.item.depth ? `, ${p.item.depth} depth` : ''})
 							<button class="small" onclick={() => startMove(p)}>Move</button>
 							<br />{@render owned(PATHS[p.kind], p.item)}
 							<br /><Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />

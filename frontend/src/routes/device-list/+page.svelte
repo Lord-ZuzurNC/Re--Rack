@@ -1,7 +1,7 @@
 <script lang="ts">
 	// device-list (DESIGN §10): one row per object in scope, sortable on any column. A row
-	// opens the object's detail where one already exists: the rack page for a rack or
-	// anything in one, the building plan on its room for anything else (see hrefOf). The
+	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
+	// other kind, never the container it sits in. The
 	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
 	// only rows of those kinds; the export gets it too.
 	import { goto } from '$app/navigation';

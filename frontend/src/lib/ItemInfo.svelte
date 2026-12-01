@@ -1,7 +1,7 @@
 <script lang="ts">
-	// What hovering an object shows (DESIGN §10): name, project and its color, plus what the
-	// rack page already says of it: mount, power (declared usage, or a power-supply's load and
-	// alert) and its reservation window.
+	// An object's summary (DESIGN §10), shown when hovering it and on its own page: name,
+	// project and its color, size, mount, power (declared usage, or a power-supply's load
+	// and alert) and its reservation window.
 	import { heightU, type Placed } from '#lib/rack';
 	import { ownerLabel, splitTags, type Project } from '#lib/ownership';
 	import { label } from '#lib/power';
@@ -19,12 +19,18 @@
 	<dd data-info-project>{ownerLabel(item.project_id ?? null, projects)}</dd>
 	<dt>Color</dt>
 	<dd><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projects.find((p) => p.id === item.project_id)?.color ?? 'grey'} {projectColor(item.project_id, projects)}</dd>
+	{#if kind !== 'rack' && kind !== 'non-rack-equipment'}
+		<dt>Size</dt>
+		<dd data-info-size>
+			{heightU(entry as Placed)}U{item.depth ? `, ${item.depth} depth` : ''}{kind === 'power-supply' ? `, ${item.outlet_count} outlets, ${item.socket_type}` : ''}
+		</dd>
+	{/if}
 	<dt>Mount</dt>
-	<dd>
+	<dd data-info-mount>
 		{#if kind === 'rack'}{item.height}U, {item.shape}
 		{:else if item.parent_type !== 'rack'}in {item.parent_type}
-		{:else if item.u_position == null}0U, on the frame
-		{:else}U{item.u_position}, {heightU(entry as Placed)}U{item.depth ? `, ${item.depth} depth` : ''}{item.rail ? `, ${item.rail} rail` : ''}{/if}
+		{:else if item.u_position == null}{item.mount_mode === '0u' ? '0U, on the frame' : 'not placed'}
+		{:else}U{item.u_position}{item.rail ? `, ${item.rail} rail` : kind === 'power-supply' ? ', rear rail' : ', both rails'}{/if}
 	</dd>
 	{#if kind !== 'rack'}
 		<dt>Power</dt>

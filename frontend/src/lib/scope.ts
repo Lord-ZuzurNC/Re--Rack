@@ -36,6 +36,8 @@ export interface Place {
 }
 /** Containers by kind, as the parent_type values name them. */
 export type Places = Record<string, Place[]>;
+/** The API resource of each container kind. */
+export const PLACE_PATHS = { building: 'buildings', floor: 'floors', room: 'rooms', 'rack-space': 'rack-spaces', table: 'tables', 'stock-area': 'stock-areas', 'power-socket': 'power-sockets' };
 
 export const RESERVATIONS = ['none', 'upcoming', 'active', 'expired'] as const;
 export type ReservationStatus = (typeof RESERVATIONS)[number];
@@ -212,12 +214,16 @@ export function locate(e: Entry, entries: Entry[], places: Places): Location {
 	return { rack, rackSpace: at.parent_type === 'rack-space' ? holder : undefined, holder, room, floor, building };
 }
 
+/** An object's own page: the rack page for a rack, /object/ for any other kind. */
+export const objectHref = ({ kind, item }: { kind: ObjKind; item: { id: number } }): string =>
+	kind === 'rack' ? `/rack/?id=${item.id}` : `/object/?kind=${kind}&id=${item.id}`;
+
 /**
- * The existing page showing an object's detail: its rack's page for a rack or anything in
- * one, else the building plan on its room (on its floor, outside any room); '' when it sits
+ * The page showing where an object physically is: its rack's page when mounted in one,
+ * else the building plan on its room (on its floor, outside any room); '' when it sits
  * nowhere on a plan.
  */
-export function hrefOf(l: Location): string {
+export function placeHref(l: Location): string {
 	if (l.rack) return `/rack/?id=${l.rack.id}`;
 	if (!l.building) return '';
 	return `/building/?id=${l.building.id}&floor=${l.floor!.id}` + (l.room ? `&room=${l.room.id}` : '');
@@ -237,7 +243,7 @@ export function rowOf(e: Entry, l: Location, projects: Project[]): Row {
 	const height = kind === 'rack' ? `${item.height}U` : l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '';
 	return {
 		key: keyOf(e),
-		href: hrefOf(l),
+		href: objectHref(e),
 		name: item.name,
 		kind,
 		rack: l.rack?.name ?? '',

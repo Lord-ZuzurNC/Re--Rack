@@ -15,6 +15,7 @@ export interface Item extends PowerItem {
 	depth?: string; // server, equipment
 	rail?: Rail | null; // server, equipment
 	mount_mode?: string | null; // power-supply
+	socket_type?: string; // power-supply
 }
 
 export interface Placed {

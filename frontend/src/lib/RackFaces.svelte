@@ -4,7 +4,7 @@
 	// its project's color as a stripe. Objects out of scope (`lit` given) are dimmed.
 	import { columns, heightU, type Placed } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
-	import { freeU, gridRow, keyOf, projectColor, type Entry, type Obj } from '#lib/scope';
+	import { freeU, gridRow, keyOf, objectHref, projectColor, type Entry, type Obj } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
 
 	let {
@@ -30,7 +30,7 @@
 
 {#snippet thing(e: Entry, style: string)}
 	<a
-		href="/rack/?id={rack.id}"
+		href={objectHref(e)}
 		class="item"
 		class:out={lit && !lit.has(keyOf(e))}
 		class:breathing={breathes(e, breathing)}

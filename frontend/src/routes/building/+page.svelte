@@ -478,7 +478,7 @@
 			<ul class="list">
 				{#each roomNonRack as n (n.id)}
 					<li>
-						non-rack-equipment {n.name} on table {tableName(n.parent_id)}
+						non-rack-equipment <a href="/object/?kind=non-rack-equipment&id={n.id}">{n.name}</a> on table {tableName(n.parent_id)}
 						<br />{@render owned('non-rack-equipment', n)}
 						<br /><Cables kind="non-rack-equipment" item={n} {cables} {supplies} {sockets} {run} reload={load} />
 					</li>

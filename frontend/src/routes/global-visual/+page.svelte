@@ -12,7 +12,7 @@
 	import Tip from '#lib/Tip.svelte';
 	import type { Point } from '#lib/geometry/grid';
 	import type { RackSpace, Room, Shaped, Socket, StockArea } from '#lib/plan';
-	import { contentsOf, inScope, litPlaces, locate, projectColor, rackSpaceColors, type Entry, type Place } from '#lib/scope';
+	import { contentsOf, inScope, litPlaces, locate, objectHref, projectColor, rackSpaceColors, type Entry, type Place } from '#lib/scope';
 	import { breathes, breathingPlaces } from '#lib/milestones';
 
 	let preview = $state<{ rack: Entry; x: number; y: number } | null>(null);
@@ -70,7 +70,7 @@
 				<h2>In scope on {floor.name}</h2>
 				<ul class="list">
 					{#each here as e (e.kind + e.item.id)}
-						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} {e.item.name}, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
+						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} <a href={objectHref(e)}>{e.item.name}</a>, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
 					{:else}
 						<li>nothing</li>
 					{/each}

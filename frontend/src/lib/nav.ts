@@ -63,8 +63,14 @@ export const navGroups = (buildings: { id: number; name: string }[]): NavGroup[]
 ];
 
 // Pages reached from another one rather than from the sidebar: a building with no link of
-// its own (not loaded yet) belongs to the home page, a rack's page to the Racks list.
-const PARENT: Record<string, string> = { '/building/': '/', '/rack/': `/device-list/?kind=${OBJECT_KINDS.rack}` };
+// its own (not loaded yet) belongs to the home page, a rack's page to the Racks list, any
+// other object's page to the list of its kind (Rackable or Not-Rackable).
+const list = (kinds: string) => `/device-list/?kind=${kinds}`;
+const PARENT: Record<string, (url: URL) => string> = {
+	'/building/': () => '/',
+	'/rack/': () => list(OBJECT_KINDS.rack),
+	'/object/': (url) => list(url.searchParams.get('kind') === OBJECT_KINDS.notRackable ? OBJECT_KINDS.notRackable : OBJECT_KINDS.rackable)
+};
 
 /**
  * The sidebar link `url` belongs to, '' for none (the login page): the one on its path whose
@@ -81,5 +87,6 @@ export function current(url: URL, groups: NavGroup[]): string {
 	};
 	let best = '';
 	for (const href of hrefs) if (score(href) > (best ? score(best) : -1)) best = href;
-	return best || (PARENT[path] && hrefs.includes(PARENT[path]) ? PARENT[path] : '');
+	const parent = PARENT[path]?.(url) ?? '';
+	return best || (hrefs.includes(parent) ? parent : '');
 }

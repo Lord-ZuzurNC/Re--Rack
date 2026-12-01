@@ -50,6 +50,11 @@ describe('current', () => {
 	it('is Racks for a rack page', () => {
 		expect(at('/rack/?id=2')).toBe('/device-list/?kind=rack');
 	});
+	it("is the list of its kind for an object's own page", () => {
+		expect(at('/object/?kind=server&id=2')).toBe('/device-list/?kind=server,equipment,power-supply');
+		expect(at('/object/?kind=power-supply&id=2')).toBe('/device-list/?kind=server,equipment,power-supply');
+		expect(at('/object/?kind=non-rack-equipment&id=2')).toBe('/device-list/?kind=non-rack-equipment');
+	});
 	it('is nothing for a page outside the sidebar', () => {
 		expect(at('/login/')).toBe('');
 		expect(at('/nope/')).toBe('');
