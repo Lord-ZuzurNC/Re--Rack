@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "test": "vitest run",
+    "test": "node node_modules/vitest/vitest.mjs run",
     "test:mutation": "stryker run"
   },
   "devDependencies": {
