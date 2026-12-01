@@ -12,6 +12,10 @@ func TestTagOf(t *testing.T) {
 		"NOC":              "noc",
 		"Big  Client Rack": "big__client_rack",
 		"already_tagged":   "already_tagged",
+		" Padded ":         "padded",
+		"Tab\tSeparated":   "tab_separated",
+		"No\u00a0Break":    "no_break",
+		"Line\nBreak":      "line_break",
 	} {
 		if got := TagOf(name); got != want {
 			t.Errorf("TagOf(%q) = %q, want %q", name, got, want)
@@ -55,14 +59,21 @@ func TestProjectValidate(t *testing.T) {
 
 func TestProjectTagSavedAndRecomputed(t *testing.T) {
 	gdb := testDB(t)
-	p := &Project{ProjectCode: "P-001", ProjectName: "Network Ops", Tag: "forged"}
+	p := &Project{ProjectCode: "P-001", ProjectName: "Network Ops"}
 	gdb.Create(p)
 	var got Project
 	gdb.First(&got, p.ID)
 	if got.Tag != "network_ops" {
 		t.Errorf("tag after create = %q", got.Tag)
 	}
-	got.ProjectName = "Client Rack"
+	// A tag the client sets is kept, normalized like a derived one.
+	got.Tag = " My Ops "
+	gdb.Save(&got)
+	gdb.First(&got, p.ID)
+	if got.Tag != "my_ops" {
+		t.Errorf("tag after override = %q", got.Tag)
+	}
+	got.ProjectName, got.Tag = "Client Rack", ""
 	gdb.Save(&got)
 	gdb.First(&got, p.ID)
 	if got.Tag != "client_rack" {

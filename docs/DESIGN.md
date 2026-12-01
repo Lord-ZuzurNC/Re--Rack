@@ -42,7 +42,8 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
   Carries an outlet count + socket type (to track fill level).
 - **project**: the owning entity. Carries a `project_code` (internal alpha-numeric code,
   free manual entry), a `project_name` and a `color` (§10). Automatically generates a tag
-  (lowercase name, spaces → `_`).
+  (lowercase name, spaces → `_`), shown live as the name is typed and overridable there;
+  an override follows the same rule.
 
 ## 3. Item Genealogy
 
@@ -112,6 +113,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
   - A rack/server may carry relation tags from more than one project at once.
 - An item/container can carry multiple tags (its owning project + any shared tags), except
   `internal`, which excludes an owning project by definition.
+- A tag never contains whitespace: a space separates two tags. A tag field turns each
+  typed word into its own tag; the server refuses a tag with a space in it.
 
 ## 5. Accounts & Permissions
 

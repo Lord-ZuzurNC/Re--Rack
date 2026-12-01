@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -143,6 +144,9 @@ func CheckTags(k Kind, project *uint, tags []string, isProject func(string) (boo
 func checkTag(k Kind, tag string, internal bool, isProject func(string) (bool, error)) error {
 	if strings.TrimSpace(tag) == "" {
 		return invalid("a tag cannot be blank")
+	}
+	if strings.ContainsFunc(tag, unicode.IsSpace) {
+		return invalid("tag %q: a space separates tags, it cannot sit inside one", tag)
 	}
 	prefix, suffix, ok := strings.Cut(tag, "::")
 	if !ok {
@@ -315,15 +319,16 @@ func loadTags(tx *gorm.DB, ms []Model) error {
 	return err
 }
 
-// BeforeUpdate renames the relation tags naming p when a new name changes its
-// tag: they are written by the system, never by hand (DESIGN §4), so nothing
-// else would keep them pointing at it.
+// BeforeUpdate renames the relation tags naming p when a new tag (sent
+// explicitly or re-derived from a new name, see Project.tag) changes it: they
+// are written by the system, never by hand (DESIGN §4), so nothing else would
+// keep them pointing at it.
 func (p *Project) BeforeUpdate(tx *gorm.DB) error {
 	var old Project
 	if err := tx.Select("tag").First(&old, p.ID).Error; err != nil {
 		return err
 	}
-	tag := TagOf(p.ProjectName)
+	tag := p.tag()
 	if tag == old.Tag {
 		return nil
 	}

@@ -58,7 +58,11 @@ func TestCheckTags(t *testing.T) {
 		tags    []string
 		msg     string // "" when valid
 	}{
-		{KindPowerSocket, nil, []string{"anything-goes 42"}, ""},
+		{KindPowerSocket, nil, []string{"anything-goes-42"}, ""},
+		// a space separates tags (DESIGN §4): never inside one, whatever the kind.
+		{KindPowerSocket, nil, []string{"noc team"}, `tag "noc team": a space separates tags`},
+		{KindServer, id(3), []string{"noc\tteam"}, "a space separates tags"},
+		{KindServer, id(3), []string{" noc"}, "a space separates tags"},
 		{KindServer, id(3), []string{"noc", "Internal"}, ""},
 		{KindServer, id(3), nil, ""},
 		{KindServer, id(3), []string{""}, "blank"},

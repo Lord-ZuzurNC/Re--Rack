@@ -376,11 +376,21 @@ func TestInvalidChains(t *testing.T) {
 
 func TestProjectTag(t *testing.T) {
 	a := newAPI(t)
-	r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-001","project_name":"Network Ops","color":"red","tag":"forged"}`)
+	r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-001","project_name":"Network Ops","color":"red"}`)
 	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","color":"red","tags":[]}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
-	r = a.must(200, "PUT", "/api/v1/projects/1", `{"project_code":"P-001","project_name":"Client Rack","color":"red","tag":"network_ops"}`)
+	// A tag sent is kept (DESIGN §2: the user may override the derived one), normalized.
+	if r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-002","project_name":"Other","color":"red","tag":"My Own"}`); r.json["tag"] != "my_own" {
+		t.Errorf("override = %s", r.body)
+	}
+	a.must(422, "POST", "/api/v1/projects", `{"project_code":"P-003","project_name":"Bad","color":"red","tag":"a::srv"}`)
+	a.must(200, "PUT", "/api/v1/projects/2", `{"project_code":"P-002","project_name":"Other renamed","color":"red","tag":"my_own"}`)
+	if r := a.must(200, "GET", "/api/v1/projects/2", ""); r.json["tag"] != "my_own" {
+		t.Errorf("override after rename = %s", r.body)
+	}
+	// Left out, it is derived from the name again.
+	r = a.must(200, "PUT", "/api/v1/projects/1", `{"project_code":"P-001","project_name":"Client Rack","color":"red"}`)
 	if r.json["tag"] != "client_rack" {
 		t.Errorf("update = %s", r.body)
 	}

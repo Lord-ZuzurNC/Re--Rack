@@ -183,8 +183,13 @@ tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equip
   `power-socket`) have no project at all: a body sending `project_id` to one is refused
   (`422`), `null` included.
 
-`projects` carry shared `tags` too (never `internal`), next to their own `tag` derived
-from `project_name`.
+`projects` carry shared `tags` too (never `internal`), next to their own `tag`: the one the
+body sends, else derived from `project_name`, on every write (so a `PUT` leaving `tag` out
+re-derives it). Either way it is trimmed and lowercased, each whitespace character turned
+into `_`; one containing `::` is refused (`422`).
+
+No tag ever contains whitespace: a space separates tags, so a tag holding one is refused
+(`422`).
 
 Tags are written with the item: `tags` in a `POST`/`PUT` replaces the stored list (`[]`
 clears it); leaving `tags` out of a `PUT` keeps it. A plain tag (no `::`) is accepted
