@@ -51,7 +51,7 @@ required.
 | -------- | ------- | ------------ |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `rerack`, none, `rerack` | Database credentials, shared by both services. |
 | `PORT` | `2463` | The port the app listens on, in the container and on the host. |
-| `ADMIN_BOOTSTRAP_EMAIL` | none | The first admin, created only while no account exists. |
+| `ADMIN_BOOTSTRAP_EMAIL` | none (but `.env.example` pre-fills `admin@example.com` — replace it with your own address) | The first admin, created only while no account exists. |
 | `SMTP_HOST` | none | SMTP relay for login tokens, alerts and report mails. **Unset, mail is written to the app log instead**, login tokens included: fine on a trusted test box, not beyond. |
 | `SMTP_PORT` | `587` | Relay port. STARTTLS is used when the relay offers it (no implicit TLS on 465). |
 | `SMTP_FROM` | none | Sender address, required with `SMTP_HOST`. |
