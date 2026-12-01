@@ -63,14 +63,17 @@
 		{/if}
 	{/if}
 	Cables <span class="tabular">{mine.length}/{maxCables(item.power_mode)}</span>:
+	<!-- One cable per line, its label cut with an ellipsis when long, whole on hover. -->
 	{#each mine as c (c.id)}
-		{#if c.provider_kind === 'power-supply'}
-			to power-supply {supplyName(c.provider_id)}
-		{:else}
-			to power-socket {socketOf(c.provider_id)?.name ?? c.provider_id}
-			{#if socketOf(c.provider_id)?.shared_socket}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
-		{/if}
-		<button class="small" onclick={() => unplug(c)}>Unplug</button>{' '}
+		{@const to = c.provider_kind === 'power-supply' ? `power-supply ${supplyName(c.provider_id)}` : `power-socket ${socketOf(c.provider_id)?.name ?? c.provider_id}`}
+		{@const shared = c.provider_kind === 'power-socket' && socketOf(c.provider_id)?.shared_socket}
+		<span class="cable">
+			<span class="to" title="to {to}{shared ? `, shared socket: ${onSocket(c.provider_id)} cables on it` : ''}">
+				to {to}
+				{#if shared}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
+			</span>
+			<button class="small" onclick={() => unplug(c)}>Unplug</button>
+		</span>
 	{:else}none.
 	{/each}
 	{#if mine.length < maxCables(item.power_mode)}
@@ -112,7 +115,23 @@
 	.power strong {
 		color: var(--danger);
 	}
+	.cable {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		max-width: 100%;
+	}
+	.to {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.cable button {
+		flex: none;
+	}
 	select {
+		max-width: 100%;
 		min-height: 1.9rem;
 		padding: 0.2rem 0.5rem;
 		font-size: 0.92em;

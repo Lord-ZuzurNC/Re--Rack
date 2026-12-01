@@ -379,6 +379,7 @@
 		gap: var(--space-4);
 	}
 	.slot {
+		min-width: 0; /* a long cable list is cut to the column, not widening it */
 		padding: var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
