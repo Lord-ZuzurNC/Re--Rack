@@ -163,7 +163,7 @@
 				{#if project.tag}edited <button type="button" class="small" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
 			</span>
 			<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
-			<span class="field">Color <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
+			<span class="field"><span class="caption">Color</span> <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
 			<button>Add project</button>
 		</form>
 	</section>
@@ -187,6 +187,8 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: var(--space-1);
+	}
+	.caption {
 		font-size: 0.85em;
 		font-weight: 550;
 		color: var(--muted);

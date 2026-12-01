@@ -48,9 +48,6 @@
 		display: inline-flex;
 		flex-direction: column;
 		gap: var(--space-1);
-		font-size: 0.85em;
-		font-weight: 550;
-		color: var(--muted);
 	}
 	.chips {
 		display: inline-flex;
