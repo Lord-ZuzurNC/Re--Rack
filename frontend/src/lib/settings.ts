@@ -15,11 +15,13 @@ export interface Prefs {
 	inApp: boolean;
 	mail: boolean;
 	webhook: boolean;
-	webhookUrl: string;
 }
 
 /** The form of `a`'s preferences: a channel is on unless muted. */
-export const prefsOf = (a: Account): Prefs => ({ inApp: !a.mute_in_app, mail: !a.mute_mail, webhook: !a.mute_webhook, webhookUrl: a.webhook_url });
+export const prefsOf = (a: Account): Prefs => ({ inApp: !a.mute_in_app, mail: !a.mute_mail, webhook: !a.mute_webhook });
 
-/** The PUT /me body of a preferences form. */
-export const prefsBody = (p: Prefs) => ({ webhook_url: p.webhookUrl.trim(), mute_mail: !p.mail, mute_webhook: !p.webhook, mute_in_app: !p.inApp });
+/** The PUT /me body of a preferences form. No webhook_url: /me refuses it (DESIGN §11, SSRF). */
+export const prefsBody = (p: Prefs) => ({ mute_mail: !p.mail, mute_webhook: !p.webhook, mute_in_app: !p.inApp });
+
+/** The admin's PUT /accounts/{id} body setting `a`'s webhook URL, trimmed. */
+export const withWebhook = (a: Account, url: string): Account => ({ ...a, webhook_url: url.trim() });

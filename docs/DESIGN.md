@@ -349,7 +349,18 @@ in its owning project's color.
   report recipient rule (§12), which is a separate, explicitly configured list.
 - **Channels, minimally**: mail uses the account's existing email. Webhook needs
   somewhere to send to — an optional `webhook_url` on `account`, no URL means that
-  channel is skipped for that account. Push (in-app) has no configuration, every account
+  channel is skipped for that account.
+- **`webhook_url` is set by an `admin` only**, on the account-management endpoint
+  (`PUT /api/v1/accounts/{id}`), never by the account itself: `PUT /api/v1/me` refuses
+  the field from everyone, `admin` included. This is a security decision, not an
+  oversight. The server sends a `POST` to that URL, from inside its own network. If an
+  account could set its own, any logged-in account, even a `tech` with no project role,
+  could point it at an address the server reaches but the account does not (a NAS, an
+  internal service, a cloud metadata endpoint) and have the server call it: server-side
+  request forgery (SSRF). An admin already trusted with the whole deployment picks the
+  destinations. Do not move it back to self-service without re-reading this. The
+  per-channel opt-outs (mail, webhook, in-app) stay self-service: they only silence a
+  channel, they choose no destination. Push (in-app) has no configuration, every account
   has it. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
   don't build one here, just the plumbing each channel needs to fire at all.
 

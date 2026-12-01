@@ -1,12 +1,12 @@
 <script lang="ts">
 	// Settings (DESIGN §13): the logged-in account's alert preferences (DESIGN §11: which
-	// channels reach it, its webhook), and for an admin the accounts and their project roles
-	// (DESIGN §5: only an admin manages accounts).
+	// channels reach it), and for an admin the accounts, their webhook URLs and project roles
+	// (DESIGN §5: only an admin manages accounts; §11: only an admin sets a webhook URL).
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
-	import { prefsBody, prefsOf, type Account, type Prefs } from '#lib/settings';
+	import { prefsBody, prefsOf, withWebhook, type Account, type Prefs } from '#lib/settings';
 
 	interface Membership {
 		id: number;
@@ -18,7 +18,7 @@
 	const PROJECT_ROLES = ['engineer', 'system-engineer', 'project-manager'];
 
 	let me = $state<Account | null>(null);
-	let prefs = $state<Prefs>({ inApp: true, mail: true, webhook: true, webhookUrl: '' });
+	let prefs = $state<Prefs>({ inApp: true, mail: true, webhook: true });
 	let accounts = $state<Account[]>([]);
 	let memberships = $state<Membership[]>([]);
 	let projects = $state<Project[]>([]);
@@ -79,6 +79,15 @@
 				await loadAdmin();
 			}
 		});
+	const setWebhook = (a: Account, input: HTMLInputElement) =>
+		run(async () => {
+			try {
+				await api('PUT', `accounts/${a.id}`, withWebhook(a, input.value));
+			} finally {
+				input.value = a.webhook_url;
+				await loadAdmin();
+			}
+		});
 	const deleteAccount = (a: Account) =>
 		run(async () => {
 			if (!confirm(`Delete account ${a.email}? This cannot be undone.`)) return;
@@ -115,10 +124,9 @@
 						<legend>Send me reservation, power and milestone alerts</legend>
 						<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
 						<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
-						<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook</label>
+						<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook{me.webhook_url ? `, ${me.webhook_url}` : ' (none set)'}</label>
 					</fieldset>
-					<label>Webhook URL <input type="url" placeholder="https://..." bind:value={prefs.webhookUrl} /></label>
-					<p class="hint">Each alert is sent as a JSON <code>POST</code>. Leave it empty for no webhook. Login links and report mails are not alerts: they are always mailed.</p>
+					<p class="hint">Each alert is sent as a JSON <code>POST</code> to the webhook URL. Only an admin sets that URL, in account management. Login links and report mails are not alerts: they are always mailed.</p>
 					<button>Save preferences</button>
 				</form>
 			{/if}
@@ -128,7 +136,7 @@
 			<section aria-labelledby="accounts-title">
 				<h2 id="accounts-title">Accounts</h2>
 				<table>
-					<thead><tr><th>Email</th><th>Global role</th><th>Project roles</th><th>Last login</th><th></th></tr></thead>
+					<thead><tr><th>Email</th><th>Global role</th><th>Webhook URL</th><th>Project roles</th><th>Last login</th><th></th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email}>
@@ -138,6 +146,7 @@
 										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}
 									</select>
 								</td>
+								<td><input type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
 								<td>
 									<ul>
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
@@ -153,7 +162,7 @@
 						{/each}
 					</tbody>
 				</table>
-				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first. Deleting an account also deletes the reports it created.</p>
+				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first. Deleting an account also deletes the reports it created. A webhook URL is set here only, never by its account: the server sends a <code>POST</code> to it, so whoever sets it chooses an address the server calls.</p>
 
 				<form aria-label="New account" onsubmit={createAccount}>
 					<h3>New account</h3>

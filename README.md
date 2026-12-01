@@ -62,8 +62,13 @@ it beyond a trusted network: there is no rate limit on login-token requests yet.
 The left sidebar reaches every page: the inventory (buildings, racks, projects; a building
 opens its plan editor, a rack its page), the three views (global visual, rack view, device
 list, sharing one filter), reservation requests and the milestone calendar, reports,
-settings (alert preferences per channel and the webhook URL; account management for
-admins) and about (version). DESIGN.md describes each.
+settings (alert preferences per channel; account management for admins, including each
+account's webhook URL) and about (version). DESIGN.md describes each.
+
+An account's webhook URL is set by an admin only, never by the account itself: the server
+sends a `POST` to it from inside your network, so letting any account choose the address
+would let it make the server call internal hosts it cannot reach itself (server-side
+request forgery). See DESIGN.md §11 before changing that.
 
 ## Development
 

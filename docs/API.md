@@ -281,7 +281,9 @@ the object's project (admins only for an `internal` rack or server), once per ac
 tick that finds the same condition already alerted does not re-send it, and a condition
 that clears and comes back alerts again. Each recipient gets it in-app, by mail, and as a `POST` of `{"trigger", "object_kind",
 "object_id", "project_id", "message"}` to the account's `webhook_url` when it has one,
-minus the channels the account muted (`PUT /api/v1/me`, below). A muted channel still
+minus the channels the account muted (`PUT /api/v1/me`, below). Only an `admin` sets
+`webhook_url`, on `PUT /api/v1/accounts/{id}` (DESIGN §11: the server POSTs to it, so
+letting an account choose it would be server-side request forgery). A muted channel still
 counts as alerted: unmuting replays nothing. A failed mail or webhook is logged, not
 retried.
 
@@ -318,11 +320,15 @@ they are the accounts that may view the report and have logged in at least once
 
 ### Settings and deletion
 
-`PUT /api/v1/me` `{"webhook_url", "mute_mail", "mute_webhook", "mute_in_app"}` sets the
-logged-in account's own alert settings (`webhook_url`: empty, or an `http`/`https` URL,
-`422` otherwise), the whole set at once: a field left out is cleared. Nothing else of the
-account goes through it (`400` for any other field). A `viewer` gets `403`: no alert ever
-reaches one. An admin also sees and writes these fields on `accounts`.
+`PUT /api/v1/me` `{"mute_mail", "mute_webhook", "mute_in_app"}` sets the logged-in
+account's own channel opt-outs, the whole set at once: a field left out is cleared.
+Nothing else of the account goes through it (`400` for any other field, `webhook_url`
+included, from an `admin` too). A `viewer` gets `403`: no alert ever reaches one.
+
+`webhook_url` is set by an `admin` only, on `PUT /api/v1/accounts/{id}` (empty, or an
+`http`/`https` URL, `422` otherwise), never by the account itself: the server sends a
+`POST` to it, so whoever sets it chooses an address the server calls, internal ones
+included (SSRF, DESIGN §11). An admin also sees and writes the opt-outs on `accounts`.
 
 Deleting is final (DESIGN §1): no soft delete, no archive, no change history.
 

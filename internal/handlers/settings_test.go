@@ -9,20 +9,20 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// TestMeSettings: every account but a viewer sets its own webhook_url and
-// channel opt-outs through PUT /me, and nothing else of itself.
+// TestMeSettings: every account but a viewer sets its own channel opt-outs
+// through PUT /me, and nothing else of itself: not its webhook_url either.
 func TestMeSettings(t *testing.T) {
 	a := newAPI(t)
 	tech := a.user("tech@example.com", models.RoleTech, nil)
 	viewer := a.user("viewer@example.com", models.RoleViewer, nil)
 
-	r := a.asUser(tech, 200, "PUT", "/api/v1/me", `{"webhook_url":"https://hooks.example.com/x","mute_mail":true,"mute_webhook":false,"mute_in_app":true}`)
-	if r.json["webhook_url"] != "https://hooks.example.com/x" || r.json["mute_mail"] != true || r.json["mute_webhook"] != false || r.json["mute_in_app"] != true || r.json["global_role"] != "tech" {
+	r := a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_mail":true,"mute_webhook":false,"mute_in_app":true}`)
+	if r.json["webhook_url"] != "" || r.json["mute_mail"] != true || r.json["mute_webhook"] != false || r.json["mute_in_app"] != true || r.json["global_role"] != "tech" {
 		t.Errorf("PUT /me = %s", r.body)
 	}
 	var got models.Account
 	a.gdb.First(&got, tech.acc.ID)
-	if got.WebhookURL != "https://hooks.example.com/x" || !got.MuteMail || got.MuteWebhook || !got.MuteInApp || got.Email != "tech@example.com" || got.GlobalRole != models.RoleTech {
+	if got.WebhookURL != "" || !got.MuteMail || got.MuteWebhook || !got.MuteInApp || got.Email != "tech@example.com" || got.GlobalRole != models.RoleTech {
 		t.Errorf("stored = %+v", got)
 	}
 	if r := a.asUser(tech, 200, "GET", "/api/v1/me", ""); r.json["mute_mail"] != true {
@@ -31,18 +31,28 @@ func TestMeSettings(t *testing.T) {
 	// Everything left out is cleared: the body is the whole of the settings.
 	a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_webhook":true}`)
 	a.gdb.First(&got, tech.acc.ID)
-	if got.WebhookURL != "" || got.MuteMail || !got.MuteWebhook || got.MuteInApp {
+	if got.MuteMail || !got.MuteWebhook || got.MuteInApp {
 		t.Errorf("after a partial body = %+v", got)
 	}
 
-	a.asUser(tech, 422, "PUT", "/api/v1/me", `{"webhook_url":"ftp://x"}`)
-	// Role, email and login time are not settings.
-	a.asUser(tech, 400, "PUT", "/api/v1/me", `{"global_role":"admin"}`)
-	a.asUser(tech, 400, "PUT", "/api/v1/me", `{"email":"x@example.com"}`)
+	// Role, email, login time and webhook_url are not settings: the server
+	// POSTs to webhook_url, so only an admin sets it, on /accounts (SSRF).
+	for _, body := range []string{`{"global_role":"admin"}`, `{"email":"x@example.com"}`, `{"webhook_url":"http://169.254.169.254/latest","mute_webhook":false}`} {
+		if r := a.asUser(tech, 400, "PUT", "/api/v1/me", body); !strings.Contains(r.body, "unknown field") {
+			t.Errorf("PUT /me %s = %s", body, r.body)
+		}
+	}
 	a.asUser(viewer, 403, "PUT", "/api/v1/me", `{"mute_mail":true}`)
 	a.gdb.First(&got, tech.acc.ID)
-	if got.GlobalRole != models.RoleTech || !got.MuteWebhook {
+	if got.GlobalRole != models.RoleTech || !got.MuteWebhook || got.WebhookURL != "" {
 		t.Errorf("refused writes changed it: %+v", got)
+	}
+	// Not through /me for an admin either.
+	a.must(400, "PUT", "/api/v1/me", `{"webhook_url":"https://hooks.example.com/admin"}`)
+	var admin models.Account
+	a.gdb.Where("global_role = ?", models.RoleAdmin).First(&admin)
+	if admin.WebhookURL != "" {
+		t.Errorf("admin's PUT /me stored webhook_url %q", admin.WebhookURL)
 	}
 	// Sessions carry the account as of login: an admin's change of another
 	// account is no PUT /me of the admin.
@@ -50,6 +60,26 @@ func TestMeSettings(t *testing.T) {
 	a.gdb.First(&got, tech.acc.ID)
 	if got.MuteInApp {
 		t.Error("the admin's PUT /me wrote another account")
+	}
+}
+
+// TestAdminSetsWebhook: an admin sets any account's webhook_url on
+// /accounts/{id} (http(s) only); a non-admin may not reach that route.
+func TestAdminSetsWebhook(t *testing.T) {
+	a := newAPI(t)
+	tech := a.user("tech@example.com", models.RoleTech, nil)
+	url := fmt.Sprintf("/api/v1/accounts/%d", tech.acc.ID)
+
+	r := a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"https://hooks.example.com/t"}`)
+	if r.json["webhook_url"] != "https://hooks.example.com/t" {
+		t.Errorf("PUT accounts = %s", r.body)
+	}
+	a.must(422, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"ftp://x"}`)
+	a.asUser(tech, 403, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"http://10.0.0.1/"}`)
+	var got models.Account
+	a.gdb.First(&got, tech.acc.ID)
+	if got.WebhookURL != "https://hooks.example.com/t" {
+		t.Errorf("stored webhook_url = %q", got.WebhookURL)
 	}
 }
 
