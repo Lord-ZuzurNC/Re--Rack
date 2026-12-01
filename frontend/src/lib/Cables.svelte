@@ -4,7 +4,7 @@
 	// a power-supply with a free outlet or straight into a power-socket; a power-supply into
 	// a power-socket. The server holds the caps; the picker only offers what it would take.
 	import { api } from '#lib/api';
-	import { label, maxCables, outletsFull, pluggedInto, preview, providers, type Cable, type PowerItem } from '#lib/power';
+	import { label, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, type Cable, type PowerItem, type Unit } from '#lib/power';
 
 	let {
 		kind,
@@ -42,6 +42,17 @@
 		});
 	}
 
+	// A power-supply's maximum_draw, set or cleared (empty) after it was placed.
+	let draw = $state<number | null>(item.maximum_draw?.value ?? null);
+	let drawUnit = $state<Unit>(item.maximum_draw?.unit ?? 'W');
+	function setDraw(e: SubmitEvent) {
+		e.preventDefault();
+		run(async () => {
+			await api('PUT', `power-supplies/${item.id}`, { ...item, ...powerFields('power-supply', item.power_mode ?? 'single', draw, drawUnit) });
+			await reload();
+		});
+	}
+
 	function unplug(c: Cable) {
 		run(async () => {
 			await api('DELETE', `power-cables/${c.id}`);
@@ -53,7 +64,12 @@
 <span class="power" data-power>
 	Power: {item.power_mode ?? 'single'}{#if kind !== 'power-supply'}, usage {item.power_usage ? label(item.power_usage) : 'not declared'}{/if}.
 	{#if kind === 'power-supply'}
-		Max draw {item.maximum_draw ? label(item.maximum_draw) : 'not declared'};
+		Max draw {item.maximum_draw ? label(item.maximum_draw) : 'not declared'}
+		<form class="draw" onsubmit={setDraw} aria-label="Maximum draw of {item.name}">
+			<input type="number" min="0" step="any" placeholder="none" aria-label="Maximum draw" bind:value={draw} />
+			<select aria-label="Unit" bind:value={drawUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
+			<button class="small">Set</button>
+		</form>;
 		load <span class="tabular">{item.load_watts} W</span>{#if item.maximum_watts !== null && item.maximum_watts !== undefined}{' / '}<span class="tabular">{item.maximum_watts} W</span>{/if}.
 		Outlets <span class="tabular">{pluggedInto(cables, 'power-supply', item.id)}/{item.outlet_count}</span>.
 		{#if item.power_alert}<strong data-power-alert>Power alert: {item.load_watts} W is over the {item.maximum_watts} W maximum draw.</strong>{/if}
@@ -129,6 +145,17 @@
 	}
 	.cable button {
 		flex: none;
+	}
+	.draw {
+		display: inline-flex;
+		gap: var(--space-1);
+		margin: 0;
+	}
+	.draw input {
+		width: 6rem;
+		min-height: 1.9rem;
+		padding: 0.2rem 0.5rem;
+		font-size: 0.92em;
 	}
 	select {
 		max-width: 100%;
