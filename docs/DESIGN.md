@@ -237,6 +237,19 @@ any item in stock:             stock-area (own project or internal, no inheritan
   dragging); an overlap is refused naming the shape in the way, and a dropped shape goes
   back where the drag started. Client-side only: the server does not check geometry. A
   free-deformed non-convex quad counts as its convex hull.
+- **Editor layout**: the plan is the page. Its canvas fills the viewport beside the
+  sidebar (§13) and follows the window's size; everything else floats over it. A ribbon
+  along the top holds the building's name, tags and deletion, **Save as template** (§15),
+  the floor tabs and the tool picker. The current tool's hints and options, the shared
+  power-socket warning and any refusal sit at the bottom left. A details panel on the
+  right shows the selected rack-space (rotation, its rack) and the current room (tags,
+  its tables and stock-areas, non-rack equipment): it opens when a rack-space is
+  selected, or when the page is reached through a link to a room, and otherwise is
+  folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
+  the panel is a sheet along the bottom instead. Fixed zoom, 10 px per grid cell: the
+  plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for
+  sideways), which is how to reach what a small window cuts off or a panel covers.
+  global-visual (§10) keeps its fixed-size plan.
 
 ## 7. Mounting Equipment
 
