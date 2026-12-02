@@ -1,0 +1,34 @@
+// What a plan canvas shows (DESIGN §6): the stage is `w` x `h` px, the plan's origin sits at
+// `pan` px from its top-left corner, and one px is 1 / `scale` mm.
+import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
+
+/** A rectangle of the plan, in millimetres. */
+export interface View {
+	x0: number;
+	y0: number;
+	x1: number;
+	y1: number;
+}
+
+/** The part of the plan a stage shows. */
+export const viewOf = (pan: Point, w: number, h: number, scale: number): View => ({
+	x0: (0 - pan.x) / scale,
+	y0: (0 - pan.y) / scale,
+	x1: (w - pan.x) / scale,
+	y1: (h - pan.y) / scale
+});
+
+/** The grid lines crossing `view`, each as [x1, y1, x2, y2] spanning it: the vertical ones, then the horizontal ones. */
+export function gridLines(view: View, step = GRID_SIZE_MM): number[][] {
+	const first = (from: number) => Math.ceil(from / step) * step;
+	const lines: number[][] = [];
+	for (let x = first(view.x0); x <= view.x1; x += step) lines.push([x, view.y0, x, view.y1]);
+	for (let y = first(view.y0); y <= view.y1; y += step) lines.push([view.x0, y, view.x1, y]);
+	return lines;
+}
+
+/** `scroll` (px, how far the plan is scrolled from its start) moved by a wheel delta, never back past the start. */
+export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({
+	x: Math.max(0, scroll.x + dx),
+	y: Math.max(0, scroll.y + dy)
+});

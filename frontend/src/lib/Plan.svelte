@@ -5,7 +5,8 @@
 	// in a Group placed at the room's origin, so it moves with the room.
 	import { Stage, Layer, Line, Circle, Group, Rect, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
-	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
+	import type { Point } from '#lib/geometry/grid';
+	import { gridLines, scrollBy, viewOf } from '#lib/viewport';
 	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import type { Quad } from '#lib/geometry/deformableQuad';
 
@@ -23,6 +24,7 @@
 		marker = null,
 		wallPreview = null,
 		closable = false,
+		inset = null,
 		lit = null,
 		breathing = new Map(),
 		rackColors,
@@ -48,6 +50,7 @@
 		marker?: Point | null; // floor-plan point to circle
 		wallPreview?: Point | null; // where the next wall point would land: a dashed segment from the last one
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
+		inset?: Point | null; // fill the parent instead of the fixed size, the plan's origin this far (px) from its top-left corner; the wheel scrolls the plan
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
@@ -62,20 +65,24 @@
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
 	} = $props();
 
-	// ponytail: fixed zoom and plan size (10 px per 100 mm cell, 12 x 7 m). Add pan/zoom
-	// when a real building does not fit.
+	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
+	// (12 x 7 m). With it the stage is its parent's size and the wheel scrolls the plan,
+	// towards +x/+y only (nothing is drawn before the origin). Add zoom and drag/touch
+	// panning when a real building asks for them.
 	const SCALE = 0.1;
 	const WIDTH = 1200;
 	const HEIGHT = 700;
-	const PLAN_W = WIDTH / SCALE;
-	const PLAN_H = HEIGHT / SCALE;
 	const HANDLE = 6 / SCALE;
 	const ROOM_COLOR = '#3b6ea5';
 	const STOCK_COLOR = '#b8860b';
-	const gridLines = [
-		...Array.from({ length: PLAN_W / GRID_SIZE_MM + 1 }, (_, i) => [i * GRID_SIZE_MM, 0, i * GRID_SIZE_MM, PLAN_H]),
-		...Array.from({ length: PLAN_H / GRID_SIZE_MM + 1 }, (_, i) => [0, i * GRID_SIZE_MM, PLAN_W, i * GRID_SIZE_MM])
-	];
+	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
+	let scroll = $state<Point>({ x: 0, y: 0 });
+	const width = $derived(inset ? box.w : WIDTH);
+	const height = $derived(inset ? box.h : HEIGHT);
+	// Where the plan's origin is on the stage, in px.
+	const pan = $derived(inset ? { x: inset.x - scroll.x, y: inset.y - scroll.y } : { x: 0, y: 0 });
+	const view = $derived(viewOf(pan, width, height, SCALE));
+	const grid = $derived(gridLines(view));
 
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
 	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Quad } => r.corners !== null));
@@ -98,11 +105,35 @@
 	});
 </script>
 
-<div class="plan" style="width: {WIDTH}px" data-breathing={[...breathing.keys()].join(' ')}>
-	<Stage width={WIDTH} height={HEIGHT} scaleX={SCALE} scaleY={SCALE} onclick={onstageclick} onmousemove={onstagemove} onmouseleave={() => onstagemove?.(null)}>
+<div
+	class="plan"
+	class:fill={inset}
+	style:width={inset ? null : `${WIDTH}px`}
+	bind:clientWidth={box.w}
+	bind:clientHeight={box.h}
+	data-pan="{pan.x},{pan.y}"
+	data-breathing={[...breathing.keys()].join(' ')}
+>
+	{#if width && height}
+	<Stage
+		{width}
+		{height}
+		x={pan.x}
+		y={pan.y}
+		scaleX={SCALE}
+		scaleY={SCALE}
+		onclick={onstageclick}
+		onmousemove={onstagemove}
+		onmouseleave={() => onstagemove?.(null)}
+		onwheel={(e) => {
+			if (!inset) return;
+			e.evt.preventDefault();
+			scroll = scrollBy(scroll, e.evt.deltaX, e.evt.deltaY);
+		}}
+	>
 		<Layer listening={false}>
-			<Rect width={PLAN_W} height={PLAN_H} fill="#fff" />
-			{#each gridLines as points, i (i)}
+			<Rect x={view.x0} y={view.y0} width={view.x1 - view.x0} height={view.y1 - view.y0} fill="#fff" />
+			{#each grid as points, i (i)}
 				<Line {points} stroke="#e4e4e4" strokeWidth={1} strokeScaleEnabled={false} />
 			{/each}
 			<Line points={flat(walls)} stroke="#222" strokeWidth={4} strokeScaleEnabled={false} />
@@ -191,6 +222,7 @@
 			{/each}
 		</Layer>
 	</Stage>
+	{/if}
 </div>
 
 <style>
@@ -199,5 +231,14 @@
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 		background: var(--surface);
+	}
+	/* The whole of its parent, which draws any frame itself. */
+	.plan.fill {
+		width: 100%;
+		height: 100%;
+		border: none;
+		border-radius: 0;
+		box-shadow: none;
+		overflow: hidden;
 	}
 </style>
