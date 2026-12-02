@@ -1,5 +1,9 @@
 <script lang="ts">
 	// Building plan editor, /building/?id=<building>&floor=<floor>.
+	// The plan fills the page; everything else floats over it (DESIGN §6, Editor layout): a
+	// ribbon on top (title, template, floors, tools), the tool's hints and any error at the
+	// bottom left, and on the right the details of the room and of the selected rack-space,
+	// a panel that opens on a selection and folds down to its title otherwise.
 	// Every coordinate is in millimetres. Walls and room corners are on one plan shared by
 	// the building and its floors; whatever sits in a room is stored relative to the room's
 	// origin (see roomOrigin) and drawn in a Group placed there, so it moves with the room.
@@ -92,6 +96,8 @@
 	let error = $state('');
 	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
+	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
+	let details = $state(false); // the details panel is open
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
 	const floorRooms = $derived(rooms.filter((r) => r.floor_id === floorId));
@@ -114,6 +120,11 @@
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
+	const floorStock = $derived(admin ? stockIn(stockAreas, 'floor', floorId) : []);
+	// Selecting a rack-space opens the details, deselecting it folds them.
+	$effect(() => {
+		details = selectedRack !== null;
+	});
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -150,6 +161,7 @@
 			walls = building.walls ?? [];
 			// ?room= (a link from device-list) picks the room; otherwise the floor's first.
 			roomId = Number(page.url.searchParams.get('room')) || roomId;
+			if (page.url.searchParams.has('room')) details = true; // the link is to that room: show it
 		}
 	}
 
@@ -390,245 +402,326 @@
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
 <main>
-	<h1>{building?.name ?? ''}</h1>
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
 		{#if admin}<button class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 	{/snippet}
-	{#if building}<p class="meta">Building: {@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</p>{/if}
 
-	<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
-		<label>Template name <input required bind:value={templateName} /></label>
-		<button>Save as template</button>
-	</form>
-
-	<div class="toolbar card">
-	<nav aria-label="Floors" class="floors">
-		<span class="tabs">
-		{#each floors as f (f.id)}
-			<button aria-current={f.id === floorId ? 'page' : undefined} onclick={() => selectFloor(f.id)}>
-				{f.name}
-			</button>
-		{/each}
-		</span>
-		<form onsubmit={addFloor} class="add-floor">
-			<input required placeholder="New floor" bind:value={floorName} />
-			<button>Add floor</button>
-		</form>
-		{#each floors.filter((f) => f.id === floorId) as f (f.id)}
-			{@render del('floors', 'floor', f, () => {
-				floors = without(floors, f);
-				if (floors.length) selectFloor(floors[0].id);
-				else goto(`?id=${id}`, { keepFocus: true, noScroll: true });
-			})}
-		{/each}
-	</nav>
-
-	<fieldset class="tools">
-		<legend>Tool</legend>
-		{#each Object.entries(MODES) as [m, label] (m)}
-			<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /> {label}</label>
-		{/each}
-	</fieldset>
+	<div class="canvas">
+		<Plan
+			inset={{ x: 16, y: ribbonHeight + 32 }}
+			{walls}
+			{floorId}
+			rooms={floorRooms}
+			{tables}
+			{stockAreas}
+			{rackSpaces}
+			{sockets}
+			rackColors={rackColors(racks, projects)}
+			editable={mode === 'edit'}
+			selected={selectedRack}
+			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
+			{wallPreview}
+			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
+			onstageclick={onStageClick}
+			onstagemove={(e) => (cursor = e && mode === 'walls' ? (e.target.getStage() as Konva.Stage).getRelativePointerPosition() : null)}
+			oncornermove={onCornerMove}
+			onshapeend={onCornerEnd}
+			onbodymove={onBodyMove}
+			onrackmove={onRackMove}
+			onrackend={onRackEnd}
+			onrackclick={(r) => (selectedRack = r.id)}
+		/>
 	</div>
 
-	<Plan
-		{walls}
-		{floorId}
-		rooms={floorRooms}
-		{tables}
-		{stockAreas}
-		{rackSpaces}
-		{sockets}
-		rackColors={rackColors(racks, projects)}
-		editable={mode === 'edit'}
-		selected={selectedRack}
-		marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
-		{wallPreview}
-		closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
-		onstageclick={onStageClick}
-		onstagemove={(e) => (cursor = e && mode === 'walls' ? (e.target.getStage() as Konva.Stage).getRelativePointerPosition() : null)}
-		oncornermove={onCornerMove}
-		onshapeend={onCornerEnd}
-		onbodymove={onBodyMove}
-		onrackmove={onRackMove}
-		onrackend={onRackEnd}
-		onrackclick={(r) => (selectedRack = r.id)}
-	/>
-
-	{#if sharedSockets.length}
-		<p class="warn" data-shared-sockets>
-			Shared power-sockets (2+ cables on it, from objects or power-supplies; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
-		</p>
-	{/if}
-
-	<!-- Below the canvas so switching tools never moves it. -->
-	{#if mode === 'walls'}
-		<p class="hintbar">
-			{#if wallsClosed}
-				Loop closed. Save the walls, or Undo point to keep drawing.
-			{:else if walls.length >= 3}
-				Click to add grid points; click the ringed first point to close the loop.
-			{:else}
-				Click to add grid points.
-			{/if}
-			<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
-			<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
-			<button class="primary" onclick={saveWalls} disabled={!wallsDirty || (walls.length > 0 && wallIssues.length > 0)}>
-				Save walls
-			</button>
-			{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
-			{#if wallsDirty}<span class="badge accent">unsaved</span>{/if}
-		</p>
-	{:else if mode === 'edit'}
-		<p class="hintbar">
-			Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-			move the side through it that the drag pushes most. Drag a rack-space to move it, click it to select it, click elsewhere to deselect.
-		</p>
-	{:else if mode !== 'room'}
-		<p class="hintbar">
-			{#if mode === 'table' || mode === 'rack-space' || (mode === 'stock-area' && !stockOnFloor)}Click inside a room to place it there.{/if}
-			{#if mode === 'stock-area'}
-				<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
-			{/if}
-			{#if mode === 'sockets'}
-				<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
-				<label>
-					Type
-					<select bind:value={socketType}>
-						{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
-					</select>
-				</label>
-				{lineStart ? `Click the end of the line, in ${lineStart.room.name}.` : 'Click inside a room for the start of the line.'}
-			{/if}
-		</p>
-	{/if}
-
-	<div class="grid panels">
-	{#if admin && stockIn(stockAreas, 'floor', floorId).length}
-		<section class="card">
-		<ul class="list" aria-label="Stock-areas on this floor, outside any room">
-			{#each stockIn(stockAreas, 'floor', floorId) as sa (sa.id)}
-				<li>stock-area {sa.name} (on the floor) {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
-			{/each}
-		</ul>
-		</section>
-	{/if}
-	{#if currentRoom}
-		{@const room = currentRoom}
-		<section class="card">
-		<p>
-			<label>Room <select bind:value={roomId}>{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select></label>
-			{@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
-		{#if admin}
-			<ul class="list" aria-label="Tables and stock-areas in {currentRoom.name}">
-				{#each roomTables as t (t.id)}
-					<li>table {t.name} {@render del('tables', 'table', t, () => (tables = without(tables, t)))}</li>
-				{/each}
-				{#each stockIn(stockAreas, 'room', currentRoom.id) as sa (sa.id)}
-					<li>stock-area {sa.name} {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
-				{/each}
-			</ul>
-		{/if}
-		<section aria-label="Non-rack equipment">
-			<h3>Non-rack equipment in {currentRoom.name}</h3>
-			<ul class="list">
-				{#each roomNonRack as n (n.id)}
-					<li>
-						non-rack-equipment <a href="/object/?kind=non-rack-equipment&id={n.id}">{n.name}</a> on table {tableName(n.parent_id)}
-						<br />{@render owned('non-rack-equipment', n)}
-						<br /><Cables kind="non-rack-equipment" item={n} {cables} {supplies} {sockets} {run} reload={load} />
-					</li>
-				{:else}
-					<li>none</li>
-				{/each}
-			</ul>
-			{#if roomTables.length}
-				<form onsubmit={placeNonRack} aria-label="Place non-rack equipment">
-					<label>
-						Table
-						<select required bind:value={nre.table}>
-							<option value={null} disabled>pick a table</option>
-							{#each roomTables as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-						</select>
-					</label>
-					<label>Name <input required bind:value={nre.name} /></label>
-					<label>
-						Project
-						<select required bind:value={nre.owner}>
-							<option value="" disabled>pick a project</option>
-							{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-							<option value="internal">none, internal (admin only)</option>
-						</select>
-					</label>
-					<label>Power input <select bind:value={nre.mode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
-					<label>Power usage <input type="number" min="0" step="any" placeholder="optional" bind:value={nre.value} /></label>
-					<label>Unit <select bind:value={nre.unit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
-					{#if nre.unit === 'V' && nre.value}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
-					<button>Place</button>
-				</form>
-			{:else}
-				<p class="hint">Add a table to this room to place non-rack equipment on it.</p>
-			{/if}
-		</section>
-		</section>
-	{/if}
-	{#if rack}
-		{@const space = rack}
-		<section class="card">
-		<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)} {@render del('rack-spaces', 'rack-space', space, () => {
-			rackSpaces = without(rackSpaces, space);
-			if (selectedRack === space.id) selectedRack = null;
-		})}</p>
-		<p class="row">
-			{rack.name}: <span class="badge tabular">{rack.orientation}&deg;</span>
-			<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>
-			<button onclick={() => rotate(15)}>Rotate +15&deg;</button>
-			<button onclick={() => rotate(90)}>Rotate +90&deg;</button>
-		</p>
-		{#if rackIn}
-			<p>Holds <a href="/rack/?id={rackIn.id}">rack {rackIn.name}</a>.</p>
-		{:else}
-			<form onsubmit={addRack} aria-label="Add a rack">
-				<label>Rack <input required placeholder="name" bind:value={newRack.name} /></label>
-				<label>Height (U) <input type="number" required min="6" max="48" bind:value={newRack.height} /></label>
-				<label>Shape <select bind:value={newRack.shape}><option>2-posts</option><option>4-posts</option></select></label>
-				<label>
-					Project
-					<select required bind:value={newRackOwner}>
-						<option value="" disabled>pick a project</option>
-						{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-						<option value="internal">none, internal (admin only)</option>
-					</select>
-				</label>
-				<button>Add rack</button>
+	<header class="ribbon card" bind:clientHeight={ribbonHeight}>
+		<div class="bar">
+			<h1>{building?.name ?? ''}</h1>
+			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</span>{/if}
+			<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
+				<label>Template name <input required bind:value={templateName} /></label>
+				<button>Save as template</button>
 			</form>
+		</div>
+		<div class="bar">
+			<nav aria-label="Floors" class="floors">
+				<span class="tabs">
+				{#each floors as f (f.id)}
+					<button aria-current={f.id === floorId ? 'page' : undefined} onclick={() => selectFloor(f.id)}>
+						{f.name}
+					</button>
+				{/each}
+				</span>
+				<form onsubmit={addFloor} class="add-floor">
+					<input required placeholder="New floor" bind:value={floorName} />
+					<button>Add floor</button>
+				</form>
+				{#each floors.filter((f) => f.id === floorId) as f (f.id)}
+					{@render del('floors', 'floor', f, () => {
+						floors = without(floors, f);
+						if (floors.length) selectFloor(floors[0].id);
+						else goto(`?id=${id}`, { keepFocus: true, noScroll: true });
+					})}
+				{/each}
+			</nav>
+
+			<fieldset class="tools">
+				<legend>Tool</legend>
+				{#each Object.entries(MODES) as [m, label] (m)}
+					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /> {label}</label>
+				{/each}
+			</fieldset>
+		</div>
+	</header>
+
+	<div class="status">
+		{#if sharedSockets.length}
+			<p class="warn" data-shared-sockets>
+				Shared power-sockets (2+ cables on it, from objects or power-supplies; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
+			</p>
 		{/if}
-		</section>
-	{/if}
+
+		{#if mode === 'walls'}
+			<p class="hintbar">
+				{#if wallsClosed}
+					Loop closed. Save the walls, or Undo point to keep drawing.
+				{:else if walls.length >= 3}
+					Click to add grid points; click the ringed first point to close the loop.
+				{:else}
+					Click to add grid points.
+				{/if}
+				<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
+				<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
+				<button class="primary" onclick={saveWalls} disabled={!wallsDirty || (walls.length > 0 && wallIssues.length > 0)}>
+					Save walls
+				</button>
+				{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
+				{#if wallsDirty}<span class="badge accent">unsaved</span>{/if}
+			</p>
+		{:else if mode === 'edit'}
+			<p class="hintbar">
+				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
+				move the side through it that the drag pushes most. Drag a rack-space to move it, click it to select it, click elsewhere to deselect.
+			</p>
+		{:else if mode !== 'room'}
+			<p class="hintbar">
+				{#if mode === 'table' || mode === 'rack-space' || (mode === 'stock-area' && !stockOnFloor)}Click inside a room to place it there.{/if}
+				{#if mode === 'stock-area'}
+					<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
+				{/if}
+				{#if mode === 'sockets'}
+					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
+					<label>
+						Type
+						<select bind:value={socketType}>
+							{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
+						</select>
+					</label>
+					{lineStart ? `Click the end of the line, in ${lineStart.room.name}.` : 'Click inside a room for the start of the line.'}
+				{/if}
+			</p>
+		{/if}
+
 	</div>
+
+	{#if rack || currentRoom || floorStock.length}
+		<aside class="details card" class:open={details} aria-label="Details">
+			<div class="bar">
+				<h2>{rack ? `Rack-space ${rack.name}` : currentRoom ? `Room ${currentRoom.name}` : 'This floor'}</h2>
+				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
+					{details ? 'Hide' : 'Details'}
+				</button>
+			</div>
+			<div id="details" class="body" hidden={!details}>
+				{#if rack}
+				{@const space = rack}
+				<section>
+				<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)} {@render del('rack-spaces', 'rack-space', space, () => {
+					rackSpaces = without(rackSpaces, space);
+					if (selectedRack === space.id) selectedRack = null;
+				})}</p>
+				<p class="row">
+					{rack.name}: <span class="badge tabular">{rack.orientation}&deg;</span>
+					<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>
+					<button onclick={() => rotate(15)}>Rotate +15&deg;</button>
+					<button onclick={() => rotate(90)}>Rotate +90&deg;</button>
+				</p>
+				{#if rackIn}
+					<p>Holds <a href="/rack/?id={rackIn.id}">rack {rackIn.name}</a>.</p>
+				{:else}
+					<form onsubmit={addRack} aria-label="Add a rack">
+						<label>Rack <input required placeholder="name" bind:value={newRack.name} /></label>
+						<label>Height (U) <input type="number" required min="6" max="48" bind:value={newRack.height} /></label>
+						<label>Shape <select bind:value={newRack.shape}><option>2-posts</option><option>4-posts</option></select></label>
+						<label>
+							Project
+							<select required bind:value={newRackOwner}>
+								<option value="" disabled>pick a project</option>
+								{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+								<option value="internal">none, internal (admin only)</option>
+							</select>
+						</label>
+						<button>Add rack</button>
+					</form>
+				{/if}
+				</section>
+				{/if}
+				{#if currentRoom}
+				{@const room = currentRoom}
+				<section>
+				<p>
+					<label>Room <select bind:value={roomId}>{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select></label>
+					{@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
+				{#if admin}
+					<ul class="list" aria-label="Tables and stock-areas in {currentRoom.name}">
+						{#each roomTables as t (t.id)}
+							<li>table {t.name} {@render del('tables', 'table', t, () => (tables = without(tables, t)))}</li>
+						{/each}
+						{#each stockIn(stockAreas, 'room', currentRoom.id) as sa (sa.id)}
+							<li>stock-area {sa.name} {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
+						{/each}
+					</ul>
+				{/if}
+				<section aria-label="Non-rack equipment">
+					<h3>Non-rack equipment in {currentRoom.name}</h3>
+					<ul class="list">
+						{#each roomNonRack as n (n.id)}
+							<li>
+								non-rack-equipment <a href="/object/?kind=non-rack-equipment&id={n.id}">{n.name}</a> on table {tableName(n.parent_id)}
+								<br />{@render owned('non-rack-equipment', n)}
+								<br /><Cables kind="non-rack-equipment" item={n} {cables} {supplies} {sockets} {run} reload={load} />
+							</li>
+						{:else}
+							<li>none</li>
+						{/each}
+					</ul>
+					{#if roomTables.length}
+						<form onsubmit={placeNonRack} aria-label="Place non-rack equipment">
+							<label>
+								Table
+								<select required bind:value={nre.table}>
+									<option value={null} disabled>pick a table</option>
+									{#each roomTables as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+								</select>
+							</label>
+							<label>Name <input required bind:value={nre.name} /></label>
+							<label>
+								Project
+								<select required bind:value={nre.owner}>
+									<option value="" disabled>pick a project</option>
+									{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+									<option value="internal">none, internal (admin only)</option>
+								</select>
+							</label>
+							<label>Power input <select bind:value={nre.mode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
+							<label>Power usage <input type="number" min="0" step="any" placeholder="optional" bind:value={nre.value} /></label>
+							<label>Unit <select bind:value={nre.unit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+							{#if nre.unit === 'V' && nre.value}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
+							<button>Place</button>
+						</form>
+					{:else}
+						<p class="hint">Add a table to this room to place non-rack equipment on it.</p>
+					{/if}
+				</section>
+				</section>
+				{/if}
+				{#if floorStock.length}
+					<section>
+						<ul class="list" aria-label="Stock-areas on this floor, outside any room">
+							{#each floorStock as sa (sa.id)}
+								<li>stock-area {sa.name} (on the floor) {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
+			</div>
+		</aside>
+	{/if}
 
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>
-	h1 {
-		margin-bottom: var(--space-2);
+	/* The plan is the page: main is the viewport, and a grid laid over the plan that lets
+	   the pointer through wherever nothing floats. The error stays main's last child, as on
+	   every page (alerts.test.ts): here it floats under the hints. */
+	main {
+		display: grid;
+		grid-template:
+			'ribbon ribbon' auto
+			'. details' minmax(0, 1fr)
+			'status details' auto
+			'alert details' auto
+			/ minmax(0, 1fr) auto;
+		column-gap: var(--space-3);
+		max-width: none;
+		height: 100dvh;
+		padding: var(--space-3);
+		overflow: hidden;
+		pointer-events: none;
+	}
+	main > * {
+		position: relative;
+		z-index: 1;
+		min-width: 0;
+		pointer-events: auto;
+	}
+	main > .canvas {
+		position: absolute;
+		inset: 0;
+		z-index: 0;
+	}
+	main > .card {
+		margin: 0;
+		padding: var(--space-3);
+		box-shadow: var(--shadow-lg);
+	}
+	main form {
+		margin: 0;
+	}
+	main > p[role='alert'] {
+		grid-area: alert;
+		justify-self: start;
+		position: relative; /* not app.css's sticky pin: nothing scrolls here */
+		bottom: auto;
+		margin: var(--space-2) 0 0;
+		box-shadow: var(--shadow-lg);
+	}
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-4);
+	}
+
+	.ribbon {
+		grid-area: ribbon;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		max-height: 50dvh;
+		overflow-y: auto;
+	}
+	main > .ribbon {
+		margin-bottom: var(--space-3);
+	}
+	.ribbon h1 {
+		margin: 0;
+		font-size: 1.15rem;
 	}
 	.meta {
 		color: var(--muted);
 	}
 	.template {
-		margin-bottom: var(--space-4);
+		margin-left: auto;
+		align-items: center;
 	}
-	.toolbar {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		padding: var(--space-4);
-		margin-bottom: var(--space-4);
+	.template label {
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-2);
 	}
 	.floors {
 		display: flex;
@@ -644,7 +737,6 @@
 	}
 	.add-floor {
 		display: inline-flex;
-		margin: 0;
 		gap: var(--space-2);
 	}
 	/* The tool picker as a segmented control: each radio covers its label, invisible. */
@@ -690,31 +782,85 @@
 		opacity: 0;
 		cursor: pointer;
 	}
+
+	.status {
+		grid-area: status;
+		justify-self: start;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		max-width: 60rem;
+	}
+	.status > p {
+		margin: 0;
+		box-shadow: var(--shadow-lg);
+	}
 	.hintbar,
 	.warn {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: flex-end;
+		align-items: center;
 		gap: var(--space-2) var(--space-3);
-		margin: var(--space-3) 0;
 		padding: var(--space-3) var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--surface);
 		color: var(--muted);
 	}
-	.hintbar {
-		align-items: center;
-	}
 	.warn {
 		background: var(--warning-soft);
 		border-color: var(--warning-line);
 		color: var(--warning);
 	}
-	.panels {
-		margin-top: var(--space-4);
+
+	/* Folded, the panel is its title bar alone. */
+	.details {
+		grid-area: details;
+		align-self: start;
+		display: flex;
+		flex-direction: column;
+		max-height: 100%;
 	}
-	.panels h3 {
+	.details.open {
+		width: 24rem;
+	}
+	.details .bar {
+		justify-content: space-between;
+		flex-wrap: nowrap;
+	}
+	.details h2 {
+		margin: 0;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.details .body {
+		margin-top: var(--space-3);
+		overflow-y: auto;
+	}
+	.details .body > section + section {
+		margin-top: var(--space-4);
+		padding-top: var(--space-4);
+		border-top: 1px solid var(--border);
+	}
+	.details h3 {
 		margin-top: var(--space-5);
+	}
+
+	/* Narrow: the panel is a sheet along the bottom, under the hints. */
+	@media (max-width: 720px) {
+		main {
+			grid-template: 'ribbon' auto '.' minmax(0, 1fr) 'status' auto 'alert' auto 'details' auto / minmax(0, 1fr);
+		}
+		.ribbon {
+			max-height: 35dvh;
+		}
+		.details,
+		.details.open {
+			width: auto;
+			max-height: 40dvh;
+			margin-top: var(--space-2);
+		}
 	}
 </style>
