@@ -99,3 +99,20 @@ export function captureLayout(
 		}))
 	};
 }
+
+/** The extension of a building template saved as a file (plain JSON inside). */
+export const TEMPLATE_EXT = '.rrtmp';
+
+/** A template as saved to a file: its name and layout, as JSON, nothing server-side (id, seeded). */
+export const templateFile = ({ name, layout }: Pick<BuildingTemplate, 'name' | 'layout'>): string => JSON.stringify({ name, layout });
+
+/**
+ * The `{name, layout}` of a template file's text, to POST as a new template. Throws when the
+ * text is not JSON or not an object with both keys; anything past that (a bad name, a
+ * malformed layout) is the server's to refuse.
+ */
+export function readTemplateFile(text: string): { name: unknown; layout: unknown } {
+	const t: unknown = JSON.parse(text);
+	if (typeof t !== 'object' || t === null || !('name' in t) || !('layout' in t)) throw new Error('Not a building template file: it needs a name and a layout.');
+	return { name: t.name, layout: t.layout };
+}

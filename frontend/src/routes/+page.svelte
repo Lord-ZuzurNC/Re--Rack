@@ -7,7 +7,6 @@
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
 	import TagInput from '#lib/TagInput.svelte';
-	import type { BuildingTemplate } from '#lib/templates';
 	import { loadBuildings } from '#lib/buildings.svelte';
 	import { COLORS, inScope, OBJ_PATHS, readFilter, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
 
@@ -20,9 +19,6 @@
 	const projectTag = $derived(project.tag || tagOf(project.name));
 	const projectColor = $derived(project.color || freeColor(projects));
 	let error = $state('');
-	let templates = $state<BuildingTemplate[]>([]);
-	let fromTemplate = $state({ id: null as number | null, name: '' });
-	const picked = $derived(templates.find((t) => t.id === fromTemplate.id));
 	let entries = $state<Entry[]>([]);
 	// A project's count is what its link opens: the device-list rows under its project filter.
 	const count = (id: number) => {
@@ -45,11 +41,10 @@
 		run(async () => {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			let objs: Entry[][];
-			[buildings, racks, projects, templates, objs] = await Promise.all([
+			[buildings, racks, projects, objs] = await Promise.all([
 				api('GET', 'buildings'),
 				api('GET', 'racks'),
 				api('GET', 'projects'),
-				api('GET', 'building-templates'),
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item })))))
 			]);
 			entries = objs.flat();
@@ -62,25 +57,6 @@
 			buildings.push(await api('POST', 'buildings', { name }));
 			name = '';
 			await loadBuildings(); // the sidebar links it too
-		});
-	};
-
-	// Creates a whole building from a template, then opens it.
-	const applyTemplate = (e: SubmitEvent) => {
-		e.preventDefault();
-		const body = { name: fromTemplate.name };
-		run(async () => {
-			const b = await api<{ id: number }>('POST', `building-templates/${fromTemplate.id}/apply`, body);
-			await goto(`/building/?id=${b.id}`);
-		});
-	};
-
-	const deleteTemplate = (t: BuildingTemplate) => {
-		if (!confirm(`Delete template ${t.name}? Buildings made from it stay.`)) return;
-		run(async () => {
-			await api('DELETE', `building-templates/${t.id}`);
-			templates = templates.filter((x) => x.id !== t.id);
-			if (fromTemplate.id === t.id) fromTemplate.id = null;
 		});
 	};
 
@@ -131,20 +107,7 @@
 				<label>New building <input required bind:value={name} /></label>
 				<button>Create</button>
 			</form>
-			<h3>From a template</h3>
-			<form onsubmit={applyTemplate} aria-label="New building from a template">
-				<label>
-					Template
-					<select required bind:value={fromTemplate.id}>
-						<option value={null} disabled>pick a template</option>
-						{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-					</select>
-				</label>
-				{#if picked && !picked.seeded}<button type="button" class="danger" onclick={() => deleteTemplate(picked)}>Delete template</button>{/if}
-				<label>Name <input required bind:value={fromTemplate.name} /></label>
-				<button>Use template</button>
-				<p class="hint">Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
-			</form>
+			<p class="hint">Or make one from a template, see <a href="/templates/">Templates</a>.</p>
 		</section>
 		<section class="card" aria-label="Racks">
 			<h2>Racks</h2>

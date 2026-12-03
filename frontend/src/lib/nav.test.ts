@@ -8,8 +8,8 @@ const nav = navGroups([
 const at = (path: string) => current(new URL(path, 'http://x'), nav);
 
 describe('navGroups', () => {
-	it('has buildings, objects and projects, then the DESIGN §13 groups', () => {
-		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Views', 'Planning', 'Report', 'Settings', 'About']);
+	it('has buildings, objects, projects and templates, then the DESIGN §13 groups', () => {
+		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Templates', 'Views', 'Planning', 'Report', 'Settings', 'About']);
 	});
 	it('links each building into its editor, after the home page', () => {
 		expect(nav[0].items.map((i) => [i.href, i.label])).toEqual([
@@ -29,6 +29,7 @@ describe('navGroups', () => {
 	it('links every other page once, each with its label and icon', () => {
 		expect(nav.slice(2).flatMap((g) => g.items.map((i) => [i.href, i.label, i.icon]))).toEqual([
 			['/#projects', 'Projects', 'project'],
+			['/templates/', 'Building', 'template'],
 			['/global-visual/', 'Global visual', 'map'],
 			['/rack-view/', 'Rack view', 'columns'],
 			['/device-list/', 'Device list', 'list'],
@@ -46,6 +47,7 @@ describe('current', () => {
 	it('is the page itself when the sidebar links it', () => {
 		expect(at('/')).toBe('/');
 		expect(at('/rack-view/')).toBe('/rack-view/');
+		expect(at('/templates/')).toBe('/templates/');
 		expect(at('/settings')).toBe('/settings/');
 	});
 	it('is the building link for that building, the home page for another', () => {

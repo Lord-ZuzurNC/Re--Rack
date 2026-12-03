@@ -19,6 +19,7 @@ export const ICONS = {
 	logout: 'M15 4h5v16h-5M10 8l-4 4 4 4M6 12h11',
 	trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',
 	save: 'M5 3h11l4 4v14H5zM8 3v6h7V3M8 21v-7h8v7',
-	plus: 'M12 5v14M5 12h14'
+	plus: 'M12 5v14M5 12h14',
+	template: 'M8 8h12v12H8zM16 8V4H4v12h4'
 };
 export type IconName = keyof typeof ICONS;

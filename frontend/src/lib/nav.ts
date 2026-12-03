@@ -1,5 +1,5 @@
-// The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects, then
-// Views, Planning, Report, Settings, About, so every page is reachable from it. Buildings
+// The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects,
+// templates, then Views, Planning, Report, Settings, About, so every page is reachable from it. Buildings
 // are data, so the groups are built from the list the layout loads.
 import type { IconName } from './icons';
 
@@ -30,6 +30,8 @@ const STATIC: NavGroup[] = [
 		]
 	},
 	{ title: 'Projects', items: [{ href: '/#projects', label: 'Projects', icon: 'project' }] },
+	// One kind of template for now; more kinds (a rack's, a room's...) may come later.
+	{ title: 'Templates', items: [{ href: '/templates/', label: 'Building', icon: 'template' }] },
 	{
 		title: 'Views',
 		items: [

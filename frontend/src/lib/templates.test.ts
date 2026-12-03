@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { captureLayout, type Layout, type Rack, type Supply } from './templates';
+import { captureLayout, readTemplateFile, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -87,5 +87,28 @@ describe('captureLayout', () => {
 
 	it('stores no walls as null', () => {
 		expect(captureLayout([], [], [], [], [], [], [], []).walls).toBeNull();
+	});
+});
+
+describe('template files', () => {
+	const layout: Layout = { walls: [{ x: 0, y: 0 }, { x: 100, y: 0 }], floors: [{ name: 'F1', rooms: null }] };
+	it('are saved as .rrtmp', () => {
+		expect(TEMPLATE_EXT).toBe('.rrtmp');
+	});
+	it('hold the name and layout as JSON, nothing else', () => {
+		const text = templateFile({ id: 4, name: 'Lab', layout, seeded: true } as Parameters<typeof templateFile>[0]);
+		expect(JSON.parse(text)).toEqual({ name: 'Lab', layout });
+	});
+	it('read back to what was saved', () => {
+		expect(readTemplateFile(templateFile({ name: 'Lab', layout }))).toEqual({ name: 'Lab', layout });
+	});
+	it('drop any other key when read', () => {
+		expect(readTemplateFile('{"id": 3, "seeded": true, "name": "", "layout": null}')).toEqual({ name: '', layout: null });
+	});
+	it.each(['"Lab"', '12', 'null', '[]', '{"name": "Lab"}', '{"layout": {}}'])('refuse %s, short of a name and a layout', (text) => {
+		expect(() => readTemplateFile(text)).toThrow('Not a building template file: it needs a name and a layout.');
+	});
+	it('refuse what is not JSON', () => {
+		expect(() => readTemplateFile('walls: []')).toThrow(SyntaxError);
 	});
 });

@@ -540,14 +540,16 @@ viewing one is not enough.
 ## 13. Navigation
 
 Collapsible left sidebar; collapsed, each link stays as its icon alone:
-- **Buildings**: the home page (where a building is added or made from a template), then
-  one link per existing building straight into its editor (§6).
+- **Buildings**: the home page (where a building is added, with a pointer to Templates),
+  then one link per existing building straight into its editor (§6).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
 - **Projects**: the project list on the home page, one card per project: its color as the
   card's top edge, code and name, tags, and the count of objects device-list shows under
   that project's filter, linking there.
+- **Templates**: **Building**, the building templates page (§15). One kind of template so
+  far; other kinds may join it in this group later.
 - **Planning**: requests (§5/§6) and the calendar (§11).
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
@@ -598,8 +600,8 @@ sidebar's: inline SVG paths, no icon font, nothing fetched.
 
 A **building-template** is a named, reusable building layout. Two entry points:
 
-- **Use template** (home, next to "new building"): pick a template, name the new building,
-  and it is created with its whole layout in one transaction — all of it or nothing.
+- **Use template** (the Templates page, §13): pick a template, name the new building, and
+  it is created with its whole layout in one transaction — all of it or nothing.
 - **Save as template** (building editor): name the building's current layout (its walls
   as saved) and store it as a new template. Template names are unique.
 
@@ -621,7 +623,15 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
   applying is never a way around them; the first refusal is named and undoes the apply.
 
 Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
-deleting one leaves the buildings made from it as they are.
+deleting one leaves the buildings made from it as they are. The Templates page lists them,
+deletes one (not the default), and moves one between installs as a file:
+
+- **Export**: a template downloads as `<name>.rrtmp`, its `{name, layout}` as JSON (no id,
+  no `seeded` flag), from what the page already loaded, no server round-trip.
+- **Import**: a `.rrtmp` file picked there is read, checked to be a JSON object with a
+  `name` and a `layout`, and created as a new template through the ordinary create
+  (`POST /building-templates`). The server checks it as any other: a taken name or a
+  malformed layout is refused and shown as the page's alert.
 
 **Default template**: seeded at startup, named `Default test building`, and flagged
 `seeded`: that one can be renamed but **never deleted** (refused), so there is always a
