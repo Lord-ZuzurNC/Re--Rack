@@ -248,7 +248,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
   folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
   the panel is a sheet along the bottom instead. Fixed zoom, 10 px per grid cell: the
   plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for
-  sideways), which is how to reach what a small window cuts off or a panel covers.
+  sideways) every way, back past its start too (up and left), with no bound, which is how
+  to reach what a small window cuts off or a panel covers.
   global-visual (§10) keeps its fixed-size plan.
 
 ## 7. Mounting Equipment

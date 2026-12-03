@@ -46,8 +46,9 @@ describe('scrollBy', () => {
 	it('adds the delta', () => {
 		expect(scrollBy({ x: 10, y: 20 }, 5, -8)).toEqual({ x: 15, y: 12 });
 	});
-	it('stops at the start on each axis', () => {
-		expect(scrollBy({ x: 10, y: 20 }, -30, 4)).toEqual({ x: 0, y: 24 });
-		expect(scrollBy({ x: 10, y: 20 }, 4, -30)).toEqual({ x: 14, y: 0 });
+	it('goes back past the start, up and left, on each axis', () => {
+		expect(scrollBy({ x: 10, y: 20 }, -30, 4)).toEqual({ x: -20, y: 24 });
+		expect(scrollBy({ x: 10, y: 20 }, 4, -30)).toEqual({ x: 14, y: -10 });
+		expect(scrollBy({ x: -500, y: -40 }, -100, -60)).toEqual({ x: -600, y: -100 });
 	});
 });

@@ -66,9 +66,9 @@
 	} = $props();
 
 	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
-	// (12 x 7 m). With it the stage is its parent's size and the wheel scrolls the plan,
-	// towards +x/+y only (nothing is drawn before the origin). Add zoom and drag/touch
-	// panning when a real building asks for them.
+	// (12 x 7 m). With it the stage is its parent's size and the wheel scrolls the plan
+	// every way, before the origin too. Add zoom and drag/touch panning when a real
+	// building asks for them.
 	const SCALE = 0.1;
 	const WIDTH = 1200;
 	const HEIGHT = 700;

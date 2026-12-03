@@ -27,8 +27,9 @@ export function gridLines(view: View, step = GRID_SIZE_MM): number[][] {
 	return lines;
 }
 
-/** `scroll` (px, how far the plan is scrolled from its start) moved by a wheel delta, never back past the start. */
-export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({
-	x: Math.max(0, scroll.x + dx),
-	y: Math.max(0, scroll.y + dy)
-});
+/**
+ * `scroll` (px, how far the plan is scrolled from its start) moved by a wheel delta, either
+ * way on each axis, past the start too: the plan pans freely (DESIGN §6).
+ * ponytail: unbounded, a lost view is one wheel back; bound it to the content if that bites.
+ */
+export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({ x: scroll.x + dx, y: scroll.y + dy });
