@@ -562,7 +562,7 @@
 		{:else if mode === 'edit'}
 			<p class="hintbar">
 				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
+				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
 			</p>
 		{:else if mode !== 'room'}
 			<p class="hintbar">
