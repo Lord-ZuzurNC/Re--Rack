@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './grid';
-import { dragCorner, type CornerIndex, type DragModifier, type Quad } from './deformableQuad';
+import { dragCorner, insertCorner, midpoints, type DragModifier, type Polygon } from './deformableQuad';
 
 const p = (x: number, y: number): Point => ({ x, y });
-const q = (...c: [number, number][]): Quad => c.map(([x, y]) => p(x, y)) as Quad;
+const q = (...c: [number, number][]): Polygon => c.map(([x, y]) => p(x, y));
 
-const SQUARE = (): Quad => q([0, 0], [100, 0], [100, 100], [0, 100]);
+const SQUARE = (): Polygon => q([0, 0], [100, 0], [100, 100], [0, 100]);
 /** 400 x 200 rectangle away from the origin. */
-const RECT = (): Quad => q([100, 100], [500, 100], [500, 300], [100, 300]);
+const RECT = (): Polygon => q([100, 100], [500, 100], [500, 300], [100, 300]);
+/** A 3000 x 2000 room with a 1000 mm peak pulled out of its top face, corner 1. */
+const HOUSE = (): Polygon => q([0, 0], [1500, -1000], [3000, 0], [3000, 2000], [0, 2000]);
 /** No right angle, no two sides equal. */
-const IRREGULAR = (): Quad => q([0, 0], [400, 100], [300, 400], [-100, 200]);
+const IRREGULAR = (): Polygon => q([0, 0], [400, 100], [300, 400], [-100, 200]);
 
-type Case = [string, Quad, CornerIndex, Point, Quad];
+type Case = [string, Polygon, number, Point, Polygon];
 
 describe("dragCorner 'none' (free deform)", () => {
 	it.each<Case>([
@@ -43,7 +45,7 @@ describe("dragCorner 'ctrl' (ratio-locked resize around the opposite corner)", (
 		expect(dragCorner(quad, index, newPos, 'ctrl')).toEqual(expected);
 	});
 
-	it.each<[string, Quad, CornerIndex]>([
+	it.each<[string, Polygon, number]>([
 		['square', SQUARE(), 2],
 		['rectangle', RECT(), 1],
 		['irregular', IRREGULAR(), 3]
@@ -52,7 +54,7 @@ describe("dragCorner 'ctrl' (ratio-locked resize around the opposite corner)", (
 		const opposite = (index + 2) % 4;
 		expect(result[opposite]).toEqual(quad[opposite]);
 
-		const sides = (c: Readonly<Quad>) =>
+		const sides = (c: Readonly<Polygon>) =>
 			c.map((a, i) => Math.hypot(c[(i + 1) % 4].x - a.x, c[(i + 1) % 4].y - a.y));
 		const before = sides(quad);
 		const after = sides(result);
@@ -71,7 +73,7 @@ describe("dragCorner 'ctrl' (ratio-locked resize around the opposite corner)", (
 		expect(result[2].x * 400 - result[2].y * 300).toBeCloseTo(0, 6);
 	});
 
-	it.each<[string, Quad, CornerIndex, Point]>([
+	it.each<[string, Polygon, number, Point]>([
 		['newPos projects exactly onto the anchor (s = 0)', SQUARE(), 2, p(100, -100)],
 		['newPos is the anchor itself', RECT(), 2, p(100, 100)],
 		['dragged corner already sits on its opposite corner', q([50, 50], [100, 0], [50, 50], [0, 100]), 0, p(300, 300)],
@@ -122,7 +124,7 @@ describe("dragCorner 'shift' (moves the face through the corner the drag pushes 
 		expect(dragCorner(quad, 1, p(130, 500), 'shift')).toEqual(q([0, 500], [100, 500], [100, 0], [0, 100]));
 	});
 
-	it.each<[string, Quad, Point]>([
+	it.each<[string, Polygon, Point]>([
 		['both faces have zero length', q([7, 7], [7, 7], [100, 100], [7, 7]), p(50, 50)],
 		['newPos is NaN', SQUARE(), p(NaN, 0)],
 		['newPos is infinite', SQUARE(), p(0, -Infinity)]
@@ -134,7 +136,7 @@ describe("dragCorner 'shift' (moves the face through the corner the drag pushes 
 });
 
 describe('dragCorner purity', () => {
-	const freeze = (quad: Quad): Readonly<Quad> => {
+	const freeze = (quad: Polygon): Readonly<Polygon> => {
 		quad.forEach((c) => Object.freeze(c));
 		return Object.freeze(quad);
 	};
@@ -155,5 +157,73 @@ describe('dragCorner purity', () => {
 	it("'none' does not hand back the caller's newPos object", () => {
 		const newPos = p(7, 9);
 		expect(dragCorner(SQUARE(), 1, newPos, 'none')[1]).not.toBe(newPos);
+	});
+});
+
+describe('dragCorner on 5 corners or more', () => {
+	it.each<Case>([
+		['house, peak', HOUSE(), 1, p(1800, -1300), q([0, 0], [1800, -1300], [3000, 0], [3000, 2000], [0, 2000])],
+		['house, last corner', HOUSE(), 4, p(-100, 2100), q([0, 0], [1500, -1000], [3000, 0], [3000, 2000], [-100, 2100])]
+	])("'none' moves only that corner (%s)", (_, poly, index, newPos, expected) => {
+		expect(dragCorner(poly, index, newPos, 'none')).toEqual(expected);
+	});
+
+	it.each<Case>([
+		// The faces through corner 0 run to corner 4 (left) and corner 1 (slanted roof): the drag pushes the left one.
+		['corner 0, left face: corners 0 and 4', HOUSE(), 0, p(-300, 10), q([-300, 0], [1500, -1000], [3000, 0], [3000, 2000], [-300, 2000])],
+		// From the last corner the next one wraps round to corner 0.
+		['corner 4, left face: corners 4 and 0', HOUSE(), 4, p(200, 1990), q([200, 0], [1500, -1000], [3000, 0], [3000, 2000], [200, 2000])],
+		['corner 4, bottom face: corners 4 and 3', HOUSE(), 4, p(10, 2500), q([0, 0], [1500, -1000], [3000, 0], [3000, 2500], [0, 2500])],
+		['corner 3, right face: corners 3 and 2', HOUSE(), 3, p(3400, 1990), q([0, 0], [1500, -1000], [3400, 0], [3400, 2000], [0, 2000])]
+	])("'shift' moves one face, using the shape's own corner count (%s)", (_, poly, index, newPos, expected) => {
+		expect(dragCorner(poly, index, newPos, 'shift')).toEqual(expected);
+	});
+
+	it.each<Case>([
+		// From corner 4 the farthest corner is 2, not (4 + 2) % 5 = 1, the peak.
+		['house corner 4, anchored on corner 2, s=0.5', HOUSE(), 4, p(1500, 1000), q([1500, 0], [2250, -500], [3000, 0], [3000, 1000], [1500, 1000])],
+		// From the peak, corners 3 and 4 are equally far: the first one, 3, is the anchor.
+		['house peak, tie anchors on corner 3, s=0.5', HOUSE(), 1, p(2250, 500), q([1500, 1000], [2250, 500], [3000, 1000], [3000, 2000], [1500, 2000])]
+	])("'ctrl' scales around the corner farthest from the dragged one (%s)", (_, poly, index, newPos, expected) => {
+		expect(dragCorner(poly, index, newPos, 'ctrl')).toEqual(expected);
+	});
+
+	it("'ctrl' on 4 corners keeps the opposite one fixed even where another is farther", () => {
+		// Corner 1's opposite corner, 3, is 20 mm away; corner 2 is 900 mm away.
+		const kite = q([0, 0], [100, -10], [1000, 0], [100, 10]);
+		expect(dragCorner(kite, 1, p(100, -20), 'ctrl')).toEqual(q([-50, -5], [100, -20], [1450, -5], [100, 10]));
+	});
+
+	it("'ctrl' returns an unchanged copy when every corner sits on the dragged one", () => {
+		const point = q([5, 5], [5, 5], [5, 5], [5, 5], [5, 5]);
+		const result = dragCorner(point, 2, p(50, 50), 'ctrl');
+		expect(result).toEqual(point);
+		expect(result).not.toBe(point);
+	});
+});
+
+describe('midpoints', () => {
+	it('gives the middle of each side, the last one closing back to corner 0', () => {
+		expect(midpoints(HOUSE())).toEqual([p(750, -500), p(2250, -500), p(3000, 1000), p(1500, 2000), p(0, 1000)]);
+	});
+});
+
+describe('insertCorner', () => {
+	it('adds the corner after corner `side`, growing a quad to a pentagon then a hexagon', () => {
+		const pent = insertCorner(RECT(), 0, p(300, 0));
+		expect(pent).toEqual(q([100, 100], [300, 0], [500, 100], [500, 300], [100, 300]));
+		expect(insertCorner(pent, 4, p(0, 200))).toEqual(q([100, 100], [300, 0], [500, 100], [500, 300], [100, 300], [0, 200]));
+	});
+
+	it('neither mutates its input nor shares points with it or with `at`', () => {
+		const rect = RECT();
+		rect.forEach((c) => Object.freeze(c));
+		Object.freeze(rect);
+		const at = p(500, 200);
+		const result = insertCorner(rect, 1, at);
+		expect(rect).toEqual(RECT());
+		expect(result[2]).not.toBe(at);
+		[0, 1].forEach((i) => expect(result[i]).not.toBe(rect[i]));
+		[3, 4].forEach((i) => expect(result[i]).not.toBe(rect[i - 1]));
 	});
 });

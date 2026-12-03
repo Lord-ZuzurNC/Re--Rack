@@ -8,7 +8,7 @@
 	import type { Point } from '#lib/geometry/grid';
 	import { gridPoints, scrollBy, viewOf } from '#lib/viewport';
 	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
-	import type { Quad } from '#lib/geometry/deformableQuad';
+	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 
 	type Ev<T = MouseEvent> = KonvaEventObject<T>;
 	let {
@@ -31,6 +31,7 @@
 		onstageclick,
 		onstagemove,
 		oncornermove,
+		onsidemove,
 		onshapeend,
 		onbodymove,
 		onrackmove,
@@ -58,9 +59,10 @@
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
 		onstageclick?: (e: Ev) => void;
 		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
-		oncornermove?: (item: { corners: Quad | null }, i: number, e: Ev<DragEvent>) => void;
+		oncornermove?: (item: { corners: Polygon | null }, i: number, e: Ev<DragEvent>) => void;
+		onsidemove?: (item: { corners: Polygon | null }, side: number, e: Ev<DragEvent>) => void; // a side's midpoint handle dragged: adds a corner there
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
-		onbodymove?: (item: { corners: Quad | null }, e: Ev<DragEvent>) => void;
+		onbodymove?: (item: { corners: Polygon | null }, e: Ev<DragEvent>) => void;
 		onrackmove?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackclick?: (r: RackSpace) => void;
@@ -107,7 +109,7 @@
 	});
 
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
-	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Quad } => r.corners !== null));
+	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Polygon } => r.corners !== null));
 	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const roomShapes = (r: Room) => [
 		...inRoom(tables, r).map((item) => ({ path: 'tables', kind: 'table', item, color: '#2e8b57' })),
@@ -178,7 +180,7 @@
 			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
 		</Layer>
 		<Layer>
-			{#snippet quad(path: string, kind: string | null, item: { id: number; name: string; corners: Quad | null }, color: string)}
+			{#snippet quad(path: string, kind: string | null, item: { id: number; name: string; corners: Polygon | null }, color: string)}
 				{#if item.corners}
 					<Group opacity={kind ? opacity(kind, item.id) : 1}>
 						<Line
@@ -206,6 +208,21 @@
 								fill={color}
 								draggable
 								ondragmove={(e) => oncornermove?.(item, i, e)}
+								ondragend={() => onshapeend?.(path, item)}
+							/>
+						{/each}
+						<!-- A smaller hollow handle mid-side: dragging it adds a corner there. -->
+						{#each midpoints(item.corners) as m, i (i)}
+							<Circle
+								x={m.x}
+								y={m.y}
+								radius={HANDLE / 2}
+								fill={ink.paper}
+								stroke={color}
+								strokeWidth={2}
+								strokeScaleEnabled={false}
+								draggable
+								ondragmove={(e) => onsidemove?.(item, i, e)}
 								ondragend={() => onshapeend?.(path, item)}
 							/>
 						{/each}

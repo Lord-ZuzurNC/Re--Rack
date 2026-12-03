@@ -143,6 +143,11 @@ describe('stockDrop', () => {
 		// First corner outside, centre (5100, 1100) in B.
 		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, rectQuad({ x: 4900, y: 900 }, 400, 400), rooms, 7).parent_id).toBe(2);
 	});
+	it('averages every corner of a shape grown past 4 for its centre', () => {
+		// 6 corners, centre (4650, 1533) between A and B; summed over 4 it would land in B.
+		const corners = [[4500, 1500], [4600, 1500], [4700, 1500], [4800, 1500], [4800, 1600], [4500, 1600]].map(([x, y]) => ({ x, y }));
+		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, corners, rooms, 7)).toEqual({ parent_type: 'floor', parent_id: 7, corners });
+	});
 	it('takes the corners as on the plan when its room is not among those given', () => {
 		const corners = rectQuad({ x: 5500, y: 1500 }, 200, 200);
 		expect(stockDrop({ parent_type: 'room', parent_id: 9 }, corners, rooms, 7)).toEqual({ parent_type: 'room', parent_id: 2, corners: rectQuad({ x: 500, y: 500 }, 200, 200) });

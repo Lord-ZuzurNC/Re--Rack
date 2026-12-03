@@ -90,6 +90,12 @@ describe('captureLayout', () => {
 	});
 });
 
+it('captures a room grown past 4 corners with every corner, in order', () => {
+	const hex = [[0, 0], [1500, -1000], [3000, 0], [3000, 2000], [1500, 2500], [0, 2000]].map(([x, y]) => ({ x, y }));
+	const layout = captureLayout([], [floors[0]], [{ id: 10, name: 'R', floor_id: 1, corners: hex }], [], [], [], [], []);
+	expect(layout.floors![0].rooms![0].corners).toEqual(hex);
+});
+
 describe('template files', () => {
 	const layout: Layout = { walls: [{ x: 0, y: 0 }, { x: 100, y: 0 }], floors: [{ name: 'F1', rooms: null }] };
 	it('are saved as .rrtmp', () => {

@@ -1,5 +1,5 @@
 import type { Point } from './geometry/grid';
-import type { DragModifier, Quad } from './geometry/deformableQuad';
+import type { DragModifier, Polygon, Quad } from './geometry/deformableQuad';
 import { bbox, type Box } from './geometry/containment';
 import { MARGIN_MM } from './geometry/overlap';
 
@@ -28,13 +28,13 @@ export const offset = (p: Point, d: Point): Point => ({ x: p.x + d.x, y: p.y + d
  * Judgment call: the origin is the room's first corner, the one rectQuad places at the
  * click. A consequence: dragging that corner alone also carries the contents with it.
  */
-export const roomOrigin = (corners: Quad): Point => corners[0];
+export const roomOrigin = (corners: Polygon): Point => corners[0];
 
 /** A floor-plan point in the frame of the room whose origin is `origin`. */
 export const toRoom = (p: Point, origin: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
 
 /** A room's footprint in its own frame, the box its contents are kept in (DESIGN §6). */
-export const roomBox = (corners: Quad): Box | null => bbox(corners.map((c) => toRoom(c, roomOrigin(corners))));
+export const roomBox = (corners: Polygon): Box | null => bbox(corners.map((c) => toRoom(c, roomOrigin(corners))));
 
 // Plan entities as the API returns them (coordinates in mm, see roomOrigin).
 interface Named {
@@ -43,19 +43,19 @@ interface Named {
 }
 export interface Room extends Named {
 	floor_id: number;
-	corners: Quad | null;
+	corners: Polygon | null;
 }
 export interface InRoom extends Named {
 	room_id: number;
 }
 export interface Shaped extends InRoom {
-	corners: Quad | null;
+	corners: Polygon | null;
 }
 /** A stock-area: in a room (corners in the room's frame), or on a floor outside any room (corners on the plan). */
 export interface StockArea extends Named {
 	parent_type: 'room' | 'floor';
 	parent_id: number;
-	corners: Quad | null;
+	corners: Polygon | null;
 }
 /**
  * Where a stock-area dropped with `corners` (in its current parent's frame) belongs, the one
@@ -65,16 +65,17 @@ export interface StockArea extends Named {
  */
 export function stockDrop(
 	s: Pick<StockArea, 'parent_type' | 'parent_id'>,
-	corners: Quad,
+	corners: Polygon,
 	rooms: readonly Room[],
 	floorId: number
-): Pick<StockArea, 'parent_type' | 'parent_id'> & { corners: Quad } {
+): Pick<StockArea, 'parent_type' | 'parent_id'> & { corners: Polygon } {
 	const from = s.parent_type === 'room' ? rooms.find((r) => r.id === s.parent_id)?.corners : null;
-	const onPlan = (from ? corners.map((p) => offset(p, roomOrigin(from))) : corners) as Quad;
-	const centre = { x: onPlan.reduce((sum, p) => sum + p.x, 0) / 4, y: onPlan.reduce((sum, p) => sum + p.y, 0) / 4 };
+	const onPlan = from ? corners.map((p) => offset(p, roomOrigin(from))) : corners;
+	const n = onPlan.length;
+	const centre = { x: onPlan.reduce((sum, p) => sum + p.x, 0) / n, y: onPlan.reduce((sum, p) => sum + p.y, 0) / n };
 	const room = roomAt(rooms, centre);
 	if (!room) return { parent_type: 'floor', parent_id: floorId, corners: onPlan };
-	return { parent_type: 'room', parent_id: room.id, corners: onPlan.map((p) => toRoom(p, roomOrigin(room.corners))) as Quad };
+	return { parent_type: 'room', parent_id: room.id, corners: onPlan.map((p) => toRoom(p, roomOrigin(room.corners))) };
 }
 
 /** The stock-areas sitting directly in (`kind`, `id`). */
@@ -96,8 +97,8 @@ export interface Socket extends InRoom {
  * The room whose footprint holds the floor-plan point `p` (edges included), the first one
  * on a tie; undefined when `p` is in none. Rooms without corners hold nothing.
  */
-export const roomAt = <R extends Room>(rooms: readonly R[], p: Point): (R & { corners: Quad }) | undefined =>
-	rooms.find((r): r is R & { corners: Quad } => {
+export const roomAt = <R extends Room>(rooms: readonly R[], p: Point): (R & { corners: Polygon }) | undefined =>
+	rooms.find((r): r is R & { corners: Polygon } => {
 		if (!r.corners) return false;
 		const { x, y } = toRoom(p, roomOrigin(r.corners));
 		const box = roomBox(r.corners);

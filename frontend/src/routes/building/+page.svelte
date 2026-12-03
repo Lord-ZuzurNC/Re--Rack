@@ -18,7 +18,7 @@
 	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
 	import { closerThan, overlaps } from '#lib/geometry/overlap';
-	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
+	import { dragCorner, insertCorner, midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
@@ -88,7 +88,7 @@
 	let stockOnFloor = $state(false); // a new stock-area goes on the floor, outside any room
 	let socketCount = $state(3);
 	let socketType = $state(SOCKET_TYPES[0]);
-	let lineStart = $state<{ room: Room & { corners: Quad }; at: Point } | null>(null); // first click of a socket line, in its room's frame
+	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // first click of a socket line, in its room's frame
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls
 	let selectedRack = $state<number | null>(null);
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
@@ -103,7 +103,7 @@
 	const floorRooms = $derived(rooms.filter((r) => r.floor_id === floorId));
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
 	const placedRooms = $derived(
-		floorRooms.filter((r): r is Room & { corners: Quad } => r.corners !== null)
+		floorRooms.filter((r): r is Room & { corners: Polygon } => r.corners !== null)
 	);
 	const sharedSockets = $derived(sockets.filter((s) => s.shared_socket && floorRooms.some((r) => r.id === s.room_id)));
 	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
@@ -240,7 +240,7 @@
 	// power-sockets (the room's frame; a socket is a lone point). `kind` picks the clearance.
 	type Where = 'floor' | number; // a room id
 	function shapesIn(where: Where): { item: object; kind: string; name: string; quad: readonly Point[] }[] {
-		const shaped = <T extends Entity & { corners: Quad | null }>(kind: string, list: T[]) =>
+		const shaped = <T extends Entity & { corners: Polygon | null }>(kind: string, list: T[]) =>
 			list.flatMap((item) => (item.corners ? [{ item, kind, name: item.name, quad: item.corners }] : []));
 		const placed = <T extends InRoom & { x: number | null; y: number | null }>(list: T[]) =>
 			list.filter((x): x is T & { x: number; y: number } => x.room_id === where && x.x !== null && x.y !== null);
@@ -346,14 +346,22 @@
 		});
 	}
 
-	// The drag is computed from the quad as it was when the drag started, so Ctrl-scaling
+	// The drag is computed from the shape as it was when the drag started, so Ctrl-scaling
 	// projects the pointer onto the original diagonal and Shift picks the face it moves.
-	// Every corner of the result is snapped to the grid, live, so the saved quad is too.
-	let dragStart: Quad | null = null;
-	function onCornerMove(item: { corners: Quad | null }, i: number, e: KonvaEventObject<DragEvent>) {
-		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
-		item.corners = clampCorners(snapAll(dragCorner(dragStart, i as CornerIndex, e.target.position(), modifierOf(e.evt))), boxOf(item));
+	// Every corner of the result is snapped to the grid, live, so the saved shape is too.
+	let dragStart: Polygon | null = null;
+	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaEventObject<DragEvent>) {
+		dragStart ??= item.corners!.map((p) => ({ ...p }));
+		item.corners = clampCorners(snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt))), boxOf(item));
 		e.target.position(item.corners[i]);
+	}
+	// Dragging a side's midpoint handle adds a corner on that side and drags it, freely
+	// (DESIGN §6). dragStart keeps the shape without it, so a refused drop takes it back out.
+	// The handle stays on the middle of the new side, the new corner's own handle follows the pointer.
+	function onSideMove(item: { corners: Polygon | null }, side: number, e: KonvaEventObject<DragEvent>) {
+		dragStart ??= item.corners!.map((p) => ({ ...p }));
+		item.corners = clampCorners(snapAll(insertCorner(dragStart, side, e.target.position())), boxOf(item));
+		e.target.position(midpoints(item.corners)[side]);
 	}
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
 	// A stock-area first moves to the room its centre landed in, or out on the floor, its
@@ -361,7 +369,7 @@
 	function onCornerEnd(path: string, item: Entity) {
 		const start = dragStart;
 		dragStart = null;
-		const shape = item as Entity & { corners: Quad };
+		const shape = item as Entity & { corners: Polygon };
 		const was = 'parent_type' in item ? { parent_type: (item as StockArea).parent_type, parent_id: (item as StockArea).parent_id } : null;
 		if (was) {
 			Object.assign(item, stockDrop(was, shape.corners, placedRooms, floorId!));
@@ -376,13 +384,13 @@
 		save(path, item);
 	}
 
-	// Dragging a shape's body moves the whole quad by a grid-snapped delta. The Line is
+	// Dragging a shape's body moves the whole shape by a grid-snapped delta. The Line is
 	// put back at 0,0 each step, its points carry the move; Konva keeps reporting the
 	// position as the total delta since the drag started.
-	function onBodyMove(item: { corners: Quad | null }, e: KonvaEventObject<DragEvent>) {
-		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
+	function onBodyMove(item: { corners: Polygon | null }, e: KonvaEventObject<DragEvent>) {
+		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		const d = snapToGrid(e.target.position());
-		item.corners = clampMove(dragStart.map((p) => offset(p, d)) as unknown as Quad, dragBoxOf(item));
+		item.corners = clampMove(dragStart.map((p) => offset(p, d)), dragBoxOf(item));
 		e.target.position({ x: 0, y: 0 });
 	}
 
@@ -476,6 +484,7 @@
 			onstageclick={onStageClick}
 			onstagemove={(e) => (cursor = e && mode === 'walls' ? (e.target.getStage() as Konva.Stage).getRelativePointerPosition() : null)}
 			oncornermove={onCornerMove}
+			onsidemove={onSideMove}
 			onshapeend={onCornerEnd}
 			onbodymove={onBodyMove}
 			onrackmove={onPointMove}
