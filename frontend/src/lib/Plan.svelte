@@ -78,6 +78,8 @@
 	const HEIGHT = 700;
 	const HANDLE = 6 / SCALE;
 	const DOT = 1.2 / SCALE; // grid dot radius
+	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
+	// svelte-konva would otherwise keep the drop position, even where a refused drop put it back.
 	const ROOM_COLOR = '#3b6ea5';
 	const STOCK_COLOR = '#b8860b';
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
@@ -224,6 +226,7 @@
 							rotation={r.orientation}
 							opacity={opacity('rack-space', r.id)}
 							draggable={editable}
+							staticConfig
 							ondragmove={(e) => onrackmove?.(r, e)}
 							ondragend={(e) => onrackend?.(r, e)}
 							onclick={(e) => {
@@ -249,6 +252,7 @@
 							y={s.y!}
 							radius={HANDLE}
 							fill="#c60"
+							staticConfig
 							stroke={s.shared_socket ? '#c00' : '#000'}
 							strokeWidth={s.shared_socket ? 4 : 1}
 							strokeScaleEnabled={false}
