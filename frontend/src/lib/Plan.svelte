@@ -36,7 +36,9 @@
 		onrackmove,
 		onrackend,
 		onrackclick,
-		onrackhover
+		onrackhover,
+		onsocketmove,
+		onsocketend
 	}: {
 		walls: readonly Point[];
 		floorId?: number | null; // its stock-areas outside any room are drawn on the plan
@@ -45,7 +47,7 @@
 		stockAreas: StockArea[];
 		rackSpaces: RackSpace[];
 		sockets: Socket[];
-		editable?: boolean; // drag bodies, corners and rack-spaces
+		editable?: boolean; // drag bodies, corners, rack-spaces and power-sockets
 		selected?: number | null; // rack-space id
 		marker?: Point | null; // floor-plan point to circle
 		wallPreview?: Point | null; // where the next wall point would land: a dashed segment from the last one
@@ -63,6 +65,8 @@
 		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackclick?: (r: RackSpace) => void;
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
+		onsocketmove?: (s: Socket, e: Ev<DragEvent>) => void;
+		onsocketend?: (s: Socket, e: Ev<DragEvent>) => void;
 	} = $props();
 
 	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
@@ -215,7 +219,18 @@
 						</Group>
 					{/each}
 					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
-						<Circle x={s.x!} y={s.y!} radius={HANDLE} fill="#c60" stroke={s.shared_socket ? '#c00' : '#000'} strokeWidth={s.shared_socket ? 4 : 1} strokeScaleEnabled={false} />
+						<Circle
+							x={s.x!}
+							y={s.y!}
+							radius={HANDLE}
+							fill="#c60"
+							stroke={s.shared_socket ? '#c00' : '#000'}
+							strokeWidth={s.shared_socket ? 4 : 1}
+							strokeScaleEnabled={false}
+							draggable={editable}
+							ondragmove={(e) => onsocketmove?.(s, e)}
+							ondragend={(e) => onsocketend?.(s, e)}
+						/>
 						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#c00" listening={false} />{/if}
 					{/each}
 				</Group>

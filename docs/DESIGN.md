@@ -201,14 +201,15 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - **rack-space**: positioned (x/y + orientation) within a room, able to hold a rack. Can
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
-  along that line.
+  along that line. Each one can then be dragged on its own, like a rack-space (snapped,
+  kept in its room; a point, it overlaps nothing).
 - **Coordinate frames**: walls, room corners and the corners of a stock-area on a floor
   outside any room are on the building plan. Everything inside a room (table/stock-area
   corners, rack-space and power-socket x/y) is stored relative to the room's origin, its
   first corner, so moving a room carries its contents unchanged.
 - **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
-  corner after a corner, face or body drag, a rack-space while dragged and where it lands,
-  and each power-socket of a line (even spacing then holds to within half a cell). Whatever
+  corner after a corner, face or body drag, a rack-space or power-socket while dragged and
+  where it lands, and each power-socket of a line (even spacing then holds to within half a cell). Whatever
   sits in a room snaps to the grid of the room's frame.
 - **Containment**: a shape is kept inside its parent's footprint by clamping, never by
   refusing the drag: a `room`, and a `stock-area` on a floor outside any room, stay within

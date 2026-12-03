@@ -350,9 +350,9 @@
 		e.target.position({ x: 0, y: 0 });
 	}
 
-	// A rack-space snaps to the grid of its room frame and stays in its room, while dragged
-	// and where it lands.
-	function onRackMove(r: RackSpace, e: KonvaEventObject<DragEvent>) {
+	// A rack-space or power-socket snaps to the grid of its room frame and stays in its room,
+	// while dragged and where it lands.
+	function onPointMove(r: InRoom, e: KonvaEventObject<DragEvent>) {
 		e.target.position(clampPoint(snapToGrid(e.target.position()), boxOf(r)));
 	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
@@ -366,6 +366,14 @@
 		r.x = p.x;
 		r.y = p.y;
 		save('rack-spaces', r);
+	}
+	// A socket is a point: it overlaps nothing, so wherever it lands is kept.
+	function onSocketEnd(s: Socket, e: KonvaEventObject<DragEvent>) {
+		const p = clampPoint(snapToGrid(e.target.position()), boxOf(s));
+		e.target.position(p);
+		s.x = p.x;
+		s.y = p.y;
+		save('power-sockets', s);
 	}
 
 	const addRack = (e: SubmitEvent) => {
@@ -430,8 +438,10 @@
 			oncornermove={onCornerMove}
 			onshapeend={onCornerEnd}
 			onbodymove={onBodyMove}
-			onrackmove={onRackMove}
+			onrackmove={onPointMove}
 			onrackend={onRackEnd}
+			onsocketmove={onPointMove}
+			onsocketend={onSocketEnd}
 			onrackclick={(r) => (selectedRack = r.id)}
 		/>
 	</div>
@@ -503,7 +513,7 @@
 		{:else if mode === 'edit'}
 			<p class="hintbar">
 				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag a rack-space to move it, click it to select it, click elsewhere to deselect.
+				move the side through it that the drag pushes most. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
 			</p>
 		{:else if mode !== 'room'}
 			<p class="hintbar">
