@@ -17,12 +17,12 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
-	import { overlaps } from '#lib/geometry/overlap';
+	import { closerThan, overlaps } from '#lib/geometry/overlap';
 	import { dragCorner, type CornerIndex, type Quad } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
@@ -235,26 +235,42 @@
 		return { minX: b.minX - o.x, minY: b.minY - o.y, maxX: b.maxX - o.x, maxY: b.maxY - o.y };
 	}
 
-	// What must not overlap a shape (DESIGN §6): on a floor, its rooms and the stock-areas
-	// outside them (plan coordinates); in a room, its tables, stock-areas and rack-spaces (the
-	// room's frame). Sockets are points and overlap nothing.
+	// What a shape must keep clear of (DESIGN §6): on a floor, its rooms and the stock-areas
+	// outside them (plan coordinates); in a room, its tables, stock-areas, rack-spaces and
+	// power-sockets (the room's frame; a socket is a lone point). `kind` picks the clearance.
 	type Where = 'floor' | number; // a room id
-	function shapesIn(where: Where): { item: object; name: string; quad: Quad }[] {
-		const shaped = <T extends Entity & { corners: Quad | null }>(list: T[]) =>
-			list.flatMap((item) => (item.corners ? [{ item, name: item.name, quad: item.corners }] : []));
-		if (where === 'floor') return [...shaped(floorRooms), ...shaped(stockIn(stockAreas, 'floor', floorId))];
+	function shapesIn(where: Where): { item: object; kind: string; name: string; quad: readonly Point[] }[] {
+		const shaped = <T extends Entity & { corners: Quad | null }>(kind: string, list: T[]) =>
+			list.flatMap((item) => (item.corners ? [{ item, kind, name: item.name, quad: item.corners }] : []));
+		const placed = <T extends InRoom & { x: number | null; y: number | null }>(list: T[]) =>
+			list.filter((x): x is T & { x: number; y: number } => x.room_id === where && x.x !== null && x.y !== null);
+		if (where === 'floor') return [...shaped('room', floorRooms), ...shaped('stock-area', stockIn(stockAreas, 'floor', floorId))];
 		return [
-			...shaped(tables.filter((t) => t.room_id === where)),
-			...shaped(stockIn(stockAreas, 'room', where)),
-			...rackSpaces.flatMap((r) => (r.room_id === where && r.x !== null && r.y !== null ? [{ item: r, name: r.name, quad: rackQuad({ x: r.x, y: r.y, orientation: r.orientation }) }] : []))
+			...shaped('table', tables.filter((t) => t.room_id === where)),
+			...shaped('stock-area', stockIn(stockAreas, 'room', where)),
+			...placed(rackSpaces).map((r) => ({ item: r, kind: 'rack-space', name: r.name, quad: rackQuad(r) })),
+			...placed(sockets).map((s) => ({ item: s, kind: 'socket', name: s.name, quad: [{ x: s.x, y: s.y }] }))
 		];
 	}
 	const whereOf = (item: object): Where =>
 		'floor_id' in item ? 'floor' : 'parent_type' in item ? ((item as StockArea).parent_type === 'floor' ? 'floor' : (item as StockArea).parent_id) : (item as InRoom).room_id;
-	// "Overlaps <name>." when `quad` would overlap a shape in `where` other than `self`, else ''.
-	function clash(where: Where, quad: readonly Point[], self?: object): string {
-		const hit = shapesIn(where).find((s) => s.item !== self && overlaps(s.quad, quad));
-		return hit ? `Overlaps ${hit.name}.` : '';
+	// "Overlaps <name>." or "Too close to <name>." when `quad`, a `kind` shape, would come
+	// closer than its clearance to a shape in `where` other than `self`, else ''.
+	function clash(where: Where, quad: readonly Point[], kind: string, self?: object): string {
+		const hit = shapesIn(where).find((s) => s.item !== self && closerThan(s.quad, quad, clearance(kind, s.kind)));
+		if (!hit) return '';
+		return overlaps(hit.quad, quad) ? `Overlaps ${hit.name}.` : `Too close to ${hit.name}.`;
+	}
+	// The clash of a new socket line: any of its points with what is in the room, or with another of its points.
+	function lineClash(room: number, points: Point[]): string {
+		for (const [i, p] of points.entries()) {
+			const hit = clash(room, [p], 'socket');
+			if (hit) return hit;
+			if (points.slice(0, i).some((q) => closerThan([q], [p], clearance('socket', 'socket')))) {
+				return 'Two sockets of the line too close: draw it longer or with fewer sockets.';
+			}
+		}
+		return '';
 	}
 
 	// Saves this building's layout as a reusable template (DESIGN §15), its walls as saved.
@@ -282,7 +298,7 @@
 			const floor_id = floorId;
 			const box = bbox(walls);
 			const corners = mode === 'room' ? clampMove(rectQuad(snapToGrid(raw), 3000, 2000), box) : clampMove(rectQuad(clampPoint(snapToGrid(raw), box), 2000, 1000), box);
-			const hit = clash('floor', corners);
+			const hit = clash('floor', corners, mode === 'room' ? 'room' : 'stock-area');
 			if (hit) return void (error = hit);
 			return void run(async () => {
 				if (mode === 'room') {
@@ -304,7 +320,8 @@
 		const box = roomBox(room.corners);
 		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), box);
 		const corners = clampMove(mode === 'table' ? rectQuad(at, 1600, 800) : rectQuad(at, 2000, 1000), box);
-		const hit = mode === 'rack-space' ? clash(room_id, rackQuad({ ...at, orientation: 0 })) : mode === 'sockets' ? '' : clash(room_id, corners);
+		const line = mode === 'sockets' && lineStart ? snapAll(distributePoints(lineStart.at, at, socketCount)) : [];
+		const hit = mode === 'rack-space' ? clash(room_id, rackQuad({ ...at, orientation: 0 }), mode) : mode === 'sockets' ? lineClash(room_id, line) : clash(room_id, corners, mode);
 		if (hit) return void (error = hit);
 		run(async () => {
 			if (mode === 'table') {
@@ -319,11 +336,10 @@
 			} else if (!lineStart) {
 				lineStart = { room, at };
 			} else {
-				const points = snapAll(distributePoints(lineStart.at, at, socketCount));
 				lineStart = null;
 				const first = sockets.length + 1;
 				// One POST per socket, in order, so names follow the line.
-				for (const [i, p] of points.entries()) {
+				for (const [i, p] of line.entries()) {
 					sockets.push(await create('power-sockets', { name: `PS ${first + i}`, room_id, type: socketType, ...p }));
 				}
 			}
@@ -351,7 +367,7 @@
 			Object.assign(item, stockDrop(was, shape.corners, placedRooms, floorId!));
 			shape.corners = clampMove(shape.corners, boxOf(item));
 		}
-		const hit = clash(whereOf(item), shape.corners, item);
+		const hit = clash(whereOf(item), shape.corners, path.slice(0, -1), item); // 'tables' -> 'table'
 		if (hit) {
 			if (start) shape.corners = start;
 			if (was) Object.assign(item, was);
@@ -377,7 +393,7 @@
 	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
 		const p = clampPoint(snapToGrid(e.target.position()), boxOf(r));
-		const hit = clash(r.room_id, rackQuad({ ...p, orientation: r.orientation }), r);
+		const hit = clash(r.room_id, rackQuad({ ...p, orientation: r.orientation }), 'rack-space', r);
 		if (hit) {
 			e.target.position({ x: r.x!, y: r.y! });
 			return void (error = hit);
@@ -387,9 +403,13 @@
 		r.y = p.y;
 		save('rack-spaces', r);
 	}
-	// A socket is a point: it overlaps nothing, so wherever it lands is kept.
 	function onSocketEnd(s: Socket, e: KonvaEventObject<DragEvent>) {
 		const p = clampPoint(snapToGrid(e.target.position()), boxOf(s));
+		const hit = clash(s.room_id, [p], 'socket', s);
+		if (hit) {
+			e.target.position({ x: s.x!, y: s.y! });
+			return void (error = hit);
+		}
 		e.target.position(p);
 		s.x = p.x;
 		s.y = p.y;
@@ -420,7 +440,7 @@
 	function rotate(by: number) {
 		if (!rack) return;
 		const orientation = normalizeAngleDeg(rack.orientation + by);
-		const hit = rack.x !== null && rack.y !== null ? clash(rack.room_id, rackQuad({ x: rack.x, y: rack.y, orientation }), rack) : '';
+		const hit = rack.x !== null && rack.y !== null ? clash(rack.room_id, rackQuad({ x: rack.x, y: rack.y, orientation }), 'rack-space', rack) : '';
 		if (hit) return void (error = hit);
 		rack.orientation = orientation;
 		save('rack-spaces', rack);

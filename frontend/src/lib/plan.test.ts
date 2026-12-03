@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, toRoom, type Room } from './plan';
+import { clearance, flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, toRoom, type Room } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -146,5 +146,30 @@ describe('stockDrop', () => {
 	it('takes the corners as on the plan when its room is not among those given', () => {
 		const corners = rectQuad({ x: 5500, y: 1500 }, 200, 200);
 		expect(stockDrop({ parent_type: 'room', parent_id: 9 }, corners, rooms, 7)).toEqual({ parent_type: 'room', parent_id: 2, corners: rectQuad({ x: 500, y: 500 }, 200, 200) });
+	});
+});
+
+describe('clearance', () => {
+	it.each([
+		['rack-space', 'rack-space'],
+		['rack-space', 'socket'],
+		['socket', 'socket'],
+		['rack-space', 'table'],
+		['socket', 'table']
+	])('keeps 40 mm between a %s and a %s, either way round', (a, b) => {
+		expect(clearance(a, b)).toBe(40);
+		expect(clearance(b, a)).toBe(40);
+	});
+	it.each([
+		['table', 'table'],
+		['table', 'stock-area'],
+		['stock-area', 'stock-area'],
+		['rack-space', 'stock-area'],
+		['socket', 'stock-area'],
+		['room', 'room'],
+		['room', 'stock-area']
+	])('lets a %s touch a %s, either way round', (a, b) => {
+		expect(clearance(a, b)).toBe(0);
+		expect(clearance(b, a)).toBe(0);
 	});
 });

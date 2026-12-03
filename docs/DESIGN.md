@@ -202,7 +202,7 @@ any item in stock:             stock-area (own project or internal, no inheritan
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
   along that line. Each one can then be dragged on its own, like a rack-space (snapped,
-  kept in its room; a point, it overlaps nothing).
+  kept in its room; a point that keeps a margin, see No overlap).
 - **Coordinate frames**: walls, room corners and the corners of a stock-area on a floor
   outside any room are on the building plan. Everything inside a room (table/stock-area
   corners, rack-space and power-socket x/y) is stored relative to the room's origin, its
@@ -236,11 +236,16 @@ any item in stock:             stock-area (own project or internal, no inheritan
   the click lands in (its footprint box), whichever room the panel shows; a click outside
   every room is refused. A socket line ends in the room it started in.
 - **No overlap**: shapes sharing a container may touch but not overlap — on a floor, its
-  rooms and the stock-areas outside any room; in a room, its tables, stock-areas and
-  rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation). Checked on
-  creation, on the drop of a corner, face or body drag and on a rotation (not while
-  dragging); an overlap is refused naming the shape in the way, and a dropped shape goes
-  back where the drag started. Client-side only: the server does not check geometry. A
+  rooms and the stock-areas outside any room; in a room, its tables, stock-areas,
+  rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation) and
+  power-sockets (a point). A rack-space and a power-socket also keep a 20 mm margin
+  (2 px at the editor's zoom) all round, so they stay at least 40 mm from one another and
+  from a table, never touching; the margin is measured along the shapes' sides, square at
+  corners. Rooms and stock-areas keep none: wall to wall is fine. Checked on creation (each
+  socket of a new line, against the room and the rest of the line), on the drop of a
+  corner, face or body drag, of a rack-space or power-socket, and on a rotation (not while
+  dragging); a refusal names the shape in the way ("Overlaps …" or "Too close to …"), and
+  a dropped shape goes back where the drag started. Client-side only: the server does not check geometry. A
   free-deformed non-convex quad counts as its convex hull.
 - **Editor layout**: the plan is the page. Its canvas fills the viewport beside the
   sidebar (§13) and follows the window's size; everything else floats over it. A ribbon

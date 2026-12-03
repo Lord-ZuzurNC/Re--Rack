@@ -1,6 +1,7 @@
 import type { Point } from './geometry/grid';
 import type { DragModifier, Quad } from './geometry/deformableQuad';
 import { bbox, type Box } from './geometry/containment';
+import { MARGIN_MM } from './geometry/overlap';
 
 /** Maps the keys held during a corner drag to a drag mode. Ctrl wins over Shift. */
 export const modifierOf = (e: { ctrlKey: boolean; shiftKey: boolean }): DragModifier =>
@@ -112,3 +113,12 @@ export function rackQuad(r: { x: number; y: number; orientation: number }): Quad
 	const [cos, sin] = [Math.cos(a), Math.sin(a)];
 	return RACK_FOOTPRINT.map((c) => ({ x: r.x + c.x * cos - c.y * sin, y: r.y + c.x * sin + c.y * cos })) as Quad;
 }
+
+/**
+ * How far apart two shapes sharing a container are kept, in mm, by kind ('room', 'table',
+ * 'stock-area', 'rack-space', 'socket'; DESIGN §6, No overlap): a rack-space or power-socket
+ * keeps its margin from another one and from a table, twice MARGIN_MM between them.
+ * Anything else only must not overlap, touching is fine (rooms wall to wall).
+ */
+export const clearance = (a: string, b: string): number => (spaced(a, b) || spaced(b, a) ? 2 * MARGIN_MM : 0);
+const spaced = (a: string, b: string) => (a === 'rack-space' || a === 'socket') && b !== 'stock-area';
