@@ -185,7 +185,7 @@ any item in stock:             stock-area (own project or internal, no inheritan
 
 ## 6. Placement & Spatial Model
 
-- Background grid: **1 cell = 100×100 mm**.
+- Background grid: **1 cell = 100×100 mm**, drawn as a dot on each grid point.
 - **building**: footprint defined by walls drawn along the grid, connecting grid points;
   angled/diagonal walls are allowed as long as the line still runs point-to-point.
 - **floor**: one plan per floor, navigated as a sub-tab of the building.

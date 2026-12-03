@@ -18,13 +18,14 @@ export const viewOf = (pan: Point, w: number, h: number, scale: number): View =>
 	y1: (h - pan.y) / scale
 });
 
-/** The grid lines crossing `view`, each as [x1, y1, x2, y2] spanning it: the vertical ones, then the horizontal ones. */
-export function gridLines(view: View, step = GRID_SIZE_MM): number[][] {
+/** The grid intersections in `view`, edges included, row by row. */
+export function gridPoints(view: View, step = GRID_SIZE_MM): Point[] {
 	const first = (from: number) => Math.ceil(from / step) * step;
-	const lines: number[][] = [];
-	for (let x = first(view.x0); x <= view.x1; x += step) lines.push([x, view.y0, x, view.y1]);
-	for (let y = first(view.y0); y <= view.y1; y += step) lines.push([view.x0, y, view.x1, y]);
-	return lines;
+	const points: Point[] = [];
+	for (let y = first(view.y0); y <= view.y1; y += step) {
+		for (let x = first(view.x0); x <= view.x1; x += step) points.push({ x, y });
+	}
+	return points;
 }
 
 /**

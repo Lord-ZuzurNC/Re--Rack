@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridLines, scrollBy, viewOf } from './viewport';
+import { gridPoints, scrollBy, viewOf } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -13,32 +13,33 @@ describe('viewOf', () => {
 	});
 });
 
-describe('gridLines', () => {
-	it('spans the view, verticals first, both edges included', () => {
-		expect(gridLines({ x0: 100, y0: 200, x1: 300, y1: 300 })).toEqual([
-			[100, 200, 100, 300],
-			[200, 200, 200, 300],
-			[300, 200, 300, 300],
-			[100, 200, 300, 200],
-			[100, 300, 300, 300]
+describe('gridPoints', () => {
+	it('is every grid intersection in the view, row by row, edges included', () => {
+		expect(gridPoints({ x0: 100, y0: 200, x1: 300, y1: 300 })).toEqual([
+			{ x: 100, y: 200 },
+			{ x: 200, y: 200 },
+			{ x: 300, y: 200 },
+			{ x: 100, y: 300 },
+			{ x: 200, y: 300 },
+			{ x: 300, y: 300 }
 		]);
 	});
 	it('starts at the first grid line inside a view that begins between two', () => {
-		expect(gridLines({ x0: -250, y0: 130, x1: -90, y1: 250 })).toEqual([
-			[-200, 130, -200, 250],
-			[-100, 130, -100, 250],
-			[-250, 200, -90, 200]
+		expect(gridPoints({ x0: -250, y0: 130, x1: -90, y1: 250 })).toEqual([
+			{ x: -200, y: 200 },
+			{ x: -100, y: 200 }
 		]);
 	});
 	it('takes another step', () => {
-		expect(gridLines({ x0: 10, y0: 10, x1: 110, y1: 60 }, 50)).toEqual([
-			[50, 10, 50, 60],
-			[100, 10, 100, 60],
-			[10, 50, 110, 50]
+		expect(gridPoints({ x0: 10, y0: 10, x1: 110, y1: 60 }, 50)).toEqual([
+			{ x: 50, y: 50 },
+			{ x: 100, y: 50 }
 		]);
 	});
-	it('has no line in a view between two grid lines', () => {
-		expect(gridLines({ x0: 10, y0: 10, x1: 90, y1: 90 })).toEqual([]);
+	it('has no point in a view between two grid lines', () => {
+		expect(gridPoints({ x0: 10, y0: 10, x1: 90, y1: 90 })).toEqual([]);
+		expect(gridPoints({ x0: 10, y0: 0, x1: 90, y1: 300 })).toEqual([]);
+		expect(gridPoints({ x0: 0, y0: 10, x1: 300, y1: 90 })).toEqual([]);
 	});
 });
 

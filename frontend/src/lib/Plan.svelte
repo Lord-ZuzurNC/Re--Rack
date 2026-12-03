@@ -3,10 +3,10 @@
 	// editor (editable, with its handlers) and by global-visual (read-only, with `lit` and a
 	// rack-space hover). Every coordinate is in millimetres; whatever sits in a room is drawn
 	// in a Group placed at the room's origin, so it moves with the room.
-	import { Stage, Layer, Line, Circle, Group, Rect, Text } from 'svelte-konva';
+	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type { Point } from '#lib/geometry/grid';
-	import { gridLines, scrollBy, viewOf } from '#lib/viewport';
+	import { gridPoints, scrollBy, viewOf } from '#lib/viewport';
 	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import type { Quad } from '#lib/geometry/deformableQuad';
 
@@ -77,6 +77,7 @@
 	const WIDTH = 1200;
 	const HEIGHT = 700;
 	const HANDLE = 6 / SCALE;
+	const DOT = 1.2 / SCALE; // grid dot radius
 	const ROOM_COLOR = '#3b6ea5';
 	const STOCK_COLOR = '#b8860b';
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
@@ -86,7 +87,7 @@
 	// Where the plan's origin is on the stage, in px.
 	const pan = $derived(inset ? { x: inset.x - scroll.x, y: inset.y - scroll.y } : { x: 0, y: 0 });
 	const view = $derived(viewOf(pan, width, height, SCALE));
-	const grid = $derived(gridLines(view));
+	const grid = $derived(gridPoints(view));
 
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
 	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Quad } => r.corners !== null));
@@ -137,9 +138,18 @@
 	>
 		<Layer listening={false}>
 			<Rect x={view.x0} y={view.y0} width={view.x1 - view.x0} height={view.y1 - view.y0} fill="#fff" />
-			{#each grid as points, i (i)}
-				<Line {points} stroke="#e4e4e4" strokeWidth={1} strokeScaleEnabled={false} />
-			{/each}
+			<!-- A dot on every grid intersection, all in one shape: a viewport holds thousands. -->
+			<Shape
+				fill="#bbb"
+				sceneFunc={(ctx, shape) => {
+					ctx.beginPath();
+					for (const p of grid) {
+						ctx.moveTo(p.x + DOT, p.y);
+						ctx.arc(p.x, p.y, DOT, 0, 2 * Math.PI);
+					}
+					ctx.fillShape(shape);
+				}}
+			/>
 			<Line points={flat(walls)} stroke="#222" strokeWidth={4} strokeScaleEnabled={false} />
 			{#each walls as p, i (i)}
 				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill="#222" />
@@ -209,7 +219,7 @@
 							onmouseenter={(e) => onrackhover?.(r, e)}
 							onmouseleave={(e) => onrackhover?.(null, e)}
 						>
-							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : '#eee'} stroke={r.id === selected ? '#c00' : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
+							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a'  : '#eee'} stroke={r.id === selected ? '#c00'  : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
 							<!-- Thick edge = front of the rack-space. -->
 							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? '#555'} strokeWidth={5} strokeScaleEnabled={false} />
 							{#if breathing.has(`rack-space:${r.id}`)}
