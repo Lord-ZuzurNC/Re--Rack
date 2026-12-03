@@ -189,15 +189,24 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - **building**: footprint defined by walls drawn along the grid, connecting grid points;
   angled/diagonal walls are allowed as long as the line still runs point-to-point.
 - **floor**: one plan per floor, navigated as a sub-tab of the building.
-- **room, table, stock-area**: deformable rectangle —
+- **room, table, stock-area**: deformable polygon, drawn as a rectangle (4 corners) —
   - dragging one corner deforms freely (loses ratio);
-  - dragging all 4 corners together, or holding `Ctrl` while dragging a corner, resizes
-    while keeping the ratio;
+  - dragging all its corners together, or holding `Ctrl` while dragging a corner, resizes
+    while keeping the ratio: the shape is scaled around an anchor corner that stays put.
+    With 4 corners the anchor is the diagonally opposite one. With 5 or more there is no
+    opposite corner, so it is the corner farthest from the dragged one (the first in order
+    on a tie): the far side stays put and the shape grows toward the pointer, the same
+    gesture as on 4 corners (on a rectangle the farthest corner is the opposite one).
+    Scaling around the centroid was turned down, as it would move every side at once;
   - holding `Shift` while dragging a corner moves a single face: of the two faces through
     that corner, the one the drag pushes most squarely (largest move along its normal).
     Both corners of that face move together by the same vector, perpendicular to the face;
-    the opposite face's two corners stay fixed. No separate edge handle: Shift turns a
-    corner handle into a handle on its faces.
+    every other corner stays fixed. Shift turns a corner handle into a handle on its faces;
+  - **adding a corner**: a smaller hollow handle sits mid-way along each side. Dragging it
+    adds a corner on that side and drags it freely for the rest of the gesture, growing the
+    shape to 5, 6, … corners (the usual vector-editor gesture). A refused drop (No overlap)
+    takes the new corner back out. Corners are not removed (not yet asked for). A
+    rack-space is not a polygon: it keeps its fixed 600×1000 mm outline.
 - **rack-space**: positioned (x/y + orientation) within a room, able to hold a rack. Can
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
@@ -246,7 +255,7 @@ any item in stock:             stock-area (own project or internal, no inheritan
   corner, face or body drag, of a rack-space or power-socket, and on a rotation (not while
   dragging); a refusal names the shape in the way ("Overlaps …" or "Too close to …"), and
   a dropped shape goes back where the drag started. Client-side only: the server does not check geometry. A
-  free-deformed non-convex quad counts as its convex hull.
+  free-deformed non-convex shape counts as its convex hull.
 - **Editor layout**: the plan is the page. Its canvas fills the viewport beside the
   sidebar (§13) and follows the window's size; everything else floats over it. A ribbon
   along the top holds the building's name, tags and deletion, **Save as template** (§15),
