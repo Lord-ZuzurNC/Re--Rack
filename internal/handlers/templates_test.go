@@ -149,3 +149,20 @@ func TestApplyTemplateChecks(t *testing.T) {
 	a.must(422, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":""}`)
 	a.must(400, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":"X","owner":1}`)
 }
+
+// TestApplyTemplatePolygons: a room and a table grown past 4 corners come out of an apply
+// with every point, in order.
+func TestApplyTemplatePolygons(t *testing.T) {
+	a := newAPI(t)
+	pent := `[{"x":0,"y":0},{"x":2000,"y":0},{"x":3000,"y":1000},{"x":2000,"y":2000},{"x":0,"y":2000}]`
+	hex := `[{"x":100,"y":100},{"x":500,"y":100},{"x":700,"y":300},{"x":500,"y":500},{"x":100,"y":500},{"x":0,"y":300}]`
+	id := a.create("building-templates", `{"name":"poly","layout":{"floors":[{"name":"F","rooms":[{"name":"R","corners":`+pent+`,"tables":[{"name":"T","corners":`+hex+`}]}]}]}}`)
+	a.must(201, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", id), `{"name":"B"}`)
+	var room models.Room
+	var table models.Table
+	a.gdb.First(&room)
+	a.gdb.First(&table)
+	if len(room.Corners) != 5 || room.Corners[2] != (models.Point{X: 3000, Y: 1000}) || len(table.Corners) != 6 || table.Corners[5] != (models.Point{X: 0, Y: 300}) {
+		t.Errorf("room %v, table %v", room.Corners, table.Corners)
+	}
+}

@@ -74,7 +74,7 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_
 Plan fields (DESIGN §6) are in millimetres on one floor-plan coordinate system and are
 `null` until the thing is drawn: a building's `walls` (ordered `[{"x","y"}, ...]`, at least
 2 points, all on the 100 mm grid, no point repeating the previous one), the `corners` of a
-room, table or stock-area (exactly 4 points; a stock-area's on the floor plan when it sits
+room, table or stock-area (4 points or more, in order around the shape; a stock-area's on the floor plan when it sits
 on a floor, relative to its room's first corner when in a room, as a table's), and the `x`/`y` of a rack-space or
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.

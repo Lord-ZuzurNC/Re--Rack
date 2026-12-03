@@ -120,17 +120,17 @@ func FloorPlan(p Plan) Drawing {
 	var pts []models.Point
 	pts = append(pts, p.Walls...)
 	for _, r := range p.Rooms {
-		if len(r.Corners) == 4 {
+		if len(r.Corners) >= 4 {
 			origin[r.ID] = r.Corners[0]
 			pts = append(pts, r.Corners...)
 		}
 	}
 	shapes := func(corners []models.Point, room uint) []models.Point {
 		o, ok := origin[room]
-		if !ok || len(corners) != 4 {
+		if !ok || len(corners) < 4 {
 			return nil
 		}
-		out := make([]models.Point, 4)
+		out := make([]models.Point, len(corners))
 		for i, c := range corners {
 			out[i] = models.Point{X: c.X + o.X, Y: c.Y + o.Y}
 		}
@@ -154,7 +154,7 @@ func FloorPlan(p Plan) Drawing {
 		c := shapes(s.Corners, s.ParentID)
 		if s.ParentType == models.KindFloor {
 			c = nil
-			if s.ParentID == p.Floor && len(s.Corners) == 4 {
+			if s.ParentID == p.Floor && len(s.Corners) >= 4 {
 				c = s.Corners
 			}
 		}
@@ -207,7 +207,7 @@ func FloorPlan(p Plan) Drawing {
 		}
 	}
 	for _, r := range p.Rooms {
-		if len(r.Corners) != 4 {
+		if len(r.Corners) < 4 {
 			continue
 		}
 		s.f(`<polygon points="%s" fill="#3b6ea5" fill-opacity="0.2" stroke="#3b6ea5" stroke-width="20"/>`, points(r.Corners))

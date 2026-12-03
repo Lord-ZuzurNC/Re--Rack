@@ -124,7 +124,8 @@ func (b *Building) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Shape holds the 4 corners of a deformable quad, null until placed. A room's corners,
+// Shape holds the corners of a deformable polygon (4 or more: drawn as a rectangle,
+// grown by adding a point on a face), null until placed. A room's corners,
 // and those of a stock-area sitting on a floor, are on the floor plan; a table's or a
 // stock-area's in a room are relative to its room's origin, the room's first corner
 // (Room.Corners[0]).
@@ -133,8 +134,8 @@ type Shape struct {
 }
 
 func (s *Shape) validateCorners() error {
-	if s.Corners != nil && len(s.Corners) != 4 {
-		return invalid("corners must be exactly 4 points, got %d", len(s.Corners))
+	if s.Corners != nil && len(s.Corners) < 4 {
+		return invalid("corners must be at least 4 points, got %d", len(s.Corners))
 	}
 	return nil
 }

@@ -180,3 +180,18 @@ func TestRackTwoPosts(t *testing.T) {
 	}
 	wantSVG(t, string(d.SVG), `<rect x="190" y="50" width="160" height="120" fill="#f4f4f4"`, `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
 }
+
+// A room and a table grown past 4 corners (DESIGN §6) are drawn with every point,
+// the table's offset by its room's first corner.
+func TestFloorPlanPolygons(t *testing.T) {
+	pent := []models.Point{{X: 0, Y: 0}, {X: 2000, Y: 0}, {X: 3000, Y: 1000}, {X: 2000, Y: 2000}, {X: 0, Y: 2000}}
+	hex := []models.Point{{X: 100, Y: 100}, {X: 500, Y: 100}, {X: 700, Y: 300}, {X: 500, Y: 500}, {X: 100, Y: 500}, {X: 0, Y: 300}}
+	d := FloorPlan(Plan{
+		Rooms:  []models.Room{{Base: models.Base{ID: 1, Name: "R"}, Shape: models.Shape{Corners: pent}}},
+		Tables: []models.Table{{Base: models.Base{ID: 1, Name: "T"}, InRoom: room(1, 1), Shape: models.Shape{Corners: hex}}},
+	})
+	wantSVG(t, string(d.SVG),
+		`<polygon points="0,0 2000,0 3000,1000 2000,2000 0,2000" fill="#3b6ea5"`,
+		`<polygon points="100,100 500,100 700,300 500,500 100,500 0,300" fill="#2e8b57"`,
+	)
+}
