@@ -182,6 +182,8 @@ describe('dragCorner on 5 corners or more', () => {
 	it.each<Case>([
 		// From corner 4 the farthest corner is 2, not (4 + 2) % 5 = 1, the peak.
 		['house corner 4, anchored on corner 2, s=0.5', HOUSE(), 4, p(1500, 1000), q([1500, 0], [2250, -500], [3000, 0], [3000, 1000], [1500, 1000])],
+		// From corner 3 the farthest is corner 0, not corner 1 (the peak), which (3 + 2) % 4 would pick.
+		['house corner 3, anchored on corner 0, s=0.5', HOUSE(), 3, p(1500, 1000), q([0, 0], [750, -500], [1500, 0], [1500, 1000], [0, 1000])],
 		// From the peak, corners 3 and 4 are equally far: the first one, 3, is the anchor.
 		['house peak, tie anchors on corner 3, s=0.5', HOUSE(), 1, p(2250, 500), q([1500, 1000], [2250, 500], [3000, 1000], [3000, 2000], [1500, 2000])]
 	])("'ctrl' scales around the corner farthest from the dragged one (%s)", (_, poly, index, newPos, expected) => {
