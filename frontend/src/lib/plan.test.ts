@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, toRoom, type Room } from './plan';
+import { flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, toRoom, type Room } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -97,5 +97,54 @@ describe('rackQuad', () => {
 	it('turns it clockwise (y down) by the orientation', () => {
 		const q = rackQuad({ x: 0, y: 0, orientation: 90 }).map((c) => ({ x: Math.round(c.x), y: Math.round(c.y) }));
 		expect(q).toEqual([{ x: 500, y: -300 }, { x: 500, y: 300 }, { x: -500, y: 300 }, { x: -500, y: -300 }]);
+	});
+});
+
+describe('stockDrop', () => {
+	// Two rooms on floor 7: A at (1000, 1000) 3000 x 2000, B at (5000, 1000) 2000 x 2000; id 7 is a room too.
+	const A: Room = { id: 7, name: 'A', floor_id: 7, corners: rectQuad({ x: 1000, y: 1000 }, 3000, 2000) };
+	const B: Room = { id: 2, name: 'B', floor_id: 7, corners: rectQuad({ x: 5000, y: 1000 }, 2000, 2000) };
+	const rooms = [A, B];
+	it('stays in its room when its centre is still in it, corners unchanged', () => {
+		const corners = rectQuad({ x: 100, y: 200 }, 1000, 500);
+		expect(stockDrop({ parent_type: 'room', parent_id: 7 }, corners, rooms, 7)).toEqual({ parent_type: 'room', parent_id: 7, corners });
+	});
+	it('goes out on the floor, corners on the plan, when its centre leaves every room', () => {
+		// In A's frame at (-900, 2500): on the plan (100, 3500), below both rooms.
+		expect(stockDrop({ parent_type: 'room', parent_id: 7 }, rectQuad({ x: -900, y: 2500 }, 1000, 400), rooms, 7)).toEqual({
+			parent_type: 'floor',
+			parent_id: 7,
+			corners: rectQuad({ x: 100, y: 3500 }, 1000, 400)
+		});
+	});
+	it('moves from a room into another, corners in the new room frame', () => {
+		// In A's frame at (4200, 300): on the plan (5200, 1300), in B at (200, 300).
+		expect(stockDrop({ parent_type: 'room', parent_id: 7 }, rectQuad({ x: 4200, y: 300 }, 1000, 600), rooms, 7)).toEqual({
+			parent_type: 'room',
+			parent_id: 2,
+			corners: rectQuad({ x: 200, y: 300 }, 1000, 600)
+		});
+	});
+	it('goes from the floor into the room holding its centre', () => {
+		// Floor 7's id is room A's too: a floor stock-area's corners are on the plan all the same.
+		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, rectQuad({ x: 5500, y: 1500 }, 1000, 600), rooms, 7)).toEqual({
+			parent_type: 'room',
+			parent_id: 2,
+			corners: rectQuad({ x: 500, y: 500 }, 1000, 600)
+		});
+	});
+	it('stays on the floor outside every room', () => {
+		const corners = rectQuad({ x: 0, y: 4000 }, 1000, 600);
+		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, corners, rooms, 7)).toEqual({ parent_type: 'floor', parent_id: 7, corners });
+	});
+	it('takes its centre, not its first corner, to pick where it lands', () => {
+		// First corner in A, centre (4200, 1300) in neither room.
+		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, rectQuad({ x: 3800, y: 1000 }, 800, 600), rooms, 7).parent_type).toBe('floor');
+		// First corner outside, centre (5100, 1100) in B.
+		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, rectQuad({ x: 4900, y: 900 }, 400, 400), rooms, 7).parent_id).toBe(2);
+	});
+	it('takes the corners as on the plan when its room is not among those given', () => {
+		const corners = rectQuad({ x: 5500, y: 1500 }, 200, 200);
+		expect(stockDrop({ parent_type: 'room', parent_id: 9 }, corners, rooms, 7)).toEqual({ parent_type: 'room', parent_id: 2, corners: rectQuad({ x: 500, y: 500 }, 200, 200) });
 	});
 });

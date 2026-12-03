@@ -56,6 +56,26 @@ export interface StockArea extends Named {
 	parent_id: number;
 	corners: Quad | null;
 }
+/**
+ * Where a stock-area dropped with `corners` (in its current parent's frame) belongs, the one
+ * kind that may leave its room (DESIGN §3, §6): the room of `rooms` holding its centre, else
+ * the floor `floorId`, outside any room; with its corners re-expressed in that parent's frame.
+ * A room missing from `rooms` or not drawn has no origin: its corners are taken as on the plan.
+ */
+export function stockDrop(
+	s: Pick<StockArea, 'parent_type' | 'parent_id'>,
+	corners: Quad,
+	rooms: readonly Room[],
+	floorId: number
+): Pick<StockArea, 'parent_type' | 'parent_id'> & { corners: Quad } {
+	const from = s.parent_type === 'room' ? rooms.find((r) => r.id === s.parent_id)?.corners : null;
+	const onPlan = (from ? corners.map((p) => offset(p, roomOrigin(from))) : corners) as Quad;
+	const centre = { x: onPlan.reduce((sum, p) => sum + p.x, 0) / 4, y: onPlan.reduce((sum, p) => sum + p.y, 0) / 4 };
+	const room = roomAt(rooms, centre);
+	if (!room) return { parent_type: 'floor', parent_id: floorId, corners: onPlan };
+	return { parent_type: 'room', parent_id: room.id, corners: onPlan.map((p) => toRoom(p, roomOrigin(room.corners))) as Quad };
+}
+
 /** The stock-areas sitting directly in (`kind`, `id`). */
 export const stockIn = <T extends { parent_type: string; parent_id: number }>(list: T[], kind: 'room' | 'floor', id: number | null | undefined): T[] =>
 	list.filter((s) => s.parent_type === kind && s.parent_id === id);

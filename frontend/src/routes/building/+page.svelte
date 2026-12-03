@@ -22,7 +22,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
@@ -223,6 +223,18 @@
 		return r?.corners ? roomBox(r.corners) : null;
 	}
 
+	// A stock-area's body drag is kept in the building, in its own frame, rather than in its
+	// room: dropped outside it or in another room, it moves there (onCornerEnd, stockDrop).
+	function dragBoxOf(item: object): Box | null {
+		if (!('parent_type' in item)) return boxOf(item);
+		const b = bbox(walls);
+		const sa = item as StockArea;
+		const r = sa.parent_type === 'room' ? rooms.find((r) => r.id === sa.parent_id)?.corners : null;
+		if (!b || !r) return b;
+		const o = roomOrigin(r);
+		return { minX: b.minX - o.x, minY: b.minY - o.y, maxX: b.maxX - o.x, maxY: b.maxY - o.y };
+	}
+
 	// What must not overlap a shape (DESIGN §6): on a floor, its rooms and the stock-areas
 	// outside them (plan coordinates); in a room, its tables, stock-areas and rack-spaces (the
 	// room's frame). Sockets are points and overlap nothing.
@@ -328,13 +340,21 @@
 		e.target.position(item.corners[i]);
 	}
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
+	// A stock-area first moves to the room its centre landed in, or out on the floor, its
+	// corners re-expressed in that frame and kept in it.
 	function onCornerEnd(path: string, item: Entity) {
 		const start = dragStart;
 		dragStart = null;
 		const shape = item as Entity & { corners: Quad };
+		const was = 'parent_type' in item ? { parent_type: (item as StockArea).parent_type, parent_id: (item as StockArea).parent_id } : null;
+		if (was) {
+			Object.assign(item, stockDrop(was, shape.corners, placedRooms, floorId!));
+			shape.corners = clampMove(shape.corners, boxOf(item));
+		}
 		const hit = clash(whereOf(item), shape.corners, item);
 		if (hit) {
 			if (start) shape.corners = start;
+			if (was) Object.assign(item, was);
 			return void (error = hit);
 		}
 		save(path, item);
@@ -346,7 +366,7 @@
 	function onBodyMove(item: { corners: Quad | null }, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p })) as Quad;
 		const d = snapToGrid(e.target.position());
-		item.corners = clampMove(dragStart.map((p) => offset(p, d)) as unknown as Quad, boxOf(item));
+		item.corners = clampMove(dragStart.map((p) => offset(p, d)) as unknown as Quad, dragBoxOf(item));
 		e.target.position({ x: 0, y: 0 });
 	}
 
@@ -513,7 +533,7 @@
 		{:else if mode === 'edit'}
 			<p class="hintbar">
 				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
+				move the side through it that the drag pushes most. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
 			</p>
 		{:else if mode !== 'room'}
 			<p class="hintbar">
