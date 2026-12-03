@@ -167,7 +167,7 @@
 						<h3><span class="code">{p.project_code}</span> {p.project_name}</h3>
 						<button class="danger icon" onclick={() => deleteProject(p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
 					</div>
-					<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)} <code>{t}</code>{/each}</p>
+					<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
 					<div class="foot">
 						<a class="tabular" href="/device-list/?project={p.id}">{n} {n === 1 ? 'object' : 'objects'}</a>
 						<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />
@@ -234,7 +234,9 @@
 	}
 	.tags {
 		margin: 0;
-		color: var(--muted);
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1);
 	}
 	.foot {
 		display: flex;

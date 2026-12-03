@@ -433,7 +433,8 @@ neutral.
   racks side by side with horizontal scrolling. Hovering an item shows name, project,
   color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
-  room, building, project. Clicking a row opens the item's detail page.
+  room, building, project; the project name follows a swatch of its color (grey for none).
+  Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
   project's color during the milestone window.
@@ -538,7 +539,9 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone:
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
-- **Projects**: the project list on the home page.
+- **Projects**: the project list on the home page, one card per project: its color as the
+  card's top edge, code and name, tags, and the count of objects device-list shows under
+  that project's filter, linking there.
 - **Planning**: requests (§5/§6) and the calendar (§11).
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
