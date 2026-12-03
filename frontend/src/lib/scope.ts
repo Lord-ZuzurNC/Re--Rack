@@ -239,7 +239,8 @@ export function placeHref(l: Location): string {
 
 export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
 export type Column = (typeof COLUMNS)[number];
-export type Row = Record<Column, string> & { key: string; href: string };
+/** `color` is the project's swatch, outside the columns so sortRows never sorts on a hex. */
+export type Row = Record<Column, string> & { key: string; href: string; color: string };
 
 /**
  * One device-list row. Rack height: a rack's own height, a mounted object's U position
@@ -259,7 +260,8 @@ export function rowOf(e: Entry, l: Location, projects: Project[]): Row {
 		rackSpace: l.rackSpace?.name ?? '',
 		room: l.room?.name ?? '',
 		building: l.building?.name ?? '',
-		project: p ? p.project_name : 'none (internal)'
+		project: p ? p.project_name : 'none (internal)',
+		color: projectColor(item.project_id, projects)
 	};
 }
 

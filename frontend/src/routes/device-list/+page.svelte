@@ -61,7 +61,7 @@
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
 					<tr data-row={r.key} class:link={r.href} onclick={() => r.href && goto(r.href)}>
 						<td>{#if r.href}<a href={r.href}>{r.name}</a>{:else}{r.name}{/if}</td>
-						{#each COLUMNS.slice(1) as c (c)}<td class:tabular={c === 'height'}>{r[c]}</td>{/each}
+						{#each COLUMNS.slice(1) as c (c)}<td class:tabular={c === 'height'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span> {/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
 					<tr><td colspan={COLUMNS.length}>Nothing in scope.</td></tr>
