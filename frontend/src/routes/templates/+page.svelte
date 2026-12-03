@@ -111,3 +111,9 @@
 	</div>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
+
+<style>
+	.list {
+		margin-bottom: var(--space-4);
+	}
+</style>
