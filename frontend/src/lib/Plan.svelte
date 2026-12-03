@@ -89,6 +89,21 @@
 	const view = $derived(viewOf(pan, width, height, SCALE));
 	const grid = $derived(gridPoints(view));
 
+	// The plan's neutral colors, from the Catppuccin flavor's tokens (app.css), read again
+	// whenever Settings switches flavor (data-theme on <html>). Colors that mean something
+	// (projects, selection, sockets, scope) stay the same in every flavor.
+	const readInk = () => {
+		const css = getComputedStyle(document.documentElement);
+		const v = (name: string) => css.getPropertyValue(name).trim();
+		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted') };
+	};
+	let ink = $state(readInk());
+	$effect(() => {
+		const watch = new MutationObserver(() => (ink = readInk()));
+		watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+		return () => watch.disconnect();
+	});
+
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
 	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Quad } => r.corners !== null));
 	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
@@ -137,10 +152,10 @@
 		}}
 	>
 		<Layer listening={false}>
-			<Rect x={view.x0} y={view.y0} width={view.x1 - view.x0} height={view.y1 - view.y0} fill="#fff" />
+			<Rect x={view.x0} y={view.y0} width={view.x1 - view.x0} height={view.y1 - view.y0} fill={ink.paper} />
 			<!-- A dot on every grid intersection, all in one shape: a viewport holds thousands. -->
 			<Shape
-				fill="#bbb"
+				fill={ink.grid}
 				sceneFunc={(ctx, shape) => {
 					ctx.beginPath();
 					for (const p of grid) {
@@ -150,12 +165,12 @@
 					ctx.fillShape(shape);
 				}}
 			/>
-			<Line points={flat(walls)} stroke="#222" strokeWidth={4} strokeScaleEnabled={false} />
+			<Line points={flat(walls)} stroke={ink.wall} strokeWidth={4} strokeScaleEnabled={false} />
 			{#each walls as p, i (i)}
-				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill="#222" />
+				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill={ink.wall} />
 			{/each}
 			{#if wallPreview && walls.length}
-				<Line points={flat([walls.at(-1)!, wallPreview])} stroke="#222" strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
+				<Line points={flat([walls.at(-1)!, wallPreview])} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
 			{/if}
 			{#if closable}<Circle {...walls[0]} radius={2 * HANDLE} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
 			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
@@ -219,13 +234,13 @@
 							onmouseenter={(e) => onrackhover?.(r, e)}
 							onmouseleave={(e) => onrackhover?.(null, e)}
 						>
-							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a'  : '#eee'} stroke={r.id === selected ? '#c00'  : '#555'} strokeWidth={2} strokeScaleEnabled={false} />
+							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : ink.shape} stroke={r.id === selected ? '#c00' : ink.edge} strokeWidth={2} strokeScaleEnabled={false} />
 							<!-- Thick edge = front of the rack-space. -->
-							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? '#555'} strokeWidth={5} strokeScaleEnabled={false} />
+							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} />
 							{#if breathing.has(`rack-space:${r.id}`)}
 								<Rect x={-360} y={-560} width={720} height={1120} stroke={breathing.get(`rack-space:${r.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
 							{/if}
-							<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill="#333" />
+							<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
 						</Group>
 					{/each}
 					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
