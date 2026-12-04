@@ -23,8 +23,11 @@ export function bbox(points: readonly Point[]): Box | null {
 	return box.maxX > box.minX && box.maxY > box.minY ? box : null;
 }
 
-// Min/max of each axis, area or not (Infinity/-Infinity for no points).
-function extent(points: readonly Point[]): Box {
+/**
+ * Min/max of each axis, area or not: the box of a room's contents, a lone power-socket
+ * included. No points give Infinity/-Infinity, a box holdAround never meets.
+ */
+export function extent(points: readonly Point[]): Box {
 	const xs = points.map((p) => p.x);
 	const ys = points.map((p) => p.y);
 	return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
@@ -56,4 +59,33 @@ export function clampMove<T extends readonly Point[]>(points: T, box: Box | null
 	const dx = shift(own.minX, own.maxX, box.minX, box.maxX);
 	const dy = shift(own.minY, own.maxY, box.minY, box.maxY);
 	return clampCorners(points.map((p) => ({ x: p.x + dx, y: p.y + dy })), box) as unknown as T;
+}
+
+/**
+ * `to`, a corner, face or side drag of the shape `from` (the same corners, moved), held
+ * back so the shape cannot shrink past `inner`, the box of what sits in it: each axis of the
+ * drag is scaled down to where the first corner meets `inner`'s edge, so the shape still
+ * shrinks freely on the sides with nothing in the way and stops flush on the others.
+ * With `carried`, `inner` rides with corner 0 (a room's contents are stored relative to
+ * it, see roomOrigin): dragging that corner carries them toward the far sides, where they
+ * stop it. Only a corner that starts on the far side of `inner` along an axis is held on
+ * it: one level with it (a corner added mid-side, or contents already out of the shape)
+ * moves freely, so the shape never gets stuck. Rounded to the millimetre, as the scaling
+ * leaves float noise (99.99999999999999).
+ * ponytail: holds each corner off `inner`'s box per axis, so the shape's bounding box
+ * (exact on rectangles and corners added on a side) and the bounding box of the contents,
+ * as the parent clamp approximates; clip polygon against polygon if a notch ever matters.
+ */
+export function holdAround<T extends readonly Point[]>(from: T, to: T, inner: Box | null, carried = false): T {
+	const local = (ps: readonly Point[], i: number, a: 'x' | 'y') => ps[i][a] - (carried ? ps[0][a] : 0);
+	const scale = (a: 'x' | 'y', lo: number, hi: number) =>
+		from.reduce((s, _, i) => {
+			const p = local(from, i, a);
+			const d = local(to, i, a) - p;
+			return Math.min(s, p <= lo && d > 0 ? (lo - p) / d : p >= hi && d < 0 ? (hi - p) / d : 1);
+		}, 1);
+	const sx = inner ? scale('x', inner.minX, inner.maxX) : 1;
+	const sy = inner ? scale('y', inner.minY, inner.maxY) : 1;
+	const at = (f: number, t: number, s: number) => Math.round(f + s * (t - f));
+	return from.map((p, i) => ({ x: at(p.x, to[i].x, sx), y: at(p.y, to[i].y, sy) })) as unknown as T;
 }
