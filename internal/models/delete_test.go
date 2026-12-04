@@ -79,3 +79,33 @@ func TestProjectDeleteHooks(t *testing.T) {
 		t.Errorf("alert history left = %+v, want only the other project's", left)
 	}
 }
+
+// TestRequestDeleteHook: deleting one request drops the alerts on it, not
+// another's; a bulk delete, which names no request, leaves them to forget.
+func TestRequestDeleteHook(t *testing.T) {
+	db := testDB(t)
+	a := Request{ProjectID: 1, Type: RequestVM, Status: StatusPending, ItemKind: KindServer}
+	b := Request{ProjectID: 1, Type: RequestVM, Status: StatusPending, ItemKind: KindServer}
+	for _, r := range []*Request{&a, &b} {
+		if err := db.Create(r).Error; err != nil {
+			t.Fatal(err)
+		}
+		db.Create(&FiredAlert{Trigger: "t", ObjectKind: KindRequest, ObjectID: r.ID, Message: "m", FiredAt: time.Now()})
+	}
+	alerts := func(id uint) (n int64) {
+		db.Model(&FiredAlert{}).Where("object_kind = ? AND object_id = ?", KindRequest, id).Count(&n)
+		return n
+	}
+	if err := db.Delete(&a).Error; err != nil {
+		t.Fatal(err)
+	}
+	if alerts(a.ID) != 0 || alerts(b.ID) != 1 {
+		t.Errorf("after deleting request %d: alerts %d on it, %d on %d", a.ID, alerts(a.ID), alerts(b.ID), b.ID)
+	}
+	if err := db.Where("id = ?", b.ID).Delete(&Request{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if alerts(b.ID) != 1 {
+		t.Errorf("a bulk delete dropped request %d's alerts", b.ID)
+	}
+}
