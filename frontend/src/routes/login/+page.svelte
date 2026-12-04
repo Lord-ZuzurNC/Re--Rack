@@ -10,7 +10,7 @@
 		e.preventDefault();
 		try {
 			await requestLink(email);
-			message = 'Login token sent. No mail server yet: find it in `docker compose logs app`.';
+			message = 'Login token sent. No mail server yet: find it in `docker compose logs re-rack`.';
 		} catch (err) {
 			message = String(err);
 		}
@@ -39,7 +39,7 @@
 			<button>Send login token</button>
 		</form>
 		<form onsubmit={verify}>
-			<label>Login token <input required bind:value={token} /></label>
+			<label>Login token <input type="password" autocomplete="one-time-code" required bind:value={token} /></label>
 			<button>Log in</button>
 		</form>
 		{#if message}<p role="status">{message}</p>{/if}
