@@ -337,7 +337,9 @@ func TestMoved(t *testing.T) {
 }
 
 // TestMigrateDepths: rows and request items stored under the old depth names
-// read half / full afterwards; a second run changes nothing.
+// read half / full after one run, every request of them, not just the first;
+// a second run changes nothing. A request it cannot rewrite fails the whole
+// run, rows included.
 func TestMigrateDepths(t *testing.T) {
 	gdb := testDB(t)
 	stock := Parent{KindStockArea, 1}
@@ -346,25 +348,41 @@ func TestMigrateDepths(t *testing.T) {
 	gdb.Create(&Server{Base: named("c"), Parent: stock, Size: 1, Depth: "full"})
 	gdb.Create(&Request{Type: RequestRackPosition, Status: StatusPending, ItemKind: KindServer, Item: json.RawMessage(`{"name":"s","depth":"front-to-rear","u_position":2.5}`)})
 	gdb.Create(&Request{Type: RequestRackSpace, Status: StatusPending, ItemKind: KindRack, Item: json.RawMessage(`{"name":"r","height":42}`)})
-	for range 2 {
+	gdb.Create(&Request{Type: RequestRackPosition, Status: StatusPending, ItemKind: KindEquipment, Item: json.RawMessage(`{"name":"e","depth":"front"}`)})
+	gdb.Create(&Request{Type: RequestRackPosition, Status: StatusPending, ItemKind: KindServer, Item: json.RawMessage(`{"name":"t","depth":"front"}`)})
+	for run := range 2 {
 		if err := MigrateDepths(gdb); err != nil {
 			t.Fatal(err)
 		}
+		var srvs []Server
+		var eq Equipment
+		var reqs []Request
+		gdb.Order("id").Find(&srvs)
+		gdb.First(&eq)
+		gdb.Order("id").Find(&reqs)
+		if srvs[0].Depth != "half" || srvs[1].Depth != "full" || eq.Depth != "full" {
+			t.Errorf("run %d: depths = %q %q %q", run, srvs[0].Depth, srvs[1].Depth, eq.Depth)
+		}
+		var item map[string]any
+		if err := json.Unmarshal(reqs[0].Item, &item); err != nil || item["depth"] != "full" || item["u_position"] != 2.5 || item["name"] != "s" {
+			t.Errorf("run %d: request item = %s, %v", run, reqs[0].Item, err)
+		}
+		if string(reqs[1].Item) != `{"name":"r","height":42}` {
+			t.Errorf("run %d: rack request item = %s", run, reqs[1].Item)
+		}
+		if string(reqs[2].Item) != `{"depth":"half","name":"e"}` || string(reqs[3].Item) != `{"depth":"half","name":"t"}` {
+			t.Errorf("run %d: later request items = %s, %s", run, reqs[2].Item, reqs[3].Item)
+		}
 	}
-	var srvs []Server
-	var eq Equipment
-	var reqs []Request
-	gdb.Order("id").Find(&srvs)
-	gdb.First(&eq)
-	gdb.Order("id").Find(&reqs)
-	if srvs[0].Depth != "half" || srvs[1].Depth != "full" || eq.Depth != "full" {
-		t.Errorf("depths = %q %q %q", srvs[0].Depth, srvs[1].Depth, eq.Depth)
+
+	gdb.Create(&Server{Base: named("d"), Parent: stock, Size: 1, Depth: "front"})
+	gdb.Create(&Request{Type: RequestRackPosition, Status: StatusPending, ItemKind: KindServer, Item: json.RawMessage(`{"name":"u","depth":"front"}`)})
+	gdb.Exec(`CREATE TRIGGER refuse BEFORE UPDATE OF item ON requests BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	if err := MigrateDepths(gdb); err == nil {
+		t.Error("a request item that could not be rewritten went unreported")
 	}
-	var item map[string]any
-	if err := json.Unmarshal(reqs[0].Item, &item); err != nil || item["depth"] != "full" || item["u_position"] != 2.5 || item["name"] != "s" {
-		t.Errorf("request item = %s, %v", reqs[0].Item, err)
-	}
-	if string(reqs[1].Item) != `{"name":"r","height":42}` {
-		t.Errorf("rack request item = %s", reqs[1].Item)
+	var d Server
+	if gdb.Where("name = ?", "d").First(&d); d.Depth != "front" {
+		t.Errorf("failed run left server d at %q, want it rolled back to front", d.Depth)
 	}
 }
