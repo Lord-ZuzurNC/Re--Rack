@@ -15,12 +15,14 @@ type Mailer interface {
 	Send(ctx context.Context, to, subject, body string) error
 }
 
-// LogMailer "sends" by writing the whole message to the log. It is the mailer
-// while SMTP_HOST is unset; the log then holds live login tokens.
+// LogMailer "sends" by writing the message to the log, without the recipient
+// address: it is the mailer while SMTP_HOST is unset (local/dev use), and the
+// body of a login-link mail holds a live, usable token — pairing it with the
+// address it's for would turn an ordinary log line into a working credential.
 type LogMailer struct{}
 
-func (LogMailer) Send(_ context.Context, to, subject, body string) error {
-	log.Printf("mail to=%s subject=%q body=%q", to, subject, body)
+func (LogMailer) Send(_ context.Context, _, subject, body string) error {
+	log.Printf("mail (no SMTP configured, not actually sent) subject=%q body=%q", subject, body)
 	return nil
 }
 
@@ -43,6 +45,11 @@ func (m SMTP) Send(_ context.Context, to, subject, body string) error {
 	if err := sendMail(m.Addr, m.Auth, m.From, []string{to}, []byte(msg)); err != nil {
 		return fmt.Errorf("mail to %s: %w", to, err)
 	}
+	// The body (a login-link mail's token, an alert's detail) never appears
+	// here, on purpose: a real mail was actually delivered, so unlike
+	// LogMailer there's no need to keep the secret around for a developer to
+	// read back, and no reason to let it sit in this process's own logs too.
+	log.Printf("mail sent to=%s subject=%q", to, subject)
 	return nil
 }
 
