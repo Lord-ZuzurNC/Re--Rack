@@ -376,6 +376,8 @@ func TestAccountValidate(t *testing.T) {
 		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http:///no-host"}, false},
 		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "hooks.example.com/x"}, false},
 		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http://[::1"}, false},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, DisplayName: strings.Repeat("x", 100)}, true},
+		{Account{Email: "a@b.c", GlobalRole: RoleTech, DisplayName: strings.Repeat("x", 101)}, false},
 	} {
 		if err := tt.a.Validate(); (err == nil) != tt.valid || (err != nil && !errors.Is(err, ErrInvalid)) {
 			t.Errorf("Validate(%+v) = %v, want valid %v", tt.a, err, tt.valid)
