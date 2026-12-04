@@ -20,7 +20,7 @@
 	import { closerThan, overlaps } from '#lib/geometry/overlap';
 	import { dragCorner, insertCorner, midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
-	import { bbox, clampCorners, clampMove, clampPoint, type Box } from '#lib/geometry/containment';
+	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
 	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
@@ -350,9 +350,14 @@
 	// projects the pointer onto the original diagonal and Shift picks the face it moves.
 	// Every corner of the result is snapped to the grid, live, so the saved shape is too.
 	let dragStart: Polygon | null = null;
+	// `to`, a reshape of `from`, held so a room cannot shrink past what sits in it (DESIGN §6):
+	// the box of its contents, in its frame, which rides its corner 0. Tables and stock-areas
+	// hold nothing with a position, so nothing holds them.
+	const held = (item: object, from: Polygon, to: Polygon): Polygon =>
+		'floor_id' in item ? holdAround(from, to, extent(shapesIn((item as Room).id).flatMap((s) => s.quad)), true) : to;
 	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
-		item.corners = clampCorners(snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt))), boxOf(item));
+		item.corners = held(item, dragStart, clampCorners(snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt))), boxOf(item)));
 		e.target.position(item.corners[i]);
 	}
 	// Dragging a side's midpoint handle adds a corner on that side and drags it, freely
@@ -360,7 +365,9 @@
 	// The handle stays on the middle of the new side, the new corner's own handle follows the pointer.
 	function onSideMove(item: { corners: Polygon | null }, side: number, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
-		item.corners = clampCorners(snapAll(insertCorner(dragStart, side, e.target.position())), boxOf(item));
+		// The new corner starts on the middle of its side, where its handle was.
+		const from = insertCorner(dragStart, side, midpoints(dragStart)[side]);
+		item.corners = held(item, from, clampCorners(snapAll(insertCorner(dragStart, side, e.target.position())), boxOf(item)));
 		e.target.position(midpoints(item.corners)[side]);
 	}
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.

@@ -234,7 +234,12 @@ any item in stock:             stock-area (own project or internal, no inheritan
   room (§3), a stock-area dragged by its body is kept in the building only, and on the drop
   it moves to the room its centre lands in, or out on the floor outside any room (from a
   room as from the floor), its corners re-expressed in that parent's frame and clamped
-  into it. Corner and face drags keep it in its parent. Resizing or moving a parent does not re-clamp what is already in it.
+  into it. Corner and face drags keep it in its parent. Resizing or moving a parent does not re-clamp what is already in it;
+  instead a room's corner, face or side drag cannot shrink it past its contents: each axis
+  of the drag stops where the room's side meets the box of everything placed in it (a
+  rack-space by its drawn outline). Dragging the first corner carries the contents (they
+  are relative to it), so they stop it at the far sides. A side with nothing in the way
+  shrinks freely, and contents already out of the room never hold it back.
   Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
   a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
   whatever is parked in a `stock-area` has no position at all.
