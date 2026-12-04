@@ -222,6 +222,9 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 // that filed it and of the one that decided it. A decider deleted since
 // (DecidedBy cleared) is models.DeletedAccount; a pending request has none.
 func name(tx *gorm.DB, reqs []*models.Request) error {
+	if len(reqs) == 0 {
+		return nil
+	}
 	var ids []uint
 	for _, req := range reqs {
 		ids = append(ids, req.AccountID)
@@ -230,10 +233,8 @@ func name(tx *gorm.DB, reqs []*models.Request) error {
 		}
 	}
 	var accs []models.Account
-	if len(ids) > 0 {
-		if err := tx.Where("id IN ?", ids).Find(&accs).Error; err != nil {
-			return err
-		}
+	if err := tx.Where("id IN ?", ids).Find(&accs).Error; err != nil {
+		return err
 	}
 	labels := map[uint]string{}
 	for i := range accs {
