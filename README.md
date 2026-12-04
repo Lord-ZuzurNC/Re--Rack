@@ -95,7 +95,11 @@ npm run test:mutation   # Stryker on src/lib/**/*.ts; fails below 100%
 
 `internal/pdf`'s test renders a report and measures it with `pdftoppm` and `pdftotext`
 (poppler-utils); without them it is skipped. CI (`.github/workflows/ci.yml`) runs the Go
-and mutation targets and the frontend tests and build on every push and pull request.
+tests and the frontend tests, mutation target and build on every push and pull request.
+Backend mutation testing (`make tools test-mutation`, Gremlins) got too slow for every
+push and moved to its own manually-triggered workflow
+(`.github/workflows/mutation.yml`, "Run workflow" on GitHub, or `gh workflow run
+mutation.yml`) — run it locally before committing backend changes instead.
 
 The version shown on the About page is the `VERSION` constant in
 `frontend/src/lib/about.ts`, bumped by hand.

@@ -15,10 +15,10 @@ jobs:
       # pdftoppm/pdftotext: internal/pdf measures a rendered report (skipped without them).
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: make test
-      # Mutation testing on every push is cheap while the module is tiny.
-      # Gremlins' runtime grows with the codebase; once it gets slow, move this
-      # step to a scheduled or manually triggered workflow.
-      - run: make tools test-mutation
+      # Gremlins' runtime grew too slow for every push (ran past 30-40 minutes,
+      # some runs hung outright) — it moved to its own manually-triggered
+      # workflow, mutation.yml. Run `make tools test-mutation` locally before
+      # committing backend changes instead of relying on this job to catch it.
 
   frontend:
     runs-on: ubuntu-latest

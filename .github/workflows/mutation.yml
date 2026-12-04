@@ -1,0 +1,21 @@
+name: Backend mutation testing (manual)
+
+# Gremlins' runtime grew too slow for the on-every-push CI job (30-40+ minutes,
+# some runs hung outright) once the codebase grew past its early size. Run this
+# by hand ("Run workflow" on GitHub, or `gh workflow run mutation.yml`) when you
+# want CI-side confirmation, and run `make tools test-mutation` locally before
+# committing backend changes rather than relying on CI to catch gaps.
+on:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # pdftoppm/pdftotext: internal/pdf measures a rendered report (skipped without them).
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: make tools test-mutation
