@@ -11,7 +11,7 @@
 		<dt>Tool</dt>
 		<dd data-about="name">{APP_NAME}: rack and room space reservation, before delivery.</dd>
 		<dt>Version</dt>
-		<dd data-about="version" class="tabular">{VERSION}{#if COMMIT} <span class="muted commit" data-about="commit">commit {COMMIT}</span>{/if}</dd>
+		<dd data-about="version" class="tabular">{VERSION}{#if COMMIT}{' '}<span class="muted commit" data-about="commit">commit {COMMIT}</span>{/if}</dd>
 		<dt>Source</dt>
 		<dd><a data-about="repo" href={REPO_URL} rel="noopener noreferrer" target="_blank">{REPO_URL}</a> (MIT license)</dd>
 	</dl>

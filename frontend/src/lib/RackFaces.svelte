@@ -130,7 +130,7 @@
 		white-space: nowrap;
 	}
 	/* Owned by a project: filled with its color (inline), the name centered in bold; on a
-	   rail, sized to the item's drawn height (12px a U), from 9px at 1U up to 20px. */
+	   rail, sized to the item's drawn height (12px a U), from 9px at 1U up to 22px from 4U. */
 	.item.owned {
 		display: flex;
 		align-items: center;
@@ -142,7 +142,7 @@
 		container-type: size;
 	}
 	.face .item.owned span {
-		font-size: clamp(9px, 60cqh, 20px);
+		font-size: clamp(9px, 45cqh, 22px);
 	}
 	.item span {
 		overflow: hidden;
