@@ -585,7 +585,8 @@ the groups above them however short those are:
 - **Projects**: its own page (`/projects/`): the new-project form on top, then one card per
   project: its color as the card's top edge, code and name, tags, and the count of items
   device-list shows under that project's filter ("12 items"), linking there. Then **Tags**:
-  every tag word on a server or a rack (§4), with how many servers carry `<word>::vm`, how
+  every project's own tag, even one nothing carries yet (`0`/`0`), and every tag word on a
+  server or a rack (§4), one row per word, with how many servers carry `<word>::vm`, how
   many racks `<word>::srv`, and the project whose tag the word is (name and color), a dash
   for a plain tag like `noc`.
 - **Templates**: **Building**, the building templates page (§15). One kind of template so

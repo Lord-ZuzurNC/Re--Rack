@@ -58,9 +58,10 @@ export interface TagRow {
 }
 
 /**
- * Every tag word on `servers` and `racks`, by word: a relation counts where its kind lives
- * (`::vm` on a server, `::srv` on a rack, DESIGN §4), a plain tag only lists the word.
- * `project` is the one whose own tag is the word, none for a plain tag like `noc`.
+ * Every project's own tag, even unused, and every tag word on `servers` and `racks`, by
+ * word: a relation counts where its kind lives (`::vm` on a server, `::srv` on a rack,
+ * DESIGN §4), a plain tag only lists the word. `project` is the one whose own tag is the
+ * word, none for a plain tag like `noc`.
  */
 export function tagRows(servers: { tags: string[] }[], racks: { tags: string[] }[], projects: Project[]): TagRow[] {
 	const rows = new Map<string, TagRow>();
@@ -79,6 +80,7 @@ export function tagRows(servers: { tags: string[] }[], racks: { tags: string[] }
 			}
 		}
 	};
+	projects.forEach((p) => row(p.tag));
 	count(servers, 'vm');
 	count(racks, 'srv');
 	return [...rows.values()].sort((a, b) => a.word.localeCompare(b.word));
