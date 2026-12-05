@@ -67,14 +67,23 @@ describe('tagRows', () => {
 			{ word: 'acme', vm: 2, srv: 2, project: acme },
 			{ word: 'b', vm: 1, srv: 1, project: undefined },
 			{ word: 'internal', vm: 0, srv: 0, project: undefined },
+			{ word: 'internal_it', vm: 0, srv: 0, project: projects[1] },
 			{ word: 'noc', vm: 0, srv: 0, project: undefined }
 		]);
 	});
 	it('lists a relation on the wrong kind without counting it', () => {
-		expect(tagRows([{ tags: ['acme::srv'] }], [{ tags: ['acme::vm'] }], projects)).toEqual([{ word: 'acme', vm: 0, srv: 0, project: acme }]);
+		expect(tagRows([{ tags: ['acme::srv'] }], [{ tags: ['acme::vm'] }], [acme])).toEqual([{ word: 'acme', vm: 0, srv: 0, project: acme }]);
 	});
-	it('is empty with no tag', () => {
-		expect(tagRows([], [], projects)).toEqual([]);
+	it('lists every project tag at 0/0 though nothing carries it, next to a plain tag in use', () => {
+		// The reported case: two projects, neither tag filed on anything, only `internal` in use.
+		expect(tagRows([{ tags: ['internal'] }], [], projects)).toEqual([
+			{ word: 'acme', vm: 0, srv: 0, project: acme },
+			{ word: 'internal', vm: 0, srv: 0, project: undefined },
+			{ word: 'internal_it', vm: 0, srv: 0, project: projects[1] }
+		]);
+	});
+	it('is empty with no tag and no project', () => {
+		expect(tagRows([], [], [])).toEqual([]);
 	});
 });
 
