@@ -21,8 +21,9 @@
 		sockets,
 		editable = false,
 		selected = null,
+		selectedSocket = null,
 		marker = null,
-		wallPreview = null,
+		preview = null,
 		closable = false,
 		inset = null,
 		lit = null,
@@ -31,6 +32,8 @@
 		rackColors,
 		onstageclick,
 		onstagemove,
+		onstagedown,
+		onstageup,
 		oncornermove,
 		onsidemove,
 		onshapeend,
@@ -40,7 +43,8 @@
 		onrackclick,
 		onrackhover,
 		onsocketmove,
-		onsocketend
+		onsocketend,
+		onsocketclick
 	}: {
 		walls: readonly Point[];
 		floorId?: number | null; // its stock-areas outside any room are drawn on the plan
@@ -51,8 +55,9 @@
 		sockets: Socket[];
 		editable?: boolean; // drag bodies, corners, rack-spaces and power-sockets
 		selected?: number | null; // rack-space id
+		selectedSocket?: number | null; // power-socket id
 		marker?: Point | null; // floor-plan point to circle
-		wallPreview?: Point | null; // where the next wall point would land: a dashed segment from the last one
+		preview?: readonly Point[] | null; // a dashed segment: where the next wall would go, or the socket line being drawn
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
 		inset?: Point | null; // fill the parent instead of the fixed size, the plan's origin this far (px) from its top-left corner; the wheel scrolls the plan
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
@@ -61,6 +66,8 @@
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
 		onstageclick?: (e: Ev) => void;
 		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
+		onstagedown?: (e: Ev) => void; // a press anywhere on the plan
+		onstageup?: (e: Ev) => void; // its release over the plan
 		oncornermove?: (item: { corners: Polygon | null }, i: number, e: Ev<DragEvent>) => void;
 		onsidemove?: (item: { corners: Polygon | null }, side: number, e: Ev<DragEvent>) => void; // a side's midpoint handle dragged: adds a corner there
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
@@ -71,6 +78,7 @@
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
 		onsocketmove?: (s: Socket, e: Ev<DragEvent>) => void;
 		onsocketend?: (s: Socket, e: Ev<DragEvent>) => void;
+		onsocketclick?: (s: Socket) => void;
 	} = $props();
 
 	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
@@ -85,6 +93,8 @@
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
 	// svelte-konva would otherwise keep the drop position, even where a refused drop put it back.
 	const ROOM_COLOR = '#3b6ea5';
+	// A power-socket: a black disc with a yellow lightning bolt, unlike any shape's handle.
+	const BOLT = [0.15, -0.75, -0.4, 0.1, -0.02, 0.1, -0.15, 0.75, 0.4, -0.1, 0.02, -0.1].map((v) => v * HANDLE);
 	const STOCK_COLOR = '#b8860b';
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
 	let scroll = $state<Point>({ x: 0, y: 0 });
@@ -168,7 +178,11 @@
 		scaleX={SCALE}
 		scaleY={SCALE}
 		onclick={(e) => !grab?.panning && onstageclick?.(e)}
-		onmousedown={press}
+		onmousedown={(e) => {
+			press(e);
+			onstagedown?.(e);
+		}}
+		onmouseup={onstageup}
 		onmousemove={onstagemove}
 		onmouseleave={() => onstagemove?.(null)}
 		onwheel={(e) => {
@@ -196,8 +210,8 @@
 			{#each walls as p, i (i)}
 				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill={ink.wall} />
 			{/each}
-			{#if wallPreview && walls.length}
-				<Line points={flat([walls.at(-1)!, wallPreview])} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
+			{#if preview}
+				<Line points={flat(preview)} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
 			{/if}
 			{#if closable}<Circle {...walls[0]} radius={2 * HANDLE} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
 			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
@@ -287,20 +301,24 @@
 						</Group>
 					{/each}
 					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
-						<Circle
+						<Group
 							x={s.x!}
 							y={s.y!}
-							radius={HANDLE}
-							fill="#c60"
 							staticConfig
-							stroke={s.shared_socket ? '#c00' : '#000'}
-							strokeWidth={s.shared_socket ? 4 : 1}
-							strokeScaleEnabled={false}
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
 							ondragend={(e) => onsocketend?.(s, e)}
-						/>
-						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#c00" listening={false} />{/if}
+							onclick={(e) => {
+								if (!editable || !onsocketclick) return;
+								e.cancelBubble = true;
+								onsocketclick(s);
+							}}
+						>
+							{#if s.id === selectedSocket}<Circle radius={1.8 * HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} listening={false} />{/if}
+							<Circle radius={HANDLE} fill="#000" stroke={s.shared_socket ? '#f33' : '#000'} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
+							<Line points={BOLT} closed fill="#ffd400" listening={false} />
+						</Group>
+						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#f33" listening={false} />{/if}
 					{/each}
 				</Group>
 			{/each}

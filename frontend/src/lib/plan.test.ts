@@ -148,6 +148,11 @@ describe('stockDrop', () => {
 		const corners = [[4500, 1500], [4600, 1500], [4700, 1500], [4800, 1500], [4800, 1600], [4500, 1600]].map(([x, y]) => ({ x, y }));
 		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, corners, rooms, 7)).toEqual({ parent_type: 'floor', parent_id: 7, corners });
 	});
+	it('stays on the floor when an L wrapped around a room has its centre in it, covering none of it', () => {
+		// Around A's top and left sides: corners' average (1967, 1467) is in A, the L clear of it.
+		const corners = [[0, 0], [5000, 0], [5000, 900], [900, 900], [900, 3500], [0, 3500]].map(([x, y]) => ({ x, y }));
+		expect(stockDrop({ parent_type: 'floor', parent_id: 7 }, corners, rooms, 7)).toEqual({ parent_type: 'floor', parent_id: 7, corners });
+	});
 	it('takes the corners as on the plan when its room is not among those given', () => {
 		const corners = rectQuad({ x: 5500, y: 1500 }, 200, 200);
 		expect(stockDrop({ parent_type: 'room', parent_id: 9 }, corners, rooms, 7)).toEqual({ parent_type: 'room', parent_id: 2, corners: rectQuad({ x: 500, y: 500 }, 200, 200) });
@@ -157,10 +162,7 @@ describe('stockDrop', () => {
 describe('clearance', () => {
 	it.each([
 		['rack-space', 'rack-space'],
-		['rack-space', 'socket'],
-		['socket', 'socket'],
-		['rack-space', 'table'],
-		['socket', 'table']
+		['rack-space', 'table']
 	])('keeps 40 mm between a %s and a %s, either way round', (a, b) => {
 		expect(clearance(a, b)).toBe(40);
 		expect(clearance(b, a)).toBe(40);
@@ -170,7 +172,6 @@ describe('clearance', () => {
 		['table', 'stock-area'],
 		['stock-area', 'stock-area'],
 		['rack-space', 'stock-area'],
-		['socket', 'stock-area'],
 		['room', 'room'],
 		['room', 'stock-area']
 	])('lets a %s touch a %s, either way round', (a, b) => {

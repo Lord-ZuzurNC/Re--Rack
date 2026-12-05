@@ -1,7 +1,7 @@
 import type { Point } from './geometry/grid';
 import type { DragModifier, Polygon, Quad } from './geometry/deformableQuad';
 import { bbox, type Box } from './geometry/containment';
-import { MARGIN_MM } from './geometry/overlap';
+import { MARGIN_MM, overlaps } from './geometry/overlap';
 
 /** Maps the keys held during a corner drag to a drag mode. Ctrl wins over Shift. */
 export const modifierOf = (e: { ctrlKey: boolean; shiftKey: boolean }): DragModifier =>
@@ -59,8 +59,10 @@ export interface StockArea extends Named {
 }
 /**
  * Where a stock-area dropped with `corners` (in its current parent's frame) belongs, the one
- * kind that may leave its room (DESIGN §3, §6): the room of `rooms` holding its centre, else
- * the floor `floorId`, outside any room; with its corners re-expressed in that parent's frame.
+ * kind that may leave its room (DESIGN §3, §6): the room of `rooms` holding its centre and
+ * overlapping it, else the floor `floorId`, outside any room; with its corners re-expressed
+ * in that parent's frame. The overlap matters for a concave shape: an L wrapped around a room
+ * has its centre (the corners' average) inside that room without covering any of it.
  * A room missing from `rooms` or not drawn has no origin: its corners are taken as on the plan.
  */
 export function stockDrop(
@@ -73,7 +75,7 @@ export function stockDrop(
 	const onPlan = from ? corners.map((p) => offset(p, roomOrigin(from))) : corners;
 	const n = onPlan.length;
 	const centre = { x: onPlan.reduce((sum, p) => sum + p.x, 0) / n, y: onPlan.reduce((sum, p) => sum + p.y, 0) / n };
-	const room = roomAt(rooms, centre);
+	const room = roomAt(rooms.filter((r) => r.corners && overlaps(r.corners, onPlan)), centre);
 	if (!room) return { parent_type: 'floor', parent_id: floorId, corners: onPlan };
 	return { parent_type: 'room', parent_id: room.id, corners: onPlan.map((p) => toRoom(p, roomOrigin(room.corners))) };
 }
@@ -117,9 +119,9 @@ export function rackQuad(r: { x: number; y: number; orientation: number }): Quad
 
 /**
  * How far apart two shapes sharing a container are kept, in mm, by kind ('room', 'table',
- * 'stock-area', 'rack-space', 'socket'; DESIGN §6, No overlap): a rack-space or power-socket
- * keeps its margin from another one and from a table, twice MARGIN_MM between them.
- * Anything else only must not overlap, touching is fine (rooms wall to wall).
+ * 'stock-area', 'rack-space'; DESIGN §6, No overlap): a rack-space keeps its margin from
+ * another one and from a table, twice MARGIN_MM between them. Anything else only must not
+ * overlap, touching is fine (rooms wall to wall). A power-socket is never checked at all.
  */
 export const clearance = (a: string, b: string): number => (spaced(a, b) || spaced(b, a) ? 2 * MARGIN_MM : 0);
-const spaced = (a: string, b: string) => (a === 'rack-space' || a === 'socket') && b !== 'stock-area';
+const spaced = (a: string, b: string) => a === 'rack-space' && b !== 'stock-area';

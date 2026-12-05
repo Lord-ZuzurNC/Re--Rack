@@ -88,9 +88,10 @@
 	let stockOnFloor = $state(false); // a new stock-area goes on the floor, outside any room
 	let socketCount = $state(3);
 	let socketType = $state(SOCKET_TYPES[0]);
-	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // first click of a socket line, in its room's frame
-	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls
+	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // where a socket line's press landed, in its room's frame
+	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls or a socket line
 	let selectedRack = $state<number | null>(null);
+	let selectedSocket = $state<number | null>(null);
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
 	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
 	let error = $state('');
@@ -117,13 +118,18 @@
 	const wallPreview = $derived(
 		mode === 'walls' && cursor && walls.length && !wallsClosed ? (closesLoop(walls, cursor) ? walls[0] : snapToGrid(cursor)) : null
 	);
+	// The dashed segment shown while drawing: from the last wall point, or along the socket line held down.
+	const preview = $derived(
+		wallPreview ? [walls.at(-1)!, wallPreview] : lineStart && cursor ? [lineStart.at, lineEnd(lineStart.room, cursor)].map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : null
+	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
+	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
 	const floorStock = $derived(admin ? stockIn(stockAreas, 'floor', floorId) : []);
-	// Selecting a rack-space opens the details, deselecting it folds them.
+	// Selecting a rack-space or a power-socket opens the details, deselecting it folds them.
 	$effect(() => {
-		details = selectedRack !== null;
+		details = selectedRack !== null || selectedSocket !== null;
 	});
 
 	async function run(fn: () => Promise<void>) {
@@ -236,20 +242,20 @@
 	}
 
 	// What a shape must keep clear of (DESIGN §6): on a floor, its rooms and the stock-areas
-	// outside them (plan coordinates); in a room, its tables, stock-areas, rack-spaces and
-	// power-sockets (the room's frame; a socket is a lone point). `kind` picks the clearance.
+	// outside them (plan coordinates); in a room, its tables, stock-areas and rack-spaces (the
+	// room's frame). `kind` picks the clearance. Never a power-socket: a mount point for a
+	// plug, it blocks nothing and nothing blocks it, nor holds a room's resize.
 	type Where = 'floor' | number; // a room id
 	function shapesIn(where: Where): { item: object; kind: string; name: string; quad: readonly Point[] }[] {
 		const shaped = <T extends Entity & { corners: Polygon | null }>(kind: string, list: T[]) =>
 			list.flatMap((item) => (item.corners ? [{ item, kind, name: item.name, quad: item.corners }] : []));
-		const placed = <T extends InRoom & { x: number | null; y: number | null }>(list: T[]) =>
-			list.filter((x): x is T & { x: number; y: number } => x.room_id === where && x.x !== null && x.y !== null);
 		if (where === 'floor') return [...shaped('room', floorRooms), ...shaped('stock-area', stockIn(stockAreas, 'floor', floorId))];
 		return [
 			...shaped('table', tables.filter((t) => t.room_id === where)),
 			...shaped('stock-area', stockIn(stockAreas, 'room', where)),
-			...placed(rackSpaces).map((r) => ({ item: r, kind: 'rack-space', name: r.name, quad: rackQuad(r) })),
-			...placed(sockets).map((s) => ({ item: s, kind: 'socket', name: s.name, quad: [{ x: s.x, y: s.y }] }))
+			...rackSpaces
+				.filter((r): r is RackSpace & { x: number; y: number } => r.room_id === where && r.x !== null && r.y !== null)
+				.map((r) => ({ item: r, kind: 'rack-space', name: r.name, quad: rackQuad(r) }))
 		];
 	}
 	const whereOf = (item: object): Where =>
@@ -260,17 +266,6 @@
 		const hit = shapesIn(where).find((s) => s.item !== self && closerThan(s.quad, quad, clearance(kind, s.kind)));
 		if (!hit) return '';
 		return overlaps(hit.quad, quad) ? `Overlaps ${hit.name}.` : `Too close to ${hit.name}.`;
-	}
-	// The clash of a new socket line: any of its points with what is in the room, or with another of its points.
-	function lineClash(room: number, points: Point[]): string {
-		for (const [i, p] of points.entries()) {
-			const hit = clash(room, [p], 'socket');
-			if (hit) return hit;
-			if (points.slice(0, i).some((q) => closerThan([q], [p], clearance('socket', 'socket')))) {
-				return 'Two sockets of the line too close: draw it longer or with fewer sockets.';
-			}
-		}
-		return '';
 	}
 
 	// Saves this building's layout as a reusable template (DESIGN §15), its walls as saved.
@@ -292,7 +287,7 @@
 			if (!wallsClosed) walls = closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw);
 			return;
 		}
-		if (mode === 'edit') return void (selectedRack = null);
+		if (mode === 'edit') return void (selectedRack = selectedSocket = null);
 		if (mode === 'room' || (mode === 'stock-area' && stockOnFloor)) {
 			if (!floorId) return void (error = 'Add a floor first.');
 			const floor_id = floorId;
@@ -310,9 +305,9 @@
 				}
 			});
 		}
-		// The room clicked in, not the one picked in the room panel; a socket line ends in
-		// the room it started in.
-		const room = lineStart?.room ?? roomAt(placedRooms, raw);
+		if (mode === 'sockets') return; // pressed, dragged and released: onLineDown, onLineUp
+		// The room clicked in, not the one picked in the room panel.
+		const room = roomAt(placedRooms, raw);
 		if (!room) return void (error = floorRooms.length ? 'Click inside a room.' : 'Add a room first.');
 		roomId = room.id;
 		const room_id = room.id;
@@ -320,8 +315,7 @@
 		const box = roomBox(room.corners);
 		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), box);
 		const corners = clampMove(mode === 'table' ? rectQuad(at, 1600, 800) : rectQuad(at, 2000, 1000), box);
-		const line = mode === 'sockets' && lineStart ? snapAll(distributePoints(lineStart.at, at, socketCount)) : [];
-		const hit = mode === 'rack-space' ? clash(room_id, rackQuad({ ...at, orientation: 0 }), mode) : mode === 'sockets' ? lineClash(room_id, line) : clash(room_id, corners, mode);
+		const hit = mode === 'rack-space' ? clash(room_id, rackQuad({ ...at, orientation: 0 }), mode) : clash(room_id, corners, mode);
 		if (hit) return void (error = hit);
 		run(async () => {
 			if (mode === 'table') {
@@ -332,16 +326,43 @@
 			} else if (mode === 'rack-space') {
 				const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 				rackSpaces.push(r);
-				selectedRack = r.id;
-			} else if (!lineStart) {
-				lineStart = { room, at };
-			} else {
-				lineStart = null;
-				const first = sockets.length + 1;
-				// One POST per socket, in order, so names follow the line.
-				for (const [i, p] of line.entries()) {
-					sockets.push(await create('power-sockets', { name: `PS ${first + i}`, room_id, type: socketType, ...p }));
-				}
+				[selectedRack, selectedSocket] = [r.id, null];
+			}
+		});
+	}
+
+	// A power-socket line is one gesture: pressed inside a room (its start), dragged (the
+	// dashed preview follows), released (its end, kept in the room it started in); then
+	// `socketCount` sockets go evenly along it. Released off the plan, it is dropped.
+	const pointer = (e: KonvaEventObject<MouseEvent>) => (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
+	// Where a pointer at `raw` (on the plan) ends a line in `room`: snapped in its frame and kept in it.
+	const lineEnd = (room: Room & { corners: Polygon }, raw: Point) => clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
+	function onLineDown(e: KonvaEventObject<MouseEvent>) {
+		const raw = pointer(e);
+		if (mode !== 'sockets' || e.evt.button !== 0 || !raw) return;
+		const room = roomAt(placedRooms, raw);
+		if (!room) return void (error = floorRooms.length ? 'Press inside a room.' : 'Add a room first.');
+		error = '';
+		roomId = room.id;
+		lineStart = { room, at: lineEnd(room, raw) };
+		cursor = raw;
+	}
+	function onLineUp(e: KonvaEventObject<MouseEvent>) {
+		const raw = pointer(e);
+		const start = lineStart;
+		lineStart = null;
+		if (!start || !raw) return;
+		const end = lineEnd(start.room, raw);
+		if (socketCount > 1 && end.x === start.at.x && end.y === start.at.y) {
+			return void (error = `Drag to draw the line: ${socketCount} sockets need some length.`);
+		}
+		const line = snapAll(distributePoints(start.at, end, socketCount));
+		const room_id = start.room.id;
+		run(async () => {
+			const first = sockets.length + 1;
+			// One POST per socket, in order, so names follow the line.
+			for (const [i, p] of line.entries()) {
+				sockets.push(await create('power-sockets', { name: `PS ${first + i}`, room_id, type: socketType, ...p }));
 			}
 		});
 	}
@@ -350,6 +371,7 @@
 	// projects the pointer onto the original diagonal and Shift picks the face it moves.
 	// Every corner of the result is snapped to the grid, live, so the saved shape is too.
 	let dragStart: Polygon | null = null;
+	let bodyDrag = false; // the drag in progress is a body drag (onBodyMove)
 	// `to`, a reshape of `from`, held so a room cannot shrink past what sits in it (DESIGN §6):
 	// the box of its contents, in its frame, which rides its corner 0. Tables and stock-areas
 	// hold nothing with a position, so nothing holds them.
@@ -371,13 +393,16 @@
 		e.target.position(midpoints(item.corners)[side]);
 	}
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
-	// A stock-area first moves to the room its centre landed in, or out on the floor, its
-	// corners re-expressed in that frame and kept in it.
+	// A stock-area dragged by its body first moves to the room its centre landed in, or out
+	// on the floor, its corners re-expressed in that frame and kept in it; a corner or side
+	// drag keeps it in its parent (DESIGN §6).
 	function onCornerEnd(path: string, item: Entity) {
 		const start = dragStart;
 		dragStart = null;
+		const moved = bodyDrag;
+		bodyDrag = false;
 		const shape = item as Entity & { corners: Polygon };
-		const was = 'parent_type' in item ? { parent_type: (item as StockArea).parent_type, parent_id: (item as StockArea).parent_id } : null;
+		const was = moved && 'parent_type' in item ? { parent_type: (item as StockArea).parent_type, parent_id: (item as StockArea).parent_id } : null;
 		if (was) {
 			Object.assign(item, stockDrop(was, shape.corners, placedRooms, floorId!));
 			shape.corners = clampMove(shape.corners, boxOf(item));
@@ -396,6 +421,7 @@
 	// position as the total delta since the drag started.
 	function onBodyMove(item: { corners: Polygon | null }, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
+		bodyDrag = true;
 		const d = snapToGrid(e.target.position());
 		item.corners = clampMove(dragStart.map((p) => offset(p, d)), dragBoxOf(item));
 		e.target.position({ x: 0, y: 0 });
@@ -420,11 +446,6 @@
 	}
 	function onSocketEnd(s: Socket, e: KonvaEventObject<DragEvent>) {
 		const p = clampPoint(snapToGrid(e.target.position()), boxOf(s));
-		const hit = clash(s.room_id, [p], 'socket', s);
-		if (hit) {
-			e.target.position({ x: s.x!, y: s.y! });
-			return void (error = hit);
-		}
 		e.target.position(p);
 		s.x = p.x;
 		s.y = p.y;
@@ -462,6 +483,9 @@
 	}
 </script>
 
+<!-- A socket line released off the plan (over a panel, outside the window) is dropped. -->
+<svelte:window onmouseup={() => (lineStart = null)} />
+
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
 <main>
@@ -485,11 +509,14 @@
 			rackColors={rackColors(racks, projects)}
 			editable={mode === 'edit'}
 			selected={selectedRack}
+			{selectedSocket}
 			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
-			{wallPreview}
+			{preview}
 			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
 			onstageclick={onStageClick}
-			onstagemove={(e) => (cursor = e && mode === 'walls' ? (e.target.getStage() as Konva.Stage).getRelativePointerPosition() : null)}
+			onstagedown={onLineDown}
+			onstageup={onLineUp}
+			onstagemove={(e) => (cursor = e && (mode === 'walls' || lineStart) ? pointer(e) : null)}
 			oncornermove={onCornerMove}
 			onsidemove={onSideMove}
 			onshapeend={onCornerEnd}
@@ -498,7 +525,8 @@
 			onrackend={onRackEnd}
 			onsocketmove={onPointMove}
 			onsocketend={onSocketEnd}
-			onrackclick={(r) => (selectedRack = r.id)}
+			onrackclick={(r) => ([selectedRack, selectedSocket] = [r.id, null])}
+			onsocketclick={(s) => ([selectedRack, selectedSocket] = [null, s.id])}
 		/>
 	</div>
 
@@ -576,7 +604,7 @@
 		{:else if mode === 'edit'}
 			<p class="hintbar">
 				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
+				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click one to select it (a power-socket's details can delete it), click elsewhere to deselect.
 			</p>
 		{:else if mode !== 'room'}
 			<p class="hintbar">
@@ -590,22 +618,31 @@
 							{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
 						</select>
 					</label>
-					{lineStart ? `Click the end of the line, in ${lineStart.room.name}.` : 'Click inside a room for the start of the line.'}
+					{lineStart ? `Release at the end of the line, in ${lineStart.room.name}.` : 'Press inside a room at the start of the line, drag to its end and release.'}
 				{/if}
 			</p>
 		{/if}
 
 	</div>
 
-	{#if rack || currentRoom || floorStock.length}
+	{#if rack || socket || currentRoom || floorStock.length}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
-				<h2>{rack ? `Rack-space ${rack.name}` : currentRoom ? `Room ${currentRoom.name}` : 'This floor'}</h2>
+				<h2>{rack ? `Rack-space ${rack.name}` : socket ? `Power-socket ${socket.name}` : currentRoom ? `Room ${currentRoom.name}` : 'This floor'}</h2>
 				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
 					{details ? 'Hide' : 'Details'}
 				</button>
 			</div>
 			<div id="details" class="body" hidden={!details}>
+				{#if socket}
+				{@const ps = socket}
+				<section>
+				<p>Power-socket {ps.name}, {ps.type}. {@render del('power-sockets', 'power-socket', ps, () => {
+					sockets = without(sockets, ps);
+					selectedSocket = null;
+				})}</p>
+				</section>
+				{/if}
 				{#if rack}
 				{@const space = rack}
 				<section>
