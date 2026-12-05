@@ -180,6 +180,12 @@
 		display: flex;
 		color: var(--accent);
 	}
+	/* The symbol that glides login → home (app.css); still, under reduced motion. */
+	@media (prefers-reduced-motion: no-preference) {
+		.logo {
+			view-transition-name: rerack-logo;
+		}
+	}
 	.sep {
 		color: var(--accent);
 	}
