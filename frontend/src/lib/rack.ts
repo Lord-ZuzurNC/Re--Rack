@@ -97,3 +97,18 @@ export function mountFields(kind: Kind, f: MountForm, mounted = true): Record<st
 /** A blank MountForm: 1U, half depth on the front rail, at U1. */
 export const newMountForm = (): MountForm => ({ size: 1, depth: 'half', rail: 'front', outlets: 8, socketType: SOCKET_TYPES[0], mountMode: 'rack-u', uPosition: 1 });
 
+
+/** The MountForm of an existing `p`, for editing it in place: its own values, a blank form's where it has none. */
+export function mountFormOf(p: Placed): MountForm {
+	const { item } = p;
+	const blank = newMountForm();
+	return {
+		size: heightU(p),
+		depth: item.depth ?? blank.depth,
+		rail: item.rail ?? blank.rail,
+		outlets: item.outlet_count ?? blank.outlets,
+		socketType: item.socket_type ?? blank.socketType,
+		mountMode: item.mount_mode ?? blank.mountMode,
+		uPosition: item.u_position ?? blank.uPosition
+	};
+}

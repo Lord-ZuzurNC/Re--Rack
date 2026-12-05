@@ -932,3 +932,25 @@ func TestPutKeepsProject(t *testing.T) {
 	}
 	a.must(400, "PUT", path, body("big", `,"tags":["`+strings.Repeat("x", 1<<20)+`"]`))
 }
+
+// The object page's Edit form (DESIGN §10): a PUT with the same parent changes
+// the create-time fields in place, power_usage included, with no move.
+func TestPutEditsInPlace(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d}`, f))
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
+	p := a.create("projects", `{"project_code":"P","project_name":"P","color":"red"}`)
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":12,"shape":"4-posts","project_id":%d}`, rs, p))
+	srv := a.create("servers", fmt.Sprintf(`{"name":"s","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","rail":"front","u_position":1}`, rack))
+	path := fmt.Sprint("/api/v1/servers/", srv)
+	a.must(200, "PUT", path, fmt.Sprintf(`{"name":"s2","parent_type":"rack","parent_id":%d,"size":2,"depth":"half","rail":"rear","u_position":4,"power_usage":{"value":350,"unit":"W"}}`, rack))
+	got := a.must(200, "GET", path, "").json
+	if got["name"] != "s2" || got["size"] != 2.0 || got["rail"] != "rear" || got["u_position"] != 4.0 || got["parent_id"] != float64(rack) {
+		t.Errorf("edited server = %v", got)
+	}
+	if pu, _ := got["power_usage"].(map[string]any); pu["value"] != 350.0 || pu["unit"] != "W" {
+		t.Errorf("power_usage = %v, want 350 W", got["power_usage"])
+	}
+}

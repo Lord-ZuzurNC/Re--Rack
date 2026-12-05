@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, defaultStockArea, heightU, mountFields, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -95,5 +95,18 @@ describe('mountFields', () => {
 	});
 	it('lists the DESIGN socket types', () => {
 		expect(SOCKET_TYPES).toEqual(['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E']);
+	});
+});
+
+describe('mountFormOf', () => {
+	it("is an item's own values, so an edit starts from what it is", () => {
+		const server = { id: 1, name: 's', parent_type: 'rack', parent_id: 2, u_position: 7.5, size: 2, depth: 'full', rail: 'rear' } as Item;
+		expect(mountFormOf({ kind: 'server', item: server })).toEqual({ ...newMountForm(), size: 2, depth: 'full', rail: 'rear', uPosition: 7.5 });
+		const ps = { id: 3, name: 'p', parent_type: 'rack', parent_id: 2, u_position: null, size_u: 3, outlet_count: 12, socket_type: SOCKET_TYPES[1], mount_mode: '0u' } as Item;
+		expect(mountFormOf({ kind: 'power-supply', item: ps })).toEqual({ ...newMountForm(), size: 3, outlets: 12, socketType: SOCKET_TYPES[1], mountMode: '0u' });
+	});
+	it("is a blank form's where the item has nothing (unplaced, in stock)", () => {
+		const eq = { id: 4, name: 'e', parent_type: 'stock-area', parent_id: 1, u_position: null, size_u: 1, rail: null, mount_mode: null } as Item;
+		expect(mountFormOf({ kind: 'equipment', item: eq })).toEqual(newMountForm());
 	});
 });

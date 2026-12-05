@@ -1,20 +1,21 @@
 <script lang="ts">
 	// An object's own page, /object/?kind=<kind>&id=<id> (DESIGN §10): a server, equipment,
-	// power-supply or non-rack-equipment with its attributes, where it physically is (a link
-	// to that rack or plan, and a form to move it), its project and tags, its power cables
-	// and its reservation window. A rack's own page is /rack/. The server holds every rule:
+	// power-supply or non-rack-equipment with its attributes (and an Edit form for the ones a
+	// new object is given, changed where it is: name, size, depth, rail, U position, power),
+	// where it physically is (a link to that rack or plan, and a form to move it elsewhere),
+	// its project and tags, its power cables and its reservation window. A rack's own page is /rack/. The server holds every rule:
 	// the forms show its rejection as-is.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Back from '#lib/Back.svelte';
-	import { heightU, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
+	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
 	import type { Owned, Project } from '#lib/ownership';
-	import type { Cable, PowerItem } from '#lib/power';
+	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 
 	const today = new Date().toISOString().slice(0, 10);
@@ -33,8 +34,13 @@
 	let moveTo = $state(''); // "<container kind>:<id>"
 	let mv = $state(newMountForm());
 
+	// Edit form: the object's own fields, where it already is.
+	let editing = $state(false);
+	let ed = $state({ name: '', mount: newMountForm(), powerMode: 'single', powerValue: null as number | null, powerUnit: 'W' as Unit });
+
 	const entry = $derived(item && ({ kind, item } as Entry));
 	const loc = $derived(entry ? locate(entry, [...racks.map((r): Entry => ({ kind: 'rack', item: r })), entry], places) : {});
+	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 
 	async function run(fn: () => Promise<void>) {
@@ -58,18 +64,31 @@
 		]);
 		[item, racks, places, projects, supplies, cables] = [it, rs, Object.fromEntries(pl), pr, sp, cb];
 		moveTo = '';
-		if (kind !== 'non-rack-equipment')
-			mv = { ...newMountForm(), size: heightU({ kind, item: it } as Placed), depth: it.depth ?? 'half', rail: it.rail ?? 'front', mountMode: it.mount_mode ?? 'rack-u', uPosition: it.u_position ?? 1 };
+		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
+		const declared = kind === 'power-supply' ? it.maximum_draw : it.power_usage;
+		mv = { ...mount };
+		ed = { name: it.name, mount, powerMode: it.power_mode ?? 'single', powerValue: declared?.value ?? null, powerUnit: declared?.unit ?? 'W' };
 	}
 
 	// Another object's page is this same component with another query: load again.
 	$effect(() => {
 		if (!getToken()) return void goto('/login/');
 		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replaceState: true });
-		item = null;
+		[item, editing] = [null, false];
 		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);
 		run(load);
 	});
+
+	// The whole object as it is, with the edited fields over it: PUT replaces it in place.
+	function save(e: SubmitEvent) {
+		e.preventDefault();
+		const mount = kind === 'non-rack-equipment' ? {} : mountFields(kind as Kind, ed.mount, !!inRack);
+		run(async () => {
+			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, name: ed.name, ...mount, ...powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit) });
+			await load();
+			editing = false;
+		});
+	}
 
 	function move(e: SubmitEvent) {
 		e.preventDefault();
@@ -91,7 +110,25 @@
 		<div class="grid">
 			<section class="card" aria-label="Details">
 				<h2>Details</h2>
-				<ItemInfo {entry} {projects} {today} />
+				{#if editing}
+					<form onsubmit={save} aria-label="Edit">
+						<label>Name <input required bind:value={ed.name} /></label>
+						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={!!inRack} />{/if}
+						<label>Power input <select bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
+						<label>
+							{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
+							<input type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} />
+						</label>
+						<label>Unit <select bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+						<p class="row">
+							<button class="primary">Save</button>
+							<button type="button" onclick={() => ((editing = false), run(load))}>Cancel</button>
+						</p>
+					</form>
+				{:else}
+					<ItemInfo {entry} {projects} {today} />
+					<button type="button" data-edit onclick={() => (editing = true)}>Edit</button>
+				{/if}
 			</section>
 
 			<section class="card" aria-label="Location">
