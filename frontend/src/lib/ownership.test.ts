@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, splitTags, tagOf, tagRefusal, takeTags } from './ownership';
+import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, splitTags, tagOf, tagRefusal, tagRows, takeTags } from './ownership';
 
 const projects = [
 	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
@@ -55,6 +55,26 @@ describe('splitTags', () => {
 	});
 	it('handles no tags', () => {
 		expect(splitTags([])).toEqual({ shared: [], relations: [] });
+	});
+});
+
+describe('tagRows', () => {
+	const acme = projects[0];
+	it('counts ::vm on servers and ::srv on racks per word, joined to the project of that tag, by word', () => {
+		const servers = [{ tags: ['acme::vm', 'noc'] }, { tags: ['internal', 'acme::vm', 'b::vm'] }, { tags: [] }];
+		const racks = [{ tags: ['internal', 'acme::srv'] }, { tags: ['noc', 'b::srv', 'acme::srv'] }];
+		expect(tagRows(servers, racks, projects)).toEqual([
+			{ word: 'acme', vm: 2, srv: 2, project: acme },
+			{ word: 'b', vm: 1, srv: 1, project: undefined },
+			{ word: 'internal', vm: 0, srv: 0, project: undefined },
+			{ word: 'noc', vm: 0, srv: 0, project: undefined }
+		]);
+	});
+	it('lists a relation on the wrong kind without counting it', () => {
+		expect(tagRows([{ tags: ['acme::srv'] }], [{ tags: ['acme::vm'] }], projects)).toEqual([{ word: 'acme', vm: 0, srv: 0, project: acme }]);
+	});
+	it('is empty with no tag', () => {
+		expect(tagRows([], [], projects)).toEqual([]);
 	});
 });
 

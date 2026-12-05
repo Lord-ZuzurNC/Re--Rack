@@ -49,6 +49,41 @@ export function splitTags(tags: string[]): { shared: string[]; relations: string
 	return { shared: tags.filter((t) => !t.includes('::')), relations: tags.filter((t) => t.includes('::')) };
 }
 
+/** One line of the Tags page: a tag word, how many servers carry `<word>::vm`, racks `<word>::srv`. */
+export interface TagRow {
+	word: string;
+	vm: number;
+	srv: number;
+	project?: Project;
+}
+
+/**
+ * Every tag word on `servers` and `racks`, by word: a relation counts where its kind lives
+ * (`::vm` on a server, `::srv` on a rack, DESIGN §4), a plain tag only lists the word.
+ * `project` is the one whose own tag is the word, none for a plain tag like `noc`.
+ */
+export function tagRows(servers: { tags: string[] }[], racks: { tags: string[] }[], projects: Project[]): TagRow[] {
+	const rows = new Map<string, TagRow>();
+	const row = (word: string): TagRow => {
+		if (!rows.has(word)) rows.set(word, { word, vm: 0, srv: 0, project: projects.find((p) => p.tag === word) });
+		return rows.get(word)!;
+	};
+	const count = (items: { tags: string[] }[], kind: 'vm' | 'srv') => {
+		for (const { tags } of items) {
+			const { shared, relations } = splitTags(tags);
+			shared.forEach(row);
+			for (const r of relations) {
+				const [word, rel] = r.split('::');
+				const x = row(word);
+				if (rel === kind) x[kind]++;
+			}
+		}
+	};
+	count(servers, 'vm');
+	count(racks, 'srv');
+	return [...rows.values()].sort((a, b) => a.word.localeCompare(b.word));
+}
+
 /**
  * A tag field's text cut into whole tags and the word still being typed (`rest`): a space
  * (or a comma) ends a tag, never sits inside one (DESIGN §4).
