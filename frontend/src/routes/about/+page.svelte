@@ -6,7 +6,7 @@
 <svelte:head><title>About - {APP_NAME}</title></svelte:head>
 
 <main>
-	<h1>About {APP_NAME}</h1>
+	<h1>About <span class="mono">Re<span class="sep">::</span>Rack</span></h1>
 	<dl class="card">
 		<dt>Tool</dt>
 		<dd data-about="name">{APP_NAME}: rack and room space reservation, before delivery.</dd>
@@ -18,6 +18,9 @@
 </main>
 
 <style>
+	.sep {
+		color: var(--accent);
+	}
 	dl {
 		max-width: 40rem;
 	}
