@@ -188,7 +188,7 @@
 
 <main>
 	{#if rack}
-		<h1>Rack {rack.name}</h1>
+		<h1>Rack <span class="mono">{rack.name}</span></h1>
 		<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
 		<!-- An item placed without a project gets the rack's, once, when it is created. -->
 		{#snippet owned(path: string, item: unknown)}
@@ -202,7 +202,7 @@
 				<ul class="list">
 					{#each list as p (key(p))}
 						<li>
-							{p.item.u_position === null ? (p.item.mount_mode === '0u' ? '0U' : 'not placed') : `U${p.item.u_position}`}
+							{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span>{:else}{p.item.mount_mode === '0u' ? '0U' : 'not placed'}{/if}
 							{p.kind} <a href={objectHref(p)}>{p.item.name}</a> ({heightU(p)}U{p.item.depth ? `, ${p.item.depth} depth` : ''})
 							<button class="small" onclick={() => startMove(p)}>Move</button>
 							<br />{@render owned(PATHS[p.kind], p.item)}

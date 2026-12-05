@@ -2,9 +2,31 @@
    by the root layout. Pages keep only layout that is theirs in scoped styles. Element
    rules sit in :where() so any scoped page style still wins over them. */
 
+/* Self-hosted (static/fonts, OFL): Inter regular + medium, JetBrains Mono semibold only.
+   The one mono face answers every weight, so an identifier is always semibold. */
+@font-face {
+	font-family: Inter;
+	font-weight: 400;
+	font-display: swap;
+	src: url('/fonts/Inter-Regular.woff2') format('woff2');
+}
+@font-face {
+	font-family: Inter;
+	font-weight: 500;
+	font-display: swap;
+	src: url('/fonts/Inter-Medium.woff2') format('woff2');
+}
+@font-face {
+	font-family: 'JetBrains Mono';
+	font-weight: 100 900;
+	font-display: swap;
+	src: url('/fonts/JetBrainsMono-SemiBold.woff2') format('woff2');
+}
+
 :root {
-	--font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
-	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+	/* Inter for the interface, JetBrains Mono for identifiers (see .mono). */
+	--font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
 	/* Colors: the same Catppuccin roles in every flavor (palettes below). Cards are base on
 	   a mantle page, so they sit lighter than the page in Latte and darker-flavors alike. */
@@ -244,6 +266,11 @@ body {
 
 .tabular {
 	font-variant-numeric: tabular-nums;
+}
+/* Identifiers: the wordmark, rack names, U positions, project codes. */
+.mono {
+	font-family: var(--mono);
+	font-weight: 600;
 }
 .muted,
 .hint {

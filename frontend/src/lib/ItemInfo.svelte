@@ -30,7 +30,7 @@
 		{#if kind === 'rack'}{item.height}U, {item.shape}
 		{:else if item.parent_type !== 'rack'}in {item.parent_type}
 		{:else if item.u_position == null}{item.mount_mode === '0u' ? '0U, on the frame' : 'not placed'}
-		{:else}U{item.u_position}{item.rail ? `, ${item.rail} rail` : kind === 'power-supply' ? ', rear rail' : ', both rails'}{/if}
+		{:else}<span class="mono">U{item.u_position}</span>{item.rail ? `, ${item.rail} rail` : kind === 'power-supply' ? ', rear rail' : ', both rails'}{/if}
 	</dd>
 	{#if kind !== 'rack'}
 		<dt>Power</dt>
