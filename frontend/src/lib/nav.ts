@@ -1,6 +1,7 @@
 // The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects,
-// templates, then Views, Planning, Report, Settings, About, so every page is reachable from it. Buildings
-// are data, so the groups are built from the list the layout loads.
+// templates, then Views, Planning, Report, Settings. The layout adds the theme picker, About and
+// Log out below them, so every page is reachable from it. Buildings are data, so the groups are
+// built from the list the layout loads.
 import type { IconName } from './icons';
 
 export interface NavItem {
@@ -48,8 +49,7 @@ const STATIC: NavGroup[] = [
 		]
 	},
 	{ title: 'Report', items: [{ href: '/reports/', label: 'Reports', icon: 'report' }] },
-	{ title: 'Settings', items: [{ href: '/settings/', label: 'Account and alerts', icon: 'settings' }] },
-	{ title: 'About', items: [{ href: '/about/', label: 'About Re::Rack', icon: 'info' }] }
+	{ title: 'Settings', items: [{ href: '/settings/', label: 'Account and alerts', icon: 'settings' }] }
 ];
 
 /** The sidebar: one link per building into its editor, the home page (where one is added) first. */

@@ -9,7 +9,7 @@ const at = (path: string) => current(new URL(path, 'http://x'), nav);
 
 describe('navGroups', () => {
 	it('has buildings, objects, projects and templates, then the DESIGN §13 groups', () => {
-		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Templates', 'Views', 'Planning', 'Report', 'Settings', 'About']);
+		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Templates', 'Views', 'Planning', 'Report', 'Settings']);
 	});
 	it('links each building into its editor, after the home page', () => {
 		expect(nav[0].items.map((i) => [i.href, i.label])).toEqual([
@@ -36,8 +36,7 @@ describe('navGroups', () => {
 			['/requests/', 'Reservation requests', 'inbox'],
 			['/calendar/', 'Calendar', 'calendar'],
 			['/reports/', 'Reports', 'report'],
-			['/settings/', 'Account and alerts', 'settings'],
-			['/about/', 'About Re::Rack', 'info']
+			['/settings/', 'Account and alerts', 'settings']
 		]);
 		expect(nav.flatMap((g) => g.items).every((i) => i.icon)).toBe(true);
 	});

@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The app shell (DESIGN §13): a collapsible left sidebar on every page but the login
 	// one. Collapsed, it keeps each link as its icon alone. Whether it is collapsed is
-	// remembered in this browser. Its building links reload on every navigation.
+	// remembered in this browser. Its building links reload on every navigation. Below the
+	// Settings group: the theme picker, About, then Log out.
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -25,6 +26,32 @@
 	const toggle = () => {
 		open = !open;
 		localStorage.setItem(KEY, open ? 'open' : 'collapsed');
+	};
+
+	// The Catppuccin flavor (DESIGN §13), this browser's choice: app.html applies it before
+	// first paint, picking one here applies it at once. The menu is a native popover (Escape
+	// and a click outside close it), opened beside its button, growing upwards from its foot.
+	const THEMES = [
+		['latte', '🌻', 'Latte'],
+		['frappe', '🪴', 'Frappé'],
+		['macchiato', '🌺', 'Macchiato'],
+		['mocha', '🌿', 'Mocha']
+	] as const;
+	let theme = $state(document.documentElement.dataset.theme ?? 'macchiato');
+	const flavor = $derived(THEMES.find(([id]) => id === theme) ?? THEMES[2]);
+	let themeButton = $state<HTMLElement>();
+	let themeMenu = $state<HTMLElement>();
+	const placeThemes = (e: ToggleEvent) => {
+		if (e.newState !== 'open' || !themeButton || !themeMenu) return;
+		const r = themeButton.getBoundingClientRect();
+		themeMenu.style.left = `${r.right + 4}px`;
+		themeMenu.style.bottom = `${innerHeight - r.bottom}px`;
+	};
+	const pickTheme = (t: string) => {
+		theme = t;
+		document.documentElement.dataset.theme = t;
+		localStorage.setItem('rerack.theme', t);
+		themeMenu?.hidePopover();
 	};
 	const logout = () => {
 		clearToken();
@@ -57,6 +84,17 @@
 						{/each}
 					</ul>
 				{/each}
+				<button type="button" class="theme" bind:this={themeButton} popovertarget="themes" aria-label="Theme: {flavor[2]}, change" title={open ? undefined : `Theme: ${flavor[2]}`}>
+					<span class="emoji" aria-hidden="true">{flavor[1]}</span><span class:sr-only={!open}>{flavor[2]}</span>
+				</button>
+				<div id="themes" popover="auto" class="themes" role="group" aria-label="Theme" bind:this={themeMenu} onbeforetoggle={placeThemes}>
+					{#each THEMES as [id, emoji, name] (id)}
+						<button type="button" aria-pressed={theme === id} onclick={() => pickTheme(id)}><span class="emoji" aria-hidden="true">{emoji}</span>{name}</button>
+					{/each}
+				</div>
+				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
+					<Icon name="info" /><span class="label" class:sr-only={!open}>About Re::Rack</span>
+				</a>
 				<button type="button" class="logout" title={open ? undefined : 'Log out'} onclick={logout}>
 					<Icon name="logout" /><span class:sr-only={!open}>Log out</span>
 				</button>
@@ -155,6 +193,7 @@
 		margin-bottom: var(--space-3);
 	}
 	a,
+	.theme,
 	.logout {
 		display: flex;
 		align-items: center;
@@ -167,11 +206,13 @@
 		text-decoration: none;
 	}
 	.collapsed a,
+	.collapsed .theme,
 	.collapsed .logout {
 		justify-content: center;
 		padding: 0.45rem;
 	}
-	a:hover {
+	a:hover,
+	.theme:hover {
 		background: var(--surface-2);
 	}
 	a[aria-current='page'] {
@@ -190,12 +231,52 @@
 		flex: none;
 		opacity: 0.85;
 	}
+	.theme,
 	.logout {
-		margin-top: auto;
 		border: none;
 		background: none;
 		box-shadow: none;
+	}
+	.logout {
+		margin-top: auto;
 		color: var(--muted);
+	}
+	/* A flavor's emoji stands where a link's icon does, at its width. */
+	.emoji {
+		flex: none;
+		width: 18px;
+		text-align: center;
+		line-height: 1;
+	}
+	.themes {
+		position: fixed;
+		inset: auto;
+		margin: 0;
+		padding: var(--space-1);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow-lg);
+	}
+	.themes:popover-open {
+		display: flex;
+		flex-direction: column;
+	}
+	.themes button {
+		justify-content: flex-start;
+		gap: var(--space-3);
+		border: none;
+		background: none;
+		box-shadow: none;
+		color: var(--text);
+	}
+	.themes button:hover {
+		background: var(--surface-2);
+	}
+	.themes button[aria-pressed='true'] {
+		background: var(--accent-soft);
+		color: var(--accent-text);
+		font-weight: 600;
 	}
 	.content {
 		flex: 1;

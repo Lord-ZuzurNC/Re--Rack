@@ -572,19 +572,22 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone:
 - **Planning**: requests (§5/§6) and the calendar (§11).
 - **Views**: the 3 views (§10).
 - **Report**: list of available reports (§12).
-- **Settings**: account and alert settings, and the color theme: one of the four
-  [Catppuccin](https://catppuccin.com/palette/) flavors, Latte (light), Frappé, Macchiato
-  (the default) or Mocha. The choice belongs to the browser (kept in its local storage,
+- **Settings**: account and alert settings.
+- **Theme** (below Settings, no heading): a button showing the current color theme's emoji
+  and name (the emoji alone when collapsed); it opens a menu of the four
+  [Catppuccin](https://catppuccin.com/palette/) flavors, 🌻 Latte (light), 🪴 Frappé,
+  🌺 Macchiato (the default) and 🌿 Mocha. Escape or a click outside closes it. The choice belongs to the browser (kept in its local storage,
   like the sidebar's collapsed state), applies at once and before the first paint of every
   later page. Rack faces stay drawn on white in every flavor: they are the drawings the
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
   grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
-- **About**: tool name, link to the GitHub repo, and the running version. Version string
+- **About** (a single link below the theme, no heading; **Log out** last): tool name, link to the GitHub repo, and the running version. Version string
   is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
   its `v`, injected at build time (the Docker build's `RERACK_VERSION` argument, set by the
   publish workflow from `git describe --tags`; a local build asks git itself). A build past
-  a tag shows `git describe`'s `-<n>-g<sha>` suffix; one with no git at all, `0.0.0-dev`.
+  a tag shows `git describe`'s `-<n>-g<sha>` suffix, smaller and muted after the tag; one
+  with no git at all, `0.0.0-dev`.
 
 **Icon buttons.** A button whose whole label is one standard action word shows an icon
 instead of the word: a trash can for **Delete** / **Remove**, a floppy disk for **Save**,
