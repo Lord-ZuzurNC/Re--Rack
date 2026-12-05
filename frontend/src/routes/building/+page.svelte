@@ -207,10 +207,9 @@
 	const selectFloor = (f: number) =>
 		goto(`?id=${id}&floor=${f}`, { keepFocus: true, noScroll: true });
 
-	// Deletes a container once confirmed, then `after` drops it from the page. The server
+	// Deletes a container, then `after` drops it from the page. The server
 	// refuses one that still holds anything and says what: run shows that as the error.
-	function remove(path: string, kind: string, item: Entity, after: () => void) {
-		if (!confirm(`Delete ${kind} ${item.name}? It must be empty. This cannot be undone.`)) return;
+	function remove(path: string, item: Entity, after: () => void) {
 		run(async () => {
 			await api('DELETE', `${path}/${item.id}`);
 			after();
@@ -490,7 +489,7 @@
 
 <main>
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
-		{#if admin}<button class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
+		{#if admin}<button class="danger small" onclick={() => remove(path, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />

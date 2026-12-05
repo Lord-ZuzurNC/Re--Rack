@@ -94,7 +94,6 @@
 		});
 	const deleteAccount = (a: Account) =>
 		run(async () => {
-			if (!confirm(`Delete account ${a.email}? This cannot be undone.`)) return;
 			await api('DELETE', `accounts/${a.id}`);
 			await loadAdmin();
 		});

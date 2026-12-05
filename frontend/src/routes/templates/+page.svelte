@@ -50,7 +50,6 @@
 	}
 
 	const deleteTemplate = (t: BuildingTemplate) => {
-		if (!confirm(`Delete template ${t.name}? Buildings made from it stay.`)) return;
 		run(async () => {
 			await api('DELETE', `building-templates/${t.id}`);
 			templates = templates.filter((x) => x.id !== t.id);
