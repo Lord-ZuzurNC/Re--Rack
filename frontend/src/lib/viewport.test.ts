@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridPoints, isPan, scrollBy, viewOf } from './viewport';
+import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, gridPoints, isPan, scrollBy, viewOf, zoomAt } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -65,5 +65,41 @@ describe('isPan', () => {
 		expect(isPan(3.1, 0)).toBe(true);
 		expect(isPan(0, -4)).toBe(true);
 		expect(isPan(-3, 3)).toBe(true);
+	});
+});
+
+describe('clampScale', () => {
+	it('keeps a zoom from 50% to 400%', () => {
+		expect([MIN_SCALE, SCALE, MAX_SCALE]).toEqual([0.05, 0.1, 0.4]);
+		expect(clampScale(0.2)).toBe(0.2);
+		expect(clampScale(MIN_SCALE)).toBe(MIN_SCALE);
+		expect(clampScale(MAX_SCALE)).toBe(MAX_SCALE);
+	});
+	it('stops at either end', () => {
+		expect(clampScale(0.01)).toBe(MIN_SCALE);
+		expect(clampScale(1)).toBe(MAX_SCALE);
+	});
+});
+
+describe('zoomAt', () => {
+	it('keeps the plan point under the pointer where it was', () => {
+		const pan = { x: 16, y: 120 };
+		const at = { x: 500, y: 300 };
+		const next = zoomAt(pan, 0.1, 0.25, at);
+		const before = viewOf(pan, at.x, at.y, 0.1);
+		const after = viewOf(next, at.x, at.y, 0.25);
+		expect(after.x1).toBeCloseTo(before.x1);
+		expect(after.y1).toBeCloseTo(before.y1);
+		expect(next.x).toBeCloseTo(-710);
+		expect(next.y).toBeCloseTo(-150);
+	});
+	it('zooming out around the origin leaves the pan alone', () => {
+		expect(zoomAt({ x: 40, y: 60 }, 0.2, 0.05, { x: 40, y: 60 })).toEqual({ x: 40, y: 60 });
+	});
+	it('the same zoom leaves the pan alone, wherever the pointer', () => {
+		expect(zoomAt({ x: -30, y: 70 }, 0.1, 0.1, { x: 900, y: 10 })).toEqual({ x: -30, y: 70 });
+	});
+	it('zooming out pulls the origin toward the pointer, on each axis', () => {
+		expect(zoomAt({ x: 0, y: 100 }, 0.2, 0.1, { x: 200, y: 0 })).toEqual({ x: 100, y: 50 });
 	});
 });

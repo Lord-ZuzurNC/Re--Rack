@@ -24,6 +24,7 @@
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
 	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
+	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
@@ -98,6 +99,10 @@
 	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
 	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
+	let plan: Plan | undefined = $state();
+	let zoom = $state(SCALE); // the plan's, px per mm: 100% is SCALE
+	const ZOOM_STEP = 1.25; // per click of a zoom button
+	const pct = $derived(`${Math.round((zoom / SCALE) * 100)}%`);
 	let details = $state(false); // the details panel is open
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
@@ -498,6 +503,8 @@
 
 	<div class="canvas">
 		<Plan
+			bind:this={plan}
+			bind:scale={zoom}
 			inset={{ x: 16, y: ribbonHeight + 32 }}
 			{walls}
 			{floorId}
@@ -574,6 +581,12 @@
 					<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
 				</fieldset>
 			{/if}
+			<!-- Ctrl+wheel zooms too, around the pointer; these around the plan's middle. -->
+			<div class="zoom" role="group" aria-label="Zoom">
+				<button class="small" aria-label="Zoom out" disabled={zoom <= MIN_SCALE} onclick={() => plan?.zoomTo(zoom / ZOOM_STEP)}>&minus;</button>
+				<button class="small tabular" title="Reset zoom to 100%" aria-label="Zoom {pct}, reset to 100%" onclick={() => plan?.zoomTo(SCALE)}>{pct}</button>
+				<button class="small" aria-label="Zoom in" disabled={zoom >= MAX_SCALE} onclick={() => plan?.zoomTo(zoom * ZOOM_STEP)}>+</button>
+			</div>
 		</div>
 	</header>
 
@@ -889,6 +902,16 @@
 		height: 100%;
 		opacity: 0;
 		cursor: pointer;
+	}
+
+	.zoom {
+		display: inline-flex;
+		gap: var(--space-1);
+		margin-left: auto;
+	}
+	.zoom button:first-child,
+	.zoom button:last-child {
+		min-width: 2rem;
 	}
 
 	.status {

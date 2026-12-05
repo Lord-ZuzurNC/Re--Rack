@@ -6,9 +6,10 @@
 	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type { Point } from '#lib/geometry/grid';
-	import { gridPoints, isPan, scrollBy, viewOf } from '#lib/viewport';
+	import { SCALE, clampScale, gridPoints, isPan, scrollBy, viewOf, zoomAt } from '#lib/viewport';
 	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
+	import { CLOSE_RADIUS_MM } from '#lib/geometry/wall';
 
 	type Ev<T = MouseEvent> = KonvaEventObject<T>;
 	let {
@@ -30,6 +31,7 @@
 		gridOpacity = 1,
 		breathing = new Map(),
 		rackColors,
+		scale = $bindable(SCALE),
 		onstageclick,
 		onstagemove,
 		onstagedown,
@@ -64,6 +66,7 @@
 		gridOpacity?: number; // the grid dots' opacity, below 1 where the plan matters more than aligning on it
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
+		scale?: number; // px per mm; with `inset`, Ctrl+wheel and zoomTo change it, between MIN_SCALE and MAX_SCALE
 		onstageclick?: (e: Ev) => void;
 		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
 		onstagedown?: (e: Ev) => void; // a press anywhere on the plan
@@ -81,20 +84,20 @@
 		onsocketclick?: (s: Socket) => void;
 	} = $props();
 
-	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
-	// (12 x 7 m). With it the stage is its parent's size and the wheel, or a drag on empty
-	// plan, scrolls it every way, before the origin too. Add zoom and touch panning when a
-	// real building asks for them.
-	const SCALE = 0.1;
+	// ponytail: without `inset` a fixed plan size (12 x 7 m) at a fixed zoom. With it the
+	// stage is its parent's size, the wheel or a drag on empty plan scrolls it every way,
+	// before the origin too, and Ctrl+wheel or zoomTo zooms it. Add touch panning and pinch
+	// when a real building asks for them.
 	const WIDTH = 1200;
 	const HEIGHT = 700;
-	const HANDLE = 6 / SCALE;
-	const DOT = 1.2 / SCALE; // grid dot radius
+	// Handles, dots and labels keep their size on screen at any zoom: px over the scale.
+	const HANDLE = $derived(6 / scale);
+	const DOT = $derived(1.2 / scale); // grid dot radius
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
 	// svelte-konva would otherwise keep the drop position, even where a refused drop put it back.
 	const ROOM_COLOR = '#3b6ea5';
 	// A power-socket: a black disc with a yellow lightning bolt, unlike any shape's handle.
-	const BOLT = [0.15, -0.75, -0.4, 0.1, -0.02, 0.1, -0.15, 0.75, 0.4, -0.1, 0.02, -0.1].map((v) => v * HANDLE);
+	const BOLT = $derived([0.15, -0.75, -0.4, 0.1, -0.02, 0.1, -0.15, 0.75, 0.4, -0.1, 0.02, -0.1].map((v) => v * HANDLE));
 	const STOCK_COLOR = '#b8860b';
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
 	let scroll = $state<Point>({ x: 0, y: 0 });
@@ -102,7 +105,15 @@
 	const height = $derived(inset ? box.h : HEIGHT);
 	// Where the plan's origin is on the stage, in px.
 	const pan = $derived(inset ? { x: inset.x - scroll.x, y: inset.y - scroll.y } : { x: 0, y: 0 });
-	const view = $derived(viewOf(pan, width, height, SCALE));
+	const view = $derived(viewOf(pan, width, height, scale));
+	/** Zooms to `next` (clamped) around `at`, px on the stage (its centre by default): the plan point there stays put. */
+	export function zoomTo(next: number, at: Point = { x: width / 2, y: height / 2 }) {
+		if (!inset) return;
+		next = clampScale(next);
+		const p = zoomAt(pan, scale, next, at);
+		scroll = { x: inset.x - p.x, y: inset.y - p.y };
+		scale = next;
+	}
 	const grid = $derived(gridPoints(view));
 	// A press on empty plan (the stage itself: the background layer does not listen), with
 	// `inset`: past isPan it drags the plan, `scroll` staying the one position the wheel moves
@@ -167,6 +178,7 @@
 	bind:clientWidth={box.w}
 	bind:clientHeight={box.h}
 	data-pan="{pan.x},{pan.y}"
+	data-scale={scale}
 	data-breathing={[...breathing.keys()].join(' ')}
 >
 	{#if width && height}
@@ -175,8 +187,8 @@
 		{height}
 		x={pan.x}
 		y={pan.y}
-		scaleX={SCALE}
-		scaleY={SCALE}
+		scaleX={scale}
+		scaleY={scale}
 		onclick={(e) => !grab?.panning && onstageclick?.(e)}
 		onmousedown={(e) => {
 			press(e);
@@ -188,7 +200,9 @@
 		onwheel={(e) => {
 			if (!inset) return;
 			e.evt.preventDefault();
-			scroll = scrollBy(scroll, e.evt.deltaX, e.evt.deltaY);
+			// Ctrl+wheel (a trackpad pinch too) zooms around the pointer, a notch (100) by ~1.2.
+			if (e.evt.ctrlKey) zoomTo(scale * Math.exp(-e.evt.deltaY / 500), e.target.getStage()!.getPointerPosition() ?? undefined);
+			else scroll = scrollBy(scroll, e.evt.deltaX, e.evt.deltaY);
 		}}
 	>
 		<Layer listening={false}>
@@ -208,12 +222,13 @@
 			/>
 			<Line points={flat(walls)} stroke={ink.wall} strokeWidth={4} strokeScaleEnabled={false} />
 			{#each walls as p, i (i)}
-				<Circle x={p.x} y={p.y} radius={3 / SCALE} fill={ink.wall} />
+				<Circle x={p.x} y={p.y} radius={3 / scale} fill={ink.wall} />
 			{/each}
 			{#if preview}
 				<Line points={flat(preview)} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
 			{/if}
-			{#if closable}<Circle {...walls[0]} radius={2 * HANDLE} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
+			<!-- The ring is where a click closes the loop, in mm, so it matches at any zoom. -->
+				{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
 			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
 		</Layer>
 		<Layer>
@@ -231,7 +246,7 @@
 							ondragmove={(e) => onbodymove?.(item, e)}
 							ondragend={() => onshapeend?.(path, item)}
 						/>
-						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / SCALE} fill={color} listening={false} />
+						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / scale} fill={color} listening={false} />
 						{#if kind && breathing.has(`${kind}:${item.id}`)}
 							<Line points={flat(item.corners)} closed stroke={breathing.get(`${kind}:${item.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
 						{/if}
@@ -297,7 +312,7 @@
 							{#if breathing.has(`rack-space:${r.id}`)}
 								<Rect x={-360} y={-560} width={720} height={1120} stroke={breathing.get(`rack-space:${r.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
 							{/if}
-							<Text x={-250} y={-420} text={r.name} fontSize={12 / SCALE} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
+							<Text x={-250} y={-420} text={r.name} fontSize={12 / scale} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
 						</Group>
 					{/each}
 					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
@@ -318,7 +333,7 @@
 							<Circle radius={HANDLE} fill="#000" stroke={s.shared_socket ? '#f33' : '#000'} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
 							<Line points={BOLT} closed fill="#ffd400" listening={false} />
 						</Group>
-						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#f33" listening={false} />{/if}
+						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / scale} fill="#f33" listening={false} />{/if}
 					{/each}
 				</Group>
 			{/each}
