@@ -194,7 +194,7 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 		if len(projects) == 0 {
 			return d, fmt.Errorf("%w: project %d does not exist", models.ErrInvalid, project)
 		}
-		d.Title = fmt.Sprintf("Project report: %s (%s)", projects[0].ProjectName, projects[0].ProjectCode)
+		d.Title, d.Code = "Project report: "+projects[0].ProjectName, projects[0].ProjectCode
 	}
 	d.Lines = []string{fmt.Sprintf("Generated %s UTC by %s.", now.UTC().Format("2006-01-02 15:04"), by)}
 
@@ -270,7 +270,7 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, now time.Time, name func(uint) string) pdf.Chapter {
 	today := date(now)
 	s := render.ScopeOf(inv.objs, inv.scope, render.Filter{Project: p.ID}, today)
-	ch := pdf.Chapter{Title: fmt.Sprintf("%s (%s)", p.ProjectName, p.ProjectCode)}
+	ch := pdf.Chapter{Title: p.ProjectName, Code: p.ProjectCode}
 	rackName := map[uint]string{}
 	for _, o := range inv.objs {
 		if o.Kind == models.KindRack {

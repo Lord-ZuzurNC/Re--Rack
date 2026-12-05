@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -287,9 +288,11 @@ func TestDocViews(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]int{}
+	got := map[string]int{} // the first page a word is on: the footer repeats the title on every page
 	for _, w := range words(t, path) {
-		got[w.text] = w.page
+		if got[w.text] == 0 {
+			got[w.text] = w.page
+		}
 	}
 	for text, page := range map[string]int{"Export": 1, "Listed": 1, "Racks": 2, "rackone": 3, "Afterwards": 4} {
 		if got[text] != page {
@@ -299,9 +302,10 @@ func TestDocViews(t *testing.T) {
 }
 
 func TestWidths(t *testing.T) {
-	// Longest texts 4, 2 (a longer cell beyond the header ignored), 2: 50%, 25%, 25%.
+	// Longest texts 4, 2 (a longer cell beyond the header ignored), 2, each
+	// plus colPad 4: 8, 6, 6, so 40%, 30%, 30%.
 	got := Widths(Table{Header: []string{"Name", "K", "é1"}, Rows: [][]string{{"ab", "kk", "x", "ignored"}, {"abc"}}})
-	if len(got) != 3 || !near(got[0], 50) || !near(got[1], 25) || !near(got[2], 25) {
+	if len(got) != 3 || !near(got[0], 40) || !near(got[1], 30) || !near(got[2], 30) {
 		t.Errorf("widths %v", got)
 	}
 }
@@ -323,5 +327,59 @@ func TestLandscape(t *testing.T) {
 		if out, _ := exec.Command("pdfinfo", path).Output(); !strings.Contains(string(out), "Page size:       "+want) {
 			t.Errorf("landscape %v: %s", landscape, out)
 		}
+	}
+}
+
+func TestNumeric(t *testing.T) {
+	got := Numeric(Table{Header: []string{"Name", "Height", "Watts", "Empty", "Date", "Short"},
+		Rows: [][]string{{"r1", "42U", "300 W", "", "2026-11-30", "1"}, {"5", "U7", "12.5", "", "2026-12-01"}, {"x", "", "0", ""}}})
+	if want := []bool{false, true, true, false, false, true}; !slices.Equal(got, want) {
+		t.Errorf("numeric %v, want %v", got, want)
+	}
+}
+
+// TestFrame: the first page opens on the wordmark, a code is set in Courier,
+// and every page's footer names the document and numbers the page, below the
+// body (which ends at the bottom margin, where Layout puts it).
+func TestFrame(t *testing.T) {
+	for _, tool := range []string{"pdftotext", "pdffonts"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s not installed (poppler-utils)", tool)
+		}
+	}
+	doc, _ := testDoc()
+	doc.Code = "TCODE"
+	b, err := Build(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "f.pdf")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws := words(t, path)
+	pages := map[int]bool{}
+	for _, w := range ws {
+		if w.text == "Page" && w.y1 > PageH-Margin {
+			pages[w.page] = true
+		}
+	}
+	if len(pages) != 4 {
+		t.Errorf("footers on pages %v, want 1-4", pages)
+	}
+	for _, want := range []struct {
+		text string
+		page int
+	}{{"Re::Rack", 1}, {"TCODE", 1}, {"1", 1}, {"4", 4}} {
+		if !slices.ContainsFunc(ws, func(w word) bool { return w.text == want.text && w.page == want.page }) {
+			t.Errorf("%q not on page %d", want.text, want.page)
+		}
+	}
+	out, err := exec.Command("pdffonts", path).Output()
+	if err != nil || !strings.Contains(string(out), "Courier-Bold") {
+		t.Errorf("no Courier-Bold: %s %v", out, err)
+	}
+	if info, _ := exec.Command("pdfinfo", path).Output(); !strings.Contains(string(info), "Test report (TCODE)") {
+		t.Errorf("metadata title: %s", info)
 	}
 }

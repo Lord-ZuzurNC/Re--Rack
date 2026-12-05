@@ -564,6 +564,13 @@ viewing one is not enough.
   object, project, message, time), whoever it reached. A scheduled report bundles the last
   `n` of these, or those fired from the `from` day to the `to` day (whole UTC days), of its
   scope: all for the global scope, the project's otherwise.
+- **Presentation.** Every PDF (reports and view exports alike) follows the visual identity in
+  Catppuccin Latte: the first page opens on the symbol and the `Re::Rack` wordmark over a
+  Mauve rule, then the title, its project code in a monospace face, and the generation lines;
+  each section heading has a Mauve rule; tables have a Mauve-tinted header row, banded body
+  rows with hairlines, and right-aligned numeric columns; every page ends on a footer naming
+  the document and its page number. The faces are the PDF built-ins (Helvetica, and Courier
+  for the wordmark and project codes), so nothing is embedded.
 - **A schedule** has one scope (global, or one project) and bundles that scope's report
   (`global-report` or `project-report`) with its alert window. Cadences run at midnight UTC:
   `daily` every day, `weekly` on Sunday, `monthly` on the 1st. Each run stores a
