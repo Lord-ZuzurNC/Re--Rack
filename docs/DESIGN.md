@@ -591,10 +591,11 @@ the groups above them however short those are:
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
 - **About** (a single link below the theme, no heading): tool name, link to the GitHub repo, and the running version. Version string
   is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
-  its `v`, injected at build time (the Docker build's `RERACK_VERSION` argument, set by the
-  publish workflow from `git describe --tags`; a local build asks git itself). A build past
-  a tag shows `git describe`'s `-<n>-g<sha>` suffix, smaller and muted after the tag; one
-  with no git at all, `0.0.0-dev`.
+  its `v`, then `commit <hash>` smaller and muted, the short hash of the commit built, e.g.
+  `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
+  `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
+  `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
+  itself). A build with no git at all shows `0.0.0-dev` and no commit.
 - **Account** (last): the signed-in account's name (its display name, else its email) and
   global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
   red, its name kept as its accessible name and tooltip.
