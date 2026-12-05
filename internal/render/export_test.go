@@ -1,6 +1,7 @@
 package render
 
 import (
+	"math"
 	"net/url"
 	"reflect"
 	"strings"
@@ -52,12 +53,13 @@ func TestRowAndStandalone(t *testing.T) {
 	if want := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 170 80"><g transform="translate(0 0)"><rect id="a"/></g><g transform="translate(140 0)"><rect id="b"/></g></svg>`; string(r.SVG) != want {
 		t.Errorf("svg %s", r.SVG)
 	}
-	// bb is an item's name, bold in its Ink. A&<b>: 5 runes in 60 wide, 0.7·20 = 14 high: 14 < 60/3 = 20. bb: 30/1.2 = 25 < 28.
+	// A&<b>: 5 runes in 60 wide, 0.7·20 = 14 high: 14 < 60/3 = 20. bb, an item's name, bold in its
+	// Ink: ItemFont(40) = 18 < 30/1.2 = 25.
 	got := string(Standalone(r))
 	want := `<svg xmlns="http://www.w3.org/2000/svg" width="170" height="80" viewBox="0 0 170 80">` +
 		`<g transform="translate(0 0)"><rect id="a"/></g><g transform="translate(140 0)"><rect id="b"/></g>` +
 		`<text x="40" y="14.9" font-size="14" font-family="sans-serif" text-anchor="middle" fill="#111">A&amp;&lt;b&gt;</text>` +
-		`<text x="155" y="38.75" font-size="25" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#fff">bb</text></svg>`
+		`<text x="155" y="36.3" font-size="18" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#fff">bb</text></svg>`
 	if got != want {
 		t.Errorf("standalone\n got %s\nwant %s", got, want)
 	}
@@ -68,5 +70,14 @@ func TestRowAndStandalone(t *testing.T) {
 	p := FloorPlan(Plan{})
 	if s := string(Standalone(p)); !strings.Contains(s, strings.TrimSuffix(strings.SplitN(string(p.SVG), ">", 2)[1], "</svg>")) {
 		t.Errorf("plan body lost: %s", s)
+	}
+}
+
+// ItemFont is rack-view's clamp(9px, 45cqh, 22px) at 12px a U, in drawing units.
+func TestItemFont(t *testing.T) {
+	for h, want := range map[float64]float64{U: 15, 1.5 * U: 15, 2 * U: 18, 4 * U: 36, 10 * U: 22.0 / 12 * U} {
+		if got := ItemFont(h); math.Abs(got-want) > 1e-9 {
+			t.Errorf("ItemFont(%g) = %g, want %g", h, got, want)
+		}
 	}
 }

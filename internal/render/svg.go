@@ -70,23 +70,28 @@ func Row(ds []Drawing) Drawing {
 
 // Standalone is d as a self-contained SVG file: its drawing with its labels
 // written in as SVG text, each centred in its box at the size pdf.FontSize
-// would give it uncapped (70% of the box height, narrow enough by the same
-// 0.6 glyph-width estimate), so it reads the same as the PDF.
+// would give it uncapped (70% of the box height, a rack item's ItemFont,
+// narrow enough by the same 0.6 glyph-width estimate), so it reads the same
+// as the PDF.
 func Standalone(d Drawing) []byte {
 	var b strings.Builder
 	b.WriteString(d.body)
 	for _, l := range d.Labels {
-		fs := min(0.7*l.H, l.W/(0.6*float64(utf8.RuneCountInString(l.Text))))
-		fill, weight := "#111", ""
+		fs, fill, weight := 0.7*l.H, "#111", ""
 		if l.Ink != "" {
-			fill, weight = l.Ink, ` font-weight="bold"`
+			fs, fill, weight = ItemFont(l.H), l.Ink, ` font-weight="bold"`
 		}
+		fs = min(fs, l.W/(0.6*float64(utf8.RuneCountInString(l.Text))))
 		fmt.Fprintf(&b, `<text x="%g" y="%g" font-size="%g" font-family="sans-serif"%s text-anchor="middle" fill="%s">`, cents(l.X+l.W/2), cents(l.Y+l.H/2+0.35*fs), cents(fs), weight, fill)
 		_ = xml.EscapeText(&b, []byte(l.Text))
 		b.WriteString(`</text>`)
 	}
 	return fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">%s</svg>`, d.W, d.H, d.W, d.H, b.String())
 }
+
+// ItemFont is a rack item's name size in a box h high, rack-view's
+// clamp(9px, 45cqh, 22px) at its 12px a U: 0.75 U at 1U, 45% of the box, at most 22/12 U.
+func ItemFont(h float64) float64 { return min(max(0.75*U, 0.45*h), 22.0/12*U) }
 
 // Plan is what one floor's plan draws (global-visual, DESIGN §6, §10), in
 // millimetres: room corners on the floor plan, anything in a room relative to

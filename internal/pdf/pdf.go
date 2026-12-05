@@ -201,7 +201,11 @@ func view(page *template.PageBuilder, v View) {
 		for _, l := range d.Labels {
 			x, y := p.At(l.X, l.Y)
 			w, h := l.W*p.K, l.H*p.K
-			fs := FontSize(l.Text, w, h)
+			fh := h // FontSize's 70% of fh: the box's, or an item name's ItemFont
+			if l.Ink != "" {
+				fh = render.ItemFont(l.H) * p.K / 0.7
+			}
+			fs := FontSize(l.Text, w, fh)
 			if fs == 0 {
 				continue
 			}

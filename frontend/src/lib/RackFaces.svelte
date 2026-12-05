@@ -143,6 +143,8 @@
 		height: 18px;
 		padding: 0 var(--space-2);
 		vertical-align: middle;
+		text-transform: none;
+		letter-spacing: normal;
 	}
 	.item span {
 		overflow: hidden;
