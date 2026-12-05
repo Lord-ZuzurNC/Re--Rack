@@ -264,7 +264,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - **Editor layout**: the plan is the page. Its canvas fills the viewport beside the
   sidebar (§13) and follows the window's size; everything else floats over it. A ribbon
   along the top holds the building's name, tags and deletion, **Save as template** (§15),
-  the floor tabs and the tool picker. The current tool's hints and options, the shared
+  the floor tabs and the tool picker, and beside it the stock-area tool's toggle for
+  placing one outside any room, on the floor. The current tool's hints and options, the shared
   power-socket warning and any refusal sit at the bottom left. A details panel on the
   right shows the selected rack-space (rotation, its rack) and the current room (tags,
   its tables and stock-areas, non-rack equipment): it opens when a rack-space is
@@ -273,7 +274,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   the panel is a sheet along the bottom instead. Fixed zoom, 10 px per grid cell: the
   plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for
   sideways) every way, back past its start too (up and left), with no bound, which is how
-  to reach what a small window cuts off or a panel covers.
+  to reach what a small window cuts off or a panel covers. Dragging empty plan (no room,
+  table, stock-area, rack-space, power-socket or handle under the press) scrolls it the
+  same way; a press that travels 3 px or less stays a click (a wall point, a placement).
   global-visual (§10) keeps its fixed-size plan.
 
 ## 7. Mounting Equipment

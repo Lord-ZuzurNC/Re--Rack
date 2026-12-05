@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridPoints, scrollBy, viewOf } from './viewport';
+import { gridPoints, isPan, scrollBy, viewOf } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -51,5 +51,19 @@ describe('scrollBy', () => {
 		expect(scrollBy({ x: 10, y: 20 }, -30, 4)).toEqual({ x: -20, y: 24 });
 		expect(scrollBy({ x: 10, y: 20 }, 4, -30)).toEqual({ x: 14, y: -10 });
 		expect(scrollBy({ x: -500, y: -40 }, -100, -60)).toEqual({ x: -600, y: -100 });
+	});
+});
+
+describe('isPan', () => {
+	it('is a click up to 3 px of travel, either way', () => {
+		expect(isPan(0, 0)).toBe(false);
+		expect(isPan(3, 0)).toBe(false);
+		expect(isPan(0, -3)).toBe(false);
+		expect(isPan(2, 2)).toBe(false);
+	});
+	it('pans past 3 px, on either axis or both', () => {
+		expect(isPan(3.1, 0)).toBe(true);
+		expect(isPan(0, -4)).toBe(true);
+		expect(isPan(-3, 3)).toBe(true);
 	});
 });

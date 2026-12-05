@@ -34,3 +34,9 @@ export function gridPoints(view: View, step = GRID_SIZE_MM): Point[] {
  * ponytail: unbounded, a lost view is one wheel back; bound it to the content if that bites.
  */
 export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({ x: scroll.x + dx, y: scroll.y + dy });
+
+/**
+ * Whether a press that has travelled (`dx`, `dy`) px is a drag that pans the plan rather than a
+ * click: past Konva's own drag threshold (3 px), so a shaky click still places a point.
+ */
+export const isPan = (dx: number, dy: number): boolean => Math.hypot(dx, dy) > 3;

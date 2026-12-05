@@ -6,7 +6,7 @@
 	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type { Point } from '#lib/geometry/grid';
-	import { gridPoints, scrollBy, viewOf } from '#lib/viewport';
+	import { gridPoints, isPan, scrollBy, viewOf } from '#lib/viewport';
 	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 
@@ -72,9 +72,9 @@
 	} = $props();
 
 	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
-	// (12 x 7 m). With it the stage is its parent's size and the wheel scrolls the plan
-	// every way, before the origin too. Add zoom and drag/touch panning when a real
-	// building asks for them.
+	// (12 x 7 m). With it the stage is its parent's size and the wheel, or a drag on empty
+	// plan, scrolls it every way, before the origin too. Add zoom and touch panning when a
+	// real building asks for them.
 	const SCALE = 0.1;
 	const WIDTH = 1200;
 	const HEIGHT = 700;
@@ -92,6 +92,22 @@
 	const pan = $derived(inset ? { x: inset.x - scroll.x, y: inset.y - scroll.y } : { x: 0, y: 0 });
 	const view = $derived(viewOf(pan, width, height, SCALE));
 	const grid = $derived(gridPoints(view));
+	// A press on empty plan (the stage itself: the background layer does not listen), with
+	// `inset`: past isPan it drags the plan, `scroll` staying the one position the wheel moves
+	// too, and the click Konva still fires on release is swallowed. Under it, a plain click.
+	let grab: { x: number; y: number; scroll: Point; panning: boolean } | null = null;
+	const press = (e: Ev) => {
+		if (inset && e.evt.button === 0 && e.target === e.target.getStage()) grab = { x: e.evt.clientX, y: e.evt.clientY, scroll, panning: false };
+	};
+	const drag = (e: MouseEvent) => {
+		if (!grab) return;
+		const dx = e.clientX - grab.x;
+		const dy = e.clientY - grab.y;
+		if (grab.panning || isPan(dx, dy)) {
+			grab.panning = true;
+			scroll = scrollBy(grab.scroll, -dx, -dy);
+		}
+	};
 
 	// The plan's neutral colors, from the Catppuccin flavor's tokens (app.css), read again
 	// whenever Settings switches flavor (data-theme on <html>). Colors that mean something
@@ -129,6 +145,9 @@
 	});
 </script>
 
+<!-- Released anywhere, after Konva's own handlers on its canvas (the click among them). -->
+<svelte:window onmousemove={drag} onmouseup={() => (grab = null)} />
+
 <div
 	class="plan"
 	class:fill={inset}
@@ -146,7 +165,8 @@
 		y={pan.y}
 		scaleX={SCALE}
 		scaleY={SCALE}
-		onclick={onstageclick}
+		onclick={(e) => !grab?.panning && onstageclick?.(e)}
+		onmousedown={press}
 		onmousemove={onstagemove}
 		onmouseleave={() => onstagemove?.(null)}
 		onwheel={(e) => {
