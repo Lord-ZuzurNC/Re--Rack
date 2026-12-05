@@ -40,3 +40,24 @@ export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({ x: 
  * click: past Konva's own drag threshold (3 px), so a shaky click still places a point.
  */
 export const isPan = (dx: number, dy: number): boolean => Math.hypot(dx, dy) > 3;
+
+/**
+ * The plan's zoom, in px per mm. 100% is 10 px per 100 mm grid cell. Down to 50%: a cell is
+ * still 5 px, its dots apart, and a 1920 px window then holds a 38 m plan, a whole floor;
+ * further out the grid is a grey wash and a 600 mm rack-space is a speck. Up to 400%: a cell
+ * is 40 px, a rack-space 240 x 400 px, room enough to place sockets around it, while a
+ * 4 x 3 m room still fits a laptop screen.
+ */
+export const SCALE = 0.1;
+export const MIN_SCALE = SCALE / 2;
+export const MAX_SCALE = SCALE * 4;
+export const clampScale = (scale: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+
+/**
+ * The pan (px) that keeps the plan point under `at` (px on the stage) under it when the zoom
+ * goes from `scale` to `next`, so the plan zooms around the pointer, not its origin.
+ */
+export const zoomAt = (pan: Point, scale: number, next: number, at: Point): Point => ({
+	x: at.x - ((at.x - pan.x) / scale) * next,
+	y: at.y - ((at.y - pan.y) / scale) * next
+});

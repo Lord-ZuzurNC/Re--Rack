@@ -2,7 +2,7 @@ import type { Point } from './grid';
 
 /**
  * The room kept around a rack-space and a power-socket (DESIGN §6, No overlap), in mm:
- * 2 px at the editor's 0.1 px/mm scale, so two of them end up twice this far apart.
+ * 2 px at the editor's 100% zoom (0.1 px/mm), so two of them end up twice this far apart.
  */
 export const MARGIN_MM = 20;
 

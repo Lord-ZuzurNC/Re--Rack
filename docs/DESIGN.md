@@ -258,7 +258,7 @@ any item in stock:             stock-area (own project or internal, no inheritan
   rooms and the stock-areas outside any room; in a room, its tables, stock-areas and
   rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation). A
   power-socket is never checked, either way: it may sit on or under anything, another
-  socket included. A rack-space also keeps a 20 mm margin (2 px at the editor's zoom) all
+  socket included. A rack-space also keeps a 20 mm margin (2 px at the editor's 100% zoom) all
   round, so it stays at least 40 mm from another one and from a table, never touching; the margin is measured along the shapes' sides, square at
   corners. Rooms and stock-areas keep none: wall to wall is fine. Checked on creation, on
   the drop of a corner, face or body drag, of a rack-space, and on a rotation (not while
@@ -275,7 +275,13 @@ any item in stock:             stock-area (own project or internal, no inheritan
   and the current room (tags, its tables and stock-areas, non-rack equipment): it opens
   when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
   folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
-  the panel is a sheet along the bottom instead. Fixed zoom, 10 px per grid cell: the
+  the panel is a sheet along the bottom instead. Zoom: 100% is 10 px per grid cell, from
+  50% (a cell still 5 px, its dots apart; a whole floor fits a window) to 400% (a cell
+  40 px, a rack-space 240 x 400 px). Ctrl+wheel (a trackpad pinch too) zooms around the
+  pointer, the plan point under it staying put; the ribbon's −/+ buttons zoom around the
+  plan's middle, by 1.25 a click, and the percentage between them resets to 100%. Handles,
+  grid dots and labels keep their size on screen; everything placed or dragged is still
+  in mm, so it lands where it would at 100%. The
   plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for
   sideways) every way, back past its start too (up and left), with no bound, which is how
   to reach what a small window cuts off or a panel covers. Dragging empty plan (no room,
