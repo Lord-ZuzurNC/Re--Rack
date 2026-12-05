@@ -15,6 +15,7 @@
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
+	import Back from '#lib/Back.svelte';
 	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
 	import { closerThan, overlaps } from '#lib/geometry/overlap';
@@ -532,6 +533,7 @@
 
 	<header class="ribbon card" bind:clientHeight={ribbonHeight}>
 		<div class="bar">
+			<Back />
 			<h1>{building?.name ?? ''}</h1>
 			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</span>{/if}
 			<form onsubmit={saveTemplate} aria-label="Save as template" class="template">

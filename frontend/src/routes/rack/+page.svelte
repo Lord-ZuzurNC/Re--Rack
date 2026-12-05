@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import Back from '#lib/Back.svelte';
 	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { objectHref } from '#lib/scope';
@@ -188,6 +189,7 @@
 
 <main>
 	{#if rack}
+		<Back />
 		<h1>Rack <span class="mono">{rack.name}</span></h1>
 		<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
 		<!-- An item placed without a project gets the rack's, once, when it is created. -->

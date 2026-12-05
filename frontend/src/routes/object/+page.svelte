@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import Back from '#lib/Back.svelte';
 	import { heightU, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
@@ -85,6 +86,7 @@
 
 <main>
 	{#if item && entry}
+		<Back />
 		<h1><span class="kind">{kind}</span> {item.name}</h1>
 		<div class="grid">
 			<section class="card" aria-label="Details">

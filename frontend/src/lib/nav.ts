@@ -84,12 +84,17 @@ const PARENT: Record<string, (url: URL) => string> = {
 	'/object/': (url) => list(url.searchParams.get('kind') === OBJECT_KINDS.notRackable ? OBJECT_KINDS.notRackable : OBJECT_KINDS.rackable)
 };
 
+const pathOf = (url: URL) => (url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`);
+
+/** The page `url` was drilled into from (its Back link, Back.svelte), '' for a page with none. */
+export const parentOf = (url: URL): string => PARENT[pathOf(url)]?.(url) ?? '';
+
 /**
  * The sidebar link `url` belongs to, '' for none (the login page): the one on its path whose
  * query parameters `url` all carries, the most specific first (Racks over Device list).
  */
 export function current(url: URL, groups: NavGroup[]): string {
-	const path = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
+	const path = pathOf(url);
 	const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
 	const score = (href: string) => {
 		const h = new URL(href, url);
@@ -99,6 +104,6 @@ export function current(url: URL, groups: NavGroup[]): string {
 	};
 	let best = '';
 	for (const href of hrefs) if (score(href) > (best ? score(best) : -1)) best = href;
-	const parent = PARENT[path]?.(url);
+	const parent = parentOf(url);
 	return best || (hrefs.find((h) => h === parent) ?? '');
 }
