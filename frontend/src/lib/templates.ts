@@ -43,6 +43,9 @@ export interface BuildingTemplate {
 	name: string;
 	layout: Layout;
 	seeded: boolean; // the default seeded at startup: never deleted
+	created_by: string; // the creator's email, '' on the seeded one
+	created_at: string;
+	created_by_name: string; // the creator's display name, else that email
 }
 
 /** A rack or power-supply as the API lists it, with the fields a template keeps. */

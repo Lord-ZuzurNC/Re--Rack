@@ -20,6 +20,7 @@ export const ICONS = {
 	trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6',
 	save: 'M5 3h11l4 4v14H5zM8 3v6h7V3M8 21v-7h8v7',
 	plus: 'M12 5v14M5 12h14',
-	template: 'M8 8h12v12H8zM16 8V4H4v12h4'
+	template: 'M8 8h12v12H8zM16 8V4H4v12h4',
+	hand: 'M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2l-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'
 };
 export type IconName = keyof typeof ICONS;

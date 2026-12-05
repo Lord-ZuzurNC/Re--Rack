@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -10,10 +11,15 @@ import (
 )
 
 // Templates registers the building-template routes (DESIGN §15): the generic
-// CRUD under /api/v1/building-templates, and POST .../{id}/apply, which
-// creates a new building from the template and returns it.
+// CRUD under /api/v1/building-templates, a new one stamped with the email of
+// the account creating it, and POST .../{id}/apply, which creates a new
+// building from the template and returns it.
 func Templates(mux *http.ServeMux, db *gorm.DB) {
-	Resource[models.BuildingTemplate](mux, db, "building-templates")
+	Resource[models.BuildingTemplate](mux, db, "building-templates", func(ctx context.Context, tx *gorm.DB, t *models.BuildingTemplate) error {
+		a, _ := ctx.Value(accountKey{}).(models.Account)
+		t.CreatedBy = a.Email
+		return tx.Model(t).Update("created_by", a.Email).Error
+	})
 	mux.Handle("POST /api/v1/building-templates/{id}/apply", serve(func(r *http.Request) (int, any, error) {
 		id, err := pathID(r)
 		if err != nil {
