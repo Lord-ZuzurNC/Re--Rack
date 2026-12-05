@@ -564,14 +564,16 @@ viewing one is not enough.
 Collapsible left sidebar; collapsed, each link stays as its icon alone. Report, Settings,
 Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
 the groups above them however short those are:
-- **Buildings**: the home page (where a building is added, with a pointer to Templates),
-  then one link per existing building straight into its editor (§6).
+- **Buildings**: the home page, a table of the buildings (name linking into its editor,
+  floors, rooms, stock-areas wherever they sit, and racks as placed/rack-spaces, e.g. `2/4`)
+  where a building is added, with a pointer to Templates; then one link per existing
+  building straight into its editor (§6).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
-- **Projects**: the project list on the home page, one card per project: its color as the
-  card's top edge, code and name, tags, and the count of objects device-list shows under
-  that project's filter, linking there.
+- **Projects**: its own page (`/projects/`): the new-project form on top, then one card per
+  project: its color as the card's top edge, code and name, tags, and the count of items
+  device-list shows under that project's filter ("12 items"), linking there.
 - **Templates**: **Building**, the building templates page (§15). One kind of template so
   far; other kinds may join it in this group later.
 - **Planning**: requests (§5/§6) and the calendar (§11).
