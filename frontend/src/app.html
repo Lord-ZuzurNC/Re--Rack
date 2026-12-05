@@ -3,6 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The symbol on a fixed Mocha tile (tabs don't follow the flavor); 16 px is its pixel-aligned variant. -->
+    <link rel="icon" type="image/png" sizes="16x16" href="%sveltekit.assets%/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="%sveltekit.assets%/favicon-32.png" />
+    <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
     <script>
       // Before first paint, so the page never flashes the default flavor (Settings sets it).
       document.documentElement.dataset.theme = localStorage.getItem('rerack.theme') || 'macchiato';
