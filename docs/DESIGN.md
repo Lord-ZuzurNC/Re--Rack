@@ -463,12 +463,12 @@ neutral.
   there to align by, secondary to the building; the building editor's stays solid).
   Hovering a rack expands a quick preview (rack-view).
 - **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
-  racks side by side with horizontal scrolling. A rack-mounted item owned by a project is
-  filled with its project's color, its name centered in bold at a size that follows its
-  drawn height; the text is black on `red`, `yellow`, `orange`, `light-blue`, `light-green`
-  and `pink`, white on `dark-blue`, `dark-green`, `purple` and `brown`. One with no project
-  keeps a neutral body with a grey stripe. Hovering an item shows name, project, color,
-  extra dedicated info.
+  racks side by side with horizontal scrolling. Every rack-mounted item, 0U ones included,
+  is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
+  centered in bold at a size that follows its drawn height; the text is black on `red`,
+  `yellow`, `orange`, `light-blue`, `light-green`, `pink` and the grey, white on
+  `dark-blue`, `dark-green`, `purple` and `brown`. The SVG and PDF exports draw it the same.
+  Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
   Clicking a row opens the item's detail page.

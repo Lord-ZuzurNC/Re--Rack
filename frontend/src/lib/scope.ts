@@ -284,11 +284,14 @@ export const COLORS: Record<ProjectColor, string> = {
 	pink: '#ec407a',
 	brown: '#8d5524'
 };
+/** An object with no project (internal or unowned) is drawn in this grey, its text black on it (DESIGN §10). */
+export const NEUTRAL = { fill: '#9e9e9e', ink: '#000' } as const;
 /** An object's display color: its project's, grey for no project (internal). */
 export const projectColor = (id: number | null | undefined, projects: Project[]): string =>
-	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? '#9e9e9e';
+	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? NEUTRAL.fill;
 
-/** The text color on each project color's fill (DESIGN §10): black on the light ones, white on the dark. */
+/** The text color on each project color's fill (DESIGN §10): black on the light ones, white on the dark.
+ *  Mirrored by internal/render's Ink, which a Go test checks against this table. */
 export const INK_ON: Record<ProjectColor, '#000' | '#fff'> = {
 	red: '#000',
 	yellow: '#000',
@@ -301,10 +304,10 @@ export const INK_ON: Record<ProjectColor, '#000' | '#fff'> = {
 	pink: '#000',
 	brown: '#fff'
 };
-/** A rack-mounted object's fill and text color: its project's, none with no project (it stays neutral). */
-export function projectFill(id: number | null | undefined, projects: Project[]): { fill: string; ink: string } | null {
+/** A rack-mounted object's fill and text color: its project's, NEUTRAL with no project. */
+export function projectFill(id: number | null | undefined, projects: Project[]): { fill: string; ink: string } {
 	const color = projects.find((p) => p.id === id)?.color;
-	return color ? { fill: COLORS[color], ink: INK_ON[color] } : null;
+	return color ? { fill: COLORS[color], ink: INK_ON[color] } : NEUTRAL;
 }
 
 /** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (DESIGN §10). */

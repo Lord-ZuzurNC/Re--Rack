@@ -1,8 +1,8 @@
 <script lang="ts">
 	// A rack's front and rear views (DESIGN §7, §10), shared by rack-view and the
 	// global-visual hover preview: what columns() puts on each rail, at its U position, filled
-	// with its project's color, its name centered in bold sized to its height (a neutral body
-	// and a grey stripe with no project). Objects out of scope (`lit` given) are dimmed.
+	// with its project's color (the neutral grey with none), its name centered in bold sized to
+	// its height. Objects out of scope (`lit` given) are dimmed.
 	import { columns, heightU, type Placed } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
 	import { freeU, gridRow, keyOf, objectHref, projectColor, projectFill, type Entry, type Obj } from '#lib/scope';
@@ -30,18 +30,17 @@
 </script>
 
 {#snippet thing(e: Entry, style: string)}
-	{@const owned = projectFill(e.item.project_id, projects)}
+	{@const fill = projectFill(e.item.project_id, projects)}
 	<a
 		href={objectHref(e)}
 		class="item"
-		class:owned
 		class:out={lit && !lit.has(keyOf(e))}
 		class:breathing={breathes(e, breathing)}
 		data-breathing={breathes(e, breathing)}
 		data-item={e.item.name}
 		data-in-scope={!lit || lit.has(keyOf(e))}
-		data-color={projectColor(e.item.project_id, projects)}
-		style="{style}; border-left-color: {projectColor(e.item.project_id, projects)}; --breathe: {projectColor(e.item.project_id, projects)}{owned ? `; background: ${owned.fill}; color: ${owned.ink}` : ''}"
+		data-color={fill.fill}
+		style="{style}; --breathe: {fill.fill}; background: {fill.fill}; color: {fill.ink}"
 		onmouseenter={hover(e)}
 		onfocus={hover(e)}
 		onmouseleave={hover(null)}
@@ -73,7 +72,7 @@
 		{/each}
 	</div>
 	{#if cols.off.length}
-		<div class="off">0U: {#each cols.off as p (keyOf(p))}{@render thing(p, 'display: inline-block')}{' '}{/each}</div>
+		<div class="off">0U: {#each cols.off as p (keyOf(p))}{@render thing(p, '')}{' '}{/each}</div>
 	{/if}
 </figure>
 
@@ -116,33 +115,34 @@
 		background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px);
 		position: relative;
 	}
+	/* Every item, whatever its kind: filled with its project's color or the neutral grey
+	   (inline), the name centered in bold; on a rail, sized to the item's drawn height (12px a
+	   U), from 9px at 1U up to 22px from 4U; a 0U one, 1.5U high, at the 9px floor. */
 	.item {
 		grid-column: 1;
-		overflow: hidden;
-		font-size: 10px;
-		line-height: 1;
-		padding: 0 2px;
-		background: #f2f2f2;
-		border: 1px solid #888;
-		border-left: 6px solid;
-		color: #111;
-		text-decoration: none;
-		white-space: nowrap;
-	}
-	/* Owned by a project: filled with its color (inline), the name centered in bold; on a
-	   rail, sized to the item's drawn height (12px a U), from 9px at 1U up to 22px from 4U. */
-	.item.owned {
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		overflow: hidden;
+		font-size: 9px;
 		font-weight: 700;
-		border-color: rgb(0 0 0 / 0.35);
+		line-height: 1;
+		padding: 0 2px;
+		border: 1px solid rgb(0 0 0 / 0.35);
+		text-decoration: none;
+		white-space: nowrap;
 	}
-	.face .item.owned {
+	.face .item {
 		container-type: size;
 	}
-	.face .item.owned span {
+	.face .item span {
 		font-size: clamp(9px, 45cqh, 22px);
+	}
+	.off .item {
+		display: inline-flex;
+		height: 18px;
+		padding: 0 var(--space-2);
+		vertical-align: middle;
 	}
 	.item span {
 		overflow: hidden;

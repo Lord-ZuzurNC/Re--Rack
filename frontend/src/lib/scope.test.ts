@@ -19,6 +19,7 @@ import {
 	PLACE_PATHS,
 	projectColor,
 	projectFill,
+	NEUTRAL,
 	INK_ON,
 	rackColors,
 	rackSpaceColors,
@@ -379,10 +380,11 @@ describe('projectFill', () => {
 			brown: '#fff'
 		});
 	});
-	it('is nothing with no project or an unknown one', () => {
-		expect(projectFill(null, projects)).toBeNull();
-		expect(projectFill(undefined, projects)).toBeNull();
-		expect(projectFill(99, projects)).toBeNull();
+	it('is the neutral grey, black text, with no project or an unknown one', () => {
+		expect(NEUTRAL).toEqual({ fill: '#9e9e9e', ink: '#000' });
+		expect(projectFill(null, projects)).toBe(NEUTRAL);
+		expect(projectFill(undefined, projects)).toBe(NEUTRAL);
+		expect(projectFill(99, projects)).toBe(NEUTRAL);
 	});
 });
 
