@@ -455,8 +455,9 @@ thick front edge of its rack-space, in its project's color; an empty rack-space'
 neutral.
 
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
-  showing room, rack-space, power-socket. Hovering a rack expands a quick preview
-  (rack-view).
+  showing room, rack-space, power-socket, over a faint grid (its dots at 40% opacity,
+  there to align by, secondary to the building; the building editor's stays solid).
+  Hovering a rack expands a quick preview (rack-view).
 - **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
   racks side by side with horizontal scrolling. Hovering an item shows name, project,
   color, extra dedicated info.

@@ -59,6 +59,7 @@
 				rackSpaces={places['rack-space'] as RackSpace[]}
 				sockets={places['power-socket'] as Socket[]}
 				lit={litPlaces(entries, scope)}
+				gridOpacity={0.4}
 				rackColors={rackSpaceColors(entries, projects)}
 				breathing={breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
