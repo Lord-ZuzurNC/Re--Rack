@@ -30,7 +30,7 @@ const STATIC: NavGroup[] = [
 			{ href: `/device-list/?kind=${OBJECT_KINDS.notRackable}`, label: 'Not-Rackable', icon: 'desktop' }
 		]
 	},
-	{ title: 'Projects', items: [{ href: '/#projects', label: 'Projects', icon: 'project' }] },
+	{ title: 'Projects', items: [{ href: '/projects/', label: 'Projects', icon: 'project' }] },
 	// One kind of template for now; more kinds (a rack's, a room's...) may come later.
 	{ title: 'Templates', items: [{ href: '/templates/', label: 'Building', icon: 'template' }] },
 	{

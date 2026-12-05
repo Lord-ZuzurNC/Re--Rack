@@ -1,0 +1,48 @@
+// The home page's buildings table: what each building holds, counted from the plain lists
+// (no endpoint of its own). Only a floor names its building; the rest reach it through
+// their containers: room → floor, rack-space → room, stock-area → room or floor, and a
+// placed rack → rack-space (a rack in a stock-area is not placed).
+
+export interface Placed {
+	parent_type: string;
+	parent_id: number;
+}
+export interface Lists {
+	floors: { id: number; building_id: number }[];
+	rooms: { id: number; floor_id: number }[];
+	stockAreas: Placed[];
+	rackSpaces: { id: number; room_id: number }[];
+	racks: Placed[];
+}
+export interface Counts {
+	floors: number;
+	rooms: number;
+	stock: number;
+	/** Racks placed in a rack-space, out of `spaces` rack-spaces. */
+	racks: number;
+	spaces: number;
+}
+
+/** The counts of one building, by id, over `d`. */
+export function buildingCounts(d: Lists): (id: number) => Counts {
+	const floor = new Map(d.floors.map((f) => [f.id, f.building_id]));
+	const room = new Map(d.rooms.map((r) => [r.id, floor.get(r.floor_id)]));
+	const space = new Map(d.rackSpaces.map((s) => [s.id, room.get(s.room_id)]));
+	const via = new Map([
+		['floor', floor],
+		['room', room],
+		['rack-space', space]
+	]);
+	const at = (p: Placed) => via.get(p.parent_type)?.get(p.parent_id);
+	const owners = {
+		floors: d.floors.map((f) => f.building_id),
+		rooms: d.rooms.map((r) => room.get(r.id)),
+		stock: d.stockAreas.map(at),
+		racks: d.racks.map(at), // a stock-area is not in `via`: such a rack counts nowhere
+		spaces: d.rackSpaces.map((s) => space.get(s.id))
+	};
+	return (id) => {
+		const n = (list: (number | undefined)[]) => list.filter((b) => b === id).length;
+		return { floors: n(owners.floors), rooms: n(owners.rooms), stock: n(owners.stock), racks: n(owners.racks), spaces: n(owners.spaces) };
+	};
+}
