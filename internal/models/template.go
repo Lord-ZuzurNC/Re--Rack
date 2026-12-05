@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -16,11 +17,19 @@ const DefaultTemplateName = "Default test building"
 // container and owns nothing: applying it creates a new building from Layout.
 // Seeded marks the one SeedTemplates stores, which can never be deleted, so
 // there is always a template to fall back to. It is the server's: see Check.
+// CreatedBy is the email of the account that saved it, kept as text so the
+// template outlives the account (as Report's); "" on the seeded one, which no
+// account created. CreatedBy and CreatedAt are the server's too.
 type BuildingTemplate struct {
-	ID     uint           `gorm:"primaryKey" json:"id"`
-	Name   string         `gorm:"not null;uniqueIndex" json:"name"`
-	Layout TemplateLayout `gorm:"type:jsonb;serializer:json" json:"layout"`
-	Seeded bool           `gorm:"not null;default:false" json:"seeded"`
+	ID        uint           `gorm:"primaryKey" json:"id"`
+	Name      string         `gorm:"not null;uniqueIndex" json:"name"`
+	Layout    TemplateLayout `gorm:"type:jsonb;serializer:json" json:"layout"`
+	Seeded    bool           `gorm:"not null;default:false" json:"seeded"`
+	CreatedBy string         `gorm:"not null;default:''" json:"created_by"`
+	CreatedAt time.Time      `json:"created_at"`
+	// CreatedByName is read-only: the creator's display name, or its email
+	// when it has none or no longer exists (see Annotate).
+	CreatedByName string `gorm:"-" json:"created_by_name"`
 }
 
 func (*BuildingTemplate) Kind() Kind      { return KindBuildingTemplate }
@@ -31,17 +40,41 @@ func (t *BuildingTemplate) SetID(id uint) { t.ID = id }
 // template is applied, by the rules every created entity goes through.
 func (t *BuildingTemplate) Validate() error { return required("name", t.Name) }
 
-// Check keeps Seeded the server's whatever a client sends: a new template is
-// never the seeded one, an update keeps the stored flag.
+// Check keeps Seeded, CreatedBy and CreatedAt the server's whatever a client
+// sends: a new template is never the seeded one and is stamped on creation (the
+// handler sets CreatedBy), an update keeps the stored values.
 func (t *BuildingTemplate) Check(tx *gorm.DB) error {
 	if t.ID == 0 {
-		t.Seeded = false
+		t.Seeded, t.CreatedBy, t.CreatedAt = false, "", time.Time{}
 		return nil
 	}
 	var old BuildingTemplate
-	err := tx.Select("seeded").First(&old, t.ID).Error
-	t.Seeded = old.Seeded
+	err := tx.Select("seeded", "created_by", "created_at").First(&old, t.ID).Error
+	t.Seeded, t.CreatedBy, t.CreatedAt = old.Seeded, old.CreatedBy, old.CreatedAt
 	return err
+}
+
+// nameCreators sets each template's CreatedByName: its creator's Label, or
+// the stored email when the account is gone.
+func nameCreators(tx *gorm.DB, ms []Model) error {
+	var accounts []Account
+	emails := make([]string, len(ms))
+	for i, m := range ms {
+		emails[i] = m.(*BuildingTemplate).CreatedBy
+	}
+	if err := tx.Where("email IN ?", emails).Find(&accounts).Error; err != nil {
+		return err
+	}
+	for _, m := range ms {
+		t := m.(*BuildingTemplate)
+		t.CreatedByName = t.CreatedBy
+		for _, a := range accounts {
+			if a.Email == t.CreatedBy {
+				t.CreatedByName = a.Label()
+			}
+		}
+	}
+	return nil
 }
 
 // BeforeDelete refuses deleting the seeded template.

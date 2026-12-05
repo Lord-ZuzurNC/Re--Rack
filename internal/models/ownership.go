@@ -293,10 +293,14 @@ func DeleteTags(tx *gorm.DB, k Kind, id uint) error {
 }
 
 // Annotate fills the read-only fields of ms, all of one kind: tags and, on a
-// power-socket or power-supply, the power warnings.
+// power-socket or power-supply, the power warnings; on a building-template, its
+// creator's name.
 func Annotate(tx *gorm.DB, ms ...Model) error {
 	if len(ms) == 0 {
 		return nil
+	}
+	if _, ok := ms[0].(*BuildingTemplate); ok {
+		return nameCreators(tx, ms)
 	}
 	if _, ok := ms[0].(tagged); !ok {
 		return nil

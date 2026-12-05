@@ -166,3 +166,58 @@ func TestApplyTemplatePolygons(t *testing.T) {
 		t.Errorf("room %v, table %v", room.Corners, table.Corners)
 	}
 }
+
+// TestTemplateCreator: a new template is stamped with its creator's email and
+// a creation time, whatever the body says, kept by a PUT, and named by the
+// creator's label (display name, else email); the seeded one has no creator.
+func TestTemplateCreator(t *testing.T) {
+	a := newAPI(t)
+	if _, err := models.SeedTemplates(a.gdb); err != nil {
+		t.Fatal(err)
+	}
+	tech := a.session("tech@example.com", models.RoleTech)
+	r := a.as(tech, "POST", "/api/v1/building-templates", `{"name":"Lab","layout":{},"created_by":"forged@example.com","created_at":"2001-01-01T00:00:00Z"}`)
+	if r.code != 201 || r.json["created_by"] != "tech@example.com" || r.json["created_by_name"] != "tech@example.com" {
+		t.Fatalf("create = %d %s", r.code, r.body)
+	}
+	id, at := int(r.json["id"].(float64)), r.json["created_at"].(string)
+	if strings.HasPrefix(at, "2001") || strings.HasPrefix(at, "0001") {
+		t.Errorf("created_at = %s, want now", at)
+	}
+	path := fmt.Sprint("/api/v1/building-templates/", id)
+	if r := a.must(200, "PUT", path, `{"name":"Lab 2","layout":{},"created_by":"x@example.com","created_at":"2001-01-01T00:00:00Z"}`); r.json["created_by"] != "tech@example.com" || r.json["created_at"] != at {
+		t.Errorf("PUT changed the creator: %s", r.body)
+	}
+	a.gdb.Model(&models.Account{}).Where("email = ?", "tech@example.com").Update("display_name", "Tech One")
+	if r := a.must(200, "GET", path, ""); r.json["created_by_name"] != "Tech One" {
+		t.Errorf("named %v, want the display name", r.json["created_by_name"])
+	}
+	if r := a.must(200, "GET", "/api/v1/building-templates/1", ""); r.json["created_by"] != "" || r.json["created_by_name"] != "" {
+		t.Errorf("seeded creator = %s", r.body)
+	}
+	a.gdb.Where("email = ?", "tech@example.com").Delete(&models.Account{})
+	if r := a.must(200, "GET", path, ""); r.json["created_by_name"] != "tech@example.com" {
+		t.Errorf("creator gone: named %v, want the stored email", r.json["created_by_name"])
+	}
+}
+
+// TestTemplateCreatorUpgrade: AutoMigrate adds the creator columns to a table
+// from before them that already holds a template, which then lists.
+func TestTemplateCreatorUpgrade(t *testing.T) {
+	a := newAPI(t)
+	m := a.gdb.Migrator()
+	for _, col := range []string{"CreatedBy", "CreatedAt"} {
+		if err := m.DropColumn(&models.BuildingTemplate{}, col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.gdb.Exec(`INSERT INTO building_templates (name, layout, seeded) VALUES ('Old', '{}', false)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.gdb.AutoMigrate(&models.BuildingTemplate{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := a.must(200, "GET", "/api/v1/building-templates", ""); !strings.Contains(r.body, `"name":"Old"`) || !strings.Contains(r.body, `"created_by":""`) {
+		t.Errorf("list = %s", r.body)
+	}
+}
