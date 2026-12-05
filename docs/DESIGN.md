@@ -209,8 +209,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
     rack-space is not a polygon: it keeps its fixed 600×1000 mm outline.
 - **rack-space**: positioned (x/y + orientation) within a room, able to hold a rack. Can
   stay empty indefinitely.
-- **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
-  along that line. Each one can then be dragged on its own, like a rack-space (snapped,
+- **power-socket**: placed by drawing a line within a room in one gesture: press at its
+  start, drag (a dashed line previews it), release at its end; `n` sockets distributed
+  evenly along that line (a still press-release places a single one; more need a length). Each one can then be dragged on its own, like a rack-space (snapped,
   kept in its room). A mount point for a plug, not floor space: it never blocks anything
   and nothing blocks it (see No overlap). Drawn as a black disc with a yellow lightning
   bolt, unlike any shape's handle; a shared one (§8) gets a red ring and a red "Y".
@@ -251,7 +252,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
   2 cells) closes the loop and ends drawing until a point is undone.
 - **Placing in a room**: a table, stock-area, rack-space or socket line goes in the room
   the click lands in (its footprint box), whichever room the panel shows; a click outside
-  every room is refused. A socket line ends in the room it started in.
+  every room is refused. A socket line ends in the room its press started in; released
+  off the plan, it is dropped.
 - **No overlap**: shapes sharing a container may touch but not overlap — on a floor, its
   rooms and the stock-areas outside any room; in a room, its tables, stock-areas and
   rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation). A
