@@ -22,6 +22,7 @@ export const ICONS = {
 	plus: 'M12 5v14M5 12h14',
 	template: 'M8 8h12v12H8zM16 8V4H4v12h4',
 	hand: 'M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2l-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15',
-	tag: 'M3 3h8l10 10-8 8L3 11zM7 7h.01'
+	tag: 'M3 3h8l10 10-8 8L3 11zM7 7h.01',
+	back: 'M19 12H5M12 19l-7-7 7-7'
 };
 export type IconName = keyof typeof ICONS;

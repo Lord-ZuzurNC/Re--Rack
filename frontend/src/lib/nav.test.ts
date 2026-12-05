@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM, current, navGroups } from './nav';
+import { BOTTOM, current, navGroups, parentOf } from './nav';
 
 const nav = navGroups([
 	{ id: 3, name: 'HQ' },
@@ -75,5 +75,20 @@ describe('current', () => {
 	it('is nothing for a page outside the sidebar', () => {
 		expect(at('/login/')).toBe('');
 		expect(at('/nope/')).toBe('');
+	});
+});
+
+describe('parentOf', () => {
+	const up = (path: string) => parentOf(new URL(path, 'http://x'));
+	it('is where a drilled-into page was reached from', () => {
+		expect(up('/building/?id=3')).toBe('/');
+		expect(up('/building?id=3')).toBe('/');
+		expect(up('/rack/?id=2')).toBe('/device-list/?kind=rack');
+		expect(up('/object/?kind=equipment&id=2')).toBe('/device-list/?kind=server,equipment,power-supply');
+		expect(up('/object/?kind=non-rack-equipment&id=2')).toBe('/device-list/?kind=non-rack-equipment');
+	});
+	it('is nothing for a sidebar page', () => {
+		expect(up('/')).toBe('');
+		expect(up('/device-list/?kind=rack')).toBe('');
 	});
 });
