@@ -1,5 +1,9 @@
 # Re::Rack
 
+<img src="docs/wordmark-dark.png" alt="Re::Rack" width="390">
+
+**Plan. Reserve. Deploy.**
+
 Rack Reservation app: reserve and visualize room and rack space before delivery. A single
 Go binary serves the API and the web UI, backed by PostgreSQL.
 
