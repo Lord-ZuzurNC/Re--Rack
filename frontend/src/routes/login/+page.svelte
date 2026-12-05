@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { login, requestLink } from '#lib/api';
+	import Logo from '#lib/Logo.svelte';
 
 	let email = $state('');
 	let token = $state('');
@@ -31,7 +32,11 @@
 
 <main class="login">
 	<div class="card">
-		<div class="brand"><span class="logo" aria-hidden="true">R</span>Re::Rack</div>
+		<div class="brand">
+			<span class="logo"><Logo size={72} /></span>
+			<span class="mono wordmark">Re<span class="sep">::</span>Rack</span>
+			<span class="tagline">Plan. Reserve. Deploy.</span>
+		</div>
 		<h1>Log in</h1>
 		<p class="hint">Get a one-time login token by mail, then paste it below.</p>
 		<form onsubmit={request}>
@@ -59,22 +64,28 @@
 		padding: var(--space-6);
 		box-shadow: var(--shadow-lg);
 	}
+	/* The symbol, the wordmark (only its :: in the accent), the signature: centered. */
 	.brand {
 		display: flex;
+		flex-direction: column;
 		align-items: center;
 		gap: var(--space-2);
 		margin-bottom: var(--space-5);
-		font-weight: 700;
-		font-size: 1.1rem;
+		text-align: center;
 	}
 	.logo {
-		display: grid;
-		place-items: center;
-		width: 2rem;
-		height: 2rem;
-		border-radius: 8px;
-		background: var(--accent);
-		color: var(--on-accent);
+		display: flex;
+		color: var(--accent);
+	}
+	.wordmark {
+		font-size: 2rem;
+		line-height: 1.2;
+	}
+	.sep {
+		color: var(--accent);
+	}
+	.tagline {
+		color: var(--muted);
 	}
 	h1 {
 		margin-bottom: var(--space-2);

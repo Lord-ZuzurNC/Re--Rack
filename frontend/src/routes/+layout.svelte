@@ -10,6 +10,7 @@
 	import { api, clearToken, getToken } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
+	import Logo from '#lib/Logo.svelte';
 	import { BOTTOM, current, navGroups } from '#lib/nav';
 	import type { Account } from '#lib/settings';
 	import '../app.css';
@@ -77,7 +78,7 @@
 		<aside class:collapsed={!open}>
 			<div class="inner">
 			<div class="top">
-				{#if open}<div class="brand"><span class="logo" aria-hidden="true">R</span>Re::Rack</div>{/if}
+				<div class="brand"><span class="logo"><Logo /></span><span class="mono" class:sr-only={!open}>Re<span class="sep">::</span>Rack</span></div>
 				<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
 					{open ? '«' : '»'}
 				</button>
@@ -163,27 +164,24 @@
 		gap: var(--space-2);
 		padding: 0 var(--space-2) var(--space-3);
 	}
+	/* Collapsed: the symbol above the toggle, the wordmark hidden like every label. */
 	.collapsed .top {
-		justify-content: center;
+		flex-direction: column;
 		padding: 0 0 var(--space-3);
 	}
 	.brand {
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-		font-weight: 700;
 		font-size: 1.05rem;
-		letter-spacing: -0.01em;
+		line-height: 24px; /* the symbol's height: it sits on whole pixels */
 	}
 	.logo {
-		display: grid;
-		place-items: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		border-radius: 8px;
-		background: var(--accent);
-		color: var(--on-accent);
-		font-size: 0.9rem;
+		display: flex;
+		color: var(--accent);
+	}
+	.sep {
+		color: var(--accent);
 	}
 	.toggle {
 		padding: 0.25rem 0.5rem;
@@ -226,11 +224,12 @@
 		font-weight: 500;
 		text-decoration: none;
 	}
+	/* Whole-pixel sides keep the rail's width, so the centered symbol, on whole pixels. */
 	.collapsed a,
 	.collapsed .theme,
 	.collapsed .logout {
 		justify-content: center;
-		padding: 0.45rem;
+		padding: 0.45rem 7px;
 	}
 	a:hover,
 	.theme:hover {
