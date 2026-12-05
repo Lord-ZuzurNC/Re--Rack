@@ -18,6 +18,8 @@ import {
 	OBJ_PATHS,
 	PLACE_PATHS,
 	projectColor,
+	projectFill,
+	INK_ON,
 	rackColors,
 	rackSpaceColors,
 	COLORS,
@@ -357,6 +359,30 @@ describe('projectColor', () => {
 	it('has one distinct hex per name, none of them grey', () => {
 		expect(Object.keys(COLORS)).toEqual([...PROJECT_COLORS]);
 		expect(new Set([...Object.values(COLORS), '#9e9e9e']).size).toBe(11);
+	});
+});
+
+describe('projectFill', () => {
+	const projects = PROJECT_COLORS.map((color, i) => ({ id: i + 1, project_name: color, tag: color, color }));
+	it("is the owning project's color, with black text on the light ones and white on the dark", () => {
+		expect(projects.map((p) => projectFill(p.id, projects))).toEqual(PROJECT_COLORS.map((c) => ({ fill: COLORS[c], ink: INK_ON[c] })));
+		expect(INK_ON).toEqual({
+			red: '#000',
+			yellow: '#000',
+			orange: '#000',
+			'light-blue': '#000',
+			'light-green': '#000',
+			pink: '#000',
+			'dark-blue': '#fff',
+			'dark-green': '#fff',
+			purple: '#fff',
+			brown: '#fff'
+		});
+	});
+	it('is nothing with no project or an unknown one', () => {
+		expect(projectFill(null, projects)).toBeNull();
+		expect(projectFill(undefined, projects)).toBeNull();
+		expect(projectFill(99, projects)).toBeNull();
 	});
 });
 

@@ -288,6 +288,25 @@ export const COLORS: Record<ProjectColor, string> = {
 export const projectColor = (id: number | null | undefined, projects: Project[]): string =>
 	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? '#9e9e9e';
 
+/** The text color on each project color's fill (DESIGN §10): black on the light ones, white on the dark. */
+export const INK_ON: Record<ProjectColor, '#000' | '#fff'> = {
+	red: '#000',
+	yellow: '#000',
+	orange: '#000',
+	'light-blue': '#000',
+	'dark-blue': '#fff',
+	'light-green': '#000',
+	'dark-green': '#fff',
+	purple: '#fff',
+	pink: '#000',
+	brown: '#fff'
+};
+/** A rack-mounted object's fill and text color: its project's, none with no project (it stays neutral). */
+export function projectFill(id: number | null | undefined, projects: Project[]): { fill: string; ink: string } | null {
+	const color = projects.find((p) => p.id === id)?.color;
+	return color ? { fill: COLORS[color], ink: INK_ON[color] } : null;
+}
+
 /** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (DESIGN §10). */
 export const rackSpaceColors = (entries: Entry[], projects: Project[]): Map<number, string> =>
 	rackColors(entries.filter((e) => e.kind === 'rack').map((e) => e.item), projects);
