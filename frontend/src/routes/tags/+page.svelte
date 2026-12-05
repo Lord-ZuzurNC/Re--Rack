@@ -41,3 +41,10 @@
 	</table></div>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
+
+<style>
+	/* The column title's uppercase would read ::VM, not the tag's own ::vm. */
+	th code {
+		text-transform: none;
+	}
+</style>

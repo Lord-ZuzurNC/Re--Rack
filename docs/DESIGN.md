@@ -571,7 +571,9 @@ the groups above them however short those are:
   those kinds.
 - **Projects**: the project list on the home page, one card per project: its color as the
   card's top edge, code and name, tags, and the count of objects device-list shows under
-  that project's filter, linking there.
+  that project's filter, linking there. Then **Tags**: every tag word on a server or a rack
+  (§4), with how many servers carry `<word>::vm`, how many racks `<word>::srv`, and the
+  project whose tag the word is (name and color), a dash for a plain tag like `noc`.
 - **Templates**: **Building**, the building templates page (§15). One kind of template so
   far; other kinds may join it in this group later.
 - **Planning**: requests (§5/§6) and the calendar (§11).
