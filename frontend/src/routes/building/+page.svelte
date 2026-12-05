@@ -91,6 +91,7 @@
 	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // first click of a socket line, in its room's frame
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls
 	let selectedRack = $state<number | null>(null);
+	let selectedSocket = $state<number | null>(null);
 	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
 	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
 	let error = $state('');
@@ -119,11 +120,12 @@
 	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
+	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
 	const floorStock = $derived(admin ? stockIn(stockAreas, 'floor', floorId) : []);
-	// Selecting a rack-space opens the details, deselecting it folds them.
+	// Selecting a rack-space or a power-socket opens the details, deselecting it folds them.
 	$effect(() => {
-		details = selectedRack !== null;
+		details = selectedRack !== null || selectedSocket !== null;
 	});
 
 	async function run(fn: () => Promise<void>) {
@@ -281,7 +283,7 @@
 			if (!wallsClosed) walls = closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw);
 			return;
 		}
-		if (mode === 'edit') return void (selectedRack = null);
+		if (mode === 'edit') return void (selectedRack = selectedSocket = null);
 		if (mode === 'room' || (mode === 'stock-area' && stockOnFloor)) {
 			if (!floorId) return void (error = 'Add a floor first.');
 			const floor_id = floorId;
@@ -321,7 +323,7 @@
 			} else if (mode === 'rack-space') {
 				const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 				rackSpaces.push(r);
-				selectedRack = r.id;
+				[selectedRack, selectedSocket] = [r.id, null];
 			} else if (!lineStart) {
 				lineStart = { room, at };
 			} else {
@@ -474,6 +476,7 @@
 			rackColors={rackColors(racks, projects)}
 			editable={mode === 'edit'}
 			selected={selectedRack}
+			{selectedSocket}
 			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
 			{wallPreview}
 			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
@@ -487,7 +490,8 @@
 			onrackend={onRackEnd}
 			onsocketmove={onPointMove}
 			onsocketend={onSocketEnd}
-			onrackclick={(r) => (selectedRack = r.id)}
+			onrackclick={(r) => ([selectedRack, selectedSocket] = [r.id, null])}
+			onsocketclick={(s) => ([selectedRack, selectedSocket] = [null, s.id])}
 		/>
 	</div>
 
@@ -565,7 +569,7 @@
 		{:else if mode === 'edit'}
 			<p class="hintbar">
 				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click a rack-space to select it, click elsewhere to deselect.
+				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click one to select it (a power-socket's details can delete it), click elsewhere to deselect.
 			</p>
 		{:else if mode !== 'room'}
 			<p class="hintbar">
@@ -586,15 +590,24 @@
 
 	</div>
 
-	{#if rack || currentRoom || floorStock.length}
+	{#if rack || socket || currentRoom || floorStock.length}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
-				<h2>{rack ? `Rack-space ${rack.name}` : currentRoom ? `Room ${currentRoom.name}` : 'This floor'}</h2>
+				<h2>{rack ? `Rack-space ${rack.name}` : socket ? `Power-socket ${socket.name}` : currentRoom ? `Room ${currentRoom.name}` : 'This floor'}</h2>
 				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
 					{details ? 'Hide' : 'Details'}
 				</button>
 			</div>
 			<div id="details" class="body" hidden={!details}>
+				{#if socket}
+				{@const ps = socket}
+				<section>
+				<p>Power-socket {ps.name}, {ps.type}. {@render del('power-sockets', 'power-socket', ps, () => {
+					sockets = without(sockets, ps);
+					selectedSocket = null;
+				})}</p>
+				</section>
+				{/if}
 				{#if rack}
 				{@const space = rack}
 				<section>

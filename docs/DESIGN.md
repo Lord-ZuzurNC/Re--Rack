@@ -269,9 +269,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   the floor tabs and the tool picker, and beside it the stock-area tool's toggle for
   placing one outside any room, on the floor. The current tool's hints and options, the shared
   power-socket warning and any refusal sit at the bottom left. A details panel on the
-  right shows the selected rack-space (rotation, its rack) and the current room (tags,
-  its tables and stock-areas, non-rack equipment): it opens when a rack-space is
-  selected, or when the page is reached through a link to a room, and otherwise is
+  right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
+  and the current room (tags, its tables and stock-areas, non-rack equipment): it opens
+  when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
   folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
   the panel is a sheet along the bottom instead. Fixed zoom, 10 px per grid cell: the
   plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for

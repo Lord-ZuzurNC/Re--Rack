@@ -21,6 +21,7 @@
 		sockets,
 		editable = false,
 		selected = null,
+		selectedSocket = null,
 		marker = null,
 		wallPreview = null,
 		closable = false,
@@ -39,7 +40,8 @@
 		onrackclick,
 		onrackhover,
 		onsocketmove,
-		onsocketend
+		onsocketend,
+		onsocketclick
 	}: {
 		walls: readonly Point[];
 		floorId?: number | null; // its stock-areas outside any room are drawn on the plan
@@ -50,6 +52,7 @@
 		sockets: Socket[];
 		editable?: boolean; // drag bodies, corners, rack-spaces and power-sockets
 		selected?: number | null; // rack-space id
+		selectedSocket?: number | null; // power-socket id
 		marker?: Point | null; // floor-plan point to circle
 		wallPreview?: Point | null; // where the next wall point would land: a dashed segment from the last one
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
@@ -69,6 +72,7 @@
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
 		onsocketmove?: (s: Socket, e: Ev<DragEvent>) => void;
 		onsocketend?: (s: Socket, e: Ev<DragEvent>) => void;
+		onsocketclick?: (s: Socket) => void;
 	} = $props();
 
 	// ponytail: fixed zoom (10 px per 100 mm cell), and without `inset` a fixed plan size
@@ -293,7 +297,13 @@
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
 							ondragend={(e) => onsocketend?.(s, e)}
+							onclick={(e) => {
+								if (!editable || !onsocketclick) return;
+								e.cancelBubble = true;
+								onsocketclick(s);
+							}}
 						>
+							{#if s.id === selectedSocket}<Circle radius={1.8 * HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} listening={false} />{/if}
 							<Circle radius={HANDLE} fill="#000" stroke={s.shared_socket ? '#f33' : '#000'} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
 							<Line points={BOLT} closed fill="#ffd400" listening={false} />
 						</Group>
