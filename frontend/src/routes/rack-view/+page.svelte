@@ -1,7 +1,9 @@
 <script lang="ts">
 	// rack-view (DESIGN §10): every rack in scope side by side, front and rear, scrolling
 	// horizontally. Hovering (or focusing) an object shows its details in a tooltip that
-	// follows the pointer.
+	// follows the pointer. A left-button press on a rack that moves past isPan drags the row
+	// of racks sideways (drag right, view moves left), as the building plan pans (G3); the
+	// click the release would fire on an item link is swallowed. Under it, a plain click.
 	// Objects in scope outside any rack are listed below the racks.
 	import Views from '#lib/Views.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
@@ -9,14 +11,56 @@
 	import Tip from '#lib/Tip.svelte';
 	import { anchorOf } from '#lib/tip';
 	import { contentsOf, inScope, objectHref, type Entry } from '#lib/scope';
+	import { isPan } from '#lib/viewport';
 
 	let hovered = $state<{ entry: Entry; x: number; y: number } | null>(null);
 	const hover = (entry: Entry | null, ev: Event) => (hovered = entry && { entry, ...anchorOf(ev) });
+
+	let racks = $state<HTMLElement>();
+	let grab: { x: number; y: number; left: number; panning: boolean } | null = $state(null);
+	let dragged = false; // the press just released panned: swallow its click
+	const press = (e: MouseEvent) => {
+		dragged = false;
+		if (racks && e.button === 0 && (e.target as Element).closest('[data-rack]')) grab = { x: e.clientX, y: e.clientY, left: racks.scrollLeft, panning: false };
+	};
+	const drag = (e: MouseEvent) => {
+		if (!grab || !racks) return;
+		const dx = e.clientX - grab.x;
+		if (grab.panning || isPan(dx, e.clientY - grab.y)) {
+			grab.panning = true;
+			racks.scrollLeft = grab.left - dx;
+		}
+	};
+	const release = () => {
+		dragged = !!grab?.panning;
+		grab = null;
+	};
+	const swallow = (e: Event) => {
+		if (dragged) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+		dragged = false;
+	};
+	// While a press is held on a rack: no text selection, no native link drag, which would eat the moves.
+	const hold = (e: Event) => grab && e.preventDefault();
 </script>
+
+<svelte:window onmousemove={drag} onmouseup={release} />
 
 <Views view="rack-view">
 	{#snippet children({ entries, projects, scope, today, breathing })}
-		<div class="racks card" data-racks>
+		<div
+			class="racks card"
+			class:panning={grab?.panning}
+			data-racks
+			bind:this={racks}
+			onmousedown={press}
+			onclickcapture={swallow}
+			onselectstart={hold}
+			ondragstart={hold}
+			role="presentation"
+		>
 			{#each entries.filter((e) => e.kind === 'rack' && inScope(e, scope)) as r (r.item.id)}
 				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} onhover={hover} />
 			{:else}
@@ -46,6 +90,9 @@
 		display: flex;
 		gap: var(--space-6);
 		overflow-x: auto;
+	}
+	.racks.panning {
+		cursor: grabbing;
 	}
 	h2 {
 		margin-top: 0;
