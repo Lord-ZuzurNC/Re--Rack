@@ -80,16 +80,6 @@
 			</form>
 			<p class="hint">Or make one from a template, see <a href="/templates/">Templates</a>.</p>
 		</section>
-		<section class="card" aria-label="Racks">
-			<h2>Racks</h2>
-			<ul class="list">
-				{#each racks as r (r.id)}
-					<li><a href="/rack/?id={r.id}">{r.name}</a> <span class="badge">{r.parent_type}</span></li>
-				{:else}
-					<li class="muted">No rack yet.</li>
-				{/each}
-			</ul>
-		</section>
 	</div>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
