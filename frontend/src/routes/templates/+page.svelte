@@ -84,7 +84,7 @@
 <main>
 	<h1>Building templates</h1>
 	<div class="grid">
-		<section class="card" aria-label="Templates">
+		<section class="card wide" aria-label="Templates">
 			<h2>Templates</h2>
 			<div class="table-wrap"><table>
 				<thead><tr><th>Name</th><th>Created</th><th>Created by</th><th></th></tr></thead>
@@ -131,7 +131,11 @@
 	.table-wrap {
 		margin-bottom: var(--space-4);
 	}
-	.actions {
+	.wide {
+		grid-column: 1 / -1; /* the table needs the whole row */
+	}
+	.actions,
+	.tabular {
 		white-space: nowrap;
 	}
 </style>
