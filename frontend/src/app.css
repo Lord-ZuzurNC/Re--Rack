@@ -635,3 +635,28 @@ main > p[role='alert'] {
 :where(dd) {
 	margin: 0 0 var(--space-3);
 }
+
+/* Login → home (the only view transition, started by the login page): the symbol is the one
+   element that stays, gliding from the login card to the sidebar's header while the login
+   content goes at once and the home page fades in during the same move. Both symbols carry
+   `view-transition-name: rerack-logo` (reduced motion: neither does, so this is a short
+   crossfade of the whole page). */
+::view-transition-group(rerack-logo) {
+	animation-duration: 500ms;
+	animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+::view-transition-old(root) {
+	animation-duration: 120ms;
+}
+::view-transition-new(root) {
+	animation-duration: 350ms;
+	animation-delay: 80ms;
+	animation-fill-mode: both;
+}
+@media (prefers-reduced-motion: reduce) {
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation-duration: 150ms;
+		animation-delay: 0s;
+	}
+}

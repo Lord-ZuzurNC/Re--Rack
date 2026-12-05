@@ -21,7 +21,9 @@
 		e.preventDefault();
 		try {
 			await login(token.trim());
-			await goto('/');
+			// The one animated navigation (app.css): a browser without view transitions just goes.
+			if (document.startViewTransition) await document.startViewTransition(() => goto('/')).updateCallbackDone;
+			else await goto('/');
 		} catch (err) {
 			message = String(err);
 		}
@@ -76,6 +78,12 @@
 	.logo {
 		display: flex;
 		color: var(--accent);
+	}
+	/* The symbol that glides login → home (app.css); still, under reduced motion. */
+	@media (prefers-reduced-motion: no-preference) {
+		.logo {
+			view-transition-name: rerack-logo;
+		}
 	}
 	.wordmark {
 		font-size: 2rem;
