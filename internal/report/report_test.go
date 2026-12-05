@@ -188,7 +188,7 @@ func TestGlobal(t *testing.T) {
 	}
 	// In ri, b-app is out of A's scope: dimmed, in B's pink.
 	ri := string(a.Views[1].Drawings[1].SVG)
-	if !strings.Contains(ri, `<g opacity="0.3"><rect x="0" y="270"`) || !strings.Contains(ri, `fill="#ec407a"`) {
+	if !strings.Contains(ri, `<rect x="0" y="270" width="160" height="20" fill="#ec407a" stroke="#000" stroke-opacity="0.35" stroke-width="1" opacity="0.3"/>`) {
 		t.Errorf("ri: b-app not dimmed in pink: %s", ri)
 	}
 

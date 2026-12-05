@@ -3,6 +3,8 @@ package render
 import (
 	"fmt"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -381,5 +383,42 @@ func TestColorOf(t *testing.T) {
 	}
 	if !slices.Equal(slices.Sorted(maps.Keys(Colors)), slices.Sorted(slices.Values(models.Colors))) {
 		t.Fatal("color names differ from models.Colors")
+	}
+}
+
+func TestFillOf(t *testing.T) {
+	ps := []Project{{ID: 1, Color: "dark-blue"}, {ID: 2, Color: "yellow"}, {ID: 3, Color: "black"}}
+	for _, tt := range []struct {
+		id        uint
+		fill, ink string
+	}{{1, "#1565c0", "#fff"}, {2, "#fbc02d", "#000"}, {3, NoProject, "#000"}, {0, NoProject, "#000"}, {99, NoProject, "#000"}} {
+		if f, i := FillOf(tt.id, ps); f != tt.fill || i != tt.ink {
+			t.Errorf("%d: %s %s", tt.id, f, i)
+		}
+	}
+}
+
+// Ink duplicates the frontend's INK_ON (Go cannot import it, nor embed a file
+// outside its package): read the TypeScript table and require the same pairs.
+func TestInkMatchesFrontend(t *testing.T) {
+	src, err := os.ReadFile("../../frontend/src/lib/scope.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := regexp.MustCompile(`(?s)export const INK_ON[^{]*\{(.*?)\n\};`).FindSubmatch(src)
+	if body == nil {
+		t.Fatal("INK_ON not found in scope.ts")
+	}
+	ts := map[string]string{}
+	for _, m := range regexp.MustCompile(`'?([a-z-]+)'?: '(#[0-9a-f]+)'`).FindAllSubmatch(body[1], -1) {
+		ts[string(m[1])] = string(m[2])
+	}
+	neutral := regexp.MustCompile(`NEUTRAL = \{ fill: '(#[0-9a-f]+)', ink: '(#[0-9a-f]+)' \}`).FindSubmatch(src)
+	if neutral == nil {
+		t.Fatal("NEUTRAL not found in scope.ts")
+	}
+	ts[string(neutral[1])] = string(neutral[2])
+	if !maps.Equal(ts, Ink) {
+		t.Fatalf("frontend %v\n      go %v", ts, Ink)
 	}
 }

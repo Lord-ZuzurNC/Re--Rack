@@ -287,6 +287,25 @@ var Colors = map[string]string{
 // NoProject is the grey of an object with no project.
 const NoProject = "#9e9e9e"
 
+// Ink is the text color on each project color's fill, and on NoProject's
+// (DESIGN §10). It duplicates the frontend's INK_ON (frontend/src/lib/scope.ts),
+// literally rather than by luminance; TestInkMatchesFrontend keeps the two equal.
+var Ink = map[string]string{
+	"red": "#000", "yellow": "#000", "orange": "#000", "light-blue": "#000", "dark-blue": "#fff",
+	"light-green": "#000", "dark-green": "#fff", "purple": "#fff", "pink": "#000", "brown": "#fff",
+	NoProject: "#000",
+}
+
+// FillOf is a rack-mounted object's fill and text color: its project's, NoProject with none.
+func FillOf(id uint, projects []Project) (fill, ink string) {
+	for _, p := range projects {
+		if c, ok := Colors[p.Color]; ok && p.ID == id {
+			return c, Ink[p.Color]
+		}
+	}
+	return NoProject, Ink[NoProject]
+}
+
 // ColorOf is the display color of project id: its color, grey for none.
 func ColorOf(id uint, projects []Project) string {
 	for _, p := range projects {

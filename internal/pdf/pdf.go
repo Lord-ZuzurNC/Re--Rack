@@ -105,6 +105,14 @@ func FontSize(text string, w, h float64) float64 {
 	return fs
 }
 
+// inkHex is a label's Ink as 0xrrggbb: DESIGN §10 only ever puts black or white text on a fill.
+func inkHex(ink string) uint32 {
+	if ink == "#fff" {
+		return 0xffffff
+	}
+	return 0
+}
+
 // LabelTop is the top of the text line that centres a glyph of font size fs
 // on a box spanning y to y+h.
 func LabelTop(y, h, fs float64) float64 { return y + h/2 - lineH/2*fs + textNudge*fs }
@@ -201,10 +209,11 @@ func view(page *template.PageBuilder, v View) {
 			// so a name the charW estimate gets wrong spills a little instead of
 			// wrapping onto a second line. Measure with the font's real metrics
 			// if names start overflowing visibly.
-			text := l.Text
-			abs(x-w/2, LabelTop(y, h, fs), func(c *template.ColBuilder) {
-				c.Text(text, template.FontSize(fs), template.AlignCenter(), template.TextColor(gp.RGBHex(0x111111)))
-			}, template.AbsoluteWidth(document.Pt(2*w)))
+			text, style := l.Text, []template.TextOption{template.FontSize(fs), template.AlignCenter(), template.TextColor(gp.RGBHex(0x111111))}
+			if l.Ink != "" {
+				style = append(style, template.Bold(), template.TextColor(gp.RGBHex(inkHex(l.Ink))))
+			}
+			abs(x-w/2, LabelTop(y, h, fs), func(c *template.ColBuilder) { c.Text(text, style...) }, template.AbsoluteWidth(document.Pt(2*w)))
 		}
 	}
 }

@@ -61,12 +61,12 @@ func TestFloorPlan(t *testing.T) {
 		t.Fatalf("size %gx%g", d.W, d.H)
 	}
 	want := []Label{
-		{"R1", 1350, 1350, 2900, 300},
-		{"T1", 1400, 1400, 800, 500},
-		{"S1", 3300, 2500, 800, 600},
-		{"hall", 400, 400, 500, 500},
-		{"rack-a", 2500, 1800, 600, 600},
-		{"RS2", 1500, 2500, 600, 600},
+		{"R1", 1350, 1350, 2900, 300, ""},
+		{"T1", 1400, 1400, 800, 500, ""},
+		{"S1", 3300, 2500, 800, 600, ""},
+		{"hall", 400, 400, 500, 500, ""},
+		{"rack-a", 2500, 1800, 600, 600, ""},
+		{"RS2", 1500, 2500, 600, 600, ""},
 	}
 	if !slices.Equal(d.Labels, want) {
 		t.Fatalf("labels\n%v\nwant\n%v", d.Labels, want)
@@ -144,14 +144,14 @@ func TestRack(t *testing.T) {
 		t.Fatalf("size %gx%g", d.W, d.H)
 	}
 	want := []Label{
-		{"r1: 6U, 4-posts, 3 U free", 0, 0, 350, 30},
-		{"Front", 0, 30, 160, 20},
-		{"Rear", 190, 30, 160, 20},
-		{"a", 12, 50, 148, 40},
-		{"a", 202, 50, 148, 40},
-		{"b", 202, 150, 148, 20},
-		{"c", 12, 180, 163, 30},
-		{"e", 187, 180, 163, 30},
+		{"r1: 6U, 4-posts, 3 U free", 0, 0, 350, 30, ""},
+		{"Front", 0, 30, 160, 20, ""},
+		{"Rear", 190, 30, 160, 20, ""},
+		{"a", 0, 50, 160, 40, "#000"},
+		{"a", 190, 50, 160, 40, "#000"},
+		{"b", 190, 150, 160, 20, "#000"},
+		{"c", 0, 180, 175, 30, "#000"},
+		{"e", 175, 180, 175, 30, "#000"},
 	}
 	if !slices.Equal(d.Labels, want) {
 		t.Fatalf("labels\n%v\nwant\n%v", d.Labels, want)
@@ -163,10 +163,10 @@ func TestRack(t *testing.T) {
 		`<rect x="190" y="50" width="160" height="120" fill="#fff" stroke="#555" stroke-width="2"/>`,
 		`<line x1="0" y1="70" x2="160" y2="70" stroke="#ddd" stroke-width="0.5"/>`,
 		`<line x1="190" y1="150" x2="350" y2="150"`,
-		`<g opacity="1"><rect x="0" y="50" width="160" height="40" fill="#f2f2f2" stroke="#888" stroke-width="1"/><rect x="0" y="50" width="12" height="40" fill="#e53935"/></g>`,
-		`<g opacity="0.3"><rect x="190" y="150" width="160" height="20" fill="#f2f2f2" stroke="#888" stroke-width="1"/><rect x="190" y="150" width="12" height="20" fill="#ec407a"/></g>`,
-		`<g opacity="1"><rect x="0" y="180" width="175" height="30" fill="#f2f2f2" stroke="#888" stroke-width="1"/><rect x="0" y="180" width="12" height="30" fill="#9e9e9e"/></g>`,
-		`<g opacity="0.3"><rect x="175" y="180" width="175" height="30"`,
+		`<rect x="0" y="50" width="160" height="40" fill="#e53935" stroke="#000" stroke-opacity="0.35" stroke-width="1" opacity="1"/>`,
+		`<rect x="190" y="150" width="160" height="20" fill="#ec407a" stroke="#000" stroke-opacity="0.35" stroke-width="1" opacity="0.3"/>`,
+		`<rect x="0" y="180" width="175" height="30" fill="#9e9e9e" stroke="#000" stroke-opacity="0.35" stroke-width="1" opacity="1"/>`,
+		`<rect x="175" y="180" width="175" height="30" fill="#e53935"`,
 	)
 	if n := strings.Count(svg, `stroke="#ddd"`); n != 2*5 {
 		t.Errorf("%d U lines", n)
@@ -175,7 +175,7 @@ func TestRack(t *testing.T) {
 
 func TestRackTwoPosts(t *testing.T) {
 	d := Rack(Obj{Name: "two", Height: 6, Shape: "2-posts"}, nil, Scope{}, nil)
-	if d.H != 180 || len(d.Labels) != 4 || d.Labels[3] != (Label{"2-posts: no rear rails", 190, 98, 160, 20}) {
+	if d.H != 180 || len(d.Labels) != 4 || d.Labels[3] != (Label{"2-posts: no rear rails", 190, 98, 160, 20, ""}) {
 		t.Fatal(d.H, d.Labels)
 	}
 	wantSVG(t, string(d.SVG), `<rect x="190" y="50" width="160" height="120" fill="#f4f4f4"`, `<rect x="0" y="50" width="160" height="120" fill="#fff"`)

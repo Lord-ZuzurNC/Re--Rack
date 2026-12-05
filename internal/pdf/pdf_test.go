@@ -74,8 +74,9 @@ func testDoc() (Doc, []View) {
 	srv := func(id uint, name string, project uint, u *float64, size int, rails ...string) render.Obj {
 		return render.Obj{Kind: models.KindServer, ID: id, Name: name, ProjectID: project, UPosition: u, SizeU: size, Rails: rails}
 	}
-	contents := []render.Obj{srv(1, "alpha", 1, &five, 2, "front", "rear"), srv(2, "beta", 2, &one, 1, "front"), srv(3, "gamma", 1, &thirty, 4, "rear")}
-	in := render.Scope{Items: map[string]bool{"server:1": true, "server:2": true, "server:3": true}}
+	contents := []render.Obj{srv(1, "alpha", 1, &five, 2, "front", "rear"), srv(2, "beta", 2, &one, 1, "front"), srv(3, "gamma", 1, &thirty, 4, "rear"),
+		{Kind: models.KindPowerSupply, ID: 4, Name: "delta", SizeU: 1}} // no project, 0U
+	in := render.Scope{Items: map[string]bool{"server:1": true, "server:2": true, "server:3": true, "power-supply:4": true}}
 	r1 := render.Rack(render.Obj{Kind: models.KindRack, ID: 1, Name: "r1", Height: 42, Shape: "4-posts"}, contents, in, projects)
 	r2 := render.Rack(render.Obj{Kind: models.KindRack, ID: 2, Name: "r2", Height: 12, Shape: "2-posts"}, nil, in, projects)
 	x, y := 1500.0, 1200.0
@@ -225,26 +226,26 @@ func TestBuildRendered(t *testing.T) {
 				checked++
 			}
 		}
-		// Each rack item's stripe: the Stripe-wide band left of its label box.
-		stripes := map[string]string{"alpha": "#1565c0", "beta": "#ec407a", "gamma": "#1565c0"}
+		// Each rack item's fill: its whole label box, its project's color or the no-project grey.
+		fills := map[string]string{"alpha": "#1565c0", "beta": "#ec407a", "gamma": "#1565c0", "delta": render.NoProject}
 		for di, p := range Layout(v) {
 			for _, l := range v.Drawings[di].Labels {
-				hex, ok := stripes[l.Text]
+				hex, ok := fills[l.Text]
 				if !ok {
 					continue
 				}
-				x1, y1 := p.At(l.X-render.Stripe, l.Y)
-				x2, y2 := p.At(l.X, l.Y+l.H)
+				x1, y1 := p.At(l.X, l.Y)
+				x2, y2 := p.At(l.X+l.W, l.Y+l.H)
 				const in, out = 1.5, 1.5
 				for _, q := range [][2]float64{{x1 + in, y1 + in}, {x2 - in, y1 + in}, {x1 + in, y2 - in}, {x2 - in, y2 - in}} {
 					if !like(at(q[0], q[1]), hex) {
-						t.Errorf("%s: %v inside its stripe is %v", l.Text, q, at(q[0], q[1]))
+						t.Errorf("%s: %v inside its fill is %v", l.Text, q, at(q[0], q[1]))
 					}
 				}
 				mx, my := (x1+x2)/2, (y1+y2)/2
 				for _, q := range [][2]float64{{x1 - out, my}, {x2 + out, my}, {mx, y1 - out}, {mx, y2 + out}} {
 					if like(at(q[0], q[1]), hex) {
-						t.Errorf("%s: %v outside its stripe is its color", l.Text, q)
+						t.Errorf("%s: %v outside its fill is its color", l.Text, q)
 					}
 				}
 				checked++
@@ -266,7 +267,7 @@ func TestBuildRendered(t *testing.T) {
 			checked++
 		}
 	}
-	if checked != 8+2+4+1 {
+	if checked != 8+2+4+1+2 { // +2: delta's label and fill
 		t.Errorf("checked %d", checked)
 	}
 }

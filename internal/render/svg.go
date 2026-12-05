@@ -22,10 +22,12 @@ type Drawing struct {
 	body   string // the SVG's content, for Row and Standalone
 }
 
-// Label is a text to centre in the box X, Y, W, H, in the drawing's units.
+// Label is a text to centre in the box X, Y, W, H, in the drawing's units:
+// plain dark text, or bold in Ink when set (a rack item's name on its fill).
 type Label struct {
 	Text       string
 	X, Y, W, H float64
+	Ink        string
 }
 
 type svg struct {
@@ -57,7 +59,8 @@ func Row(ds []Drawing) Drawing {
 		}
 		fmt.Fprintf(&b, `<g transform="translate(%g 0)">%s</g>`, x, d.body)
 		for _, l := range d.Labels {
-			labels = append(labels, Label{l.Text, l.X + x, l.Y, l.W, l.H})
+			l.X += x
+			labels = append(labels, l)
 		}
 		x += d.W
 		h = max(h, d.H)
@@ -74,7 +77,11 @@ func Standalone(d Drawing) []byte {
 	b.WriteString(d.body)
 	for _, l := range d.Labels {
 		fs := min(0.7*l.H, l.W/(0.6*float64(utf8.RuneCountInString(l.Text))))
-		fmt.Fprintf(&b, `<text x="%g" y="%g" font-size="%g" font-family="sans-serif" text-anchor="middle" fill="#111">`, cents(l.X+l.W/2), cents(l.Y+l.H/2+0.35*fs), cents(fs))
+		fill, weight := "#111", ""
+		if l.Ink != "" {
+			fill, weight = l.Ink, ` font-weight="bold"`
+		}
+		fmt.Fprintf(&b, `<text x="%g" y="%g" font-size="%g" font-family="sans-serif"%s text-anchor="middle" fill="%s">`, cents(l.X+l.W/2), cents(l.Y+l.H/2+0.35*fs), cents(fs), weight, fill)
 		_ = xml.EscapeText(&b, []byte(l.Text))
 		b.WriteString(`</text>`)
 	}
@@ -212,13 +219,13 @@ func FloorPlan(p Plan) Drawing {
 		}
 		s.f(`<polygon points="%s" fill="#3b6ea5" fill-opacity="0.2" stroke="#3b6ea5" stroke-width="20"/>`, points(r.Corners))
 		a, b := bounds(r.Corners)
-		labels = append(labels, Label{r.Name, a.X + 50 - x0, a.Y + 50 - y0, b.X - a.X - 100, 300})
+		labels = append(labels, Label{r.Name, a.X + 50 - x0, a.Y + 50 - y0, b.X - a.X - 100, 300, ""})
 	}
 	for _, q := range quads {
 		key := fmt.Sprintf("%s:%d", q.kind, q.id)
 		s.f(`<polygon points="%s" fill="%s" fill-opacity="0.2" stroke="%s" stroke-width="20" opacity="%g"/>`, points(q.corners), q.color, q.color, opacity(key))
 		a, b := bounds(q.corners)
-		labels = append(labels, Label{q.name, a.X - x0, a.Y - y0, b.X - a.X, b.Y - a.Y})
+		labels = append(labels, Label{q.name, a.X - x0, a.Y - y0, b.X - a.X, b.Y - a.Y, ""})
 	}
 	for _, r := range p.RackSpaces {
 		c, ok := at(r.RoomID, r.X, r.Y)
@@ -241,7 +248,7 @@ func FloorPlan(p Plan) Drawing {
 		if rack, ok := p.RackIn[r.ID]; ok {
 			name = rack
 		}
-		labels = append(labels, Label{name, c.X - rsW/2 - x0, c.Y - rsW/2 - y0, rsW, rsW})
+		labels = append(labels, Label{name, c.X - rsW/2 - x0, c.Y - rsW/2 - y0, rsW, rsW, ""})
 	}
 	for _, k := range p.Sockets {
 		c, ok := at(k.RoomID, k.X, k.Y)
@@ -287,7 +294,6 @@ const (
 	Gap     = 30.0
 	Header  = 30.0
 	Titles  = 20.0
-	Stripe  = 12.0
 	ZeroU   = 30.0
 	outside = 0.3
 )
@@ -296,10 +302,10 @@ const (
 const RackW = 2*FaceW + Gap
 
 // Rack draws rack's front and rear faces (rack-view, DESIGN §7, §10): every
-// content at its U position on the rails it takes, its project's color as a
-// stripe, dimmed when out of scope s; 0U contents in a strip below. Labels:
-// the header, the face titles, every content's name in its box, the 2-posts
-// note on the rear face.
+// content at its U position on the rails it takes, filled with its project's
+// color (NoProject with none), dimmed when out of scope s; 0U contents in a
+// strip below. Labels: the header, the face titles, every content's name in
+// bold in its box, in its fill's Ink, the 2-posts note on the rear face.
 func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	top := Header + Titles
 	faceH := float64(rack.Height) * U
@@ -315,9 +321,9 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	}
 	var d svg
 	labels := []Label{
-		{fmt.Sprintf("%s: %dU, %s, %g U free", rack.Name, rack.Height, rack.Shape, FreeU(rack.Height, contents)), 0, 0, RackW, Header},
-		{"Front", 0, Header, FaceW, Titles},
-		{"Rear", FaceW + Gap, Header, FaceW, Titles},
+		{fmt.Sprintf("%s: %dU, %s, %g U free", rack.Name, rack.Height, rack.Shape, FreeU(rack.Height, contents)), 0, 0, RackW, Header, ""},
+		{"Front", 0, Header, FaceW, Titles, ""},
+		{"Rear", FaceW + Gap, Header, FaceW, Titles, ""},
 	}
 	d.f(`<rect width="%g" height="%g" fill="#fff"/>`, RackW, h)
 	item := func(c Obj, x, y, w, ih float64) {
@@ -325,16 +331,16 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 		if !s.In(c) {
 			op = outside
 		}
-		d.f(`<g opacity="%g"><rect x="%g" y="%g" width="%g" height="%g" fill="#f2f2f2" stroke="#888" stroke-width="1"/>`, op, x, y, w, ih)
-		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s"/></g>`, x, y, Stripe, ih, ColorOf(c.ProjectID, projects))
-		labels = append(labels, Label{c.Name, x + Stripe, y, w - Stripe, ih})
+		fill, ink := FillOf(c.ProjectID, projects)
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#000" stroke-opacity="0.35" stroke-width="1" opacity="%g"/>`, x, y, w, ih, fill, op)
+		labels = append(labels, Label{c.Name, x, y, w, ih, ink})
 	}
 	for i, face := range []string{"front", "rear"} {
 		x := float64(i) * (FaceW + Gap)
 		fill := "#fff"
 		if face == "rear" && rack.Shape == "2-posts" {
 			fill = "#f4f4f4"
-			labels = append(labels, Label{"2-posts: no rear rails", x, top + faceH*0.4, FaceW, Titles})
+			labels = append(labels, Label{"2-posts: no rear rails", x, top + faceH*0.4, FaceW, Titles, ""})
 		}
 		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="2"/>`, x, top, FaceW, faceH, fill)
 		for u := 1; u < rack.Height; u++ {
