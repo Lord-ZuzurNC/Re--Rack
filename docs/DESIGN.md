@@ -558,7 +558,9 @@ viewing one is not enough.
 
 ## 13. Navigation
 
-Collapsible left sidebar; collapsed, each link stays as its icon alone:
+Collapsible left sidebar; collapsed, each link stays as its icon alone. Report, Settings,
+Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
+the groups above them however short those are:
 - **Buildings**: the home page (where a building is added, with a pointer to Templates),
   then one link per existing building straight into its editor (§6).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
@@ -582,12 +584,15 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone:
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
   grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
-- **About** (a single link below the theme, no heading; **Log out** last): tool name, link to the GitHub repo, and the running version. Version string
+- **About** (a single link below the theme, no heading): tool name, link to the GitHub repo, and the running version. Version string
   is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
   its `v`, injected at build time (the Docker build's `RERACK_VERSION` argument, set by the
   publish workflow from `git describe --tags`; a local build asks git itself). A build past
   a tag shows `git describe`'s `-<n>-g<sha>` suffix, smaller and muted after the tag; one
   with no git at all, `0.0.0-dev`.
+- **Account** (last): the signed-in account's name (its display name, else its email) and
+  global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
+  red, its name kept as its accessible name and tooltip.
 
 **Icon buttons.** A button whose whole label is one standard action word shows an icon
 instead of the word: a trash can for **Delete** / **Remove**, a floppy disk for **Save**,

@@ -1,26 +1,36 @@
 <script lang="ts">
 	// The app shell (DESIGN §13): a collapsible left sidebar on every page but the login
 	// one. Collapsed, it keeps each link as its icon alone. Whether it is collapsed is
-	// remembered in this browser. Its building links reload on every navigation. Below the
-	// Settings group: the theme picker, About, then Log out.
+	// remembered in this browser. Its building links reload on every navigation. Pinned to its
+	// foot, with no gap below: Report, Settings, the theme picker, About, then the account
+	// (its name and role) and Log out.
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { clearToken, getToken } from '#lib/api';
+	import { api, clearToken, getToken } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
-	import { current, navGroups } from '#lib/nav';
+	import { BOTTOM, current, navGroups } from '#lib/nav';
+	import type { Account } from '#lib/settings';
 	import '../app.css';
 
 	let { children }: { children: Snippet } = $props();
 	const KEY = 'rerack.sidebar';
 	let open = $state(localStorage.getItem(KEY) !== 'collapsed');
 	const nav = $derived(navGroups(sidebar.buildings));
-	const here = $derived(current(page.url, nav));
+	const here = $derived(current(page.url, [...nav, ...BOTTOM]));
 
 	$effect(() => {
 		// A failure (401 included) is the page's to report: the sidebar keeps what it had.
 		if (page.url.pathname !== '/login/' && getToken()) loadBuildings().catch(() => {});
+	});
+
+	// The signed-in account, fetched once per login (GET me, as Settings does); the account
+	// line stays empty until it answers, and keeps empty on a failure (the page reports it).
+	let me = $state<Account>();
+	$effect(() => {
+		if (page.url.pathname !== '/login/' && getToken() && !me)
+			api<Account>('GET', 'me').then((a) => (me = a), () => {});
 	});
 
 	const toggle = () => {
@@ -55,6 +65,7 @@
 	};
 	const logout = () => {
 		clearToken();
+		me = undefined;
 		goto('/login/');
 	};
 </script>
@@ -71,8 +82,8 @@
 					{open ? '«' : '»'}
 				</button>
 			</div>
-			<nav id="sidebar" aria-label="Main">
-				{#each nav as g (g.title)}
+			{#snippet groups(list: typeof nav)}
+				{#each list as g (g.title)}
 					<h2 class:sr-only={!open}>{g.title}</h2>
 					<ul>
 						{#each g.items as item (item.href)}
@@ -84,6 +95,11 @@
 						{/each}
 					</ul>
 				{/each}
+			{/snippet}
+			<nav id="sidebar" aria-label="Main">
+				{@render groups(nav)}
+				<div class="foot">
+				{@render groups(BOTTOM)}
 				<button type="button" class="theme" bind:this={themeButton} popovertarget="themes" aria-label="Theme: {flavor[2]}, change" title={open ? undefined : `Theme: ${flavor[2]}`}>
 					<span class="emoji" aria-hidden="true">{flavor[1]}</span><span class:sr-only={!open}>{flavor[2]}</span>
 				</button>
@@ -95,9 +111,14 @@
 				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
 					<Icon name="info" /><span class="label" class:sr-only={!open}>About Re::Rack</span>
 				</a>
-				<button type="button" class="logout" title={open ? undefined : 'Log out'} onclick={logout}>
-					<Icon name="logout" /><span class:sr-only={!open}>Log out</span>
-				</button>
+				<h2 class:sr-only={!open}>Account</h2>
+				<div class="account">
+					<span class="who" class:sr-only={!open}>{#if me}<span class="label">{me.display_name || me.email}</span> <span class="role">{me.global_role}</span>{/if}</span>
+					<button type="button" class="logout" title="Log out" onclick={logout}>
+						<Icon name="logout" /><span class="sr-only">Log out</span>
+					</button>
+				</div>
+				</div>
 			</nav>
 			</div>
 		</aside>
@@ -237,9 +258,38 @@
 		background: none;
 		box-shadow: none;
 	}
-	.logout {
+	/* Report down to Log out: one block pushed to the sidebar's foot. */
+	.foot {
 		margin-top: auto;
+	}
+	.account {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		padding-left: var(--space-3);
+	}
+	.collapsed .account {
+		justify-content: center;
+		padding-left: 0;
+	}
+	.who {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		flex: 1;
+		min-width: 0;
+	}
+	.role {
+		flex: none;
+		font-size: 0.8em;
 		color: var(--muted);
+	}
+	.logout {
+		width: auto;
+		color: var(--danger);
+	}
+	.logout:hover {
+		background: var(--danger-soft);
 	}
 	/* A flavor's emoji stands where a link's icon does, at its width. */
 	.emoji {

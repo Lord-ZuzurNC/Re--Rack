@@ -1,7 +1,7 @@
 // The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects,
-// templates, then Views, Planning, Report, Settings. The layout adds the theme picker, About and
-// Log out below them, so every page is reachable from it. Buildings are data, so the groups are
-// built from the list the layout loads.
+// templates, Views, Planning, then, pinned to its foot, Report, Settings, the theme picker, About
+// and the account with Log out, so every page is reachable from it. Buildings are data, so the
+// groups are built from the list the layout loads.
 import type { IconName } from './icons';
 
 export interface NavItem {
@@ -47,7 +47,11 @@ const STATIC: NavGroup[] = [
 			{ href: '/requests/', label: 'Reservation requests', icon: 'inbox' },
 			{ href: '/calendar/', label: 'Calendar', icon: 'calendar' }
 		]
-	},
+	}
+];
+
+/** The groups at the sidebar's foot, above the theme picker, About and the account. */
+export const BOTTOM: NavGroup[] = [
 	{ title: 'Report', items: [{ href: '/reports/', label: 'Reports', icon: 'report' }] },
 	{ title: 'Settings', items: [{ href: '/settings/', label: 'Account and alerts', icon: 'settings' }] }
 ];

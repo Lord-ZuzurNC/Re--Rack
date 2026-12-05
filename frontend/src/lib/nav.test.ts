@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { current, navGroups } from './nav';
+import { BOTTOM, current, navGroups } from './nav';
 
 const nav = navGroups([
 	{ id: 3, name: 'HQ' },
 	{ id: 7, name: 'Annex' }
 ]);
-const at = (path: string) => current(new URL(path, 'http://x'), nav);
+const at = (path: string) => current(new URL(path, 'http://x'), [...nav, ...BOTTOM]);
 
 describe('navGroups', () => {
 	it('has buildings, objects, projects and templates, then the DESIGN §13 groups', () => {
-		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Templates', 'Views', 'Planning', 'Report', 'Settings']);
+		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Templates', 'Views', 'Planning']);
+	});
+	it('keeps Report then Settings for the foot of the sidebar, not in the groups above', () => {
+		expect(BOTTOM.map((g) => [g.title, ...g.items.map((i) => [i.href, i.label, i.icon])])).toEqual([
+			['Report', ['/reports/', 'Reports', 'report']],
+			['Settings', ['/settings/', 'Account and alerts', 'settings']]
+		]);
 	});
 	it('links each building into its editor, after the home page', () => {
 		expect(nav[0].items.map((i) => [i.href, i.label])).toEqual([
@@ -34,9 +40,7 @@ describe('navGroups', () => {
 			['/rack-view/', 'Rack view', 'columns'],
 			['/device-list/', 'Device list', 'list'],
 			['/requests/', 'Reservation requests', 'inbox'],
-			['/calendar/', 'Calendar', 'calendar'],
-			['/reports/', 'Reports', 'report'],
-			['/settings/', 'Account and alerts', 'settings']
+			['/calendar/', 'Calendar', 'calendar']
 		]);
 		expect(nav.flatMap((g) => g.items).every((i) => i.icon)).toBe(true);
 	});
@@ -48,6 +52,7 @@ describe('current', () => {
 		expect(at('/rack-view/')).toBe('/rack-view/');
 		expect(at('/templates/')).toBe('/templates/');
 		expect(at('/settings')).toBe('/settings/');
+		expect(at('/reports/')).toBe('/reports/');
 	});
 	it('is the building link for that building, the home page for another', () => {
 		expect(at('/building/?id=7')).toBe('/building/?id=7');

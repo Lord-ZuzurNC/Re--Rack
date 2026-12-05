@@ -73,7 +73,7 @@ opens its plan editor, a rack its page), the three views (global visual, rack vi
 list, sharing one filter), reservation requests and the milestone calendar, reports,
 settings (alert preferences per channel; account management for admins, including each
 account's webhook URL), the color theme (one of the four Catppuccin flavors) and about
-(version). DESIGN.md describes each.
+(version), then the signed-in account's name and role with Log out. DESIGN.md describes each.
 
 An account's webhook URL is set by an admin only, never by the account itself: the server
 sends a `POST` to it from inside your network, so letting any account choose the address
