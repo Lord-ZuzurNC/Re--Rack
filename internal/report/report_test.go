@@ -166,8 +166,8 @@ func TestGlobal(t *testing.T) {
 		t.Fatalf("%d chapters", len(d.Chapters))
 	}
 	a := d.Chapters[0]
-	if a.Title != "A (PA)" {
-		t.Error(a.Title)
+	if a.Title != "A" || a.Code != "PA" {
+		t.Error(a.Title, a.Code)
 	}
 	// A's own rack and server, the internal server carrying a::vm, and the rack holding it.
 	want(t, "A items", rows(a.Tables[0]), []string{"ra|rack|ra|A", "ri|rack|ri|none (internal)", "a-db|server|ra|A", "vm-host|server|ri|none (internal)"})
@@ -214,8 +214,8 @@ func TestProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Title != "Project report: B (PB)" || len(d.Chapters) != 1 || d.Chapters[0].Title != "B (PB)" {
-		t.Fatal(d.Title, len(d.Chapters))
+	if d.Title != "Project report: B" || d.Code != "PB" || len(d.Chapters) != 1 || d.Chapters[0].Title != "B" || d.Chapters[0].Code != "PB" {
+		t.Fatal(d.Title, d.Code, len(d.Chapters))
 	}
 	want(t, "lines", d.Lines[1:], []string{"1 project(s) in use (items placed), 0 in inventory only."})
 	want(t, "usage", rows(d.Tables[0]), []string{"B|PB|in use"})
