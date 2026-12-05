@@ -539,6 +539,13 @@
 					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /> {label}</label>
 				{/each}
 			</fieldset>
+			{#if mode === 'stock-area'}
+				<!-- The tool's one option, a toggle in the tool picker's own look: filled when on. -->
+				<fieldset class="tools">
+					<legend>Stock area</legend>
+					<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
+				</fieldset>
+			{/if}
 		</div>
 	</header>
 
@@ -574,9 +581,7 @@
 		{:else if mode !== 'room'}
 			<p class="hintbar">
 				{#if mode === 'table' || mode === 'rack-space' || (mode === 'stock-area' && !stockOnFloor)}Click inside a room to place it there.{/if}
-				{#if mode === 'stock-area'}
-					<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
-				{/if}
+				{#if mode === 'stock-area' && stockOnFloor}Click on the floor, outside any room, to place it there.{/if}
 				{#if mode === 'sockets'}
 					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
 					<label>
