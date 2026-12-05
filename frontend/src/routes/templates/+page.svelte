@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import Bell from '#lib/Bell.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
 	import { readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
 
@@ -74,6 +75,7 @@
 <svelte:head><title>Building templates - Re::Rack</title></svelte:head>
 
 <main>
+	<Bell />
 	<h1>Building templates</h1>
 	<div class="grid">
 		<section class="card" aria-label="Templates">

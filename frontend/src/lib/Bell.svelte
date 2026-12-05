@@ -18,14 +18,26 @@
 		list = await api<Notification[]>('GET', 'notifications').catch(() => []);
 	});
 	const markRead = async (n: Notification) => Object.assign(n, await api<Notification>('POST', `notifications/${n.id}/read`));
+
+	// The list is a native popover, like the sidebar's theme menu: Escape or a click outside
+	// closes it. It opens under its button, right-aligned with it.
+	let button = $state<HTMLElement>();
+	let menu = $state<HTMLElement>();
+	let open = $state(false);
+	const place = (e: ToggleEvent) => {
+		if (e.newState !== 'open' || !button || !menu) return;
+		const r = button.getBoundingClientRect();
+		menu.style.top = `${r.bottom + 8}px`;
+		menu.style.right = `${innerWidth - r.right}px`;
+	};
 </script>
 
-<details class="bell" data-bell>
-	<summary>
+<div class="bell" data-bell>
+	<button type="button" bind:this={button} popovertarget="notifications" aria-expanded={open}>
 		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
 		Notifications <span class="count tabular" class:none={!unread} data-unread>{unread}</span> unread
-	</summary>
-	<ul>
+	</button>
+	<ul id="notifications" popover="auto" bind:this={menu} onbeforetoggle={place} ontoggle={(e) => (open = e.newState === 'open')}>
 		{#each list as n (n.id)}
 			<li class:read={n.read} data-notification={n.trigger}>
 				<div class="meta"><strong>{n.trigger}</strong> <time datetime={n.created_at}>{n.created_at.slice(0, 16).replace('T', ' ')}</time></div>
@@ -36,7 +48,7 @@
 			<li class="read">No notification.</li>
 		{/each}
 	</ul>
-</details>
+</div>
 
 <style>
 	/* Pinned to the top right of the page's main. */
@@ -46,7 +58,7 @@
 		right: var(--space-6);
 		z-index: 10;
 	}
-	summary {
+	.bell > button {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);
@@ -59,10 +71,7 @@
 		border-radius: 999px;
 		box-shadow: var(--shadow-sm);
 	}
-	summary::-webkit-details-marker {
-		display: none;
-	}
-	summary:hover {
+	.bell > button:hover {
 		background: var(--surface-2);
 	}
 	svg {
@@ -86,9 +95,9 @@
 		color: var(--muted);
 	}
 	ul {
-		position: absolute;
-		right: 0;
-		top: calc(100% + var(--space-2));
+		position: fixed;
+		inset: auto;
+		color: var(--text);
 		width: 24rem;
 		max-height: 26rem;
 		overflow-y: auto;

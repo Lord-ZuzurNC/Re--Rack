@@ -470,7 +470,9 @@ neutral.
 ## 11. Alerts & Notifications
 
 - **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
-  Push/VAPID, no external push service.
+  Push/VAPID, no external push service. The bell sits at the top right of Inventory, the
+  views, Calendar, Reports, Requests and Templates; its list is a popover that Escape or a
+  click outside closes.
 - **account**: creation, OTP, report, alert — by mail.
 - **reservation-alert**: near-expiration, expired — by push, webhook, mail; on an item's
   window, and on an approved VM-hosting request's (§9). "Near-
