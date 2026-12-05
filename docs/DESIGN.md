@@ -455,11 +455,16 @@ thick front edge of its rack-space, in its project's color; an empty rack-space'
 neutral.
 
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
-  showing room, rack-space, power-socket. Hovering a rack expands a quick preview
-  (rack-view).
+  showing room, rack-space, power-socket, over a faint grid (its dots at 40% opacity,
+  there to align by, secondary to the building; the building editor's stays solid).
+  Hovering a rack expands a quick preview (rack-view).
 - **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
-  racks side by side with horizontal scrolling. Hovering an item shows name, project,
-  color, extra dedicated info.
+  racks side by side with horizontal scrolling. A rack-mounted item owned by a project is
+  filled with its project's color, its name centered in bold at a size that follows its
+  drawn height; the text is black on `red`, `yellow`, `orange`, `light-blue`, `light-green`
+  and `pink`, white on `dark-blue`, `dark-green`, `purple` and `brown`. One with no project
+  keeps a neutral body with a grey stripe. Hovering an item shows name, project, color,
+  extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
   Clicking a row opens the item's detail page.
@@ -470,7 +475,9 @@ neutral.
 ## 11. Alerts & Notifications
 
 - **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
-  Push/VAPID, no external push service.
+  Push/VAPID, no external push service. The bell sits at the top right of Inventory, the
+  views, Calendar, Reports, Requests and Templates; its list is a popover that Escape or a
+  click outside closes.
 - **account**: creation, OTP, report, alert — by mail.
 - **reservation-alert**: near-expiration, expired — by push, webhook, mail; on an item's
   window, and on an approved VM-hosting request's (§9). "Near-
@@ -594,10 +601,11 @@ the groups above them however short those are:
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
 - **About** (a single link below the theme, no heading): tool name, link to the GitHub repo, and the running version. Version string
   is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
-  its `v`, injected at build time (the Docker build's `RERACK_VERSION` argument, set by the
-  publish workflow from `git describe --tags`; a local build asks git itself). A build past
-  a tag shows `git describe`'s `-<n>-g<sha>` suffix, smaller and muted after the tag; one
-  with no git at all, `0.0.0-dev`.
+  its `v`, then `commit <hash>` smaller and muted, the short hash of the commit built, e.g.
+  `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
+  `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
+  `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
+  itself). A build with no git at all shows `0.0.0-dev` and no commit.
 - **Account** (last): the signed-in account's name (its display name, else its email) and
   global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
   red, its name kept as its accessible name and tooltip.

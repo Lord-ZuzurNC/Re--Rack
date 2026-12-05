@@ -26,6 +26,7 @@
 		closable = false,
 		inset = null,
 		lit = null,
+		gridOpacity = 1,
 		breathing = new Map(),
 		rackColors,
 		onstageclick,
@@ -55,6 +56,7 @@
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
 		inset?: Point | null; // fill the parent instead of the fixed size, the plan's origin this far (px) from its top-left corner; the wheel scrolls the plan
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
+		gridOpacity?: number; // the grid dots' opacity, below 1 where the plan matters more than aligning on it
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
 		onstageclick?: (e: Ev) => void;
@@ -180,6 +182,7 @@
 			<!-- A dot on every grid intersection, all in one shape: a viewport holds thousands. -->
 			<Shape
 				fill={ink.grid}
+				opacity={gridOpacity}
 				sceneFunc={(ctx, shape) => {
 					ctx.beginPath();
 					for (const p of grid) {

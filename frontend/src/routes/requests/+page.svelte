@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { newMountForm, type Kind } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
@@ -136,6 +137,7 @@
 {/snippet}
 
 <main>
+	<Bell />
 	<h1>Reservation requests</h1>
 	{@render table('To decide', split.toDecide)}
 	{@render table('Mine', split.mine)}

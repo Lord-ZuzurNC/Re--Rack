@@ -1,10 +1,11 @@
 <script lang="ts">
 	// A rack's front and rear views (DESIGN §7, §10), shared by rack-view and the
-	// global-visual hover preview: what columns() puts on each rail, at its U position, with
-	// its project's color as a stripe. Objects out of scope (`lit` given) are dimmed.
+	// global-visual hover preview: what columns() puts on each rail, at its U position, filled
+	// with its project's color, its name centered in bold sized to its height (a neutral body
+	// and a grey stripe with no project). Objects out of scope (`lit` given) are dimmed.
 	import { columns, heightU, type Placed } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
-	import { freeU, gridRow, keyOf, objectHref, projectColor, type Entry, type Obj } from '#lib/scope';
+	import { freeU, gridRow, keyOf, objectHref, projectColor, projectFill, type Entry, type Obj } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
 
 	let {
@@ -29,20 +30,22 @@
 </script>
 
 {#snippet thing(e: Entry, style: string)}
+	{@const owned = projectFill(e.item.project_id, projects)}
 	<a
 		href={objectHref(e)}
 		class="item"
+		class:owned
 		class:out={lit && !lit.has(keyOf(e))}
 		class:breathing={breathes(e, breathing)}
 		data-breathing={breathes(e, breathing)}
 		data-item={e.item.name}
 		data-in-scope={!lit || lit.has(keyOf(e))}
 		data-color={projectColor(e.item.project_id, projects)}
-		style="{style}; border-left-color: {projectColor(e.item.project_id, projects)}; --breathe: {projectColor(e.item.project_id, projects)}"
+		style="{style}; border-left-color: {projectColor(e.item.project_id, projects)}; --breathe: {projectColor(e.item.project_id, projects)}{owned ? `; background: ${owned.fill}; color: ${owned.ink}` : ''}"
 		onmouseenter={hover(e)}
 		onfocus={hover(e)}
 		onmouseleave={hover(null)}
-		onblur={hover(null)}>{e.item.name}</a
+		onblur={hover(null)}><span>{e.item.name}</span></a
 	>
 {/snippet}
 
@@ -125,6 +128,25 @@
 		color: #111;
 		text-decoration: none;
 		white-space: nowrap;
+	}
+	/* Owned by a project: filled with its color (inline), the name centered in bold; on a
+	   rail, sized to the item's drawn height (12px a U), from 9px at 1U up to 22px from 4U. */
+	.item.owned {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-weight: 700;
+		border-color: rgb(0 0 0 / 0.35);
+	}
+	.face .item.owned {
+		container-type: size;
+	}
+	.face .item.owned span {
+		font-size: clamp(9px, 45cqh, 22px);
+	}
+	.item span {
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.item.out {
 		opacity: 0.3;
