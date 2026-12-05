@@ -35,6 +35,7 @@ describe('navGroups', () => {
 	it('links every other page once, each with its label and icon', () => {
 		expect(nav.slice(2).flatMap((g) => g.items.map((i) => [i.href, i.label, i.icon]))).toEqual([
 			['/projects/', 'Projects', 'project'],
+			['/tags/', 'Tags', 'tag'],
 			['/templates/', 'Building', 'template'],
 			['/global-visual/', 'Global visual', 'map'],
 			['/rack-view/', 'Rack view', 'columns'],

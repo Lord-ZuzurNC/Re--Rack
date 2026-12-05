@@ -68,7 +68,7 @@ it beyond a trusted network: there is no rate limit on login-token requests yet.
 
 ## Using it
 
-The left sidebar reaches every page: the inventory (buildings, racks, projects; a building
+The left sidebar reaches every page: the inventory (buildings, racks, projects and the tags in use; a building
 opens its plan editor, a rack its page), the three views (global visual, rack view, device
 list, sharing one filter), reservation requests and the milestone calendar, reports,
 settings (alert preferences per channel; account management for admins, including each

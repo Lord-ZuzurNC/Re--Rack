@@ -1,4 +1,4 @@
-// The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects,
+// The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects and tags,
 // templates, Views, Planning, then, pinned to its foot, Report, Settings, the theme picker, About
 // and the account with Log out, so every page is reachable from it. Buildings are data, so the
 // groups are built from the list the layout loads.
@@ -30,7 +30,13 @@ const STATIC: NavGroup[] = [
 			{ href: `/device-list/?kind=${OBJECT_KINDS.notRackable}`, label: 'Not-Rackable', icon: 'desktop' }
 		]
 	},
-	{ title: 'Projects', items: [{ href: '/projects/', label: 'Projects', icon: 'project' }] },
+	{
+		title: 'Projects',
+		items: [
+			{ href: '/projects/', label: 'Projects', icon: 'project' },
+			{ href: '/tags/', label: 'Tags', icon: 'tag' }
+		]
+	},
 	// One kind of template for now; more kinds (a rack's, a room's...) may come later.
 	{ title: 'Templates', items: [{ href: '/templates/', label: 'Building', icon: 'template' }] },
 	{
