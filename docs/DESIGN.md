@@ -212,7 +212,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - **power-socket**: placed by drawing a line within a room; `n` sockets distributed evenly
   along that line. Each one can then be dragged on its own, like a rack-space (snapped,
   kept in its room). A mount point for a plug, not floor space: it never blocks anything
-  and nothing blocks it (see No overlap).
+  and nothing blocks it (see No overlap). Drawn as a black disc with a yellow lightning
+  bolt, unlike any shape's handle; a shared one (§8) gets a red ring and a red "Y".
 - **Coordinate frames**: walls, room corners and the corners of a stock-area on a floor
   outside any room are on the building plan. Everything inside a room (table/stock-area
   corners, rack-space and power-socket x/y) is stored relative to the room's origin, its

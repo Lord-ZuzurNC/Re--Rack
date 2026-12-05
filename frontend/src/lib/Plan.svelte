@@ -83,6 +83,8 @@
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
 	// svelte-konva would otherwise keep the drop position, even where a refused drop put it back.
 	const ROOM_COLOR = '#3b6ea5';
+	// A power-socket: a black disc with a yellow lightning bolt, unlike any shape's handle.
+	const BOLT = [0.15, -0.75, -0.4, 0.1, -0.02, 0.1, -0.15, 0.75, 0.4, -0.1, 0.02, -0.1].map((v) => v * HANDLE);
 	const STOCK_COLOR = '#b8860b';
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
 	let scroll = $state<Point>({ x: 0, y: 0 });
@@ -284,20 +286,18 @@
 						</Group>
 					{/each}
 					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
-						<Circle
+						<Group
 							x={s.x!}
 							y={s.y!}
-							radius={HANDLE}
-							fill="#c60"
 							staticConfig
-							stroke={s.shared_socket ? '#c00' : '#000'}
-							strokeWidth={s.shared_socket ? 4 : 1}
-							strokeScaleEnabled={false}
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
 							ondragend={(e) => onsocketend?.(s, e)}
-						/>
-						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#c00" listening={false} />{/if}
+						>
+							<Circle radius={HANDLE} fill="#000" stroke={s.shared_socket ? '#f33' : '#000'} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
+							<Line points={BOLT} closed fill="#ffd400" listening={false} />
+						</Group>
+						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / SCALE} fill="#f33" listening={false} />{/if}
 					{/each}
 				</Group>
 			{/each}
