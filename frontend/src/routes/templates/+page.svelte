@@ -1,16 +1,18 @@
 <script lang="ts">
-	// Building templates (DESIGN §15): the saved ones, each exported as a .rrtmp file or
-	// deleted (never the seeded default); a file imported as a new template; a template
-	// applied to create a building. Saving one is the building editor's.
+	// Building templates (DESIGN §15): a table of the saved ones, each exported as a .rrtmp
+	// file, picked to apply or deleted (never the seeded default); a file imported as a new
+	// template; a template applied to create a building. Saving one is the building editor's.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import Icon from '#lib/Icon.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
 	import { readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
 
 	let templates = $state<BuildingTemplate[]>([]);
 	let fromTemplate = $state({ id: null as number | null, name: '' });
 	let error = $state('');
+	let nameInput = $state<HTMLInputElement>();
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -39,6 +41,12 @@
 			await goto(`/building/?id=${b.id}`);
 		});
 	};
+
+	// A row's Use: picks it in the form below, which still asks the new building's name.
+	function useTemplate(t: BuildingTemplate) {
+		fromTemplate.id = t.id;
+		nameInput?.focus();
+	}
 
 	const deleteTemplate = (t: BuildingTemplate) => {
 		if (!confirm(`Delete template ${t.name}? Buildings made from it stay.`)) return;
@@ -78,18 +86,25 @@
 	<div class="grid">
 		<section class="card" aria-label="Templates">
 			<h2>Templates</h2>
-			<ul class="list">
-				{#each templates as t (t.id)}
-					<li data-template={t.name}>
-						{t.name}
-						{#if t.seeded}<span class="badge">default</span>{/if}
-						<button class="small" onclick={() => exportTemplate(t)}>Export</button>
-						{#if !t.seeded}<button class="danger small" onclick={() => deleteTemplate(t)}>Delete template</button>{/if}
-					</li>
-				{:else}
-					<li class="muted">No template yet.</li>
-				{/each}
-			</ul>
+			<div class="table-wrap"><table>
+				<thead><tr><th>Name</th><th>Created</th><th>Created by</th><th></th></tr></thead>
+				<tbody>
+					{#each templates as t (t.id)}
+						<tr data-template={t.name}>
+							<td>{t.name} {#if t.seeded}<span class="badge">default</span>{/if}</td>
+							<td class="tabular">{t.created_at.startsWith('0001') ? '—' : t.created_at.slice(0, 10)}</td>
+							<td>{t.created_by_name || '—'}</td>
+							<td class="actions">
+								<button class="small" onclick={() => exportTemplate(t)}>Export</button>
+								<button class="icon" onclick={() => useTemplate(t)} aria-label="Use {t.name}" title="Use"><Icon name="hand" /></button>
+								{#if !t.seeded}<button class="danger icon" onclick={() => deleteTemplate(t)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
+							</td>
+						</tr>
+					{:else}
+						<tr><td colspan="4" class="muted">No template yet.</td></tr>
+					{/each}
+				</tbody>
+			</table></div>
 			<label>Import a template file <input type="file" accept={TEMPLATE_EXT} onchange={importFile} /></label>
 			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
 		</section>
@@ -103,7 +118,7 @@
 						{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
 					</select>
 				</label>
-				<label>Name <input required bind:value={fromTemplate.name} /></label>
+				<label>Name <input required bind:this={nameInput} bind:value={fromTemplate.name} /></label>
 				<button>Use template</button>
 				<p class="hint">Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
 			</form>
@@ -113,7 +128,10 @@
 </main>
 
 <style>
-	.list {
+	.table-wrap {
 		margin-bottom: var(--space-4);
+	}
+	.actions {
+		white-space: nowrap;
 	}
 </style>
