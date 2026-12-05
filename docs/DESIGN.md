@@ -422,7 +422,12 @@ shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
 or to the building plan on its room; a form there moves it to another container (§5 move
-scope applies). Anything that names an object (a device-list row, an item drawn in a rack
+scope applies). Its *Edit* button turns the attributes into a form with the fields a new
+object is given (name, size, depth, rail, U position, a power-supply's outlets, socket and
+mount, power input and declared power), saved where the object already is: no destination
+to pick. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
+link above its title, to the page it hangs off: the list of its kind for an object (Racks,
+Rackable or Not-Rackable), All buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
 
