@@ -5,9 +5,7 @@ export interface Account {
 	email: string;
 	global_role: 'viewer' | 'tech' | 'admin';
 	display_name: string; // '' when unset: the app names the account by its email
-	webhook_set: boolean; // the URL itself is write-only: no reply carries it (DESIGN §11)
 	mute_mail: boolean;
-	mute_webhook: boolean;
 	mute_in_app: boolean;
 	last_login_at: string | null;
 }
@@ -15,21 +13,19 @@ export interface Account {
 export interface Prefs {
 	inApp: boolean;
 	mail: boolean;
-	webhook: boolean;
 }
 
 /** The form of `a`'s preferences: a channel is on unless muted. */
-export const prefsOf = (a: Account): Prefs => ({ inApp: !a.mute_in_app, mail: !a.mute_mail, webhook: !a.mute_webhook });
+export const prefsOf = (a: Account): Prefs => ({ inApp: !a.mute_in_app, mail: !a.mute_mail });
 
-/** The PUT /me body of a preferences form. No webhook_url: /me refuses it (DESIGN §11, SSRF). */
-export const prefsBody = (p: Prefs) => ({ mute_mail: !p.mail, mute_webhook: !p.webhook, mute_in_app: !p.inApp });
+/** The PUT /me body of a preferences form. */
+export const prefsBody = (p: Prefs) => ({ mute_mail: !p.mail, mute_in_app: !p.inApp });
 
-/** The Settings page's tabs, in order: an admin's last three manage the other accounts. */
+/** The Settings page's tabs, in order: an admin's last two manage the other accounts. */
 export const TABS = [
 	{ id: 'you', label: 'You' },
 	{ id: 'accounts', label: 'Accounts' },
-	{ id: 'permissions', label: 'Permissions' },
-	{ id: 'webhook', label: 'Webhook' }
+	{ id: 'permissions', label: 'Permissions' }
 ] as const;
 export type Tab = (typeof TABS)[number]['id'];
 
@@ -38,6 +34,3 @@ export const tabsFor = (a: Account | null) => (a?.global_role === 'admin' ? [...
 
 /** The tab a `?tab=` value opens for `a`: one it sees, else "You". */
 export const tabOf = (param: string | null, a: Account | null): Tab => tabsFor(a).find((t) => t.id === param)?.id ?? 'you';
-
-/** The admin's PUT /accounts/{id} body setting `a`'s webhook URL, trimmed ('' clears it). */
-export const withWebhook = (a: Account, url: string) => ({ ...a, webhook_url: url.trim() });

@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Settings (DESIGN §13), as tabs: You, the logged-in account's alert preferences (DESIGN
-	// §11: which channels reach it); for an admin also Accounts, Permissions (project roles)
-	// and Webhook (DESIGN §5: only an admin manages accounts; §11: only an admin sets a
-	// webhook URL). A non-admin sees "You" alone and never loads the admin data.
+	// §11: which channels reach it); for an admin also Accounts and Permissions (project
+	// roles; DESIGN §5: only an admin manages accounts). A non-admin sees "You" alone and
+	// never loads the admin data.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -12,7 +12,7 @@
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
-	import { prefsBody, prefsOf, tabOf, tabsFor, withWebhook, type Account, type Prefs, type Tab } from '#lib/settings';
+	import { prefsBody, prefsOf, tabOf, tabsFor, type Account, type Prefs, type Tab } from '#lib/settings';
 
 	interface Membership {
 		id: number;
@@ -27,7 +27,7 @@
 	const ROLE_ABBR: Record<string, string> = { engineer: 'ENG', 'system-engineer': 'SE', 'project-manager': 'PM' };
 
 	let me = $state<Account | null>(null);
-	let prefs = $state<Prefs>({ inApp: true, mail: true, webhook: true });
+	let prefs = $state<Prefs>({ inApp: true, mail: true });
 	let displayName = $state('');
 	let accounts = $state<Account[]>([]);
 	let memberships = $state<Membership[]>([]);
@@ -131,17 +131,6 @@
 				await loadAdmin();
 			}
 		});
-	// Write-only: the field never holds the stored URL (the API does not send it), a
-	// typed one replaces it, then the field empties again.
-	const setWebhook = (a: Account, url: string) =>
-		run(async () => {
-			try {
-				await api('PUT', `accounts/${a.id}`, withWebhook(a, url));
-				saved = url.trim() ? `Webhook of ${a.email} replaced.` : `Webhook of ${a.email} removed.`;
-			} finally {
-				await loadAdmin();
-			}
-		});
 	const deleteAccount = (a: Account) =>
 		run(async () => {
 			await api('DELETE', `accounts/${a.id}`);
@@ -186,9 +175,8 @@
 							<legend>Send me reservation, power and milestone alerts</legend>
 							<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
 							<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
-							<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook{me.webhook_set ? ' (set by an admin)' : ' (none set)'}</label>
 						</fieldset>
-						<p class="hint">Each alert is sent as a JSON <code>POST</code> to the webhook URL. Only an admin sets that URL, in Settings, Webhook. Login links and report mails are not alerts: they are always mailed.</p>
+						<p class="hint">Login links and report mails are not alerts: they are always mailed.</p>
 						<button>Save preferences</button>
 					</form>
 				{/if}
@@ -295,27 +283,6 @@
 				</table></div>
 				<p class="hint">A viewer holds no project role.</p>
 			</section>
-		{:else if tab === 'webhook'}
-			<section class="card" aria-labelledby="webhook-title">
-				<h2 id="webhook-title">Webhook URLs</h2>
-				<div class="table-wrap"><table>
-					<thead><tr><th>Email</th><th>Webhook URL</th></tr></thead>
-					<tbody>
-						{#each accounts as a (a.id)}
-							<tr data-account={a.email}>
-								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td>
-									<span class="hook-row">
-										<input class="hook" type="url" placeholder={a.webhook_set ? '•••••••• set, type to replace' : 'none'} aria-label="Webhook URL of {a.email}" value="" onchange={(e) => { setWebhook(a, e.currentTarget.value); e.currentTarget.value = ''; }} />
-										{#if a.webhook_set}<button class="danger icon" onclick={() => setWebhook(a, '')} aria-label="Remove the webhook of {a.email}" title="Remove"><Icon name="trash" /></button>{/if}
-									</span>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table></div>
-				<p class="hint">Each alert to an account that has not muted its webhook is sent as a JSON <code>POST</code> to this URL; a change is saved when the field loses focus. A URL once set is never shown again, to anyone: it may carry a secret, so it can only be replaced or removed. A webhook URL is set here only, never by its account: the server calls it, so whoever sets it chooses an address the server calls.</p>
-			</section>
 		{/if}
 	{/if}
 	{#if saved}<p role="status">{saved}</p>{/if}
@@ -331,17 +298,6 @@
 	}
 	td {
 		vertical-align: top;
-	}
-	.hook-row {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		max-width: 36rem;
-	}
-	.hook {
-		flex: 1;
-		width: 100%;
-		max-width: 36rem;
 	}
 	.roles {
 		display: flex;
