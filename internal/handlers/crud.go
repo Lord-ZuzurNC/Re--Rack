@@ -280,11 +280,39 @@ func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 			continue
 		}
 		if _, relation := models.Relation(tag); relation {
+			if ok, err := mayDropVM(tx, a, m, tag); err != nil || ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			return fmt.Errorf("%w: the relation tag %q is written by approving a request, never by hand: keep the item's relation tags as they are", errForbidden, tag)
 		}
 		return fmt.Errorf("%w: only an admin may add or remove the tag %q", errForbidden, tag)
 	}
 	return nil
+}
+
+// mayDropVM reports whether a may drop, by hand, the changed relation tag tag
+// from m: the one exception to relation tags being written by approval alone,
+// ending a server's hosting of one project's VMs (DESIGN §4). Only dropping
+// (m stores tag), only "<p>::vm" on a server, only by an admin or a
+// system-engineer or project-manager of p, who could override the approval
+// that wrote it anyway.
+func mayDropVM(tx *gorm.DB, a models.Account, m models.Model, tag string) (bool, error) {
+	project, _ := models.Relation(tag)
+	if m.Kind() != models.KindServer || tag != models.RelationTag(models.KindServer, project) {
+		return false, nil
+	}
+	var stored int64
+	var p models.Project
+	ms, err := memberships(tx, a)
+	if err := errors.Join(err,
+		tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ? AND tag = ?", m.Kind(), m.GetID(), tag).Count(&stored).Error,
+		tx.Where("tag = ?", project).Limit(1).Find(&p).Error); err != nil {
+		return false, err
+	}
+	return stored > 0 && p.ID != 0 && authz.CanMove(a, ms, p.ID), nil
 }
 
 // checkPlan refuses writing a milestone-event, as it is (ms[0]) and as it

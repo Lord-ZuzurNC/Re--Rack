@@ -816,8 +816,8 @@ func TestContainersHaveNoProject(t *testing.T) {
 
 // TestInternalAndRelationTags (DESIGN §4): only an admin sets or clears
 // internal, on an object only; a relation tag goes on internal material
-// only, added or removed by a system-engineer or project-manager of the project
-// it names, or an admin; other tags stay open to a tech.
+// only, written by approving a request, never by hand, save dropping a
+// server's "<p>::vm" (p's leads or an admin); other tags stay open to a tech.
 func TestInternalAndRelationTags(t *testing.T) {
 	a := newAPI(t)
 	A := uint(a.create("projects", `{"project_code":"A","project_name":"A","color":"red"}`))
@@ -932,6 +932,17 @@ func TestInternalAndRelationTags(t *testing.T) {
 	a.must(422, "PUT", path, rack(rs1, tags(`["a::srv","b::srv","x"]`)))                                        // clearing internal leaves them dangling
 	stored(path, "[a::srv b::srv internal x]")
 	stored(srvPath, "[a::vm internal]")
+
+	// The one exception: dropping a server's "<p>::vm", by p's leads or an admin.
+	a.relate(models.KindServer, srv, "b::vm")
+	expect(eng, 403, "PUT", srvPath, server(`["internal","b::vm"]`), byApproval("a::vm"))        // an engineer of a leads nothing
+	expect(tech, 403, "PUT", srvPath, server(`["internal","b::vm"]`), byApproval("a::vm"))       // nor a plain tech
+	expect(se, 403, "PUT", srvPath, server(`["internal"]`), byApproval("b::vm"))                 // not another project's
+	expect(se, 200, "PUT", srvPath, server(`["internal","b::vm"]`), "")                          // its own, only that
+	expect(se, 403, "PUT", srvPath, server(`["internal","a::vm","b::vm"]`), byApproval("a::vm")) // adding back stays refused
+	expect(pm, 403, "PUT", srvPath, server(`["internal"]`), byApproval("b::vm"))                 // an engineer of b
+	expect(admin, 200, "PUT", srvPath, server(`["internal"]`), "")
+	stored(srvPath, "[internal]")
 }
 
 // TestCheckTagsErrors: a failed lookup while judging changed tags is a 500,
