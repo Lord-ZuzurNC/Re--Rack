@@ -187,8 +187,7 @@
 			{#if type === 'item-reservation'}
 				<p data-target>Reserve the existing {target?.kind} <strong>{target?.item.name}</strong> (id {target?.item.id}).</p>
 			{:else}
-				<fieldset class="types">
-					<legend>Type</legend>
+				<fieldset class="types" aria-label="Type">
 					{#each TYPES as t (t)}
 						<label><input type="radio" name="type" value={t} bind:group={type} /><Icon name={PICKER[t].icon} size={28} />{PICKER[t].label}</label>
 					{/each}
@@ -277,10 +276,6 @@
 		gap: 0;
 		padding: 0;
 		overflow: hidden;
-	}
-	.types legend {
-		padding: 0;
-		margin-bottom: var(--space-1);
 	}
 	.types label {
 		flex-direction: column;
