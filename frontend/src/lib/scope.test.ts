@@ -329,7 +329,7 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 		expect(row(mounted)).toMatchObject({ rack: 'r9', height: 'U12.5', project: 'Vega', color: COLORS.pink });
 		expect(row(zeroU)).toMatchObject({ height: '0U', project: 'none (internal)', color: '#9e9e9e' });
 		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
-		expect(row(lost)).toMatchObject({ rack: '', height: '', room: '', building: '', href: '/object/?kind=server&id=4' });
+		expect(row(lost)).toMatchObject({ rack: '', height: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });
 	});
 });
 

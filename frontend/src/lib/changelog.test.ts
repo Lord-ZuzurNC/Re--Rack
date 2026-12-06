@@ -14,7 +14,7 @@ describe('changelog', () => {
 		for (const r of CHANGELOG) {
 			expect(r.version).toMatch(/^\d+\.\d+\.\d+[a-z]*$/);
 			expect(r.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-			expect(r.summary).not.toMatch(/^v\d/);
+			expect(r.summary).toMatch(/^[A-Z].*\.$/); // a sentence, not the tag's "vX.Y.Zb: " prefix
 		}
 		expect(CHANGELOG.at(-1)!.version).toBe('0.1.0b');
 	});
