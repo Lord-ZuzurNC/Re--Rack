@@ -10,3 +10,7 @@ export function formatDate(iso: string | null | undefined, time = false): string
 	const [y, m, d] = iso.slice(0, 10).split('-');
 	return `${d}/${m}/${y}` + (time ? ` ${iso.slice(11, 16)}` : '');
 }
+
+/** A month, as YYYY-MM or any ISO day in it, by its English name and year: "December 2026". */
+export const formatMonth = (iso: string): string =>
+	new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
