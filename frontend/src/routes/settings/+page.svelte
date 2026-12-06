@@ -235,7 +235,7 @@
 					<form onsubmit={confirmAccount} aria-label="Confirm new user">
 						<h2 id="new-user-title">Confirm {pending.email}</h2>
 						<p class="hint">Enter the 6-digit code mailed to <strong>{pending.email}</strong>: ask its owner. It is valid 15 minutes, and 5 wrong codes cancel it.</p>
-						<label>Code <input class="code tabular" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" bind:value={code} /></label>
+						<label>Code <input class="code tabular" required inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" bind:value={code} /></label>
 						{#if newError}<p role="alert">{newError}</p>{/if}
 						<p class="row actions">
 							<button class="primary">Confirm</button>
@@ -302,7 +302,7 @@
 							<tr data-account={a.email}>
 								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
 								<td>
-									<span class="row">
+									<span class="hook-row">
 										<input class="hook" type="url" placeholder={a.webhook_set ? '•••••••• set, type to replace' : 'none'} aria-label="Webhook URL of {a.email}" value="" onchange={(e) => { setWebhook(a, e.currentTarget.value); e.currentTarget.value = ''; }} />
 										{#if a.webhook_set}<button class="danger icon" onclick={() => setWebhook(a, '')} aria-label="Remove the webhook of {a.email}" title="Remove"><Icon name="trash" /></button>{/if}
 									</span>
@@ -329,7 +329,14 @@
 	td {
 		vertical-align: top;
 	}
+	.hook-row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		max-width: 36rem;
+	}
 	.hook {
+		flex: 1;
 		width: 100%;
 		max-width: 36rem;
 	}
