@@ -534,7 +534,9 @@ neutral.
 ## 12. Reports
 
 Reports are generated as **PDF**, viewable and exportable from within the app. The reports
-list view carries a **Created by** column. A report may be deleted by its creator, an
+list view carries a **Created by** column. The PDF opens on when and by whom it was
+generated, naming the account as the app does everywhere: its display name, else its email
+(a scheduled one names who scheduled it). A report may be deleted by its creator, an
 `admin`, or (a project-report) a `system engineer` or `project manager` of its project:
 viewing one is not enough.
 

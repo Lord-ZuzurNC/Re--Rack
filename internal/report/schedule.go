@@ -69,7 +69,11 @@ func (r Runner) one(ctx context.Context, s models.ScheduledReport) error {
 		w.From, w.To = *s.AlertsFrom, *s.AlertsTo
 	}
 	project := deref(s.ProjectID)
-	b, err := Generate(r.DB, r.Now(), project, &w, fmt.Sprintf("%s (%s schedule %d)", s.CreatedBy, s.Cadence, s.ID))
+	names, err := models.Labels(r.DB, s.CreatedBy)
+	if err != nil {
+		return fmt.Errorf("schedule %d: %w", s.ID, err)
+	}
+	b, err := Generate(r.DB, r.Now(), project, &w, fmt.Sprintf("%s (%s schedule %d)", names[s.CreatedBy], s.Cadence, s.ID))
 	if err != nil {
 		return fmt.Errorf("schedule %d: %w", s.ID, err)
 	}

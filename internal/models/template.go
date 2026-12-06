@@ -57,24 +57,31 @@ func (t *BuildingTemplate) Check(tx *gorm.DB) error {
 // nameCreators sets each template's CreatedByName: its creator's Label, or
 // the stored email when the account is gone.
 func nameCreators(tx *gorm.DB, ms []Model) error {
-	var accounts []Account
 	emails := make([]string, len(ms))
 	for i, m := range ms {
 		emails[i] = m.(*BuildingTemplate).CreatedBy
 	}
-	if err := tx.Where("email IN ?", emails).Find(&accounts).Error; err != nil {
-		return err
-	}
+	names, err := Labels(tx, emails...)
 	for _, m := range ms {
 		t := m.(*BuildingTemplate)
-		t.CreatedByName = t.CreatedBy
-		for _, a := range accounts {
-			if a.Email == t.CreatedBy {
-				t.CreatedByName = a.Label()
-			}
-		}
+		t.CreatedByName = names[t.CreatedBy]
 	}
-	return nil
+	return err
+}
+
+// Labels names each of emails as the app does: its account's Label, or the
+// email itself when no account has it (any more).
+func Labels(tx *gorm.DB, emails ...string) (map[string]string, error) {
+	names := make(map[string]string, len(emails))
+	for _, e := range emails {
+		names[e] = e
+	}
+	var accounts []Account
+	err := tx.Where("email IN ?", emails).Find(&accounts).Error
+	for _, a := range accounts {
+		names[a.Email] = a.Label()
+	}
+	return names, err
 }
 
 // BeforeDelete refuses deleting the seeded template.
