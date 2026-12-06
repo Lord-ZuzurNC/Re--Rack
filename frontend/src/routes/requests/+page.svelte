@@ -169,7 +169,7 @@
 
 <main>
 	<Bell />
-	<h1>Reservation requests</h1>
+	<h1>Requests</h1>
 	<p><button type="button" class="primary" data-new onclick={() => ((type = type === 'item-reservation' ? '' : type), (open = true), dialog.showModal())}><Icon name="plus" size={16} /> Make a reservation</button></p>
 	{@render table('To decide', split.toDecide)}
 	{@render table('Mine', split.mine)}
