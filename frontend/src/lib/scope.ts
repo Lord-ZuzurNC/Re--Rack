@@ -18,6 +18,10 @@ export const HOLDERS: Record<Exclude<ObjKind, 'rack'>, string[]> = {
 	'power-supply': ['rack', 'stock-area', 'power-socket'],
 	'non-rack-equipment': ['table', 'stock-area']
 };
+/** A rack's container kinds (DESIGN §3): a rack-space holding no other rack, or a stock-area. */
+export const RACK_HOLDERS = ['rack-space', 'stock-area'];
+/** The rack shapes, as models.Shapes on the server (DESIGN §2). */
+export const SHAPES = ['2-posts', '4-posts'];
 
 /** Any object as the API returns it; a rack adds height and shape, no U position. */
 export interface Obj extends Omit<Item, 'u_position'>, Owned {

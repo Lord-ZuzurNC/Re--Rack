@@ -4,7 +4,8 @@
 	// of the same form, since an object must sit somewhere (DESIGN §3): a rack (then its
 	// depth, rail and U position, DESIGN §7), a stock-area, a table, a power-socket. The
 	// server holds every rule; its rejection shows in the modal. Once created, the object's
-	// own page opens.
+	// own page opens. A rack (the Racks list) goes in an empty rack-space or a stock-area,
+	// with its height and shape instead of the mount and power fields.
 	import { goto } from '$app/navigation';
 	import { api } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
@@ -12,9 +13,10 @@
 	import { ownerFields, ownerLabel, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Unit } from '#lib/power';
 	import { mountFields, newMountForm, type Kind } from '#lib/rack';
-	import { HOLDERS, OBJ_PATHS, objectHref, type Obj, type Places } from '#lib/scope';
+	import { HOLDERS, OBJ_PATHS, objectHref, RACK_HOLDERS, SHAPES, type ObjKind, type Obj, type Places } from '#lib/scope';
 
-	type NewKind = keyof typeof HOLDERS;
+	type NewKind = ObjKind;
+	const holders = (k: NewKind) => (k === 'rack' ? RACK_HOLDERS : HOLDERS[k]);
 	let {
 		kinds,
 		label,
@@ -39,16 +41,20 @@
 	let powerMode = $state('single');
 	let powerValue = $state<number | null>(null);
 	let powerUnit = $state<Unit>('W');
+	let height = $state(42);
+	let shape = $state('4-posts');
 	let error = $state('');
 	let busy = $state(false);
 
 	const rack = $derived(where.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === where) : undefined);
 	// Only a rack hands its project down to what is created in it.
 	const inherited = $derived(rack?.project_id ?? null);
-	const targets = (h: string) => (h === 'rack' ? racks : (places[h] ?? []));
+	// A rack-space holds one rack: only the empty ones are offered.
+	const targets = (h: string) =>
+		h === 'rack' ? racks : h === 'rack-space' ? (places[h] ?? []).filter((s) => !racks.some((r) => r.parent_type === h && r.parent_id === s.id)) : (places[h] ?? []);
 
 	function pickKind() {
-		if (!HOLDERS[kind].includes(where.split(':')[0])) where = '';
+		if (!holders(kind).includes(where.split(':')[0])) where = '';
 	}
 
 	async function create(e: SubmitEvent) {
@@ -59,8 +65,12 @@
 			parent_type,
 			parent_id: Number(pid),
 			...ownerFields(owner),
-			...(kind !== 'non-rack-equipment' && mountFields(kind as Kind, m, !!rack)),
-			...powerFields(kind, powerMode, powerValue, powerUnit)
+			...(kind === 'rack'
+				? { height, shape }
+				: {
+						...(kind !== 'non-rack-equipment' && mountFields(kind as Kind, m, !!rack)),
+						...powerFields(kind, powerMode, powerValue, powerUnit)
+					})
 		};
 		try {
 			[error, busy] = ['', true];
@@ -92,7 +102,7 @@
 			Where
 			<select required bind:value={where}>
 				<option value="" disabled>pick where it goes</option>
-				{#each HOLDERS[kind] as h (h)}
+				{#each holders(kind) as h (h)}
 					<optgroup label={h}>
 						{#each targets(h) as c (c.id)}
 							<option value="{h}:{c.id}">{h} {c.name}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
@@ -101,7 +111,10 @@
 				{/each}
 			</select>
 		</label>
-		{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={m} rack={rack as { height: number; shape: string } | undefined} mounted={!!rack} />{/if}
+		{#if kind === 'rack'}
+			<label>Height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
+			<label>Shape <select bind:value={shape}>{#each SHAPES as sh (sh)}<option>{sh}</option>{/each}</select></label>
+		{:else if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={m} rack={rack as { height: number; shape: string } | undefined} mounted={!!rack} />{/if}
 		<label>
 			Project
 			<select required={inherited === null} bind:value={owner}>
@@ -110,12 +123,14 @@
 				<option value="internal">none, internal (admin only)</option>
 			</select>
 		</label>
+		{#if kind !== 'rack'}
 		<label>Power input <select bind:value={powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
 		<label>
 			{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
 			<input type="number" min="0" step="any" placeholder="optional" bind:value={powerValue} />
 		</label>
 		<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+		{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 		<p class="row actions">
 			<button disabled={busy}>Create</button>

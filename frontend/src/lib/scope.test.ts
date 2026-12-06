@@ -19,6 +19,8 @@ import {
 	locate,
 	matches,
 	HOLDERS,
+	RACK_HOLDERS,
+	SHAPES,
 	OBJ_PATHS,
 	PLACE_PATHS,
 	projectColor,
@@ -61,6 +63,13 @@ describe('HOLDERS', () => {
 			'power-supply': ['rack', 'stock-area', 'power-socket'],
 			'non-rack-equipment': ['table', 'stock-area']
 		});
+	});
+});
+
+describe('RACK_HOLDERS and SHAPES', () => {
+	it("are the server's parents of a rack and its shapes", () => {
+		expect(RACK_HOLDERS).toEqual(['rack-space', 'stock-area']);
+		expect(SHAPES).toEqual(['2-posts', '4-posts']);
 	});
 });
 

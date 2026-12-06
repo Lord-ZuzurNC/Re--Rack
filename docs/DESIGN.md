@@ -469,12 +469,14 @@ Rackable or Not-Rackable), All buildings for a building. Anything that names an 
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
 
-**Creating objects.** The **Rackable** and **Not-Rackable** lists (§13) each have a
-*New* button opening a modal form: pick the kind (`server`, `equipment` or `power-supply`
-on Rackable; Not-Rackable only creates `non-rack-equipment`), then fill just the fields
-that kind has. Where the object goes is part of the same form, since an object always
+**Creating objects.** The **Racks**, **Rackable** and **Not-Rackable** lists (§13) each
+have a *New* button opening a modal form: pick the kind (`server`, `equipment` or
+`power-supply` on Rackable; Racks only creates a `rack`, Not-Rackable only
+`non-rack-equipment`), then fill just the fields that kind has (a rack: its height and
+shape). Where the object goes is part of the same form, since an object always
 sits in a container (§3): a rack (then its depth, rail and U position, §7), a stock-area,
-a table, or a power-socket for a power-supply; the mount fields only show once a rack is
+a table, or a power-socket for a power-supply; for a rack, an empty rack-space or a
+stock-area; the mount fields only show once a rack is
 picked. A refusal (§5, §7) shows in the modal; once created, the object's own page opens.
 These lists are the only place an object is created: the rack page only shows and moves
 what its rack holds.
