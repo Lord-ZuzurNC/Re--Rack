@@ -322,13 +322,9 @@ Overriding that approval or deleting the request drops its alerts.
 Each newly true trigger reaches every `admin` and every account holding a project role on
 the object's project (admins only for an `internal` object), once per account: a
 tick that finds the same condition already alerted does not re-send it, and a condition
-that clears and comes back alerts again. Each recipient gets it in-app, by mail, and as a `POST` of `{"trigger", "object_kind",
-"object_id", "project_id", "message"}` to the account's `webhook_url` when it has one,
-minus the channels the account muted (`PUT /api/v1/me`, below). Only an `admin` sets
-`webhook_url`, on `PUT /api/v1/accounts/{id}` (DESIGN §11: the server POSTs to it, so
-letting an account choose it would be server-side request forgery). A muted channel still
-counts as alerted: unmuting replays nothing. A failed mail or webhook is logged, not
-retried.
+that clears and comes back alerts again. Each recipient gets it in-app and by mail, minus the channels the account muted
+(`PUT /api/v1/me`, below). A muted channel still counts as alerted: unmuting replays
+nothing. A failed mail is logged, not retried.
 
 | Route | Who |
 | ----- | --- |
@@ -366,19 +362,13 @@ they are the accounts that may view the report and have logged in at least once
 
 ### Settings and deletion
 
-`PUT /api/v1/me` `{"display_name", "mute_mail", "mute_webhook", "mute_in_app"}` sets the
+`PUT /api/v1/me` `{"display_name", "mute_mail", "mute_in_app"}` sets the
 logged-in account's own display name (optional, trimmed, at most 100 bytes, `422` beyond;
 empty names the account by its email) and channel opt-outs, the whole set at once: a field
 left out is cleared.
-Nothing else of the account goes through it (`400` for any other field, `webhook_url`
-included, from an `admin` too). A `viewer` gets `403`: no alert ever reaches one.
-
-`webhook_url` is set by an `admin` only, on `PUT /api/v1/accounts/{id}` (empty, or an
-`http`/`https` URL, `422` otherwise), never by the account itself: the server sends a
-`POST` to it, so whoever sets it chooses an address the server calls, internal ones
-included (SSRF, DESIGN §11). It is write-only: no reply, `GET` included, carries it,
-only `"webhook_set": true|false`; a `PUT` that leaves `webhook_url` out keeps it (`""`
-clears it). An admin also sees and writes the opt-outs on `accounts`.
+Nothing else of the account goes through it (`400` for any other field, from an `admin`
+too). A `viewer` gets `403`: no alert ever reaches one. An admin also sees and writes the
+opt-outs on `accounts`.
 
 Deleting is final (DESIGN §1): no soft delete, no archive, no change history.
 

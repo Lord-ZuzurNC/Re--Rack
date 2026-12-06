@@ -113,7 +113,7 @@ respecting the per-project approval scope from M2.
 - Optional overload calculation: `maximum draw` vs declared `power-usage` → `power-alert`.
 
 **Depends on:** M4 (equipment placed and wired), M9 for the alert *delivery* channels (the
-calculation itself can land here; wiring it to push/webhook/mail waits on M9).
+calculation itself can land here; wiring it to push/mail waits on M9).
 **Done when:** an overloaded power-supply is flagged in the UI with the computed load
 shown, and the Y-cable case produces a non-blocking warning.
 
@@ -135,7 +135,7 @@ on).
 - Calendar view with milestone highlighting; "breathing" project-color effect on visual
   views during the milestone window.
 - `reservation-alert` (near-expiration, expired).
-- Delivery channels: push, webhook, mail (reuses the mail setup from M2's MagicLink).
+- Delivery channels: push, mail (reuses the mail setup from M2's MagicLink).
 - Wires in the `power-alert` from M7 to the same channels.
 
 **Depends on:** M6 (reservations), M7 (power alert calc), M8 (visual views to animate).

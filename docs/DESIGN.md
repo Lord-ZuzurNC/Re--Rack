@@ -600,7 +600,7 @@ neutral.
   account's own list; a deleted alert is not re-sent (the alert log, not the notification,
   remembers it was sent).
 - **account**: creation, OTP, report, alert — by mail.
-- **reservation-alert**: near-expiration, expired — by push, webhook, mail; on an item's
+- **reservation-alert**: near-expiration, expired — by push, mail; on an item's
   window, and on an approved VM-hosting request's (§9). "Near-
   expiration" is a fixed lead time before `reservation_to` (a named constant in code,
   not a per-reservation setting) — a tunable per-user/global setting would belong on the
@@ -609,7 +609,7 @@ neutral.
 - **milestone-event**: a project-level entity — `project_id`, `from`, `to`, a name, and
   an `advance_days` (how many days before `from` the advance alert fires, a field on the
   event itself, not a global constant — each milestone may want its own lead time).
-  Advance alert fires once, `advance_days` before `from`, by push/webhook/mail like the
+  Advance alert fires once, `advance_days` before `from`, by push/mail like the
   other alert types.
 - An alert fires once per account per trigger, not on every poll — a scheduler tick that
   finds the same still-true condition it already alerted on does not re-send. A trigger
@@ -619,21 +619,9 @@ neutral.
   engineer`/`project manager`) on the affected project, plus every `admin`. A reservation/
   power/milestone alert has no other audience — this is simpler than the M10 scheduled-
   report recipient rule (§12), which is a separate, explicitly configured list.
-- **Channels, minimally**: mail uses the account's existing email. Webhook needs
-  somewhere to send to — an optional `webhook_url` on `account`, no URL means that
-  channel is skipped for that account.
-- **`webhook_url` is set by an `admin` only**, on the account-management endpoint
-  (`PUT /api/v1/accounts/{id}`), never by the account itself: `PUT /api/v1/me` refuses
-  the field from everyone, `admin` included. This is a security decision, not an
-  oversight. The server sends a `POST` to that URL, from inside its own network. If an
-  account could set its own, any logged-in account, even a `tech` with no project role,
-  could point it at an address the server reaches but the account does not (a NAS, an
-  internal service, a cloud metadata endpoint) and have the server call it: server-side
-  request forgery (SSRF). An admin already trusted with the whole deployment picks the
-  destinations. Do not move it back to self-service without re-reading this. The
-  per-channel opt-outs (mail, webhook, in-app) stay self-service: they only silence a
-  channel, they choose no destination. Push (in-app) has no configuration, every account
-  has it. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
+- **Channels, minimally**: mail uses the account's existing email. Push (in-app) has no
+  configuration, every account has it. The per-channel opt-outs (mail, in-app) are
+  self-service: they only silence a channel. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
   don't build one here, just the plumbing each channel needs to fire at all.
 
 ## 12. Reports
