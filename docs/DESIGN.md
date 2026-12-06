@@ -596,7 +596,8 @@ Theme, About and Account form one block pinned to the sidebar's foot, flush with
 the groups above them however short those are:
 - **Buildings**: the home page, a table of the buildings (name linking into its editor,
   floors, rooms, stock-areas wherever they sit, and racks as placed/rack-spaces, e.g. `2/4`)
-  where a building is added, with a pointer to Templates; then one link per existing
+  under a *New building* button opening a modal form (name only), with a pointer to
+  Templates; then one link per existing
   building straight into its editor (§6).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to

@@ -123,30 +123,3 @@
 		</p>
 	</form>
 </dialog>
-
-<style>
-	dialog {
-		width: min(34rem, calc(100vw - 2rem));
-		padding: var(--space-5);
-		color: var(--text);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-lg);
-		box-shadow: var(--shadow-lg);
-	}
-	dialog::backdrop {
-		background: rgb(0 0 0 / 0.5);
-	}
-	form {
-		margin: 0;
-	}
-	h2 {
-		margin-top: 0;
-	}
-	h2,
-	.actions,
-	[role='alert'] {
-		flex-basis: 100%;
-		margin-bottom: 0;
-	}
-</style>
