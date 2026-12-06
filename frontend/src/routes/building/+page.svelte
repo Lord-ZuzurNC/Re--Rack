@@ -16,6 +16,8 @@
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Back from '#lib/Back.svelte';
+	import Icon from '#lib/Icon.svelte';
+	import type { IconName } from '#lib/icons';
 	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
 	import { closerThan, overlaps } from '#lib/geometry/overlap';
@@ -66,6 +68,7 @@
 		sockets: 'Power-socket line'
 	};
 	type Mode = keyof typeof MODES;
+	const TOOL_ICONS: Record<Mode, IconName> = { walls: 'walls', edit: 'move', room: 'room', table: 'table', 'stock-area': 'box', 'rack-space': 'rack', sockets: 'plug' };
 
 	const id = Number(page.url.searchParams.get('id'));
 	let building = $state<Building | null>(null);
@@ -538,16 +541,19 @@
 	</div>
 
 	<header class="ribbon card" bind:clientHeight={ribbonHeight}>
-		<div class="bar">
+		<!-- Two bands: the building (name, tags, template) over the toolbar (floors and zoom,
+		     then the tools on their own row), each a group of controls of one height. -->
+		<div class="bar title">
 			<Back />
 			<h1>{building?.name ?? ''}</h1>
 			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</span>{/if}
 			<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
-				<label>Template name <input required bind:value={templateName} /></label>
-				<button>Save as template</button>
+				<label>Template name <input required placeholder="name" bind:value={templateName} /></label>
+				<button><Icon name="template" size={16} /> Save as template</button>
 			</form>
 		</div>
-		<div class="bar">
+		<div class="toolbar">
+			<div class="bar">
 			<nav aria-label="Floors" class="floors">
 				<span class="tabs">
 				{#each floors as f (f.id)}
@@ -557,8 +563,8 @@
 				{/each}
 				</span>
 				<form onsubmit={addFloor} class="add-floor">
-					<input required placeholder="New floor" bind:value={floorName} />
-					<button>Add floor</button>
+					<input required placeholder="New floor" aria-label="New floor" bind:value={floorName} />
+					<button><Icon name="plus" size={16} /> Add floor</button>
 				</form>
 				{#each floors.filter((f) => f.id === floorId) as f (f.id)}
 					{@render del('floors', 'floor', f, () => {
@@ -568,25 +574,28 @@
 					})}
 				{/each}
 			</nav>
-
+			<!-- Ctrl+wheel zooms too, around the pointer; these around the plan's middle. -->
+			<div class="tabs zoom" role="group" aria-label="Zoom">
+				<button aria-label="Zoom out" title="Zoom out" disabled={zoom <= MIN_SCALE} onclick={() => plan?.zoomTo(zoom / ZOOM_STEP)}><Icon name="minus" size={16} /></button>
+				<button class="tabular" title="Reset zoom to 100%" aria-label="Zoom {pct}, reset to 100%" onclick={() => plan?.zoomTo(SCALE)}>{pct}</button>
+				<button aria-label="Zoom in" title="Zoom in" disabled={zoom >= MAX_SCALE} onclick={() => plan?.zoomTo(zoom * ZOOM_STEP)}><Icon name="plus" size={16} /></button>
+			</div>
+			</div>
+			<div class="bar">
 			<fieldset class="tools">
 				<legend>Tool</legend>
 				{#each Object.entries(MODES) as [m, label] (m)}
-					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /> {label}</label>
+					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={16} /> {label}</label>
 				{/each}
 			</fieldset>
 			{#if mode === 'stock-area'}
-				<!-- The tool's one option, a toggle in the tool picker's own look: filled when on. -->
-				<fieldset class="tools">
+				<!-- The tool's one option, in the tool picker's frame but a visible checkbox: a
+				     switch, not another tool. Tinted in the accent when on. -->
+				<fieldset class="tools option">
 					<legend>Stock area</legend>
 					<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
 				</fieldset>
 			{/if}
-			<!-- Ctrl+wheel zooms too, around the pointer; these around the plan's middle. -->
-			<div class="zoom" role="group" aria-label="Zoom">
-				<button class="small" aria-label="Zoom out" disabled={zoom <= MIN_SCALE} onclick={() => plan?.zoomTo(zoom / ZOOM_STEP)}>&minus;</button>
-				<button class="small tabular" title="Reset zoom to 100%" aria-label="Zoom {pct}, reset to 100%" onclick={() => plan?.zoomTo(SCALE)}>{pct}</button>
-				<button class="small" aria-label="Zoom in" disabled={zoom >= MAX_SCALE} onclick={() => plan?.zoomTo(zoom * ZOOM_STEP)}>+</button>
 			</div>
 		</div>
 	</header>
@@ -822,37 +831,57 @@
 		grid-area: ribbon;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
 		max-height: 50dvh;
 		overflow-y: auto;
+		/* Every control in it is one height: a field, a button, a segmented group. */
+		--control: 2.25rem;
 	}
 	main > .ribbon {
 		margin-bottom: var(--space-3);
+		padding: 0;
+	}
+	.ribbon > * {
+		padding: var(--space-3) var(--space-4);
+	}
+	/* The building band over the toolbar band, a hairline between them. */
+	.toolbar {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		border-top: 1px solid var(--border);
+		background: color-mix(in srgb, var(--surface-2) 40%, var(--surface));
 	}
 	.ribbon h1 {
 		margin: 0;
 		font-size: 1.15rem;
 	}
 	.meta {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
 		color: var(--muted);
+	}
+	.ribbon :is(input:not([type='checkbox'], [type='radio']), form button) {
+		height: var(--control);
 	}
 	.template {
 		margin-left: auto;
 		align-items: center;
+		gap: var(--space-2);
 	}
 	.template label {
 		flex-direction: row;
 		align-items: center;
 		gap: var(--space-2);
 	}
+	.template input {
+		width: 14rem;
+	}
 	.floors {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-3);
-	}
-	.floors .tabs {
-		margin: 0;
+		gap: var(--space-2);
 	}
 	.floors .tabs:empty {
 		display: none;
@@ -861,14 +890,33 @@
 		display: inline-flex;
 		gap: var(--space-2);
 	}
-	/* The tool picker as a segmented control: each radio covers its label, invisible. */
+	.add-floor input {
+		width: 9rem;
+	}
+	/* A segmented group: app.css's .tabs (the floors, the zoom) and the tool picker in its
+	   look, one height. Floors are places, their current one raised as on every tab row;
+	   the tool is a mode, filled in the accent. */
+	.ribbon .tabs,
 	.tools {
-		gap: var(--space-1);
-		padding: var(--space-1);
+		align-items: center;
+		gap: 2px;
+		margin: 0;
+		padding: 3px;
+		min-height: var(--control);
 		border: 1px solid var(--border);
+		border-radius: var(--radius);
 		background: var(--surface-2);
 		width: fit-content;
 	}
+	.ribbon .tabs > button,
+	.tools label {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		height: calc(var(--control) - 8px); /* inside the group's padding and border */
+		padding: 0 0.75rem;
+	}
+	/* The tool picker: each radio covers its label, invisible. */
 	.tools legend {
 		position: absolute;
 		width: 1px;
@@ -878,15 +926,17 @@
 	}
 	.tools label {
 		position: relative;
-		padding: 0.4rem 0.8rem;
 		border: 1px solid transparent;
 		border-radius: var(--radius-sm);
 		color: var(--muted);
+		font-size: 0.9rem;
 		font-weight: 550;
+		white-space: nowrap;
 		cursor: pointer;
 	}
 	.tools label:hover {
 		color: var(--text);
+		background: var(--surface);
 	}
 	.tools label:has(:checked) {
 		background: var(--accent);
@@ -896,7 +946,10 @@
 	.tools label:has(:focus-visible) {
 		box-shadow: var(--ring);
 	}
-	.tools input {
+	.tools label :global(svg) {
+		flex: none;
+	}
+	.tools input[type='radio'] {
 		position: absolute;
 		inset: 0;
 		width: 100%;
@@ -904,15 +957,29 @@
 		opacity: 0;
 		cursor: pointer;
 	}
+	/* The stock-area toggle: its checkbox shows, the label tints when it is on. */
+	.option label:has(:checked) {
+		background: var(--accent-soft);
+		color: var(--accent-text);
+		border-color: var(--accent-line);
+		box-shadow: none;
+	}
 
-	.zoom {
-		display: inline-flex;
-		gap: var(--space-1);
+	/* Beside the floors, at the far right: one place whatever the tool. */
+	.ribbon .zoom {
 		margin-left: auto;
 	}
-	.zoom button:first-child,
-	.zoom button:last-child {
+	.zoom > button {
+		justify-content: center;
 		min-width: 2rem;
+		padding: 0 0.5rem;
+	}
+	.zoom > button.tabular {
+		min-width: 3.5rem;
+		font-size: 0.85rem;
+	}
+	.zoom > button:hover:not(:disabled) {
+		background: var(--surface);
 	}
 
 	.status {
