@@ -1,6 +1,6 @@
-import type { Point } from './geometry/grid';
+import { snapToGrid, type Point } from './geometry/grid';
 import type { DragModifier, Polygon, Quad } from './geometry/deformableQuad';
-import { bbox, faceToward, type Box } from './geometry/containment';
+import { bbox, clampPoint, faceToward, type Box } from './geometry/containment';
 import { MARGIN_MM, overlaps } from './geometry/overlap';
 
 /** Maps the keys held during a corner drag to a drag mode. Ctrl wins over Shift. */
@@ -114,6 +114,22 @@ export const roomAt = <R extends Room>(rooms: readonly R[], p: Point): (R & { co
 		const box = roomBox(r.corners);
 		return box !== null && x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY;
 	});
+
+/**
+ * Where a room, table or stock-area drawn from a press at `p` (on the plan) goes, the frame
+ * the drag is kept in: the room the press landed in (a table always, a stock-area pressed in
+ * one), else the floor, `floor` being the walls' box (a room always, a stock-area pressed
+ * outside every room). null for a table pressed outside every room.
+ */
+export type Frame = { room: (Room & { corners: Polygon }) | null; origin: Point; box: Box | null };
+export function drawFrame(kind: string, rooms: readonly Room[], p: Point, floor: Box | null): Frame | null {
+	const room = kind === 'room' ? undefined : roomAt(rooms, p);
+	if (room) return { room, origin: roomOrigin(room.corners), box: roomBox(room.corners) };
+	return kind === 'table' ? null : { room: null, origin: { x: 0, y: 0 }, box: floor };
+}
+
+/** A plan point `raw` in `f`: snapped to its grid and kept in its box. */
+export const inFrame = (f: Frame, raw: Point): Point => clampPoint(snapToGrid(toRoom(raw, f.origin)), f.box);
 
 /** A rack-space's footprint, 600 x 1000 mm centred on its point, as Plan draws it. */
 export const RACK_FOOTPRINT = rectQuad({ x: -300, y: -500 }, 600, 1000);
