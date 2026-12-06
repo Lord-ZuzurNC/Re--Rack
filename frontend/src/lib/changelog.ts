@@ -3,6 +3,7 @@
 export type Release = { version: string; date: string; summary: string };
 
 export const CHANGELOG: Release[] = [
+	{ version: '0.8.0b', date: '2026-12-06', summary: 'Drag-draw rooms/tables/stock-areas, creation consolidated into Objects only (+ rack creation), visible power-cable line + plug-icon picker, calendar overhaul (reservations, overflow, milestone table, month header), unified breathing-pulse highlight, templates import/export icons, dense project-role chips.' },
 	{ version: '0.7.1b', date: '2026-12-06', summary: 'Sidebar slide + notifications UX, modal/above-list sweep, project swatches + EU dates + trimmed columns, modern building ribbon, VM-hosting visibility, cascading project edit, Requests page overhaul (naming, exact field layout, date guard, new VM icon).' },
 	{ version: '0.7.0b', date: '2026-12-06', summary: 'Reservations as a modal wizard (3-way type picker, item-reservation on existing objects), rack Contents redesign, buildings creation modal, About centered + changelog, report display names, non-rackable Location column.' },
 	{ version: '0.6.1b', date: '2026-12-05', summary: 'Zoom, tags fix, rack-view scroll, login transition, prettier reports, equipment edit + back, quick fixes.' },
