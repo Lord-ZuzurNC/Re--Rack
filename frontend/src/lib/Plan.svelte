@@ -163,7 +163,7 @@
 	const lines = $derived(powerLines(powerLinks, rackSpaces, sockets, placedRooms));
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
 
-	// The "breathing" outline's opacity, cycled while anything breathes; still with reduced motion.
+	// The "breathing" level (a place's outline opacity, a rack's glow), cycled while anything breathes; still with reduced motion.
 	let pulse = $state(1);
 	$effect(() => {
 		if (!breathing.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -314,12 +314,16 @@
 							onmouseenter={(e) => onrackhover?.(r, e)}
 							onmouseleave={(e) => onrackhover?.(null, e)}
 						>
+							<!-- Its rack breathes (DESIGN §10): a soft halo swelling and fading around it, like
+							     app.css's .breathing glow. Its fill is hidden under the rack-space's, so only the
+							     shadow shows; Konva scales shadowBlur with the stage, hence / scale. -->
+							{#if breathing.has(`rack-space:${r.id}`)}
+								{@const glow = breathing.get(`rack-space:${r.id}`)}
+								<Rect x={-300} y={-500} width={600} height={1000} fill={glow} shadowColor={glow} shadowBlur={(28 * pulse) / scale} shadowOpacity={pulse} listening={false} />
+							{/if}
 							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : ink.shape} stroke={r.id === selected ? '#c00' : ink.edge} strokeWidth={2} strokeScaleEnabled={false} />
 							<!-- Thick edge = front of the rack-space. -->
 							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} />
-							{#if breathing.has(`rack-space:${r.id}`)}
-								<Rect x={-360} y={-560} width={720} height={1120} stroke={breathing.get(`rack-space:${r.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
-							{/if}
 							<Text x={-250} y={-420} text={r.name} fontSize={12 / scale} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
 						</Group>
 					{/each}
