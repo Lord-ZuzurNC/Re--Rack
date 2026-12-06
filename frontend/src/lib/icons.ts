@@ -35,6 +35,7 @@ export const ICONS = {
 	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
 	upload: 'M12 15V3M7 8l5-5 5 5M3 15v6h18v-6', // an arrow out of a tray (Lucide's shape, square-cornered)
 	download: 'M12 3v12M7 10l5 5 5-5M3 15v6h18v-6', // an arrow into a tray
-	cord: 'M14 2v4M18 2v4M12 6h8v3a4 4 0 0 1-8 0zM16 13v1a4 4 0 0 1-4 4H7a3 3 0 0 0-3 3v1' // a plug on its cord: plug this item into something
+	cord: 'M14 2v4M18 2v4M12 6h8v3a4 4 0 0 1-8 0zM16 13v1a4 4 0 0 1-4 4H7a3 3 0 0 0-3 3v1', // a plug on its cord: plug this item into something
+	relocate: 'M14 5l-2-2m0 0l-2 2m2-2v18m0 0l2-2m-2 2l-2-2m9-5l2-2m0 0l-2-2m2 2H3m0 0l2 2m-2-2l2-2' // iconamoon's move: a rack's or object's own Move (the ribbon's edit tool keeps `move`)
 };
 export type IconName = keyof typeof ICONS;

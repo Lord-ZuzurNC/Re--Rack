@@ -2,13 +2,16 @@
 	// An object's own page, /object/?kind=<kind>&id=<id> (DESIGN §10): a server, equipment,
 	// power-supply or non-rack-equipment with its attributes (and an Edit form for the ones a
 	// new object is given, changed where it is: name, size, depth, rail, U position, power),
-	// where it physically is (a link to that rack or plan, and a form to move it elsewhere),
-	// its project and tags, its power cables and its reservation window. A rack's own page is /rack/. The server holds every rule:
-	// the forms show its rejection as-is.
-	import { goto } from '$app/navigation';
+	// where it physically is (a link to that rack or plan), its project and tags, its power
+	// cables and its reservation window. Move and Delete sit top-right (PageHead), their forms
+	// open under it. A rack's own page is /rack/. The server holds every rule: the forms show
+	// its rejection as-is.
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import Back from '#lib/Back.svelte';
+	import PageHead from '#lib/PageHead.svelte';
+	import { returnTo } from '#lib/nav';
+	import { slotReserveHref } from '#lib/requests';
 	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
@@ -29,6 +32,13 @@
 	let supplies = $state<PowerItem[]>([]);
 	let cables = $state<Cable[]>([]);
 	let error = $state('');
+	// The page this one was opened from, where deleting the object returns (nav.ts returnTo).
+	let origin: URL | undefined;
+	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
+
+	// The head's Move or Delete form, open under it.
+	let open = $state<'move' | 'delete' | null>(null);
+	const toggle = (form: 'move' | 'delete') => (open = open === form ? null : form);
 
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"
@@ -75,7 +85,7 @@
 	$effect(() => {
 		if (!getToken()) return void goto('/login/');
 		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replaceState: true });
-		[item, editing] = [null, false];
+		[item, editing, open] = [null, false, null];
 		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);
 		run(load);
 	});
@@ -98,6 +108,15 @@
 		run(async () => {
 			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, parent_type, parent_id: Number(pid), ...mount });
 			await load();
+			open = null;
+		});
+	}
+
+	function remove(e: SubmitEvent) {
+		e.preventDefault();
+		run(async () => {
+			await api('DELETE', `${OBJ_PATHS[kind]}/${id}`);
+			goto(returnTo(origin, page.url), { replaceState: true });
 		});
 	}
 </script>
@@ -106,8 +125,36 @@
 
 <main>
 	{#if item && entry}
-		<Back />
-		<h1>{item.name}</h1>
+		<PageHead {open} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item)} reserveLabel="VM hosting reservation">
+			<h1>{item.name}</h1>
+		</PageHead>
+		{#if open === 'move'}
+			<form class="card panel" onsubmit={move} aria-label="Move">
+				<h2>Move {kind} {item.name}</h2>
+				<label>
+					Move to
+					<select required bind:value={moveTo}>
+						<option value="" disabled>pick a target</option>
+						{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
+							<optgroup label={h}>
+								{#each h === 'rack' ? racks : (places[h] ?? []) as c (c.id)}
+									<option value="{h}:{c.id}">{h} {c.name}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
+								{/each}
+							</optgroup>
+						{/each}
+					</select>
+				</label>
+				{#if moveRack}<MountFields kind={kind as Kind} bind:form={mv} rack={moveRack as { height: number; shape: string }} placeOnly />{/if}
+				<button>Move</button>
+				<button type="button" onclick={() => (open = null)}>Cancel</button>
+			</form>
+		{:else if open === 'delete'}
+			<form class="card panel" onsubmit={remove} aria-label="Delete">
+				<h2>Delete {kind} {item.name}</h2>
+				<button class="danger">Confirm delete</button>
+				<button type="button" onclick={() => (open = null)}>Cancel</button>
+			</form>
+		{/if}
 		<div class="grid">
 			<section class="card" aria-label="Details">
 				<h2>Details</h2>
@@ -144,23 +191,6 @@
 						In {item.parent_type} {loc.holder?.name ?? item.parent_id}.
 					{/if}
 				</p>
-				<form onsubmit={move} aria-label="Move">
-					<label>
-						Move to
-						<select required bind:value={moveTo}>
-							<option value="" disabled>pick a target</option>
-							{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
-								<optgroup label={h}>
-									{#each h === 'rack' ? racks : (places[h] ?? []) as c (c.id)}
-										<option value="{h}:{c.id}">{h} {c.name}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
-									{/each}
-								</optgroup>
-							{/each}
-						</select>
-					</label>
-					{#if moveRack}<MountFields kind={kind as Kind} bind:form={mv} rack={moveRack as { height: number; shape: string }} placeOnly />{/if}
-					<button>Move</button>
-				</form>
 			</section>
 
 			<section class="card owner-card" aria-label="Project and tags">
@@ -200,6 +230,10 @@
 	.owner-card :global(:is([data-owner], [data-tags], [data-relations])) {
 		display: block;
 		margin-bottom: var(--space-2);
+	}
+	.panel {
+		margin-top: var(--space-3);
+		padding: var(--space-5);
 	}
 	.vm-hosts {
 		list-style: none;
