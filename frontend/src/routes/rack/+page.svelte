@@ -4,11 +4,12 @@
 	// placement rules: the form only keeps to what the inputs can say (U range, no rear
 	// rail or full depth on 2-posts) and shows the API's rejection as-is.
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Back from '#lib/Back.svelte';
 	import Icon from '#lib/Icon.svelte';
+	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { objectHref } from '#lib/scope';
@@ -42,6 +43,9 @@
 	// Same list as models.SocketTypes on the server.
 
 	const id = Number(page.url.searchParams.get('id'));
+	// The page this one was opened from, where deleting its object returns (nav.ts returnTo).
+	let origin: URL | undefined;
+	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let rack = $state<Rack | null>(null);
 	let racks = $state<Rack[]>([]);
 	let contents = $state<Placed[]>([]);
@@ -187,7 +191,7 @@
 		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
-			goto('/');
+			goto(returnTo(origin, page.url), { replaceState: true });
 		});
 	}
 </script>
