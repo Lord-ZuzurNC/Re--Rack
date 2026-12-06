@@ -9,7 +9,7 @@
 	// origin (see roomOrigin) and drawn in a Group placed there, so it moves with the room.
 	// Saving: walls on the explicit "Save walls" button (a plan is only valid from 2
 	// points on); everything else is saved as soon as it is created, dragged or rotated.
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
@@ -67,7 +67,7 @@
 	type Mode = keyof typeof MODES;
 	const TOOL_ICONS: Record<Mode, IconName> = { walls: 'walls', edit: 'move', room: 'room', table: 'table', 'stock-area': 'box', 'rack-space': 'rack', sockets: 'plug' };
 
-	const id = Number(page.url.searchParams.get('id'));
+	const id = $derived(Number(page.url.searchParams.get('id')));
 	// The page this one was opened from, where deleting its object returns (nav.ts returnTo).
 	let origin: URL | undefined;
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
@@ -156,8 +156,8 @@
 	// change what everything below the changed item inherits.
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
-		const first = building === null;
-		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies, cables] = await Promise.all([
+		const [first, want] = [building === null, id];
+		const got = await Promise.all([
 			api<Building>('GET', `buildings/${id}`),
 			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
 			all<Room>('rooms'),
@@ -170,6 +170,8 @@
 			all<Supply>('power-supplies'),
 			all<Cable>('power-cables')
 		]);
+		if (want !== id) return; // the page moved on to another building meanwhile: its own load fills it
+		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies, cables] = got;
 		if (first) {
 			walls = building.walls ?? [];
 			// ?room= (a link from device-list) picks the room; otherwise the floor's first.
@@ -178,11 +180,20 @@
 		}
 	}
 
-	onMount(() => {
-		if (!getToken()) return void goto('/login/');
-		run(async () => {
-			await load();
-			admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
+	// Another building's page is this same component with another ?id= (a floor switch keeps
+	// the id, so it does not rerun this): drop the previous building's walls, selection, tool
+	// and any draw or drag in progress, then load the new one. Only id is tracked.
+	$effect(() => {
+		void id;
+		untrack(() => {
+			if (!getToken()) return void goto('/login/');
+			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
+			[roomId, selectedRack, selectedSocket, details, mode] = [null, null, null, false, 'walls'];
+			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName] = [null, null, null, null, false, '', ''];
+			run(async () => {
+				await load();
+				admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
+			});
 		});
 	});
 
