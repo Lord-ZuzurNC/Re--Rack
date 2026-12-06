@@ -49,6 +49,9 @@ export function splitTags(tags: string[]): { shared: string[]; relations: string
 	return { shared: tags.filter((t) => !t.includes('::')), relations: tags.filter((t) => t.includes('::')) };
 }
 
+/** The projects a server hosts VMs for (DESIGN §4): those whose `<tag>::vm` is among `tags`, in `projects`' order. */
+export const vmHosts = (tags: string[], projects: Project[]): Project[] => projects.filter((p) => tags.includes(`${p.tag}::vm`));
+
 /** One line of the Tags page: a tag word, how many servers carry `<word>::vm`, racks `<word>::srv`. */
 export interface TagRow {
 	word: string;

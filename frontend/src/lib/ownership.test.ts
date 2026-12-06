@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, splitTags, tagOf, tagRefusal, tagRows, takeTags } from './ownership';
+import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, splitTags, tagOf, tagRefusal, tagRows, takeTags, vmHosts } from './ownership';
 
 const projects = [
 	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
@@ -55,6 +55,17 @@ describe('splitTags', () => {
 	});
 	it('handles no tags', () => {
 		expect(splitTags([])).toEqual({ shared: [], relations: [] });
+	});
+});
+
+describe('vmHosts', () => {
+	const [acme, beta] = [projects[0], { id: 2, project_name: 'Beta', tag: 'beta', color: 'pink' as const }];
+	it('lists the projects of its ::vm tags only, in project order', () => {
+		expect(vmHosts(['internal', 'beta::vm', 'acme::srv', 'acme', 'acme::vm'], [acme, beta])).toEqual([acme, beta]);
+		expect(vmHosts(['beta::vm', 'acme::vmx', 'xacme::vm', 'ghost::vm'], [acme, beta])).toEqual([beta]);
+	});
+	it('is empty with no relation', () => {
+		expect(vmHosts(['internal', 'acme'], [acme, beta])).toEqual([]);
 	});
 });
 

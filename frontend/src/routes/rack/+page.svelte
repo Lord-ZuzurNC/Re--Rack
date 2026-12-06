@@ -10,8 +10,8 @@
 	import Back from '#lib/Back.svelte';
 	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
-	import { objectHref } from '#lib/scope';
-	import { ownerFields, ownerLabel, type Owned, type Project } from '#lib/ownership';
+	import { COLORS, objectHref } from '#lib/scope';
+	import { ownerFields, ownerLabel, vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import { POWER_UNITS, powerFields, type Cable, type Unit } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
@@ -205,10 +205,17 @@
 				     sits and its size; then its project/tags and its power, one block each. -->
 				<ul class="entries">
 					{#each list as p (key(p))}
-						<li class="entry">
+						{@const hosts = vmHosts((p.item as unknown as Owned).tags ?? [], projects)}
+						<li class="entry" class:vm={hosts.length}>
 							<div class="head">
 								<a class="name" href={objectHref(p)}>{p.item.name}</a>
 								<span class="badge">{p.kind}</span>
+								{#if hosts.length}
+									{@const names = hosts.map((h) => h.project_name).join(', ')}
+									<span class="badge vm" data-vm-host title="Hosting VMs for: {names}">
+										VM host{#each hosts as h (h.id)}<span class="swatch" role="img" aria-label=" for {h.project_name}" style="background: {COLORS[h.color]}"></span>{/each}
+									</span>
+								{/if}
 								<button class="small move" onclick={() => startMove(p)}>Move</button>
 							</div>
 							<div class="meta">
@@ -381,8 +388,14 @@
 		background: var(--surface);
 		box-shadow: var(--shadow-sm);
 	}
+	/* A VM host (DESIGN §4): its edge in the VM badge's hue, findable down the column. */
+	.entry.vm {
+		border-left-color: var(--info);
+	}
+	/* Wraps rather than squeezing the name when the badges fill a narrow card. */
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
 		min-width: 0;

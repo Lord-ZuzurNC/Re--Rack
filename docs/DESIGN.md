@@ -445,7 +445,10 @@ shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
 or to the building plan on its room; a form there moves it to another container (§5 move
-scope applies). Its *Edit* button turns the attributes into a form with the fields a new
+scope applies). A server carrying `<project tag>::vm` relations (§4) says so under
+its title, apart from its tags: a *VM host* badge and "Hosting VMs for:" each project's
+swatch and name; on the rack page's contents, its card carries the same *VM host* badge,
+with those projects' swatches, and an edge in the badge's color. Its *Edit* button turns the attributes into a form with the fields a new
 object is given (name, size, depth, rail, U position, a power-supply's outlets, socket and
 mount, power input and declared power), saved where the object already is: no destination
 to pick. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
