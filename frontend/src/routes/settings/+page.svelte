@@ -1,15 +1,17 @@
 <script lang="ts">
-	// Settings (DESIGN §13): the logged-in account's alert preferences (DESIGN §11: which
-	// channels reach it), and for an admin the accounts, their webhook URLs and project roles
-	// (DESIGN §5: only an admin manages accounts; §11: only an admin sets a webhook URL).
+	// Settings (DESIGN §13), as tabs: You, the logged-in account's alert preferences (DESIGN
+	// §11: which channels reach it); for an admin also Accounts, Permissions (project roles)
+	// and Webhook (DESIGN §5: only an admin manages accounts; §11: only an admin sets a
+	// webhook URL). A non-admin sees "You" alone and never loads the admin data.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
-	import { prefsBody, prefsOf, withWebhook, type Account, type Prefs } from '#lib/settings';
+	import { prefsBody, prefsOf, tabOf, tabsFor, withWebhook, type Account, type Prefs, type Tab } from '#lib/settings';
 
 	interface Membership {
 		id: number;
@@ -35,6 +37,9 @@
 	let saved = $state('');
 
 	const admin = $derived(me?.global_role === 'admin');
+	// One tab per concern, picked by ?tab= so a reload or a link keeps it (as global-visual).
+	const tab = $derived(tabOf(page.url.searchParams.get('tab'), me));
+	const pick = (t: Tab) => goto(t === 'you' ? '?' : `?tab=${t}`, { replaceState: true, keepFocus: true, noScroll: true });
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
 	const projectTag = (id: number) => projects.find((p) => p.id === id)?.tag ?? `#${id}`;
 
@@ -122,32 +127,38 @@
 <main>
 	<h1>Settings</h1>
 	{#if me}
-		<section class="card" aria-labelledby="prefs-title">
-			<h2 id="prefs-title">Your account</h2>
-			<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name} ({me.email}){/if} <span class="badge accent">{me.global_role}</span></p>
-			{#if me.global_role === 'viewer'}
-				<p class="hint">A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
-			{:else}
-				<form aria-label="Alert preferences" onsubmit={savePrefs}>
-					<label>Display name <input maxlength="100" placeholder={me.email} bind:value={displayName} /></label>
-					<p class="hint">Shown as requester or approver on reservation requests. Left empty, your email is shown.</p>
-					<fieldset>
-						<legend>Send me reservation, power and milestone alerts</legend>
-						<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
-						<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
-						<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook{me.webhook_url ? `, ${me.webhook_url}` : ' (none set)'}</label>
-					</fieldset>
-					<p class="hint">Each alert is sent as a JSON <code>POST</code> to the webhook URL. Only an admin sets that URL, in account management. Login links and report mails are not alerts: they are always mailed.</p>
-					<button>Save preferences</button>
-				</form>
-			{/if}
-		</section>
+		<nav aria-label="Settings sections" class="tabs">
+			{#each tabsFor(me) as t (t.id)}
+				<button aria-current={t.id === tab ? 'page' : undefined} onclick={() => pick(t.id)}>{t.label}</button>
+			{/each}
+		</nav>
 
-		{#if admin}
+		{#if tab === 'you'}
+			<section class="card" aria-labelledby="prefs-title">
+				<h2 id="prefs-title">Your account</h2>
+				<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name}{' '}({me.email}){/if} <span class="badge accent">{me.global_role}</span></p>
+				{#if me.global_role === 'viewer'}
+					<p class="hint">A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
+				{:else}
+					<form aria-label="Alert preferences" onsubmit={savePrefs}>
+						<label>Display name <input maxlength="100" placeholder={me.email} bind:value={displayName} /></label>
+						<p class="hint">Shown as requester or approver on reservation requests. Left empty, your email is shown.</p>
+						<fieldset>
+							<legend>Send me reservation, power and milestone alerts</legend>
+							<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
+							<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
+							<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook{me.webhook_url ? `, ${me.webhook_url}` : ' (none set)'}</label>
+						</fieldset>
+						<p class="hint">Each alert is sent as a JSON <code>POST</code> to the webhook URL. Only an admin sets that URL, in Settings, Webhook. Login links and report mails are not alerts: they are always mailed.</p>
+						<button>Save preferences</button>
+					</form>
+				{/if}
+			</section>
+		{:else if tab === 'accounts'}
 			<section class="card" aria-labelledby="accounts-title">
 				<h2 id="accounts-title">Accounts</h2>
 				<div class="table-wrap"><table>
-					<thead><tr><th>Email</th><th>Global role</th><th>Webhook URL</th><th>Project roles</th><th>Last login</th><th></th></tr></thead>
+					<thead><tr><th>Email</th><th>Global role</th><th>Last login</th><th></th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email}>
@@ -157,7 +168,33 @@
 										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}
 									</select>
 								</td>
-								<td><input type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
+								<td class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
+								<td>{#if a.id !== me.id}<button class="danger icon" onclick={() => deleteAccount(a)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table></div>
+				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first, in Permissions. Deleting an account also deletes the reports it created.</p>
+
+				<form class="sub" aria-label="New account" onsubmit={createAccount}>
+					<h3>New account</h3>
+					<label>Email <input type="email" required bind:value={newAccount.email} /></label>
+					<label>
+						Global role
+						<select bind:value={newAccount.global_role}>{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}</select>
+					</label>
+					<button>Create and mail a login token</button>
+				</form>
+			</section>
+		{:else if tab === 'permissions'}
+			<section class="card" aria-labelledby="permissions-title">
+				<h2 id="permissions-title">Project roles</h2>
+				<div class="table-wrap"><table>
+					<thead><tr><th>Email</th><th>Project roles</th></tr></thead>
+					<tbody>
+						{#each accounts as a (a.id)}
+							<tr data-account={a.email}>
+								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
 								<td>
 									<ul class="roles">
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
@@ -168,24 +205,11 @@
 										{/each}
 									</ul>
 								</td>
-								<td class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
-								<td>{#if a.id !== me.id}<button class="danger icon" onclick={() => deleteAccount(a)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
 							</tr>
 						{/each}
 					</tbody>
 				</table></div>
-				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first. Deleting an account also deletes the reports it created. A webhook URL is set here only, never by its account: the server sends a <code>POST</code> to it, so whoever sets it chooses an address the server calls.</p>
-
-				<div class="grid">
-				<form class="sub" aria-label="New account" onsubmit={createAccount}>
-					<h3>New account</h3>
-					<label>Email <input type="email" required bind:value={newAccount.email} /></label>
-					<label>
-						Global role
-						<select bind:value={newAccount.global_role}>{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}</select>
-					</label>
-					<button>Create and mail a login token</button>
-				</form>
+				<p class="hint">A viewer holds no project role.</p>
 
 				<form class="sub" aria-label="New project role" onsubmit={addRole}>
 					<h3>New project role</h3>
@@ -209,7 +233,22 @@
 					</label>
 					<button>Add role</button>
 				</form>
-				</div>
+			</section>
+		{:else if tab === 'webhook'}
+			<section class="card" aria-labelledby="webhook-title">
+				<h2 id="webhook-title">Webhook URLs</h2>
+				<div class="table-wrap"><table>
+					<thead><tr><th>Email</th><th>Webhook URL</th></tr></thead>
+					<tbody>
+						{#each accounts as a (a.id)}
+							<tr data-account={a.email}>
+								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
+								<td><input class="hook" type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
+							</tr>
+						{/each}
+					</tbody>
+				</table></div>
+				<p class="hint">Each alert to an account that has not muted its webhook is sent as a JSON <code>POST</code> to this URL; a change is saved when the field loses focus. A webhook URL is set here only, never by its account: the server calls it, so whoever sets it chooses an address the server calls.</p>
 			</section>
 		{/if}
 	{/if}
@@ -226,6 +265,10 @@
 	}
 	td {
 		vertical-align: top;
+	}
+	.hook {
+		width: 100%;
+		max-width: 36rem;
 	}
 	.roles {
 		display: flex;
