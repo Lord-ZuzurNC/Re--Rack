@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate } from './dates';
+import { formatDate, formatMonth } from './dates';
 
 describe('formatDate', () => {
 	it.each([
@@ -15,4 +15,12 @@ describe('formatDate', () => {
 	it('shows no time unless asked', () => {
 		expect(formatDate('2026-12-05T09:07:30Z')).toBe('05/12/2026');
 	});
+});
+
+describe('formatMonth', () => {
+	it.each([
+		['2026-12', 'December 2026'],
+		['2027-01-31', 'January 2027'],
+		['2026-02-01T00:00:00Z', 'February 2026']
+	])('%j -> %j', (iso, want) => expect(formatMonth(iso)).toBe(want));
 });
