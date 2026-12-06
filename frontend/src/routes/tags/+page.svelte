@@ -5,11 +5,13 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { tagRows, type Owned, type Project, type TagRow } from '#lib/ownership';
 	import { COLORS } from '#lib/scope';
 
 	let rows = $state<TagRow[]>([]);
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');

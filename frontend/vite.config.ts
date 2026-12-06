@@ -17,7 +17,10 @@ const version = (process.env.RERACK_VERSION || git('describe --tags --abbrev=0')
 const commit = process.env.RERACK_COMMIT || git('rev-parse --short HEAD');
 
 export default defineConfig({
-  plugins: [sveltekit({ adapter: adapter() })],
+  // Tests compile and resolve Svelte for the client: on the server an $effect never runs and
+  // flushSync does nothing (dismiss.svelte.test.ts).
+  plugins: [sveltekit({ adapter: adapter(), ...(process.env.VITEST && { dynamicCompileOptions: () => ({ generate: 'client' as const }) }) })],
+  ...(process.env.VITEST && { ssr: { resolve: { conditions: ['browser'] } } }),
   define: { __RERACK_VERSION__: JSON.stringify(version), __RERACK_COMMIT__: JSON.stringify(commit) },
   // `npm run dev` talks to a backend already running on :2463 (e.g. docker compose).
   server: { proxy: { '/api': 'http://localhost:2463' } }

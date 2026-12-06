@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Back from '#lib/Back.svelte';
 	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
@@ -29,6 +30,7 @@
 	let supplies = $state<PowerItem[]>([]);
 	let cables = $state<Cable[]>([]);
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"

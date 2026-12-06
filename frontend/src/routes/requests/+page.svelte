@@ -10,6 +10,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { newMountForm, SOCKET_TYPES, type Kind } from '#lib/rack';
@@ -40,6 +41,8 @@
 	};
 	let dialog: HTMLDialogElement;
 	let open = $state(false); // the modal is: its refusals show in it, not behind it
+	// Only main's callout clears itself: a refusal in the open modal stays next to its form.
+	autoDismiss(() => !open && error, () => (error = ''));
 	let type = $state<Request['type'] | ''>('');
 
 	// Shared by every type.

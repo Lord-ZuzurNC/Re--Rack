@@ -294,8 +294,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   building's (name, tags, template) over a toolbar of segmented groups one control high,
   in app.css's tab-row look: the floors (the current one raised) with the zoom at the far
   right, then the tools on their own row, each with its icon, the current one filled in
-  the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options, the shared
-  power-socket warning and any refusal sit at the bottom left. A details panel on the
+  the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options and the shared
+  power-socket warning sit at the bottom left; any refusal shows at the top centre, as on
+  every page, and clears itself after 5 s. A details panel on the
   right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
   and the current room (tags, its tables and stock-areas): it opens
   when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is

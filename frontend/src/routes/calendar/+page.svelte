@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { addMonths, calendarEvents, covers, due, monthGrid, SOON_DAYS, type CalEvent, type Milestone } from '#lib/milestones';
@@ -27,6 +28,7 @@
 	const MAX = 3; // events drawn in a day cell before "+n events"
 	let form = $state({ project_id: '', name: '', from: '', to: '', advance_days: 3 });
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 	let newError = $state(''); // the modal's own, shown inside it
 	let dialog: HTMLDialogElement;
 

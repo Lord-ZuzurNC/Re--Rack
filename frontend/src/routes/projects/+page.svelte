@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { freeColor, tagOf, type Project, type ProjectColor } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
@@ -71,6 +72,8 @@
 	// did; a cleared one goes back to the name's.
 	let dialog: HTMLDialogElement;
 	let editing = $state<(Project & { project_code: string; tags: string[] }) | null>(null);
+	// Only main's callout clears itself: a refusal in the edit form stays next to it.
+	autoDismiss(() => !editing && error, () => (error = ''));
 	let edit = $state({ code: '', name: '', tag: '' });
 	const openEdit = (p: (typeof projects)[number]) => {
 		editing = p;
