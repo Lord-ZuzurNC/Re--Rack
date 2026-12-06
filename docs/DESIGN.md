@@ -461,8 +461,18 @@ that kind has. Where the object goes is part of the same form, since an object a
 sits in a container (§3): a rack (then its depth, rail and U position, §7), a stock-area,
 a table, or a power-socket for a power-supply; the mount fields only show once a rack is
 picked. A refusal (§5, §7) shows in the modal; once created, the object's own page opens.
-The rack page and the building editor keep their own forms for adding an item to the rack
-or table at hand.
+The building editor keeps its own forms for adding an item to the table at hand; the rack
+page's *Place an item* button, above its Contents, opens the same kind of modal for the
+rack at hand.
+
+**Creation modals.** Everywhere else a page creates something, the same pattern holds: a
+button above the list or table it creates into opens a modal holding the form, the refusal
+shows inside it, success closes it (All buildings, Projects, Templates, Make a reservation,
+the calendar's milestone-events, the Reports page's project report and schedule).
+
+**After a delete.** Deleting the object a page is about (a rack, a building) returns to the
+page it was opened from (the Racks list, a building's editor, Templates...), not to a fixed
+page; opened directly, it returns to that page's Back link target.
 
 **Hover details.** Hovering a rack-space on global-visual previews its rack; hovering (or
 focusing) an object on rack-view shows its details. Both are tooltips that follow the
@@ -623,7 +633,7 @@ the groups above them however short those are:
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
-- **Projects**: its own page (`/projects/`): the new-project form on top, then one card per
+- **Projects**: its own page (`/projects/`): a *New project* button opening a modal form on top, then one card per
   project: its color as the card's top edge, code and name, tags, and the count of items
   device-list shows under that project's filter ("12 items"), linking there. Then **Tags**:
   every project's own tag, even one nothing carries yet (`0`/`0`), and every tag word on a
@@ -694,7 +704,8 @@ sidebar's: inline SVG paths, no icon font, nothing fetched.
 
 A **building-template** is a named, reusable building layout. Two entry points:
 
-- **Use template** (the Templates page, §13): pick a template, name the new building, and
+- **Use template** (the Templates page, §13; a *New building from a template* button above
+  the table, or a row's Use, opens a modal): pick a template, name the new building, and
   it is created with its whole layout in one transaction — all of it or nothing.
 - **Save as template** (building editor): name the building's current layout (its walls
   as saved) and store it as a new template. Template names are unique.
