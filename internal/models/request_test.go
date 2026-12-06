@@ -87,11 +87,28 @@ func TestRequestValidate(t *testing.T) {
 		}
 		return r
 	}
+	res := func(mut func(*Request)) *Request {
+		r := &Request{Type: RequestItemReservation, ItemKind: KindServer, ItemID: id(1), Reservation: Reservation{nil, day(20)}}
+		if mut != nil {
+			mut(r)
+		}
+		return r
+	}
 	tests := []struct {
 		name string
 		r    *Request
 		err  string
 	}{
+		{"item-reservation server", res(nil), ""},
+		{"item-reservation rack", res(func(r *Request) { r.ItemKind = KindRack }), ""},
+		{"item-reservation non-rack-equipment", res(func(r *Request) { r.ItemKind = KindNonRackEquipment }), ""},
+		{"item-reservation rack-space", res(func(r *Request) { r.ItemKind = KindRackSpace }), `an item-reservation request reserves one of ["rack" "server" "equipment" "non-rack-equipment" "power-supply"], got "rack-space"`},
+		{"item-reservation needs item_id", res(func(r *Request) { r.ItemID = nil }), "an item-reservation request needs item_id and no other target"},
+		{"item-reservation with a rack", res(func(r *Request) { r.RackID = id(2) }), "needs item_id and no other target"},
+		{"item-reservation with an item", res(func(r *Request) { r.Item = json.RawMessage(`{"name":"x"}`) }), "creates no item"},
+		{"item-reservation item null", res(func(r *Request) { r.Item = json.RawMessage("null") }), ""},
+		{"item-reservation needs to", res(func(r *Request) { r.ReservationTo = nil }), "an item-reservation request needs reservation_to"},
+		{"item-reservation from yesterday", res(func(r *Request) { r.ReservationFrom = day(9) }), "must not be in the past"},
 		{"rack-position server", pos(nil), ""},
 		{"rack-position equipment", pos(func(r *Request) { r.ItemKind = KindEquipment }), ""},
 		{"rack-position power-supply", pos(func(r *Request) { r.ItemKind = KindPowerSupply }), ""},
@@ -104,7 +121,7 @@ func TestRequestValidate(t *testing.T) {
 		{"rack-space server", space(func(r *Request) { r.ItemKind = KindServer }), `a rack-space request creates one of ["rack"], got "server"`},
 		{"rack-space needs rack_space_id", space(func(r *Request) { r.RackSpaceID = nil }), "a rack-space request needs rack_space_id and no other target"},
 		{"rack-space with a rack", space(func(r *Request) { r.RackID = id(2) }), "needs rack_space_id and no other target"},
-		{"unknown type", &Request{Type: "rack", RackID: id(1), ItemKind: KindServer}, `type must be "rack-position", "rack-space" or "vm", got "rack"`},
+		{"unknown type", &Request{Type: "rack", RackID: id(1), ItemKind: KindServer}, `type must be "rack-position", "rack-space", "vm" or "item-reservation", got "rack"`},
 		{"vm", vm(nil), ""},
 		{"vm item null", vm(func(r *Request) { r.Item = json.RawMessage("null") }), ""},
 		{"vm needs server_id", vm(func(r *Request) { r.ServerID = nil }), "a vm request needs server_id and no other target"},
