@@ -246,9 +246,9 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 			if trigger == "" {
 				continue
 			}
-			msg := fmt.Sprintf("%s %q: reservation ends %s, in %d day(s)", m.Kind(), r.Name, day(r.ReservationTo).Format(time.DateOnly), daysUntil(now, r.ReservationTo))
+			msg := fmt.Sprintf("%s %q: reservation ends %s, in %d day(s)", m.Kind(), r.Name, day(r.ReservationTo).Format(models.DateLayout), daysUntil(now, r.ReservationTo))
 			if trigger == Expired {
-				msg = fmt.Sprintf("%s %q: reservation expired on %s", m.Kind(), r.Name, day(r.ReservationTo).Format(time.DateOnly))
+				msg = fmt.Sprintf("%s %q: reservation expired on %s", m.Kind(), r.Name, day(r.ReservationTo).Format(models.DateLayout))
 			}
 			out = append(out, Alert{trigger, m.Kind(), r.ID, deref(r.ProjectID), msg})
 		}
@@ -272,9 +272,9 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 			continue
 		}
 		what := fmt.Sprintf("request %d (vm hosting on server %d)", r.ID, r.ServerID)
-		msg := fmt.Sprintf("%s: reservation ends %s, in %d day(s)", what, day(r.ReservationTo).Format(time.DateOnly), daysUntil(now, r.ReservationTo))
+		msg := fmt.Sprintf("%s: reservation ends %s, in %d day(s)", what, day(r.ReservationTo).Format(models.DateLayout), daysUntil(now, r.ReservationTo))
 		if trigger == Expired {
-			msg = fmt.Sprintf("%s: reservation expired on %s", what, day(r.ReservationTo).Format(time.DateOnly))
+			msg = fmt.Sprintf("%s: reservation expired on %s", what, day(r.ReservationTo).Format(models.DateLayout))
 		}
 		out = append(out, Alert{trigger, models.KindRequest, r.ID, r.ProjectID, msg})
 	}
@@ -303,7 +303,7 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 	}
 	for _, ev := range events {
 		if Due(now, ev) {
-			msg := fmt.Sprintf("milestone %q: %s to %s, starts in %d day(s)", ev.Name, day(ev.From).Format(time.DateOnly), day(ev.To).Format(time.DateOnly), max(daysUntil(now, ev.From), 0))
+			msg := fmt.Sprintf("milestone %q: %s to %s, starts in %d day(s)", ev.Name, day(ev.From).Format(models.DateLayout), day(ev.To).Format(models.DateLayout), max(daysUntil(now, ev.From), 0))
 			out = append(out, Alert{MilestoneDue, models.KindMilestoneEvent, ev.ID, ev.ProjectID, msg})
 		}
 	}

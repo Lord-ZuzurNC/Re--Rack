@@ -227,7 +227,7 @@ func TestRackView(t *testing.T) {
 func TestExportViewLines(t *testing.T) {
 	w := newWorld(t)
 	d, _ := export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Project: w.a.ID}})
-	want(t, "lines", d.Lines, []string{"Generated 2026-11-30 10:00 UTC.", "Filter: project A (" + w.a.Tag + ")."})
+	want(t, "lines", d.Lines, []string{"Generated 30/11/2026 10:00 UTC.", "Filter: project A (" + w.a.Tag + ")."})
 	for _, tt := range []struct {
 		view, sort, err string
 	}{

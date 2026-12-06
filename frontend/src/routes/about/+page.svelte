@@ -3,6 +3,7 @@
 	// changelog, newest release first.
 	import { APP_NAME, COMMIT, REPO_URL, VERSION } from '#lib/about';
 	import { CHANGELOG } from '#lib/changelog';
+	import { formatDate } from '#lib/dates';
 </script>
 
 <svelte:head><title>About - {APP_NAME}</title></svelte:head>
@@ -23,7 +24,7 @@
 			{#each CHANGELOG as r (r.version)}
 				<li>
 					<span class="mono tabular">{r.version}</span>
-					<time class="muted tabular" datetime={r.date}>{r.date}</time>
+					<time class="muted tabular" datetime={r.date}>{formatDate(r.date)}</time>
 					<p>{r.summary}</p>
 				</li>
 			{/each}

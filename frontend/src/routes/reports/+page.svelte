@@ -9,6 +9,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
+	import { formatDate } from '#lib/dates';
 	import { CADENCES, scheduleBody, scopeName, windowOf, type Allowed, type Report, type Schedule, type ScheduleForm } from '#lib/reports';
 
 	let reports = $state<Report[]>([]);
@@ -117,7 +118,7 @@
 			<tbody>
 				{#each reports as r (r.id)}
 					<tr data-report={r.id}>
-						<td class="tabular">{r.created_at.slice(0, 16).replace('T', ' ')}</td>
+						<td class="tabular">{formatDate(r.created_at, true)}</td>
 						<td><span class="badge">{r.type}</span>{r.schedule_id ? ` (schedule ${r.schedule_id})` : ''}</td>
 						<td>{scopeName(r.project_id, projects)}</td>
 						<td>{r.created_by}</td>

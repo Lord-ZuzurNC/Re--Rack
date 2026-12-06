@@ -3,6 +3,7 @@
 	// unread ones that opens the list, each markable as read.
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api';
+	import { formatDate } from '#lib/dates';
 
 	interface Notification {
 		id: number;
@@ -40,7 +41,7 @@
 	<ul id="notifications" popover="auto" bind:this={menu} onbeforetoggle={place} ontoggle={(e) => (open = e.newState === 'open')}>
 		{#each list as n (n.id)}
 			<li class:read={n.read} data-notification={n.trigger}>
-				<div class="meta"><strong>{n.trigger}</strong> <time datetime={n.created_at}>{n.created_at.slice(0, 16).replace('T', ' ')}</time></div>
+				<div class="meta"><strong>{n.trigger}</strong> <time datetime={n.created_at}>{formatDate(n.created_at, true)}</time></div>
 				<div>{n.message}</div>
 				{#if !n.read}<button class="small" onclick={() => markRead(n)}>Mark read</button>{/if}
 			</li>

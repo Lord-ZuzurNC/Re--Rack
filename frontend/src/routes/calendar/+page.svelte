@@ -11,6 +11,7 @@
 	import type { Project } from '#lib/ownership';
 	import { addMonths, covers, monthGrid, type Milestone } from '#lib/milestones';
 	import { projectColor } from '#lib/scope';
+	import { formatDate } from '#lib/dates';
 
 	const today = new Date().toISOString().slice(0, 10);
 	const month = $derived(/^\d{4}-\d{2}$/.test(page.url.searchParams.get('month') ?? '') ? page.url.searchParams.get('month')! : today.slice(0, 7));
@@ -61,7 +62,7 @@
 	<section class="card">
 	<nav aria-label="Month" class="row month-nav">
 		<a href="?month={addMonths(month, -1)}" class="button">‹ Previous</a>
-		<strong data-month class="tabular">{month}</strong>
+		<strong data-month class="tabular">{formatDate(`${month}-01`).slice(3)}</strong>
 		<a href="?month={addMonths(month, 1)}" class="button">Next ›</a>
 	</nav>
 	<table class="month">
@@ -91,7 +92,7 @@
 		{#each events as ev (ev.id)}
 			<li>
 				<span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span>
-				{ev.name}, {name(ev.project_id)}: <span class="tabular">{ev.from.slice(0, 10)}</span> to <span class="tabular">{ev.to.slice(0, 10)}</span>, alert
+				{ev.name}, {name(ev.project_id)}: <span class="tabular">{formatDate(ev.from)}</span> to <span class="tabular">{formatDate(ev.to)}</span>, alert
 				<span class="tabular">{ev.advance_days}</span> day(s) before
 				<button class="danger icon" onclick={() => remove(ev)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>
 			</li>

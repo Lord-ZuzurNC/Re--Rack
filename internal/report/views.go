@@ -95,7 +95,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 	}
 	s := render.ScopeOf(inv.objs, inv.scope, q.Filter, date(now))
 	at := locator(inv)
-	d := pdf.Doc{Lines: []string{fmt.Sprintf("Generated %s UTC.", now.UTC().Format("2006-01-02 15:04")), describe(q.Filter, inv.projects)}}
+	d := pdf.Doc{Lines: []string{fmt.Sprintf("Generated %s UTC.", now.UTC().Format(models.DateTimeLayout)), describe(q.Filter, inv.projects)}}
 	var shown []render.Obj
 	for _, o := range inv.objs {
 		if s.In(o) {

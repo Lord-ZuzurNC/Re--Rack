@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
+	import { formatDate } from '#lib/dates';
 	import { prefsBody, prefsOf, withWebhook, type Account, type Prefs } from '#lib/settings';
 
 	interface Membership {
@@ -161,7 +162,7 @@
 										{/each}
 									</ul>
 								</td>
-								<td class="tabular">{a.last_login_at ? a.last_login_at.slice(0, 16).replace('T', ' ') : 'never'}</td>
+								<td class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
 								<td>{#if a.id !== me.id}<button class="danger icon" onclick={() => deleteAccount(a)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
 							</tr>
 						{/each}

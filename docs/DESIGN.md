@@ -405,6 +405,10 @@ settings:
   pre-picked, only the window left to fill (the release date required). That type is not
   in the picker: choosing the object from a list there would be worse than starting from
   its own page.
+- Every date shown as text, in the UI, alert and notification messages and PDF reports,
+  reads European **DD/MM/YYYY** (a time, where one is shown, follows as HH:MM, UTC); date
+  inputs keep the browser's own format. One helper per side renders it:
+  `frontend/src/lib/dates.ts` `formatDate`, and `models.DateLayout` in Go.
 
 ## 10. Views
 

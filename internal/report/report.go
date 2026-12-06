@@ -196,7 +196,7 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 		}
 		d.Title, d.Code = "Project report: "+projects[0].ProjectName, projects[0].ProjectCode
 	}
-	d.Lines = []string{fmt.Sprintf("Generated %s UTC by %s.", now.UTC().Format("2006-01-02 15:04"), by)}
+	d.Lines = []string{fmt.Sprintf("Generated %s UTC by %s.", now.UTC().Format(models.DateTimeLayout), by)}
 
 	use := inUse(inv.objs)
 	usage := pdf.Table{Title: "Projects in use", Header: []string{"Project", "Code", "Status"}, Empty: "No project."}
@@ -252,14 +252,14 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 	} else {
 		from, to := w.From.UTC().Truncate(day), w.To.UTC().Truncate(day).Add(day)
 		q = q.Where("fired_at >= ? AND fired_at < ?", from, to)
-		t.Title = fmt.Sprintf("Alerts from %s to %s", date(from), date(w.To))
+		t.Title = fmt.Sprintf("Alerts from %s to %s", from.Format(models.DateLayout), w.To.UTC().Format(models.DateLayout))
 	}
 	var fired []models.FiredAlert
 	if err := q.Find(&fired).Error; err != nil {
 		return t, err
 	}
 	for _, f := range fired {
-		t.Rows = append(t.Rows, []string{f.FiredAt.UTC().Format("2006-01-02 15:04"), f.Trigger, f.Message, name(f.ProjectID)})
+		t.Rows = append(t.Rows, []string{f.FiredAt.UTC().Format(models.DateTimeLayout), f.Trigger, f.Message, name(f.ProjectID)})
 	}
 	return t, nil
 }
@@ -299,7 +299,7 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 		} else if date(ev.From) > today {
 			status = "future"
 		}
-		ms.Rows = append(ms.Rows, []string{ev.Name, date(ev.From), date(ev.To), status})
+		ms.Rows = append(ms.Rows, []string{ev.Name, ev.From.UTC().Format(models.DateLayout), ev.To.UTC().Format(models.DateLayout), status})
 	}
 	ch.Tables = []pdf.Table{items, ms}
 
