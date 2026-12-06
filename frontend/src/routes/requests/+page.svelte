@@ -34,7 +34,7 @@
 	const PICKER: Record<(typeof TYPES)[number], { icon: IconName; label: string }> = {
 		'rack-space': { icon: 'rack', label: 'Rack space reservation' },
 		'rack-position': { icon: 'server', label: 'Server position reservation' },
-		vm: { icon: 'vm', label: 'VM Hosting reservation' }
+		vm: { icon: 'vm', label: 'VM hosting reservation' }
 	};
 	let dialog: HTMLDialogElement;
 	let open = $state(false); // the modal is: its refusals show in it, not behind it
