@@ -78,19 +78,19 @@
 		<aside class:collapsed={!open}>
 			<div class="inner">
 			<div class="top">
-				<div class="brand"><span class="logo"><Logo /></span><span class="mono" class:sr-only={!open}>Re<span class="sep">::</span>Rack</span></div>
+				<div class="brand"><span class="logo"><Logo /></span><span class="slide"><span class="mono">Re<span class="sep">::</span>Rack</span></span></div>
 				<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
 					{open ? '«' : '»'}
 				</button>
 			</div>
 			{#snippet groups(list: typeof nav)}
 				{#each list as g (g.title)}
-					<h2 class:sr-only={!open}>{g.title}</h2>
+					<h2>{g.title}</h2>
 					<ul>
 						{#each g.items as item (item.href)}
 							<li>
 								<a href={item.href} title={open ? undefined : item.label} aria-current={here === item.href ? 'page' : undefined}>
-									<Icon name={item.icon} /><span class="label" class:sr-only={!open}>{item.label}</span>
+									<Icon name={item.icon} /><span class="slide"><span class="label">{item.label}</span></span>
 								</a>
 							</li>
 						{/each}
@@ -102,7 +102,7 @@
 				<div class="foot">
 				{@render groups(BOTTOM)}
 				<button type="button" class="theme" bind:this={themeButton} popovertarget="themes" aria-label="Theme: {flavor[2]}, change" title={open ? undefined : `Theme: ${flavor[2]}`}>
-					<span class="emoji" aria-hidden="true">{flavor[1]}</span><span class:sr-only={!open}>{flavor[2]}</span>
+					<span class="emoji" aria-hidden="true">{flavor[1]}</span><span class="slide"><span>{flavor[2]}</span></span>
 				</button>
 				<div id="themes" popover="auto" class="themes" role="group" aria-label="Theme" bind:this={themeMenu} onbeforetoggle={placeThemes}>
 					{#each THEMES as [id, emoji, name] (id)}
@@ -110,11 +110,11 @@
 					{/each}
 				</div>
 				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
-					<Icon name="info" /><span class="label" class:sr-only={!open}>About Re::Rack</span>
+					<Icon name="info" /><span class="slide"><span class="label">About Re::Rack</span></span>
 				</a>
-				<h2 class:sr-only={!open}>Account</h2>
+				<h2>Account</h2>
 				<div class="account">
-					<span class="who" class:sr-only={!open}>{#if me}<span class="label">{me.display_name || me.email}</span> <span class="role">{me.global_role}</span>{/if}</span>
+					<span class="slide"><span class="who">{#if me}<span class="label">{me.display_name || me.email}</span> <span class="role">{me.global_role}</span>{/if}</span></span>
 					<button type="button" class="logout" title="Log out" onclick={logout}>
 						<Icon name="logout" /><span class="sr-only">Log out</span>
 					</button>
@@ -146,13 +146,18 @@
 		border-right: 1px solid var(--border);
 		background: var(--surface);
 		/* Open and close slide: the width moves, clipped (not a scroll box, so .inner stays
-		   sticky); under reduced motion it snaps, as the login → home glide stills (app.css). */
+		   sticky), and everything inside moves with it on the same clock: icons glide to the
+		   rail, labels slide behind them, headings fold. Under reduced motion it all snaps, as
+		   the login → home glide stills (app.css). */
+		--slide: 250ms ease;
+		/* An open label's room: a link's width less its sides and its icon. */
+		--room: calc(15rem - 1px - 4 * var(--space-3) - 18px);
 		overflow: clip;
-		transition: width 200ms cubic-bezier(0.65, 0, 0.35, 1);
+		transition: width var(--slide);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		aside {
-			transition: none;
+			--slide: 0s;
 		}
 	}
 	/* The panel spans the page's height, its contents stay in view while it scrolls. */
@@ -164,6 +169,7 @@
 		height: 100vh;
 		overflow-y: auto;
 		padding: var(--space-4) var(--space-3);
+		transition: padding var(--slide);
 	}
 	/* Open, laid out at full width from the start: the slide uncovers it, nothing reflows. */
 	aside:not(.collapsed) .inner {
@@ -177,27 +183,34 @@
 	.collapsed .inner {
 		padding: var(--space-4) var(--space-2);
 	}
+	/* The toggle is placed, not flowed, so it can glide from the brand's right to under the
+	   symbol; the room it takes collapsed is padding (its height: font, padding, border). */
 	.top {
+		--toggle: calc(0.8em * 1.2 + 0.5rem + 2px);
+		position: relative;
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-2);
 		padding: 0 var(--space-2) var(--space-3);
+		transition: padding var(--slide);
 	}
-	/* Collapsed: the symbol above the toggle, the wordmark hidden like every label. */
+	/* Collapsed: the symbol above the toggle, both centered on the rail (4px: (32 - 24) / 2),
+	   the wordmark slid away like every label. */
 	.collapsed .top {
-		flex-direction: column;
-		padding: 0 0 var(--space-3);
+		padding: 0 4px calc(var(--space-3) + var(--space-2) + var(--toggle));
 	}
 	.brand {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
+		flex: 1;
+		min-width: 0;
 		font-size: 1.05rem;
 		line-height: 24px; /* the symbol's height: it sits on whole pixels */
 	}
+	.brand .slide > span {
+		padding-left: var(--space-2);
+	}
 	.logo {
 		display: flex;
+		flex: none;
 		color: var(--accent);
 	}
 	/* The symbol that glides login → home (app.css); still, under reduced motion. */
@@ -210,29 +223,55 @@
 		color: var(--accent);
 	}
 	.toggle {
+		position: absolute;
+		top: 12px; /* the brand line's middle */
+		left: calc(100% - var(--space-2));
+		translate: -100% -50%;
 		padding: 0.25rem 0.5rem;
 		font-size: 0.8em;
 		color: var(--muted);
 		box-shadow: none;
+		transition:
+			left var(--slide),
+			top var(--slide),
+			translate var(--slide),
+			background 0.12s;
+	}
+	.collapsed .toggle {
+		top: calc(24px + var(--space-2));
+		left: 50%;
+		translate: -50% 0;
 	}
 	nav {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
 	}
+	/* Collapsed, a heading folds to nothing (still read out), its group closing up. */
 	h2 {
+		height: 1lh;
 		margin: var(--space-4) 0 var(--space-1);
 		padding: 0 var(--space-3);
+		overflow: hidden;
+		white-space: nowrap;
 		font-size: 0.7rem;
 		font-weight: 650;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--muted);
+		transition:
+			height var(--slide),
+			margin var(--slide);
+	}
+	.collapsed h2 {
+		height: 0;
+		margin-block: 0;
 	}
 	ul {
 		margin: 0;
 		padding: 0;
 		list-style: none;
+		transition: margin var(--slide);
 	}
 	.collapsed ul {
 		margin-bottom: var(--space-3);
@@ -242,20 +281,47 @@
 	.logout {
 		display: flex;
 		align-items: center;
-		gap: var(--space-3);
 		width: 100%;
 		padding: 0.45rem var(--space-3);
 		border-radius: var(--radius-sm);
 		color: var(--text);
 		font-weight: 500;
 		text-decoration: none;
+		transition: padding var(--slide);
 	}
-	/* Whole-pixel sides keep the rail's width, so the centered symbol, on whole pixels. */
+	/* Whole-pixel sides keep the rail's width, so the symbol sits centered, on whole pixels. */
 	.collapsed a,
 	.collapsed .theme,
 	.collapsed .logout {
-		justify-content: center;
 		padding: 0.45rem 7px;
+	}
+	/* A label slides behind its icon: its clip starts at the icon's edge (the gap is the
+	   text's own padding), and collapsing slides the text left out of it while the sidebar
+	   narrows; expanding slides it back out. Its line folds as it goes, so a collapsed row is
+	   its icon's height. The text stays in the link, read out, collapsed or not. */
+	.slide {
+		display: flex;
+		align-items: center;
+		flex: 1;
+		min-width: 0;
+		height: 1lh;
+		overflow: hidden;
+		transition: height var(--slide);
+	}
+	.slide > span {
+		flex: none;
+		max-width: var(--room);
+		padding-left: var(--space-3);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		transition: translate var(--slide);
+	}
+	.collapsed .slide {
+		height: 0;
+	}
+	.collapsed .slide > span {
+		translate: -100%;
 	}
 	a:hover,
 	.theme:hover {
@@ -282,6 +348,9 @@
 		border: none;
 		background: none;
 		box-shadow: none;
+		transition:
+			padding var(--slide),
+			background 0.12s;
 	}
 	/* Report down to Log out: one block pushed to the sidebar's foot. */
 	.foot {
@@ -290,19 +359,21 @@
 	.account {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
 		padding-left: var(--space-3);
+		transition: padding var(--slide);
 	}
 	.collapsed .account {
-		justify-content: center;
 		padding-left: 0;
+	}
+	/* The account line slides out of its own left edge; its gap to Log out is its padding. */
+	.account .slide > span {
+		max-width: calc(var(--room) - var(--space-3));
+		padding: 0 var(--space-2) 0 0;
 	}
 	.who {
 		display: flex;
 		align-items: baseline;
 		gap: var(--space-2);
-		flex: 1;
-		min-width: 0;
 	}
 	.role {
 		flex: none;
