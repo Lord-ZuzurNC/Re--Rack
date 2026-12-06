@@ -108,7 +108,7 @@
 						<tr data-template={t.name}>
 							<td>{t.name}</td>
 							<td class="tabular">{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
-							<td>{t.created_by_name || '—'} {#if t.seeded}<span class="badge">default</span>{/if}</td>
+							<td>{#if t.seeded}<span class="badge">default</span>{:else}{t.created_by_name || '—'}{/if}</td>
 							<td class="actions">
 								<button class="icon" onclick={() => exportTemplate(t)} aria-label="Export {t.name}" title="Export"><Icon name="download" /></button>
 								<button class="icon" onclick={() => useTemplate(t)} aria-label="Use {t.name}" title="Use"><Icon name="hand" /></button>
