@@ -320,6 +320,9 @@ retried.
 | ----- | --- |
 | `GET /api/v1/notifications` | the logged-in account: its own in-app alerts, newest first |
 | `POST /api/v1/notifications/{id}/read` | the same, on one of its own (`404` for anyone else's) |
+| `POST /api/v1/notifications/read` | the same: marks all its own unread ones read (`204`) |
+| `DELETE /api/v1/notifications/{id}` | the same: deletes one of its own from its list (`204`; `404` for anyone else's). Each notification has a single recipient, so no one else's list changes |
+| `DELETE /api/v1/notifications/read` | the same: deletes all its own read ones (`204`) |
 
 ### Reports (DESIGN §12)
 

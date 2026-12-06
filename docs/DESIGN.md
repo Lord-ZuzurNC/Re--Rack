@@ -511,8 +511,12 @@ neutral.
 
 - **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
   Push/VAPID, no external push service. The bell sits at the top right of Inventory, the
-  views, Calendar, Reports, Requests and Templates; its list is a popover that Escape or a
-  click outside closes.
+  views, Calendar, Reports, Requests and Templates: the bell icon alone with a bare count
+  of the unread ones. Its list is a popover that Escape or a click outside closes, headed by
+  **Mark all read** and **Delete all read**; each notification has a × that deletes it.
+  Every notification has a single recipient, so marking or deleting only ever touches the
+  account's own list; a deleted alert is not re-sent (the alert log, not the notification,
+  remembers it was sent).
 - **account**: creation, OTP, report, alert — by mail.
 - **reservation-alert**: near-expiration, expired — by push, webhook, mail; on an item's
   window, and on an approved VM-hosting request's (§9). "Near-

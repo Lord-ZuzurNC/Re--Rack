@@ -1,6 +1,7 @@
 <script lang="ts">
-	// The in-app ("push", DESIGN §11) alerts of the logged-in account: a count of the
-	// unread ones that opens the list, each markable as read.
+	// The in-app ("push", DESIGN §11) alerts of the logged-in account: the bell and a bare
+	// count of the unread ones, opening the list. Each is markable as read and deletable (×);
+	// the list's head marks all read or deletes all read. Only ever this account's own.
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api';
 
@@ -18,6 +19,18 @@
 		list = await api<Notification[]>('GET', 'notifications').catch(() => []);
 	});
 	const markRead = async (n: Notification) => Object.assign(n, await api<Notification>('POST', `notifications/${n.id}/read`));
+	const remove = async (n: Notification) => {
+		await api('DELETE', `notifications/${n.id}`);
+		list = list.filter((m) => m !== n);
+	};
+	const markAllRead = async () => {
+		await api('POST', 'notifications/read');
+		for (const n of list) n.read = true;
+	};
+	const deleteAllRead = async () => {
+		await api('DELETE', 'notifications/read');
+		list = list.filter((n) => !n.read);
+	};
 
 	// The list is a native popover, like the sidebar's theme menu: Escape or a click outside
 	// closes it. It opens under its button, right-aligned with it.
@@ -33,21 +46,30 @@
 </script>
 
 <div class="bell" data-bell>
-	<button type="button" bind:this={button} popovertarget="notifications" aria-expanded={open}>
+	<button type="button" bind:this={button} popovertarget="notifications" aria-expanded={open} aria-label="Notifications, {unread} unread">
 		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-		Notifications <span class="count tabular" class:none={!unread} data-unread>{unread}</span> unread
+		<span class="count tabular" class:none={!unread} data-unread>{unread}</span>
 	</button>
-	<ul id="notifications" popover="auto" bind:this={menu} onbeforetoggle={place} ontoggle={(e) => (open = e.newState === 'open')}>
-		{#each list as n (n.id)}
-			<li class:read={n.read} data-notification={n.trigger}>
-				<div class="meta"><strong>{n.trigger}</strong> <time datetime={n.created_at}>{n.created_at.slice(0, 16).replace('T', ' ')}</time></div>
-				<div>{n.message}</div>
-				{#if !n.read}<button class="small" onclick={() => markRead(n)}>Mark read</button>{/if}
-			</li>
-		{:else}
-			<li class="read">No notification.</li>
-		{/each}
-	</ul>
+	<div id="notifications" class="panel" popover="auto" bind:this={menu} onbeforetoggle={place} ontoggle={(e) => (open = e.newState === 'open')}>
+		<div class="actions">
+			<button class="small" disabled={!unread} onclick={markAllRead}>Mark all read</button>
+			<button class="small" disabled={unread === list.length} onclick={deleteAllRead}>Delete all read</button>
+		</div>
+		<ul>
+			{#each list as n (n.id)}
+				<li class:read={n.read} data-notification={n.trigger}>
+					<div class="meta">
+						<strong>{n.trigger}</strong> <time datetime={n.created_at}>{n.created_at.slice(0, 16).replace('T', ' ')}</time>
+						<button class="icon danger dismiss" aria-label="Delete notification" title="Delete" onclick={() => remove(n)}>×</button>
+					</div>
+					<div>{n.message}</div>
+					{#if !n.read}<button class="small" onclick={() => markRead(n)}>Mark read</button>{/if}
+				</li>
+			{:else}
+				<li class="read">No notification.</li>
+			{/each}
+		</ul>
+	</div>
 </div>
 
 <style>
@@ -94,7 +116,7 @@
 		background: var(--surface-2);
 		color: var(--muted);
 	}
-	ul {
+	.panel {
 		position: fixed;
 		inset: auto;
 		color: var(--text);
@@ -103,11 +125,22 @@
 		overflow-y: auto;
 		margin: 0;
 		padding: var(--space-2);
-		list-style: none;
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow-lg);
+	}
+	.actions {
+		display: flex;
+		gap: var(--space-2);
+		justify-content: flex-end;
+		padding: var(--space-1) var(--space-1) var(--space-2);
+		border-bottom: 1px solid var(--border);
+	}
+	ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
 	}
 	li {
 		display: grid;
@@ -121,6 +154,7 @@
 	}
 	.meta {
 		display: flex;
+		width: 100%;
 		gap: var(--space-2);
 		align-items: baseline;
 	}
@@ -128,6 +162,11 @@
 		color: var(--muted);
 		font-size: 0.85em;
 		font-variant-numeric: tabular-nums;
+	}
+	.dismiss {
+		margin-left: auto;
+		padding: 0 0.4rem;
+		line-height: 1.2;
 	}
 	.read {
 		color: var(--muted);

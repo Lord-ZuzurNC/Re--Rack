@@ -120,4 +120,23 @@ func TestNotifications(t *testing.T) {
 	if r := a.as(u.token, "GET", "/api/v1/notifications", ""); !strings.Contains(r.body, `"read":true`) || !strings.Contains(r.body, `"read":false`) {
 		t.Errorf("list after = %s", r.body)
 	}
+	count := func(where string, args ...any) (n int64) {
+		a.gdb.Model(&models.Notification{}).Where(where, args...).Count(&n)
+		return n
+	}
+	// Mark all / delete all read / delete one: the caller's own rows only.
+	if r := a.as(u.token, "POST", "/api/v1/notifications/read", ""); r.code != 204 || count("account_id = ? AND NOT read", u.acc.ID) != 0 || count("id = 2 AND NOT read") != 1 {
+		t.Errorf("mark all read = %d, want own all read, admin's untouched", r.code)
+	}
+	a.gdb.Model(&models.Notification{}).Where("id = 2").Update("read", true)
+	a.gdb.Create(&models.Notification{AccountID: u.acc.ID, Trigger: "t", ObjectKind: models.KindRack, ObjectID: 3, Message: "third"})
+	if r := a.as(u.token, "DELETE", "/api/v1/notifications/read", ""); r.code != 204 || count("account_id = ?", u.acc.ID) != 1 || count("id = 2") != 1 {
+		t.Errorf("delete all read = %d, want own read gone, unread and admin's kept", r.code)
+	}
+	if r := a.as(u.token, "DELETE", "/api/v1/notifications/2", ""); r.code != 404 || count("id = 2") != 1 {
+		t.Errorf("deleting another's = %d, want 404", r.code)
+	}
+	if r := a.as(u.token, "DELETE", "/api/v1/notifications/4", ""); r.code != 204 || count("account_id = ?", u.acc.ID) != 0 {
+		t.Errorf("delete one = %d", r.code)
+	}
 }
