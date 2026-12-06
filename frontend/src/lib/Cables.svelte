@@ -61,24 +61,30 @@
 	}
 </script>
 
+<!-- One fact per line (spans shown as blocks, so it still sits in a <p>): power input,
+     on a power-supply its draw, load and outlets, then the cables and the plug picker. -->
 <span class="power" data-power>
-	Power: {item.power_mode ?? 'single'}{#if kind !== 'power-supply'}, usage {item.power_usage ? label(item.power_usage) : 'not declared'}{/if}.
+	<span class="line"><b>Power:</b> {item.power_mode ?? 'single'}{#if kind !== 'power-supply'}, usage {item.power_usage ? label(item.power_usage) : 'not declared'}{/if}.</span>
 	{#if kind === 'power-supply'}
-		Max draw {item.maximum_draw ? label(item.maximum_draw) : 'not declared'}
-		<form class="draw" onsubmit={setDraw} aria-label="Maximum draw of {item.name}">
-			<input type="number" min="0" step="any" placeholder="none" aria-label="Maximum draw" bind:value={draw} />
-			<select aria-label="Unit" bind:value={drawUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
-			<button class="small">Set</button>
-		</form>;
-		load <span class="tabular">{item.load_watts} W</span>{#if item.maximum_watts !== null && item.maximum_watts !== undefined}{' / '}<span class="tabular">{item.maximum_watts} W</span>{/if}.
-		Outlets <span class="tabular">{pluggedInto(cables, 'power-supply', item.id)}/{item.outlet_count}</span>.
-		{#if item.power_alert}<strong data-power-alert>Power alert: {item.load_watts} W is over the {item.maximum_watts} W maximum draw.</strong>{/if}
-		{#if item.load_uncomputed}<em>No alert computed: {item.load_uncomputed}.</em>{/if}
+		<span class="line row">
+			<b>Max draw</b> {item.maximum_draw ? label(item.maximum_draw) : 'not declared'}
+			<form class="draw" onsubmit={setDraw} aria-label="Maximum draw of {item.name}">
+				<input type="number" min="0" step="any" placeholder="none" aria-label="Maximum draw" bind:value={draw} />
+				<select aria-label="Unit" bind:value={drawUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
+				<button class="small">Set</button>
+			</form>
+		</span>
+		<span class="line">
+			<b>Load</b> <span class="tabular">{item.load_watts} W</span>{#if item.maximum_watts !== null && item.maximum_watts !== undefined}{' / '}<span class="tabular">{item.maximum_watts} W</span>{/if}.
+			<b>Outlets</b> <span class="tabular">{pluggedInto(cables, 'power-supply', item.id)}/{item.outlet_count}</span>.
+		</span>
+		{#if item.power_alert}<strong class="line" data-power-alert>Power alert: {item.load_watts} W is over the {item.maximum_watts} W maximum draw.</strong>{/if}
+		{#if item.load_uncomputed}<em class="line">No alert computed: {item.load_uncomputed}.</em>{/if}
 		{#if item.incomparable_loads?.length}
-			<em data-incomparable>Left out of the load ({item.incomparable_loads.length}, power_usage in V, no current to convert): {item.incomparable_loads.map((l) => `${l.kind} ${l.name}`).join(', ')}.</em>
+			<em class="line" data-incomparable>Left out of the load ({item.incomparable_loads.length}, power_usage in V, no current to convert): {item.incomparable_loads.map((l) => `${l.kind} ${l.name}`).join(', ')}.</em>
 		{/if}
 	{/if}
-	Cables <span class="tabular">{mine.length}/{maxCables(item.power_mode)}</span>:
+	<span class="line"><b>Cables</b> <span class="tabular">{mine.length}/{maxCables(item.power_mode)}</span>:{#if !mine.length}{' '}none.{/if}</span>
 	<!-- One cable per line, its label cut with an ellipsis when long, whole on hover. -->
 	{#each mine as c (c.id)}
 		{@const to = c.provider_kind === 'power-supply' ? `power-supply ${supplyName(c.provider_id)}` : `power-socket ${socketOf(c.provider_id)?.name ?? c.provider_id}`}
@@ -90,36 +96,37 @@
 			</span>
 			<button class="small" onclick={() => unplug(c)}>Unplug</button>
 		</span>
-	{:else}none.
 	{/each}
 	{#if mine.length < maxCables(item.power_mode)}
-		<select aria-label="Plug {kind} {item.name} into" bind:value={plugTo}>
-			<option value="">plug into…</option>
-			{#if offers.includes('power-supply')}
-				<optgroup label="Power-supplies">
-					{#each supplies as s (s.id)}
-						{@const full = outletsFull(cables, s)}
-						<option value="power-supply:{s.id}" disabled={full || taken.includes(`power-supply:${s.id}`)}>power-supply {s.name}{full ? ` (all ${s.outlet_count} outlets taken)` : ''}</option>
+		<span class="line row">
+			<select aria-label="Plug {kind} {item.name} into" bind:value={plugTo}>
+				<option value="">plug into…</option>
+				{#if offers.includes('power-supply')}
+					<optgroup label="Power-supplies">
+						{#each supplies as s (s.id)}
+							{@const full = outletsFull(cables, s)}
+							<option value="power-supply:{s.id}" disabled={full || taken.includes(`power-supply:${s.id}`)}>power-supply {s.name}{full ? ` (all ${s.outlet_count} outlets taken)` : ''}</option>
+						{/each}
+					</optgroup>
+				{/if}
+				<optgroup label="Power-sockets">
+					{#each sockets as s (s.id)}
+						<option value="power-socket:{s.id}" disabled={taken.includes(`power-socket:${s.id}`)}>power-socket {s.name}{onSocket(s.id) ? ` (already has ${onSocket(s.id)} cable(s): shared)` : ''}</option>
 					{/each}
 				</optgroup>
+			</select>
+			<button class="small primary" disabled={!plugTo} onclick={plug}>Plug</button>
+			{#if target?.load_watts !== undefined}
+				{@const after = preview(target as Parameters<typeof preview>[0], item.power_usage)}
+				<span role="status">
+					{target.name} after: <span class="tabular">{after.watts} W</span>{#if target.maximum_watts !== null}{' / '}<span class="tabular">{target.maximum_watts} W</span>{/if}{after.skipped ? ` (this one adds nothing: ${after.skipped})` : ''}{after.alert ? ', over its maximum draw' : ''}.
+				</span>
+			{:else if plugTo.startsWith('power-socket:') && onSocket(Number(plugTo.split(':')[1]))}
+				<span role="status">That socket already has {onSocket(Number(plugTo.split(':')[1]))} cable(s): plugging this one too shares it (allowed, warned).</span>
+			{:else if plugTo.startsWith('power-socket:') && kind !== 'power-supply'}
+				<span role="status">Straight into the wall: counted in no power-supply's load.</span>
 			{/if}
-			<optgroup label="Power-sockets">
-				{#each sockets as s (s.id)}
-					<option value="power-socket:{s.id}" disabled={taken.includes(`power-socket:${s.id}`)}>power-socket {s.name}{onSocket(s.id) ? ` (already has ${onSocket(s.id)} cable(s): shared)` : ''}</option>
-				{/each}
-			</optgroup>
-		</select>
-		<button class="small primary" disabled={!plugTo} onclick={plug}>Plug</button>
-		{#if target?.load_watts !== undefined}
-			{@const after = preview(target as Parameters<typeof preview>[0], item.power_usage)}
-			<span role="status">
-				{target.name} after: <span class="tabular">{after.watts} W</span>{#if target.maximum_watts !== null}{' / '}<span class="tabular">{target.maximum_watts} W</span>{/if}{after.skipped ? ` (this one adds nothing: ${after.skipped})` : ''}{after.alert ? ', over its maximum draw' : ''}.
-			</span>
-		{:else if plugTo.startsWith('power-socket:') && onSocket(Number(plugTo.split(':')[1]))}
-			<span role="status">That socket already has {onSocket(Number(plugTo.split(':')[1]))} cable(s): plugging this one too shares it (allowed, warned).</span>
-		{:else if plugTo.startsWith('power-socket:') && kind !== 'power-supply'}
-			<span role="status">Straight into the wall: counted in no power-supply's load.</span>
-		{/if}
+		</span>
 	{/if}
 </span>
 
@@ -130,6 +137,25 @@
 	}
 	.power strong {
 		color: var(--danger);
+	}
+	.power b {
+		color: var(--text);
+		font-weight: 600;
+	}
+	.line {
+		display: block;
+	}
+	.line + .line,
+	.line + .cable,
+	.cable + .cable,
+	.cable + .line {
+		margin-top: var(--space-1);
+	}
+	.line.row {
+		display: flex;
+	}
+	.row > [role='status'] {
+		flex-basis: 100%;
 	}
 	.cable {
 		display: flex;
@@ -148,6 +174,7 @@
 	}
 	.draw {
 		display: inline-flex;
+		align-items: center;
 		gap: var(--space-1);
 		margin: 0;
 	}
