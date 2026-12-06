@@ -32,6 +32,8 @@ export const ICONS = {
 	room: 'M3 3h18v18H3zM3 12h6M15 12h6', // a room with a doorway
 	table: 'M3 9h18v3H3zM5 12v8M19 12v8',
 	box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', // a stock-area
-	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'
+	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+	upload: 'M12 15V3M7 8l5-5 5 5M3 15v6h18v-6', // an arrow out of a tray (Lucide's shape, square-cornered)
+	download: 'M12 3v12M7 10l5 5 5-5M3 15v6h18v-6' // an arrow into a tray
 };
 export type IconName = keyof typeof ICONS;
