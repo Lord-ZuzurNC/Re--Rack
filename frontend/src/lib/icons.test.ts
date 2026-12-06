@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { ICONS } from './icons';
 
 describe('ICONS', () => {
-	it('has one icon per sidebar link and one-word action', () => {
+	it('has one icon per sidebar link, one-word action and ribbon tool', () => {
 		expect(Object.keys(ICONS)).toEqual([
 			'home', 'building', 'rack', 'server', 'desktop', 'vm', 'project', 'map', 'columns', 'list',
-			'inbox', 'calendar', 'report', 'settings', 'info', 'logout', 'trash', 'save', 'plus', 'template', 'hand', 'tag', 'back'
+			'inbox', 'calendar', 'report', 'settings', 'info', 'logout', 'trash', 'save', 'plus', 'template', 'hand', 'tag', 'back',
+			'minus', 'walls', 'move', 'room', 'table', 'box', 'plug'
 		]);
 	});
 	it('draws each as SVG path data, a move first', () => {
