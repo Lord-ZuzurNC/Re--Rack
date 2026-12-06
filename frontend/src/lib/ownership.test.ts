@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, splitTags, tagOf, tagRefusal, tagRows, takeTags, vmHosts } from './ownership';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, dropVmHost, splitTags, tagOf, tagRefusal, tagRows, takeTags, vmHosts } from './ownership';
 
 const projects = [
 	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
@@ -66,6 +66,22 @@ describe('vmHosts', () => {
 	});
 	it('is empty with no relation', () => {
 		expect(vmHosts(['internal', 'acme'], [acme, beta])).toEqual([]);
+	});
+});
+
+describe('dropVmHost', () => {
+	afterEach(() => vi.unstubAllGlobals());
+	it('PUTs the server as it is, minus only that project\'s ::vm', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+		vi.stubGlobal('fetch', fetchMock);
+		vi.stubGlobal('localStorage', { getItem: () => null });
+		const server = { id: 7, name: 's', project_id: null, tags: ['internal', 'acme::vm', 'beta::vm', 'acme', 'acme::srv'] };
+		await dropVmHost(server, projects[0]);
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(url).toBe('/api/v1/servers/7');
+		expect(init.method).toBe('PUT');
+		expect(JSON.parse(init.body)).toEqual({ ...server, tags: ['internal', 'beta::vm', 'acme', 'acme::srv'] });
+		expect(server.tags).toContain('acme::vm'); // the item itself is left as it is
 	});
 });
 

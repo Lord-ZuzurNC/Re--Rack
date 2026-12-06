@@ -1,3 +1,5 @@
+import { api } from './api';
+
 // Ownership and tags as the API returns them (DESIGN §3-4): an object's one project, kept
 // apart from the shared and relation tags. Only an object has a project; a container
 // only has tags.
@@ -51,6 +53,13 @@ export function splitTags(tags: string[]): { shared: string[]; relations: string
 
 /** The projects a server hosts VMs for (DESIGN §4): those whose `<tag>::vm` is among `tags`, in `projects`' order. */
 export const vmHosts = (tags: string[], projects: Project[]): Project[] => projects.filter((p) => tags.includes(`${p.tag}::vm`));
+
+/**
+ * Stops `server` hosting `project`'s VMs: a PUT of it as it is, minus that one `<tag>::vm`
+ * (DESIGN §4, the one relation tag dropped by hand, by that project's leads or an admin).
+ */
+export const dropVmHost = (server: Owned, project: Project): Promise<unknown> =>
+	api('PUT', `servers/${server.id}`, { ...server, tags: server.tags.filter((t) => t !== `${project.tag}::vm`) });
 
 /** One line of the Tags page: a tag word, how many servers carry `<word>::vm`, racks `<word>::srv`. */
 export interface TagRow {

@@ -108,7 +108,10 @@ any item in stock:             stock-area (own project or internal, no inheritan
     improvise a landing zone on ordinary, project-owned infrastructure.
   - **Relation tags are written by the system, never by hand**: approving a request adds
     them (§5, request workflow). No one, `admin` included, adds or removes one through an
-    ordinary tag edit; an edit must keep the item's relation tags as they are. Renaming a
+    ordinary tag edit; an edit must keep the item's relation tags as they are. One
+    exception: a server's *VM hosting* zone (§10) drops one `<project tag>::vm` from it, by
+    an `admin` or a `system engineer`/`project manager` of that project, who could override
+    the approval that wrote it anyway; dropping only, never adding. Renaming a
     project renames the relation tags naming it; deleting a project drops them.
   - A rack/server may carry relation tags from more than one project at once.
 - An item/container can carry multiple tags (its owning project + any shared tags), except
@@ -487,8 +490,8 @@ or `non-rack-equipment`. It shows the object's attributes, its project and tags,
 power cables, its reservation window, and where it physically is, as a link to that rack
 or to the building plan on its room; a form there moves it to another container (§5 move
 scope applies). A server carrying `<project tag>::vm` relations (§4) says so under
-its title, apart from its tags: a *VM host* badge and "Hosting VMs for:" each project's
-swatch and name; on the rack page's contents, its card carries the same *VM host* badge,
+its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
+and name, and a × that drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
 with those projects' swatches, and an edge in the badge's color. Its *Edit* button turns the attributes into a form with the fields a new
 object is given (name, size, depth, rail, U position, a power-supply's outlets, socket and
 mount, power input and declared power), saved where the object already is: no destination

@@ -207,7 +207,9 @@ never re-judged, whoever saves it. Two kinds of tag are special:
   `<project tag>::vm` on a `server` (it hosts that project's VMs). Relations of several
   projects may sit on one item. They are written only by approving a request (below):
   a `POST`/`PUT` that adds or removes one is refused (`403`) for everyone, an `admin`
-  included, so a `PUT` sending `tags` must keep the item's relation tags as they are.
+  included, so a `PUT` sending `tags` must keep the item's relation tags as they are. One
+  exception: a `PUT` of a `server` may drop (never add) a `<project tag>::vm` when sent by
+  an `admin` or a `system-engineer`/`project-manager` of that project.
   Before that, a `::` tag is checked (`422`): the prefix must be an existing project's
   `tag`, the item must be tagged `internal` (also when clearing `internal` would leave one
   behind), `::srv` only on a rack, `::vm` only on a server, no other suffix.
