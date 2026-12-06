@@ -32,6 +32,7 @@ export const ICONS = {
 	room: 'M3 3h18v18H3zM3 12h6M15 12h6', // a room with a doorway
 	table: 'M3 9h18v3H3zM5 12v8M19 12v8',
 	box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', // a stock-area
-	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'
+	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
+	cord: 'M14 2v4M18 2v4M12 6h8v3a4 4 0 0 1-8 0zM16 13v1a4 4 0 0 1-4 4H7a3 3 0 0 0-3 3v1' // a plug on its cord: plug this item into something
 };
 export type IconName = keyof typeof ICONS;

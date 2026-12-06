@@ -398,6 +398,12 @@ straight into a wall socket draws none. The yellow is the flavor's (`--power-lin
 Catppuccin's own yellow on the dark flavors, a darker `#a17c00` on Latte, which is also
 the exports' color on paper (3:1 or more on the page, where Latte's own yellow is 2.3:1).
 
+**Plugging.** A consumer not yet at its cable cap shows a plug icon (a plug on its cord)
+beside its Cables line; clicking it opens a picker under that line, every provider it may
+take as one button (power-supplies with their load once this one is on them, sockets
+with how many cables they already carry), disabled where the server would refuse it. One
+click plugs; Escape or the icon again closes it. No permanently visible dropdown.
+
 ## 9. Reservations & Dates
 
 - `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if

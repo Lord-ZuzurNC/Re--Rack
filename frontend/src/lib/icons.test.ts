@@ -6,7 +6,7 @@ describe('ICONS', () => {
 		expect(Object.keys(ICONS)).toEqual([
 			'home', 'building', 'rack', 'server', 'desktop', 'vm', 'project', 'map', 'columns', 'list',
 			'inbox', 'calendar', 'report', 'settings', 'info', 'logout', 'trash', 'save', 'plus', 'template', 'hand', 'tag', 'back',
-			'minus', 'walls', 'move', 'room', 'table', 'box', 'plug'
+			'minus', 'walls', 'move', 'room', 'table', 'box', 'plug', 'cord'
 		]);
 	});
 	it('draws each as SVG path data, a move first', () => {
