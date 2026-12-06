@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Reservation requests (DESIGN §5, §9): the tables, and "Make a reservation" above them, a
 	// modal whose first step picks the type (rack-space, rack position, VM hosting) and then
-	// shows that type's fields. `?type=` opens it on a type. An object's "Make a reservation"
+	// shows that type's fields. `?type=` opens it on a type (`&rack=`/`&server=` picking that
+	// rack-position's rack or vm's server: slotReserveHref). An object's "Make a reservation"
 	// (reserveHref) opens it on `?type=item-reservation&kind=&id=`: no picker, that object
 	// named and its project pre-picked, only the window left to fill.
 	import Icon from '#lib/Icon.svelte';
@@ -15,7 +16,7 @@
 	import { OBJ_PATHS, projectColor, type Obj, type ObjKind } from '#lib/scope';
 	import type { IconName } from '#lib/icons';
 	import { formatDate } from '#lib/dates';
-	import { decisions, itemReservationRequest, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { decisions, itemReservationRequest, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number; project_id: number | null; tags: string[] };
 
@@ -94,7 +95,10 @@
 	}
 
 	// An object's "Make a reservation": that object and its project; without one, no item-reservation.
+	// An internal rack's or server's (slotReserveHref): that rack or server picked, `?rack=`/`?server=`.
 	async function prefill(q: URLSearchParams) {
+		if (type === 'rack-position') pickRack(pickedId(q, 'rack', racks));
+		if (type === 'vm') serverId = pickedId(q, 'server', hosts);
 		const k = q.get('kind') ?? '';
 		if (type !== 'item-reservation') return;
 		if (!Object.hasOwn(OBJ_PATHS, k)) return void (type = '');
