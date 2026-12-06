@@ -21,7 +21,8 @@
 
 	let me = $state(0);
 	let requests = $state<Request[]>([]);
-	let projects = $state<Project[]>([]);
+	let projects = $state<Project[]>([]); // every project, to name a request's
+	let fileable = $state<Project[]>([]); // the ones the reader holds a role on, the only ones to file against
 	let racks = $state<Rack[]>([]);
 	let rackSpaces = $state<{ id: number; name: string }[]>([]);
 	let hosts = $state<{ id: number; name: string }[]>([]); // internal servers, the ones a vm request may target
@@ -66,10 +67,11 @@
 	}
 
 	async function load() {
-		[{ id: me }, requests, projects, racks, rackSpaces, hosts] = await Promise.all([
+		[{ id: me }, requests, projects, fileable, racks, rackSpaces, hosts] = await Promise.all([
 			api<{ id: number }>('GET', 'me'),
 			api<Request[]>('GET', 'requests'),
 			api<Project[]>('GET', 'projects'),
+			api<Project[]>('GET', 'me/projects'),
 			api<Rack[]>('GET', 'racks'),
 			api<{ id: number; name: string }[]>('GET', 'rack-spaces'),
 			api<{ id: number; name: string }[]>('GET', 'servers?tag=internal')
@@ -223,13 +225,12 @@
 			{/if}
 			{#if type}
 				<label>
-					For project
+					Project
 					<select required bind:value={filing.projectId}>
 						<option value={0} disabled>pick a project</option>
-						{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+						{#each fileable as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 					</select>
 				</label>
-				<p class="hint">You may file only against a project you hold a role on.</p>
 				{#if type !== 'vm' && type !== 'item-reservation'}<label>Item name <input required bind:value={filing.name} /></label>{/if}
 				<label>Reserved from <input type="date" bind:value={filing.from} /></label>
 				<label>Released on <input type="date" required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>

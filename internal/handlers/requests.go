@@ -16,7 +16,7 @@ import (
 )
 
 // Requests registers the reservation request workflow (DESIGN §5) under
-// /api/v1/requests, plus GET /api/v1/me. API registers it; it must sit
+// /api/v1/requests, plus GET /api/v1/me and GET /api/v1/me/projects. API registers it; it must sit
 // behind RequireSession.
 //
 // A pending request occupies nothing: filing checks the placeholder against
@@ -29,6 +29,20 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 	rq := requests{db, time.Now}
 	mux.Handle("GET /api/v1/me", serve(func(r *http.Request) (int, any, error) {
 		return http.StatusOK, account(r), nil
+	}))
+	// The projects the logged-in account may file a request against
+	// (authz.CanFile): the request form's project list, nothing to refuse.
+	mux.Handle("GET /api/v1/me/projects", serve(func(r *http.Request) (int, any, error) {
+		a := account(r)
+		ms, err := memberships(db, a)
+		if err != nil {
+			return 0, nil, err
+		}
+		all := []models.Project{} // [] not null when none
+		if err := db.Order("id").Find(&all).Error; err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, slices.DeleteFunc(all, func(p models.Project) bool { return !authz.CanFile(a, ms, p.ID) }), nil
 	}))
 	mux.Handle("POST /api/v1/requests", serve(rq.file))
 	mux.Handle("GET /api/v1/requests", serve(rq.list))

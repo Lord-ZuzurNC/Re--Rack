@@ -264,6 +264,7 @@ server. Deleting a server deletes the `vm` requests targeting it.
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `DELETE /api/v1/requests/{id}` | its filer, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` says whether the reader may. An approved request's item stays |
 | `GET /api/v1/me` | everyone: the logged-in account |
+| `GET /api/v1/me/projects` | everyone: the projects the logged-in account may file a request against (a role on them, never as a `viewer`), the request form's list |
 
 Filing checks the placeholder exactly as a `POST` of it would (fields, container,
 project, placement against the rack's current contents), so an impossible request is
