@@ -257,10 +257,21 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - **Drawing walls**: after the first point, a dashed segment previews where the next
   click lands (snapped). From 3 points on, the first point is ringed; a click on it (within
   2 cells) closes the loop and ends drawing until a point is undone.
+- **Drawing a room, table or stock-area**: one gesture, like a socket line: press at one
+  corner, drag (a dashed outline previews it), release at the opposite corner. Both
+  corners are snapped and clamped in the shape's frame (the walls for a room or a floor
+  stock-area, the room the press landed in for the rest), then the rectangle is checked
+  like any created shape (No overlap). A press-release that spans no area (a still click,
+  or a drag along one axis) places the default size instead, its first corner there: a
+  room 3×2 m, a table 1.6×0.8 m, a stock-area 2×1 m. With the room tool, or the stock-area
+  one set to the floor, a press on empty plan draws rather than scrolls (the wheel still
+  scrolls). Resizing afterwards is Move / deform's corner drag, as for any shape. A
+  rack-space stays a click: its outline is the fixed 600×1000 mm footprint a rack needs,
+  not a size to draw, so it is placed by its centre.
 - **Placing in a room**: a table, stock-area, rack-space or socket line goes in the room
-  the click lands in (its footprint box), whichever room the panel shows; a click outside
-  every room is refused. A socket line ends in the room its press started in; released
-  off the plan, it is dropped.
+  the press or click lands in (its footprint box), whichever room the panel shows; a
+  click outside every room is refused. A drawn shape or socket line ends in the room its
+  press started in; released off the plan, it is dropped.
 - **No overlap**: shapes sharing a container may touch but not overlap — on a floor, its
   rooms and the stock-areas outside any room; in a room, its tables, stock-areas and
   rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation). A
@@ -297,7 +308,8 @@ any item in stock:             stock-area (own project or internal, no inheritan
   sideways) every way, back past its start too (up and left), with no bound, which is how
   to reach what a small window cuts off or a panel covers. Dragging empty plan (no room,
   table, stock-area, rack-space, power-socket or handle under the press) scrolls it the
-  same way; a press that travels 3 px or less stays a click (a wall point, a placement).
+  same way (except while drawing a room or a floor stock-area, see above); a press that
+  travels 3 px or less stays a click (a wall point, a placement).
   global-visual (§10) keeps its fixed-size plan.
 
 ## 7. Mounting Equipment
