@@ -445,6 +445,40 @@ func TestProjectReferences(t *testing.T) {
 		}
 	})
 
+	// A project's code and tag must each be unique: either one would merge into another
+	// project's relation tags (BeforeUpdate), or two projects would share the identifier
+	// a report/UI treats as theirs.
+	t.Run("code and tag are unique", func(t *testing.T) {
+		gdb := testDB(t)
+		a := &Project{ProjectCode: "A", ProjectName: "Acme", Color: "red"}
+		if err := gdb.Create(a).Error; err != nil {
+			t.Fatalf("create a: %v", err)
+		}
+		if err := gdb.Create(&Project{ProjectCode: "A", ProjectName: "Beta", Color: "yellow"}).Error; !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `project code "A" is already used by project`) {
+			t.Errorf("duplicate code on create = %v, want conflict", err)
+		}
+		if err := gdb.Create(&Project{ProjectCode: "B", ProjectName: "Beta", Tag: "acme", Color: "yellow"}).Error; !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `tag "acme" is already used by project`) {
+			t.Errorf("duplicate tag on create = %v, want conflict", err)
+		}
+		b := &Project{ProjectCode: "B", ProjectName: "Beta", Color: "yellow"}
+		if err := gdb.Create(b).Error; err != nil {
+			t.Fatalf("create b: %v", err)
+		}
+		b.ProjectCode = "A"
+		if err := gdb.Save(b).Error; !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `project code "A" is already used by project`) {
+			t.Errorf("duplicate code on update = %v, want conflict", err)
+		}
+		b.ProjectCode = "B"
+		b.Tag = "acme"
+		if err := gdb.Save(b).Error; !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `tag "acme" is already used by project`) {
+			t.Errorf("duplicate tag on update = %v, want conflict", err)
+		}
+		// Saving a project with no actual change passes: it only ever collides with another.
+		if err := gdb.Save(a).Error; err != nil {
+			t.Errorf("re-saving a unchanged = %v, want ok", err)
+		}
+	})
+
 	t.Run("db errors", func(t *testing.T) {
 		gdb := testDB(t)
 		p := &Project{ProjectCode: "A", ProjectName: "Acme"}

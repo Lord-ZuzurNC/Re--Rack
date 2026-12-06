@@ -2,6 +2,7 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -62,23 +63,41 @@ func (p *Project) tag() string {
 func (p *Project) BeforeSave(tx *gorm.DB) error {
 	if p.ID == 0 {
 		p.Tag = p.tag()
+	} else {
+		var old Project
+		if err := tx.Select("tag", "project_name").First(&old, p.ID).Error; err != nil {
+			return err
+		}
+		switch {
+		case strings.TrimSpace(p.Tag) == "":
+			p.Tag = TagOf(p.ProjectName) // cleared, or not sent at all: (re)derive from the name
+		case TagOf(p.Tag) != old.Tag:
+			p.Tag = TagOf(p.Tag) // explicitly changed to something new: override, sticks from here on
+		case old.Tag == TagOf(old.ProjectName):
+			p.Tag = TagOf(p.ProjectName) // unchanged, and was already tracking the name: keep tracking it
+		default:
+			p.Tag = old.Tag // unchanged sticky override: a rename alone doesn't touch it
+		}
+	}
+	return p.checkUnique(tx)
+}
+
+// checkUnique refuses a project_code or tag already used by another project: either one
+// merging into another's relation tags (BeforeUpdate) silently, or two projects sharing the
+// code a report/UI treats as their identifier.
+func (p *Project) checkUnique(tx *gorm.DB) error {
+	var other Project
+	err := tx.Select("id", "project_code", "tag").Where("(project_code = ? OR tag = ?) AND id != ?", p.ProjectCode, p.Tag, p.ID).First(&other).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
-	var old Project
-	if err := tx.Select("tag", "project_name").First(&old, p.ID).Error; err != nil {
+	if err != nil {
 		return err
 	}
-	switch {
-	case strings.TrimSpace(p.Tag) == "":
-		p.Tag = TagOf(p.ProjectName) // cleared, or not sent at all: (re)derive from the name
-	case TagOf(p.Tag) != old.Tag:
-		p.Tag = TagOf(p.Tag) // explicitly changed to something new: override, sticks from here on
-	case old.Tag == TagOf(old.ProjectName):
-		p.Tag = TagOf(p.ProjectName) // unchanged, and was already tracking the name: keep tracking it
-	default:
-		p.Tag = old.Tag // unchanged sticky override: a rename alone doesn't touch it
+	if other.ProjectCode == p.ProjectCode {
+		return fmt.Errorf("%w: project code %q is already used by project %d", ErrConflict, p.ProjectCode, other.ID)
 	}
-	return nil
+	return fmt.Errorf("%w: tag %q is already used by project %d", ErrConflict, p.Tag, other.ID)
 }
 
 // TagOf derives a project tag: the trimmed, lowercase name with every whitespace
