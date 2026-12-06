@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, breathes, breathing, breathingPlaces, covers, monthGrid, type Milestone } from './milestones';
+import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, due, monthGrid, type Milestone } from './milestones';
+import type { Request } from './requests';
 import type { Entry } from './scope';
 
 const ev = (id: number, project_id: number, from: string, to: string): Milestone => ({
@@ -93,4 +94,53 @@ describe('addMonths', () => {
 		['2026-05', 0, '2026-05'],
 		['2026-05', 14, '2027-07']
 	])('%s + %d = %s', (ym, n, want) => expect(addMonths(ym, n)).toBe(want));
+});
+
+describe('calendarEvents', () => {
+	const obj = (kind: Entry['kind'], id: number, project_id: number | undefined, reservation_from: string | null, reservation_to: string | null): Entry =>
+		({ kind, item: { id, name: `${kind}${id}`, project_id, reservation_from, reservation_to, tags: [] } }) as unknown as Entry;
+	const req = (id: number, type: Request['type'], status: Request['status'], to: string | null, item: Request['item'], from: string | null = '2026-12-01T00:00:00Z'): Request =>
+		({ id, type, status, project_id: 7, server_id: 40 + id, item, reservation_from: from, reservation_to: to }) as unknown as Request;
+	it('milestones first, then object windows, then approved vm windows', () => {
+		const got = calendarEvents(
+			[ev(1, 2, '2026-12-10', '2026-12-12')],
+			[
+				obj('server', 3, 4, '2026-12-02T00:00:00Z', '2026-12-05T00:00:00Z'),
+				obj('rack', 5, undefined, null, '2026-12-09T00:00:00Z'), // no reservation date, no project
+				obj('equipment', 6, 4, null, null) // no window
+			],
+			[
+				req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: 'ci runners' }),
+				req(2, 'vm', 'approved', '2026-12-21T00:00:00Z', null, null),
+				req(3, 'vm', 'pending', '2026-12-20T00:00:00Z', { name: 'p' }),
+				req(4, 'vm', 'rejected', '2026-12-20T00:00:00Z', { name: 'r' }),
+				req(5, 'vm', 'approved', null, { name: 'no window' }),
+				req(6, 'rack-space', 'approved', '2026-12-20T00:00:00Z', { name: 'its item carries it' })
+			]
+		);
+		expect(got).toEqual([
+			{ key: 'milestone:1', kind: 'milestone', project_id: 2, label: 'm1', from: '2026-12-10T00:00:00Z', to: '2026-12-12T00:00:00Z' },
+			{ key: 'server:3', kind: 'reservation', project_id: 4, label: 'server3', from: '2026-12-02T00:00:00Z', to: '2026-12-05T00:00:00Z' },
+			{ key: 'rack:5', kind: 'reservation', project_id: null, label: 'rack5', from: '2026-12-09T00:00:00Z', to: '2026-12-09T00:00:00Z' },
+			{ key: 'vm:1', kind: 'reservation', project_id: 7, label: 'ci runners', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z' },
+			{ key: 'vm:2', kind: 'reservation', project_id: 7, label: 'VMs on server 42', from: '2026-12-21T00:00:00Z', to: '2026-12-21T00:00:00Z' }
+		]);
+	});
+	it('a vm request with an empty name falls back to its server', () => {
+		expect(calendarEvents([], [], [req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: '' })])[0].label).toBe('VMs on server 41');
+	});
+});
+
+describe('due', () => {
+	const today = '2026-12-06';
+	it.each([
+		['2026-11-01', '2026-12-05T00:00:00Z', 'past'],
+		['2026-11-01', '2026-12-05', 'past'],
+		['2026-11-01', '2026-12-06', 'soon'], // ends today: not past yet
+		['2026-12-01', '2026-12-08T00:00:00Z', 'soon'], // under way
+		['2026-12-06T00:00:00Z', '2026-12-06T00:00:00Z', 'soon'],
+		['2026-12-13T00:00:00Z', '2026-12-14T00:00:00Z', 'soon'], // 7 days ahead
+		['2026-12-13T23:00:00Z', '2026-12-14T00:00:00Z', 'soon'], // still that day
+		['2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', ''] // 8 days ahead
+	])('from %s to %s -> %j', (from, to, want) => expect(due({ from, to }, today)).toBe(want));
 });
