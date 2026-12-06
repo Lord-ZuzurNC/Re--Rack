@@ -17,7 +17,7 @@ func TestMeSettings(t *testing.T) {
 	viewer := a.user("viewer@example.com", models.RoleViewer, nil)
 
 	r := a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_mail":true,"mute_webhook":false,"mute_in_app":true}`)
-	if r.json["webhook_url"] != "" || r.json["mute_mail"] != true || r.json["mute_webhook"] != false || r.json["mute_in_app"] != true || r.json["global_role"] != "tech" {
+	if r.json["webhook_set"] != false || r.json["mute_mail"] != true || r.json["mute_webhook"] != false || r.json["mute_in_app"] != true || r.json["global_role"] != "tech" {
 		t.Errorf("PUT /me = %s", r.body)
 	}
 	var got models.Account
@@ -105,15 +105,34 @@ func TestAdminSetsWebhook(t *testing.T) {
 	url := fmt.Sprintf("/api/v1/accounts/%d", tech.acc.ID)
 
 	r := a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"https://hooks.example.com/t"}`)
-	if r.json["webhook_url"] != "https://hooks.example.com/t" {
-		t.Errorf("PUT accounts = %s", r.body)
+	if _, ok := r.json["webhook_url"]; ok || r.json["webhook_set"] != true {
+		t.Errorf("PUT accounts = %s, want webhook_set and no webhook_url", r.body)
 	}
 	a.must(422, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"ftp://x"}`)
 	a.asUser(tech, 403, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"http://10.0.0.1/"}`)
-	var got models.Account
-	a.gdb.First(&got, tech.acc.ID)
-	if got.WebhookURL != "https://hooks.example.com/t" {
-		t.Errorf("stored webhook_url = %q", got.WebhookURL)
+	stored := func() string {
+		var got models.Account
+		a.gdb.First(&got, tech.acc.ID)
+		return got.WebhookURL
+	}
+	if s := stored(); s != "https://hooks.example.com/t" {
+		t.Errorf("stored webhook_url = %q", s)
+	}
+
+	// Write-only: no GET, nor GET /me for the account itself, returns it.
+	for _, r := range []response{a.must(200, "GET", "/api/v1/accounts", ""), a.must(200, "GET", url, ""), a.asUser(tech, 200, "GET", "/api/v1/me", "")} {
+		if strings.Contains(r.body, "hooks.example.com") || strings.Contains(r.body, "webhook_url") || !strings.Contains(r.body, `"webhook_set":true`) {
+			t.Errorf("GET leaks the webhook or hides that it is set: %s", r.body)
+		}
+	}
+	// So a PUT without webhook_url (a role change, from a GET's copy) keeps it;
+	// webhook_set in a body is ignored; an empty webhook_url clears it.
+	a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_set":false}`)
+	if s := stored(); s != "https://hooks.example.com/t" {
+		t.Errorf("a PUT leaving webhook_url out stored %q", s)
+	}
+	if r := a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":""}`); r.json["webhook_set"] != false || stored() != "" {
+		t.Errorf("clearing = %s, stored %q", r.body, stored())
 	}
 }
 

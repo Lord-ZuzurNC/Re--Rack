@@ -23,7 +23,15 @@ curl -H 'Authorization: Bearer <session token>' localhost:2463/api/v1/buildings
   who can read that log can log in as any account that requests a link.
 - **First admin:** on boot, if the `accounts` table is empty and `ADMIN_BOOTSTRAP_EMAIL`
   is set, that email becomes an `admin` account. After that only an admin creates
-  accounts, and creating one mails its first login token.
+  accounts, in two steps, and creating one mails its first login token:
+  - `POST /api/v1/accounts` `{"email", "global_role"}` creates **no** account: it stores a
+    pending one and mails its address a random 6-digit code, valid 15 minutes. Reply `202`
+    `{"id", "email", "global_role", "expires_at"}`; `409` if the account exists, `422` for
+    a bad email or role. Asking again for the same email replaces the code.
+  - `POST /api/v1/accounts/confirm` `{"id", "code"}`, with the code the new user passes
+    on, creates the account (`201`, the account) and mails its first login token. A wrong
+    code is `422` and counts an attempt; the fifth wrong one, like expiry, drops the
+    pending account (`404` thereafter): start over.
 
 Every `/api/v1/*` route except `/api/v1/auth/*` needs `Authorization: Bearer <session
 token>` (`401` without a valid one). The global role then decides (`403` when refused):
@@ -34,7 +42,7 @@ token>` (`401` without a valid one). The global role then decides (`403` when re
 | `tech`      | yes              | yes                              | no                                |
 | `admin`     | yes              | yes                              | yes                               |
 
-`accounts` (`{"email", "global_role"}`) and `project-memberships` (`{"account_id",
+`accounts` (`{"email", "global_role"}`, created as above) and `project-memberships` (`{"account_id",
 "project_id", "role"}`, role `engineer` / `system-engineer` / `project-manager`) use the
 same CRUD routes as the entities below. A `viewer` cannot hold a project role, so the API
 rejects a membership for a viewer (`422`) and refuses to turn a member into a viewer
@@ -368,7 +376,9 @@ included, from an `admin` too). A `viewer` gets `403`: no alert ever reaches one
 `webhook_url` is set by an `admin` only, on `PUT /api/v1/accounts/{id}` (empty, or an
 `http`/`https` URL, `422` otherwise), never by the account itself: the server sends a
 `POST` to it, so whoever sets it chooses an address the server calls, internal ones
-included (SSRF, DESIGN §11). An admin also sees and writes the opt-outs on `accounts`.
+included (SSRF, DESIGN §11). It is write-only: no reply, `GET` included, carries it,
+only `"webhook_set": true|false`; a `PUT` that leaves `webhook_url` out keeps it (`""`
+clears it). An admin also sees and writes the opt-outs on `accounts`.
 
 Deleting is final (DESIGN §1): no soft delete, no archive, no change history.
 

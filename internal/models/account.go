@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -44,8 +45,12 @@ type Account struct {
 	// DisplayName is how the app names the account, optional: Label falls back
 	// to the email. The account sets its own, on PUT /me.
 	DisplayName string `gorm:"not null;default:''" json:"display_name"`
-	// WebhookURL, when set, receives a POST for each alert (DESIGN §11).
-	WebhookURL string `gorm:"not null;default:''" json:"webhook_url"`
+	// WebhookURL, when set, receives a POST for each alert (DESIGN §11). It is
+	// write-only: an admin sets it, no one reads it back (see MarshalJSON).
+	WebhookURL string `gorm:"not null;default:''" json:"webhook_url,omitempty"`
+	// WebhookSet is all a reply tells of WebhookURL: whether one is set.
+	// Ignored on input.
+	WebhookSet bool `gorm:"-" json:"webhook_set"`
 	// The alert channels the account opted out of (DESIGN §13 Settings). An
 	// alert still counts as sent on a muted channel: unmuting does not replay it.
 	MuteMail    bool `gorm:"not null;default:false" json:"mute_mail"`
@@ -54,6 +59,23 @@ type Account struct {
 	// LastLoginAt is read-only: set by a completed login (auth/verify), never
 	// by a create or an update; null until the first one (DESIGN §12).
 	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
+}
+
+// MarshalJSON leaves webhook_url out of every reply, webhook_set in its place:
+// the server POSTs to that URL, so it may carry a secret (a token in its path
+// or query) that no one, other admins included, should read back.
+func (a Account) MarshalJSON() ([]byte, error) {
+	type plain Account // no methods: no recursion
+	a.WebhookSet, a.WebhookURL = a.WebhookURL != "", ""
+	return json.Marshal(plain(a))
+}
+
+// KeepWebhook gives m, an account update whose body left webhook_url out, old's
+// back: a client never holds the URL to send it again.
+func KeepWebhook(old, m Model) {
+	if a, ok := m.(*Account); ok {
+		a.WebhookURL = old.(*Account).WebhookURL
+	}
 }
 
 func (*Account) Kind() Kind      { return KindAccount }
@@ -193,6 +215,18 @@ type LoginToken struct {
 	Account   Account   `gorm:"constraint:OnDelete:CASCADE"`
 }
 
+// PendingAccount is an account an admin asked for, created only once the
+// 6-digit code mailed to Email is confirmed, before ExpiresAt and within a few
+// attempts. Only the code's hash is stored.
+type PendingAccount struct {
+	ID         uint      `gorm:"primaryKey" json:"id"`
+	Email      string    `gorm:"not null;uniqueIndex" json:"email"`
+	GlobalRole string    `gorm:"not null" json:"global_role"`
+	CodeHash   string    `gorm:"not null" json:"-"`
+	Attempts   int       `gorm:"not null;default:0" json:"-"`
+	ExpiresAt  time.Time `gorm:"not null" json:"expires_at"`
+}
+
 // Session is a logged-in client, identified by the hash of its bearer token.
 type Session struct {
 	ID        uint      `gorm:"primaryKey"`
@@ -204,7 +238,7 @@ type Session struct {
 
 // Tables lists every table to migrate: the entities plus the tag and auth-only tables.
 func Tables() []any {
-	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &Session{}, &Request{},
+	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &PendingAccount{}, &Session{}, &Request{},
 		&MilestoneEvent{}, &Notification{}, &AlertLog{}, &Report{}, &ScheduledReport{}, &FiredAlert{},
 		&BuildingTemplate{})
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,36 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-var tokenRe = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
+var (
+	tokenRe = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
+	codeRe  = regexp.MustCompile(`\b[0-9]{6}\b`)
+)
+
+// lastCode is the confirmation code in the most recent mail, sent to want.
+func (a *api) lastCode(want string) string {
+	a.t.Helper()
+	if n := len(a.mail.to); n == 0 || a.mail.to[n-1] != want {
+		a.t.Fatalf("last mail to %v, want %q", a.mail.to, want)
+	}
+	code := codeRe.FindString(a.mail.bodies[len(a.mail.bodies)-1])
+	if code == "" {
+		a.t.Fatalf("no code in mail %q", a.mail.bodies[len(a.mail.bodies)-1])
+	}
+	return code
+}
+
+// newAccount creates an account the way an admin does: request, then confirm
+// the mailed code. It returns the confirm reply.
+func (a *api) newAccount(body, email string) response {
+	a.t.Helper()
+	p := a.must(202, "POST", "/api/v1/accounts", body)
+	return a.must(201, "POST", "/api/v1/accounts/confirm", fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], a.lastCode(email)))
+}
+
+// exists reports whether an account with email is stored.
+func (a *api) exists(email string) bool {
+	return a.gdb.Where("email = ?", email).Find(&[]models.Account{}).RowsAffected > 0
+}
 
 // lastToken is the login token in the most recent mail, sent to want.
 func (a *api) lastToken(want string) string {
@@ -77,7 +107,7 @@ func TestLoginFlow(t *testing.T) {
 		t.Errorf("last_login_at after verify = %v", at)
 	}
 	// Read-only: neither a create nor an update writes it.
-	id := a.create("accounts", `{"email":"new@example.com","global_role":"tech","last_login_at":"2020-01-01T00:00:00Z"}`)
+	id := a.newAccount(`{"email":"new@example.com","global_role":"tech"}`, "new@example.com").json["id"]
 	if lastLogin("new@example.com") != nil {
 		t.Error("a create set last_login_at")
 	}
@@ -87,7 +117,7 @@ func TestLoginFlow(t *testing.T) {
 	if lastLogin("tech@example.com") == nil {
 		t.Error("an update cleared last_login_at")
 	}
-	a.must(204, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", id), "")
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/accounts/%v", id), "")
 	session, _ := r.json["token"].(string)
 	exp, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r.json["expires_at"]))
 	if !tokenRe.MatchString(session) || session == tok {
@@ -189,6 +219,7 @@ func TestGlobalRoles(t *testing.T) {
 		{tech, "GET", "/api/v1/accounts", "", 403},
 		{tech, "GET", "/api/v1/accounts/1", "", 403},
 		{tech, "POST", "/api/v1/accounts", `{"email":"me@example.com","global_role":"admin"}`, 403},
+		{tech, "POST", "/api/v1/accounts/confirm", `{"id":1,"code":"000000"}`, 403},
 		{tech, "PUT", "/api/v1/accounts/2", `{"email":"tech@example.com","global_role":"admin"}`, 403},
 		{tech, "GET", "/api/v1/project-memberships", "", 403},
 		{tech, "POST", "/api/v1/project-memberships", `{"account_id":3,"project_id":1,"role":"project-manager"}`, 403},
@@ -211,18 +242,42 @@ func TestGlobalRoles(t *testing.T) {
 
 func TestAccounts(t *testing.T) {
 	a := newAPI(t)
-	r := a.must(201, "POST", "/api/v1/accounts", `{"id":9,"email":"New@Example.com","global_role":"tech"}`)
-	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
-		t.Errorf("create = %s", r.body)
+	// Asking creates nothing yet: a pending account, a code mailed to its address.
+	p := a.must(202, "POST", "/api/v1/accounts", `{"email":"New@Example.com","global_role":"tech"}`)
+	if p.json["email"] != "new@example.com" || p.json["global_role"] != "tech" || p.json["code_hash"] != nil {
+		t.Errorf("request = %s", p.body)
 	}
-	// Creating an account sends its first login link.
+	code := a.lastCode("new@example.com")
+	var pending models.PendingAccount
+	a.gdb.First(&pending)
+	if pending.CodeHash != hashToken(code) {
+		t.Errorf("stored %q, want the hash of the code only", pending.CodeHash)
+	}
+	if ttl := time.Until(pending.ExpiresAt); ttl < 14*time.Minute || ttl > pendingTTL {
+		t.Errorf("pending ttl = %v", ttl)
+	}
+	if a.exists("new@example.com") {
+		t.Fatal("account stored before its code was confirmed")
+	}
+	if strings.Contains(a.must(200, "GET", "/api/v1/accounts", "").body, "new@example.com") {
+		t.Error("pending account listed")
+	}
+
+	// The right code creates it and mails its first login link.
+	confirm := fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], code)
+	r := a.must(201, "POST", "/api/v1/accounts/confirm", confirm)
+	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_set":false,"mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
+		t.Errorf("confirm = %s", r.body)
+	}
 	tok := a.lastToken("new@example.com")
 	if r := a.as("", "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q}`, tok)); r.code != 200 {
 		t.Errorf("first link = %d %s", r.code, r.body)
 	}
+	// A code is single-use.
+	a.must(404, "POST", "/api/v1/accounts/confirm", confirm)
 	list := a.must(200, "GET", "/api/v1/accounts", "").body
 	// The admin's session was made without a login; the new account just logged in.
-	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_url":"","mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":"`) {
+	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","webhook_set":false,"mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_set":false,"mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":"`) {
 		t.Errorf("list = %s", list)
 	}
 
@@ -243,16 +298,100 @@ func TestAccounts(t *testing.T) {
 		}
 	}
 
-	// A mail failure rolls the account back.
+	// A mail failure keeps neither a pending account nor an account.
 	a.mail.err = errors.New("smtp down")
 	a.must(500, "POST", "/api/v1/accounts", `{"email":"lost@example.com","global_role":"tech"}`)
 	a.mail.err = nil
-	if n := a.gdb.Where("email = ?", "lost@example.com").Find(&[]models.Account{}).RowsAffected; n != 0 {
+	if n := a.gdb.Find(&[]models.PendingAccount{}).RowsAffected; n != 0 || a.exists("lost@example.com") {
+		t.Error("pending account kept after failed mail")
+	}
+	// Nor does one of the login link, at confirmation: the code stays usable.
+	p = a.must(202, "POST", "/api/v1/accounts", `{"email":"lost@example.com","global_role":"tech"}`)
+	confirm = fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], a.lastCode("lost@example.com"))
+	a.mail.err = errors.New("smtp down")
+	a.must(500, "POST", "/api/v1/accounts/confirm", confirm)
+	a.mail.err = nil
+	if a.exists("lost@example.com") {
 		t.Error("account kept after failed mail")
 	}
+	a.must(201, "POST", "/api/v1/accounts/confirm", confirm)
 	a.mail.err = errors.New("smtp down")
 	a.must(500, "POST", "/api/v1/auth/request-link", `{"email":"new@example.com"}`)
 	a.mail.err = nil
+}
+
+// TestAccountWrongCode: a wrong code creates nothing and counts an attempt;
+// the right one still works before the last; the last wrong one drops the
+// pending account, so even the right code is then refused.
+func TestAccountWrongCode(t *testing.T) {
+	a := newAPI(t)
+	p := a.must(202, "POST", "/api/v1/accounts", `{"email":"new@example.com","global_role":"tech"}`)
+	code := a.lastCode("new@example.com")
+	wrong := fmt.Sprintf("%06d", (mustAtoi(t, code)+1)%1_000_000)
+	body := func(c string) string { return fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], c) }
+
+	for i := 1; i < pendingAttempts; i++ {
+		r := a.must(422, "POST", "/api/v1/accounts/confirm", body(wrong))
+		if want := fmt.Sprintf("%d attempt(s) left", pendingAttempts-i); !strings.Contains(r.body, want) {
+			t.Errorf("wrong code #%d = %s, want %q", i, r.body, want)
+		}
+		if a.exists("new@example.com") {
+			t.Fatal("a wrong code created the account")
+		}
+	}
+	a.must(422, "POST", "/api/v1/accounts/confirm", body(""))
+	if a.must(404, "POST", "/api/v1/accounts/confirm", body(code)); a.exists("new@example.com") {
+		t.Error("account created after the attempts ran out")
+	}
+	// Starting over works.
+	a.newAccount(`{"email":"new@example.com","global_role":"tech"}`, "new@example.com")
+	if !a.exists("new@example.com") {
+		t.Error("start over did not create the account")
+	}
+
+	// Below the limit, the right code still creates it.
+	p = a.must(202, "POST", "/api/v1/accounts", `{"email":"two@example.com","global_role":"viewer"}`)
+	code = a.lastCode("two@example.com")
+	a.must(422, "POST", "/api/v1/accounts/confirm", body("000000x"))
+	a.must(201, "POST", "/api/v1/accounts/confirm", body(code))
+	if !a.exists("two@example.com") {
+		t.Error("right code after a wrong one refused")
+	}
+}
+
+// TestAccountCodeExpiry: an expired code creates nothing; asking again
+// replaces the code, the old one no longer works.
+func TestAccountCodeExpiry(t *testing.T) {
+	a := newAPI(t)
+	p := a.must(202, "POST", "/api/v1/accounts", `{"email":"new@example.com","global_role":"tech"}`)
+	old := a.lastCode("new@example.com")
+	a.gdb.Model(&models.PendingAccount{}).Where("1 = 1").Update("expires_at", time.Now().Add(-time.Second))
+	a.must(404, "POST", "/api/v1/accounts/confirm", fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], old))
+	if a.exists("new@example.com") {
+		t.Fatal("expired code created the account")
+	}
+
+	p = a.must(202, "POST", "/api/v1/accounts", `{"email":"new@example.com","global_role":"tech"}`)
+	code := a.lastCode("new@example.com")
+	if n := a.gdb.Find(&[]models.PendingAccount{}).RowsAffected; n != 1 {
+		t.Errorf("%d pending accounts, want the new one only", n)
+	}
+	if old != code {
+		a.must(422, "POST", "/api/v1/accounts/confirm", fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], old))
+	}
+	a.must(201, "POST", "/api/v1/accounts/confirm", fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], code))
+	if !a.exists("new@example.com") {
+		t.Error("fresh code refused")
+	}
+}
+
+func mustAtoi(t *testing.T, s string) int {
+	t.Helper()
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func TestMemberships(t *testing.T) {

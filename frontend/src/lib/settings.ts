@@ -5,7 +5,7 @@ export interface Account {
 	email: string;
 	global_role: 'viewer' | 'tech' | 'admin';
 	display_name: string; // '' when unset: the app names the account by its email
-	webhook_url: string;
+	webhook_set: boolean; // the URL itself is write-only: no reply carries it (DESIGN §11)
 	mute_mail: boolean;
 	mute_webhook: boolean;
 	mute_in_app: boolean;
@@ -39,5 +39,5 @@ export const tabsFor = (a: Account | null) => (a?.global_role === 'admin' ? [...
 /** The tab a `?tab=` value opens for `a`: one it sees, else "You". */
 export const tabOf = (param: string | null, a: Account | null): Tab => tabsFor(a).find((t) => t.id === param)?.id ?? 'you';
 
-/** The admin's PUT /accounts/{id} body setting `a`'s webhook URL, trimmed. */
-export const withWebhook = (a: Account, url: string): Account => ({ ...a, webhook_url: url.trim() });
+/** The admin's PUT /accounts/{id} body setting `a`'s webhook URL, trimmed ('' clears it). */
+export const withWebhook = (a: Account, url: string) => ({ ...a, webhook_url: url.trim() });
