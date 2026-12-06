@@ -33,6 +33,9 @@ func main() {
 	if err := models.MigrateDepths(gdb); err != nil {
 		log.Fatalf("db: migrate depths: %v", err)
 	}
+	if err := models.MigrateAccounts(gdb); err != nil {
+		log.Fatalf("db: migrate accounts: %v", err)
+	}
 	if seeded, err := models.SeedTemplates(gdb); err != nil {
 		log.Fatalf("seed templates: %v", err)
 	} else if seeded {
@@ -65,7 +68,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	alerter := scheduler.Alerter{DB: gdb, Mailer: mailer, Client: &http.Client{Timeout: 10 * time.Second}, Now: time.Now}
+	alerter := scheduler.Alerter{DB: gdb, Mailer: mailer, Now: time.Now}
 	go scheduler.Run(ctx, interval, alerter.Tick)
 	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now}, report.Specs(os.Getenv)); err != nil {
 		log.Fatal(err)

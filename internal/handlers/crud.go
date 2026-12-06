@@ -154,9 +154,6 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if _, ok := sent["project_id"]; !ok {
 				models.KeepProject(old, v)
 			}
-			if _, ok := sent["webhook_url"]; !ok {
-				models.KeepWebhook(old, v)
-			}
 			if err := validate(tx, v); err != nil {
 				return err
 			}

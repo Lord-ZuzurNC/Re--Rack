@@ -3,13 +3,10 @@ package scheduler
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -166,32 +163,10 @@ func (f *fakeMailer) Send(_ context.Context, to, subject, body string) error {
 	return f.err
 }
 
-type hook struct {
-	mu     sync.Mutex
-	alerts []Alert
-	status int
-}
-
-func (h *hook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var a Alert
-	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&a) != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	h.alerts = append(h.alerts, a)
-	if h.status != 0 {
-		w.WriteHeader(h.status)
-	}
-}
-
 type world struct {
 	t     *testing.T
 	db    *gorm.DB
 	mail  *fakeMailer
-	hook  *hook
-	url   string
 	al    Alerter
 	pa    uint
 	stock uint
@@ -208,11 +183,8 @@ func newWorld(t *testing.T) *world {
 	if err := gdb.AutoMigrate(models.Tables()...); err != nil {
 		t.Fatal(err)
 	}
-	h := &hook{}
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	w := &world{t: t, db: gdb, mail: &fakeMailer{}, hook: h, url: srv.URL + "/hook"}
-	w.al = Alerter{DB: gdb, Mailer: w.mail, Client: srv.Client(), Now: func() time.Time { return now }}
+	w := &world{t: t, db: gdb, mail: &fakeMailer{}}
+	w.al = Alerter{DB: gdb, Mailer: w.mail, Now: func() time.Time { return now }}
 	pa := models.Project{ProjectCode: "A", ProjectName: "A", Color: "red"}
 	pb := models.Project{ProjectCode: "B", ProjectName: "B", Color: "pink"}
 	w.mustCreate(&pa, &pb)
@@ -226,11 +198,11 @@ func newWorld(t *testing.T) *world {
 	sa := models.StockArea{Base: models.Base{Name: "s"}, Parent: models.Parent{ParentType: models.KindRoom, ParentID: room.ID}}
 	w.mustCreate(&sa)
 	w.stock = sa.ID
-	// Accounts: 1 admin (webhook), 2 engineer of A (webhook), 3 PM of B, 4 tech with no
-	// role, 5 admin (no webhook), 6 viewer.
+	// Accounts: 1 admin, 2 engineer of A, 3 PM of B, 4 tech with no role,
+	// 5 admin, 6 viewer.
 	for _, a := range []models.Account{
-		{Email: "admin@x.io", GlobalRole: models.RoleAdmin, WebhookURL: w.url},
-		{Email: "eng-a@x.io", GlobalRole: models.RoleTech, WebhookURL: w.url},
+		{Email: "admin@x.io", GlobalRole: models.RoleAdmin},
+		{Email: "eng-a@x.io", GlobalRole: models.RoleTech},
 		{Email: "pm-b@x.io", GlobalRole: models.RoleTech},
 		{Email: "tech@x.io", GlobalRole: models.RoleTech},
 		{Email: "admin2@x.io", GlobalRole: models.RoleAdmin},
@@ -347,14 +319,6 @@ func TestTick(t *testing.T) {
 	if !slices.Equal(mailed, wantMail) {
 		t.Errorf("mail = %q, want %q", mailed, wantMail)
 	}
-	// Webhook: only accounts 1 and 2 have one: 4 + 2 POSTs.
-	if n := len(w.hook.alerts); n != 6 {
-		t.Errorf("webhook POSTs = %d, want 6", n)
-	}
-	wantHook := Alert{Trigger: NearExpiration, ObjectKind: models.KindServer, ObjectID: 2, ProjectID: w.pa, Message: `server "near": reservation ends 07/12/2026, in 7 day(s)`}
-	if !slices.Contains(w.hook.alerts, wantHook) {
-		t.Errorf("webhook bodies = %+v, want %+v among them", w.hook.alerts, wantHook)
-	}
 	var n models.Notification
 	w.db.Where("account_id = 2 AND object_id = 3").First(&n)
 	if n.Message != `server "gone": reservation expired on 29/11/2026` || n.Read {
@@ -366,10 +330,10 @@ func TestTick(t *testing.T) {
 
 	// Tick again at once: nothing new on any channel.
 	before := w.inbox()
-	mails, posts := len(w.mail.sent), len(w.hook.alerts)
+	mails := len(w.mail.sent)
 	w.mustTick()
-	if !same(w.inbox(), before) || len(w.mail.sent) != mails || len(w.hook.alerts) != posts {
-		t.Errorf("second tick re-sent: in-app %v, mail %d->%d, webhook %d->%d", w.inbox(), mails, len(w.mail.sent), posts, len(w.hook.alerts))
+	if !same(w.inbox(), before) || len(w.mail.sent) != mails {
+		t.Errorf("second tick re-sent: in-app %v, mail %d->%d", w.inbox(), mails, len(w.mail.sent))
 	}
 
 	// "gone" is extended past expiry (the trigger stops), then expires again: it alerts again.
@@ -547,41 +511,21 @@ func TestVMReservation(t *testing.T) {
 	}
 }
 
-// TestChannelFailures: a failed mail, a refused or unreachable webhook are
-// reported by Tick, not retried; the in-app notification is still written.
+// TestChannelFailures: a failed mail is reported by Tick, not retried; the
+// in-app notification is still written.
 func TestChannelFailures(t *testing.T) {
 	w := newWorld(t)
 	w.server("gone", pid(w.pa), ptime(days(-1)), nil)
-	w.hook.status = http.StatusInternalServerError
 	w.mail.err = errors.New("smtp down")
-	w.db.Model(&models.Account{}).Where("id = 5").Update("webhook_url", "http://127.0.0.1:1/nothing")
-	w.db.Model(&models.Account{}).Where("id = 3").Update("webhook_url", "http://bad host/")
 	w.mustCreate(&models.ProjectMembership{AccountID: 3, ProjectID: w.pa, Role: models.RoleEngineer})
-	err := w.tick()
-	for _, msg := range []string{"smtp down", "webhook " + w.url + ": 500 Internal Server Error", "webhook http://127.0.0.1:1/nothing:", `webhook http://bad host/: parse`} {
-		if err == nil || !strings.Contains(err.Error(), msg) {
-			t.Errorf("Tick error = %v, want %q in it", err, msg)
-		}
+	if err := w.tick(); err == nil || !strings.Contains(err.Error(), "smtp down") {
+		t.Errorf("Tick error = %v, want %q in it", err, "smtp down")
 	}
 	if got := w.inbox(); len(got[1]) != 1 || len(got[2]) != 1 || len(got[3]) != 1 || len(got[5]) != 1 {
 		t.Errorf("in-app = %v, want one each", got)
 	}
 	if err := w.tick(); err != nil {
 		t.Errorf("second tick = %v, want no retry", err)
-	}
-	// A 2xx other than 200 is fine.
-	w.hook.status = http.StatusNoContent
-	w.mail.err = nil
-	w.server("gone2", pid(w.pa), ptime(days(-1)), nil)
-	w.db.Model(&models.Account{}).Where("id IN (3, 5)").Update("webhook_url", "")
-	if err := w.tick(); err != nil {
-		t.Errorf("204 = %v", err)
-	}
-	// 300 is no success.
-	w.hook.status = http.StatusMultipleChoices
-	w.server("gone3", pid(w.pa), ptime(days(-1)), nil)
-	if err := w.tick(); err == nil || !strings.Contains(err.Error(), "300 Multiple Choices") {
-		t.Errorf("300 = %v", err)
 	}
 	// A database that is gone fails the tick.
 	sqlDB, _ := w.db.DB()
@@ -596,9 +540,8 @@ func TestChannelFailures(t *testing.T) {
 // nothing, a new alert comes through.
 func TestMutedChannels(t *testing.T) {
 	w := newWorld(t)
-	// 1: admin, webhook, mutes in-app and mail; 2: engineer of A, webhook, mutes the webhook.
+	// 1: admin, mutes in-app and mail.
 	w.db.Model(&models.Account{}).Where("id = 1").Updates(map[string]any{"mute_in_app": true, "mute_mail": true})
-	w.db.Model(&models.Account{}).Where("id = 2").Update("mute_webhook", true)
 	w.server("gone", pid(w.pa), ptime(days(-1)), nil)
 	w.mustTick()
 	mailed := func() []string {
@@ -615,23 +558,20 @@ func TestMutedChannels(t *testing.T) {
 	if got := mailed(); !slices.Equal(got, []string{"admin2@x.io", "eng-a@x.io"}) {
 		t.Errorf("mailed = %v", got)
 	}
-	if len(w.hook.alerts) != 1 {
-		t.Errorf("%d webhook POSTs, want 1 (account 1's)", len(w.hook.alerts))
-	}
 	var logged int64
 	w.db.Model(&models.AlertLog{}).Where("account_id = 1").Count(&logged)
 	if logged != 1 {
 		t.Errorf("account 1's alert log = %d row(s), want 1 though muted", logged)
 	}
 
-	w.db.Model(&models.Account{}).Where("id IN (1, 2)").Updates(map[string]any{"mute_in_app": false, "mute_mail": false, "mute_webhook": false})
+	w.db.Model(&models.Account{}).Where("id = 1").Updates(map[string]any{"mute_in_app": false, "mute_mail": false})
 	w.mustTick()
-	if got := w.inbox(); len(got[1]) != 0 || len(w.mail.sent) != 2 || len(w.hook.alerts) != 1 {
-		t.Errorf("unmuting replayed: in-app %v, %d mails, %d POSTs", got, len(w.mail.sent), len(w.hook.alerts))
+	if got := w.inbox(); len(got[1]) != 0 || len(w.mail.sent) != 2 {
+		t.Errorf("unmuting replayed: in-app %v, %d mails", got, len(w.mail.sent))
 	}
 	w.server("gone2", pid(w.pa), ptime(days(-1)), nil)
 	w.mustTick()
-	if got := w.inbox(); len(got[1]) != 1 || len(w.mail.sent) != 5 || len(w.hook.alerts) != 3 {
-		t.Errorf("after unmuting, a new alert: in-app %v, %d mails, %d POSTs", got, len(w.mail.sent), len(w.hook.alerts))
+	if got := w.inbox(); len(got[1]) != 1 || len(w.mail.sent) != 5 {
+		t.Errorf("after unmuting, a new alert: in-app %v, %d mails", got, len(w.mail.sent))
 	}
 }

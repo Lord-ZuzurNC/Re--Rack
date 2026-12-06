@@ -266,7 +266,7 @@ func TestAccounts(t *testing.T) {
 	// The right code creates it and mails its first login link.
 	confirm := fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], code)
 	r := a.must(201, "POST", "/api/v1/accounts/confirm", confirm)
-	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_set":false,"mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
+	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
 		t.Errorf("confirm = %s", r.body)
 	}
 	tok := a.lastToken("new@example.com")
@@ -277,7 +277,7 @@ func TestAccounts(t *testing.T) {
 	a.must(404, "POST", "/api/v1/accounts/confirm", confirm)
 	list := a.must(200, "GET", "/api/v1/accounts", "").body
 	// The admin's session was made without a login; the new account just logged in.
-	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","webhook_set":false,"mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","webhook_set":false,"mute_mail":false,"mute_webhook":false,"mute_in_app":false,"last_login_at":"`) {
+	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":"`) {
 		t.Errorf("list = %s", list)
 	}
 

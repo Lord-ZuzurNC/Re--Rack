@@ -10,49 +10,41 @@ import (
 )
 
 // TestMeSettings: every account but a viewer sets its own channel opt-outs
-// through PUT /me, and nothing else of itself: not its webhook_url either.
+// through PUT /me, and nothing else of itself.
 func TestMeSettings(t *testing.T) {
 	a := newAPI(t)
 	tech := a.user("tech@example.com", models.RoleTech, nil)
 	viewer := a.user("viewer@example.com", models.RoleViewer, nil)
 
-	r := a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_mail":true,"mute_webhook":false,"mute_in_app":true}`)
-	if r.json["webhook_set"] != false || r.json["mute_mail"] != true || r.json["mute_webhook"] != false || r.json["mute_in_app"] != true || r.json["global_role"] != "tech" {
+	r := a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_mail":true,"mute_in_app":true}`)
+	if r.json["mute_mail"] != true || r.json["mute_in_app"] != true || r.json["global_role"] != "tech" {
 		t.Errorf("PUT /me = %s", r.body)
 	}
 	var got models.Account
 	a.gdb.First(&got, tech.acc.ID)
-	if got.WebhookURL != "" || !got.MuteMail || got.MuteWebhook || !got.MuteInApp || got.Email != "tech@example.com" || got.GlobalRole != models.RoleTech {
+	if !got.MuteMail || !got.MuteInApp || got.Email != "tech@example.com" || got.GlobalRole != models.RoleTech {
 		t.Errorf("stored = %+v", got)
 	}
 	if r := a.asUser(tech, 200, "GET", "/api/v1/me", ""); r.json["mute_mail"] != true {
 		t.Errorf("GET /me = %s", r.body)
 	}
 	// Everything left out is cleared: the body is the whole of the settings.
-	a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_webhook":true}`)
+	a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_mail":true}`)
 	a.gdb.First(&got, tech.acc.ID)
-	if got.MuteMail || !got.MuteWebhook || got.MuteInApp {
+	if !got.MuteMail || got.MuteInApp {
 		t.Errorf("after a partial body = %+v", got)
 	}
 
-	// Role, email, login time and webhook_url are not settings: the server
-	// POSTs to webhook_url, so only an admin sets it, on /accounts (SSRF).
-	for _, body := range []string{`{"global_role":"admin"}`, `{"email":"x@example.com"}`, `{"webhook_url":"http://169.254.169.254/latest","mute_webhook":false}`} {
+	// Role and email are not settings.
+	for _, body := range []string{`{"global_role":"admin"}`, `{"email":"x@example.com"}`} {
 		if r := a.asUser(tech, 400, "PUT", "/api/v1/me", body); !strings.Contains(r.body, "unknown field") {
 			t.Errorf("PUT /me %s = %s", body, r.body)
 		}
 	}
-	a.asUser(viewer, 403, "PUT", "/api/v1/me", `{"mute_mail":true}`)
+	a.asUser(viewer, 403, "PUT", "/api/v1/me", `{"mute_mail":false}`)
 	a.gdb.First(&got, tech.acc.ID)
-	if got.GlobalRole != models.RoleTech || !got.MuteWebhook || got.WebhookURL != "" {
+	if got.GlobalRole != models.RoleTech || !got.MuteMail {
 		t.Errorf("refused writes changed it: %+v", got)
-	}
-	// Not through /me for an admin either.
-	a.must(400, "PUT", "/api/v1/me", `{"webhook_url":"https://hooks.example.com/admin"}`)
-	var admin models.Account
-	a.gdb.Where("global_role = ?", models.RoleAdmin).First(&admin)
-	if admin.WebhookURL != "" {
-		t.Errorf("admin's PUT /me stored webhook_url %q", admin.WebhookURL)
 	}
 	// Sessions carry the account as of login: an admin's change of another
 	// account is no PUT /me of the admin.
@@ -94,45 +86,6 @@ func TestDisplayName(t *testing.T) {
 	a.gdb.Model(&models.Request{}).Where("id = ?", id).Update("decided_by", nil) // as deleting se does
 	if r := a.asUser(eng, 200, "GET", url(id), "").json; r["requester"] != "eng@example.com" || r["approver"] != models.DeletedAccount {
 		t.Errorf("unnamed filer, deleted decider = requester %v, approver %v", r["requester"], r["approver"])
-	}
-}
-
-// TestAdminSetsWebhook: an admin sets any account's webhook_url on
-// /accounts/{id} (http(s) only); a non-admin may not reach that route.
-func TestAdminSetsWebhook(t *testing.T) {
-	a := newAPI(t)
-	tech := a.user("tech@example.com", models.RoleTech, nil)
-	url := fmt.Sprintf("/api/v1/accounts/%d", tech.acc.ID)
-
-	r := a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"https://hooks.example.com/t"}`)
-	if _, ok := r.json["webhook_url"]; ok || r.json["webhook_set"] != true {
-		t.Errorf("PUT accounts = %s, want webhook_set and no webhook_url", r.body)
-	}
-	a.must(422, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"ftp://x"}`)
-	a.asUser(tech, 403, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":"http://10.0.0.1/"}`)
-	stored := func() string {
-		var got models.Account
-		a.gdb.First(&got, tech.acc.ID)
-		return got.WebhookURL
-	}
-	if s := stored(); s != "https://hooks.example.com/t" {
-		t.Errorf("stored webhook_url = %q", s)
-	}
-
-	// Write-only: no GET, nor GET /me for the account itself, returns it.
-	for _, r := range []response{a.must(200, "GET", "/api/v1/accounts", ""), a.must(200, "GET", url, ""), a.asUser(tech, 200, "GET", "/api/v1/me", "")} {
-		if strings.Contains(r.body, "hooks.example.com") || strings.Contains(r.body, "webhook_url") || !strings.Contains(r.body, `"webhook_set":true`) {
-			t.Errorf("GET leaks the webhook or hides that it is set: %s", r.body)
-		}
-	}
-	// So a PUT without webhook_url (a role change, from a GET's copy) keeps it;
-	// webhook_set in a body is ignored; an empty webhook_url clears it.
-	a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_set":false}`)
-	if s := stored(); s != "https://hooks.example.com/t" {
-		t.Errorf("a PUT leaving webhook_url out stored %q", s)
-	}
-	if r := a.must(200, "PUT", url, `{"email":"tech@example.com","global_role":"tech","webhook_url":""}`); r.json["webhook_set"] != false || stored() != "" {
-		t.Errorf("clearing = %s, stored %q", r.body, stored())
 	}
 }
 

@@ -1,16 +1,13 @@
 // Package scheduler runs the periodic alert check of DESIGN §11: on each tick it
 // evaluates the reservation, power and milestone triggers and delivers each
-// newly true one to its recipients by in-app notification, mail and webhook.
+// newly true one to its recipients by in-app notification and mail.
 package scheduler
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"time"
 
 	"gorm.io/gorm"
@@ -35,13 +32,13 @@ const (
 	MilestoneDue   = "milestone-advance"
 )
 
-// Alert is one true trigger on one object, as the webhook receives it.
+// Alert is one true trigger on one object.
 type Alert struct {
-	Trigger    string      `json:"trigger"`
-	ObjectKind models.Kind `json:"object_kind"`
-	ObjectID   uint        `json:"object_id"`
-	ProjectID  uint        `json:"project_id"` // 0: none (internal), admins only
-	Message    string      `json:"message"`
+	Trigger    string
+	ObjectKind models.Kind
+	ObjectID   uint
+	ProjectID  uint // 0: none (internal), admins only
+	Message    string
 }
 
 // Interval reads the tick period from ALERT_INTERVAL (a Go duration), or
@@ -112,14 +109,13 @@ func Due(now time.Time, ev models.MilestoneEvent) bool {
 type Alerter struct {
 	DB     *gorm.DB
 	Mailer mail.Mailer
-	Client *http.Client
 	Now    func() time.Time
 }
 
 // Tick runs one check: every alert true now that has just become true goes to
 // the history (models.FiredAlert), and reaches each recipient that was not
 // already alerted on it, then the log forgets the alerts no longer true,
-// so they alert again if they come back. A failed mail or webhook is
+// so they alert again if they come back. A failed mail is
 // reported in the error, not retried: the alert counts as sent.
 func (al Alerter) Tick(ctx context.Context) error {
 	now := al.Now()
@@ -176,8 +172,8 @@ func recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 }
 
 // deliver sends a to acc once: the log row and the in-app notification are
-// written together, then the mail and the webhook (when acc has one) go out,
-// each channel skipped when acc muted it. The log row is written either way.
+// written together, then the mail goes out, each channel skipped when acc
+// muted it. The log row is written either way.
 func (al Alerter) deliver(ctx context.Context, a Alert, acc models.Account) error {
 	sent := false
 	err := al.DB.Transaction(func(tx *gorm.DB) error {
@@ -195,34 +191,10 @@ func (al Alerter) deliver(ctx context.Context, a Alert, acc models.Account) erro
 	if err != nil || !sent {
 		return err
 	}
-	var errs []error
-	if !acc.MuteMail {
-		errs = append(errs, al.Mailer.Send(ctx, acc.Email, "Re::Rack alert: "+a.Trigger, a.Message))
+	if acc.MuteMail {
+		return nil
 	}
-	if acc.WebhookURL != "" && !acc.MuteWebhook {
-		errs = append(errs, al.webhook(ctx, acc.WebhookURL, a))
-	}
-	return errors.Join(errs...)
-}
-
-// ponytail: one POST, no retry or backoff; queue failed deliveries if a
-// receiver turns out to be flaky.
-func (al Alerter) webhook(ctx context.Context, url string, a Alert) error {
-	body, _ := json.Marshal(a) // plain strings and numbers: never fails
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("webhook %s: %w", url, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := al.Client.Do(req)
-	if err != nil {
-		return fmt.Errorf("webhook %s: %w", url, err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("webhook %s: %s", url, resp.Status)
-	}
-	return nil
+	return al.Mailer.Send(ctx, acc.Email, "Re::Rack alert: "+a.Trigger, a.Message)
 }
 
 // reserved are the kinds with a reservation window (DESIGN §9).

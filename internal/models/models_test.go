@@ -370,12 +370,6 @@ func TestAccountValidate(t *testing.T) {
 		{Account{Email: "ab.c", GlobalRole: RoleTech}, false},
 		{Account{Email: " a@b.c", GlobalRole: RoleTech}, false},
 		{Account{GlobalRole: RoleTech}, false},
-		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http://hooks.local:9000/x"}, true},
-		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "https://hooks.example.com/x"}, true},
-		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "ftp://hooks.example.com/x"}, false},
-		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http:///no-host"}, false},
-		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "hooks.example.com/x"}, false},
-		{Account{Email: "a@b.c", GlobalRole: RoleTech, WebhookURL: "http://[::1"}, false},
 		{Account{Email: "a@b.c", GlobalRole: RoleTech, DisplayName: strings.Repeat("x", 100)}, true},
 		{Account{Email: "a@b.c", GlobalRole: RoleTech, DisplayName: strings.Repeat("x", 101)}, false},
 	} {
@@ -525,5 +519,46 @@ func TestMigrateStockAreas(t *testing.T) {
 		if n, ok := c.Nullable(); ok && n && (c.Name() == "parent_type" || c.Name() == "parent_id") {
 			t.Errorf("%s is nullable", c.Name())
 		}
+	}
+}
+
+// TestMigrateAccounts: an accounts table from when alerts went by webhook
+// loses its webhook columns and keeps its rows; a second run, or a fresh
+// database, changes nothing.
+func TestMigrateAccounts(t *testing.T) {
+	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, _ := gdb.DB()
+	sqlDB.SetMaxOpenConns(1)
+	if err := MigrateAccounts(gdb); err != nil { // no table yet
+		t.Fatal(err)
+	}
+	if err := gdb.AutoMigrate(Tables()...); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"ALTER TABLE accounts ADD COLUMN webhook_url text NOT NULL DEFAULT ''",
+		"ALTER TABLE accounts ADD COLUMN mute_webhook numeric NOT NULL DEFAULT false",
+		"INSERT INTO accounts (id, email, global_role, webhook_url, mute_mail) VALUES (1, 'a@b.c', 'tech', 'https://h/x', true)",
+	} {
+		if err := gdb.Exec(q).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := MigrateAccounts(gdb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, col := range []string{"webhook_url", "mute_webhook"} {
+		if gdb.Migrator().HasColumn("accounts", col) {
+			t.Errorf("%s still there", col)
+		}
+	}
+	var a Account
+	if err := gdb.First(&a, 1).Error; err != nil || a.Email != "a@b.c" || !a.MuteMail {
+		t.Errorf("migrated = %+v, %v", a, err)
 	}
 }

@@ -1,11 +1,9 @@
 package models
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
-	"net/url"
 	"strings"
 	"time"
 
@@ -45,37 +43,27 @@ type Account struct {
 	// DisplayName is how the app names the account, optional: Label falls back
 	// to the email. The account sets its own, on PUT /me.
 	DisplayName string `gorm:"not null;default:''" json:"display_name"`
-	// WebhookURL, when set, receives a POST for each alert (DESIGN §11). It is
-	// write-only: an admin sets it, no one reads it back (see MarshalJSON).
-	WebhookURL string `gorm:"not null;default:''" json:"webhook_url,omitempty"`
-	// WebhookSet is all a reply tells of WebhookURL: whether one is set.
-	// Ignored on input.
-	WebhookSet bool `gorm:"-" json:"webhook_set"`
 	// The alert channels the account opted out of (DESIGN §13 Settings). An
 	// alert still counts as sent on a muted channel: unmuting does not replay it.
-	MuteMail    bool `gorm:"not null;default:false" json:"mute_mail"`
-	MuteWebhook bool `gorm:"not null;default:false" json:"mute_webhook"`
-	MuteInApp   bool `gorm:"not null;default:false" json:"mute_in_app"`
+	MuteMail  bool `gorm:"not null;default:false" json:"mute_mail"`
+	MuteInApp bool `gorm:"not null;default:false" json:"mute_in_app"`
 	// LastLoginAt is read-only: set by a completed login (auth/verify), never
 	// by a create or an update; null until the first one (DESIGN §12).
 	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
 }
 
-// MarshalJSON leaves webhook_url out of every reply, webhook_set in its place:
-// the server POSTs to that URL, so it may carry a secret (a token in its path
-// or query) that no one, other admins included, should read back.
-func (a Account) MarshalJSON() ([]byte, error) {
-	type plain Account // no methods: no recursion
-	a.WebhookSet, a.WebhookURL = a.WebhookURL != "", ""
-	return json.Marshal(plain(a))
-}
-
-// KeepWebhook gives m, an account update whose body left webhook_url out, old's
-// back: a client never holds the URL to send it again.
-func KeepWebhook(old, m Model) {
-	if a, ok := m.(*Account); ok {
-		a.WebhookURL = old.(*Account).WebhookURL
+// MigrateAccounts drops the columns of the removed webhook channel from an
+// accounts table that still has them (AutoMigrate only adds). A table
+// already migrated, or none yet, is left alone.
+func MigrateAccounts(tx *gorm.DB) error {
+	for _, col := range []string{"webhook_url", "mute_webhook"} {
+		if tx.Migrator().HasColumn("accounts", col) {
+			if err := tx.Exec("ALTER TABLE accounts DROP COLUMN " + col).Error; err != nil {
+				return err
+			}
+		}
 	}
+	return nil
 }
 
 func (*Account) Kind() Kind      { return KindAccount }
@@ -90,7 +78,7 @@ func (a *Account) Validate() error {
 	if len(a.DisplayName) > 100 {
 		bad = errors.Join(bad, invalid("display_name must be at most 100 bytes"))
 	}
-	return errors.Join(bad, oneOf("global_role", a.GlobalRole, GlobalRoles), validWebhook(a.WebhookURL))
+	return errors.Join(bad, oneOf("global_role", a.GlobalRole, GlobalRoles))
 }
 
 // Label is how the app names a: its display name, else its email, as every
@@ -100,18 +88,6 @@ func (a *Account) Label() string {
 		return a.DisplayName
 	}
 	return a.Email
-}
-
-// validWebhook accepts no URL, or an absolute http(s) one.
-func validWebhook(raw string) error {
-	if raw == "" {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return invalid("webhook_url must be an http or https URL, got %q", raw)
-	}
-	return nil
 }
 
 // BeforeSave stores the email lowercased so lookups and uniqueness ignore case.
