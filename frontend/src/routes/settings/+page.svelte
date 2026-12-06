@@ -136,7 +136,7 @@
 		{#if tab === 'you'}
 			<section class="card" aria-labelledby="prefs-title">
 				<h2 id="prefs-title">Your account</h2>
-				<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name} ({me.email}){/if} <span class="badge accent">{me.global_role}</span></p>
+				<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name}{' '}({me.email}){/if} <span class="badge accent">{me.global_role}</span></p>
 				{#if me.global_role === 'viewer'}
 					<p class="hint">A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
 				{:else}
@@ -243,7 +243,7 @@
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email}>
 								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td><input type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
+								<td><input class="hook" type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
 							</tr>
 						{/each}
 					</tbody>
@@ -265,6 +265,10 @@
 	}
 	td {
 		vertical-align: top;
+	}
+	.hook {
+		width: 100%;
+		max-width: 36rem;
 	}
 	.roles {
 		display: flex;
