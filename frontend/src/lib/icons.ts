@@ -7,7 +7,7 @@ export const ICONS = {
 	rack: 'M5 2h14v20H5zM8 6h8M8 10h8M8 14h8M8 18h8',
 	server: 'M3 5h18v6H3zM3 13h18v6H3zM7 8h.01M7 16h.01',
 	desktop: 'M3 4h18v12H3zM8 21h8M12 16v5',
-	vm: 'M7 6V2h14v8h-6M3 6h12v8H3zM3 17h18v4H3zM7 19h.01', // virtual machines stacked on a host
+	vm: 'M2 3h20v13H2zM6 7h12v5H6zM10 16v4M14 16v4M6 20h12', // a virtual machine: a monitor framing a machine within, on a boxed neck and a base
 	project: 'M3 6h7l2 2h9v12H3z',
 	map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
 	columns: 'M4 3h6v18H4zM14 3h6v18h-6z',
