@@ -1,6 +1,7 @@
 // The app's icons (DESIGN §13), one inline SVG path each on a 24×24 grid, drawn as a 2px
 // stroke in the text color (Icon.svelte): what a collapsed sidebar still shows of each
-// link, and the whole face of a one-word action button (Delete, Remove, Save, Add).
+// link, the whole face of a one-word action button (Delete, Remove, Save, Add), and the
+// building ribbon's tools and zoom, beside their names.
 export const ICONS = {
 	home: 'M3 11l9-8 9 8M5 9v12h14V9',
 	building: 'M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3',
@@ -24,6 +25,13 @@ export const ICONS = {
 	template: 'M8 8h12v12H8zM16 8V4H4v12h4',
 	hand: 'M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2l-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15',
 	tag: 'M3 3h8l10 10-8 8L3 11zM7 7h.01',
-	back: 'M19 12H5M12 19l-7-7 7-7'
+	back: 'M19 12H5M12 19l-7-7 7-7',
+	minus: 'M5 12h14',
+	walls: 'M3 20V8l8-5 10 6v11', // an open run of walls
+	move: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
+	room: 'M3 3h18v18H3zM3 12h6M15 12h6', // a room with a doorway
+	table: 'M3 9h18v3H3zM5 12v8M19 12v8',
+	box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', // a stock-area
+	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4'
 };
 export type IconName = keyof typeof ICONS;

@@ -276,7 +276,11 @@ any item in stock:             stock-area (own project or internal, no inheritan
   sidebar (§13) and follows the window's size; everything else floats over it. A ribbon
   along the top holds the building's name, tags and deletion, **Save as template** (§15),
   the floor tabs and the tool picker, and beside it the stock-area tool's toggle for
-  placing one outside any room, on the floor. The current tool's hints and options, the shared
+  placing one outside any room, on the floor. It is two bands, a hairline apart: the
+  building's (name, tags, template) over a toolbar of segmented groups one control high,
+  in app.css's tab-row look: the floors (the current one raised) with the zoom at the far
+  right, then the tools on their own row, each with its icon, the current one filled in
+  the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options, the shared
   power-socket warning and any refusal sit at the bottom left. A details panel on the
   right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
   and the current room (tags, its tables and stock-areas, non-rack equipment): it opens
