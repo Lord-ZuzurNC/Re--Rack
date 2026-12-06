@@ -1015,3 +1015,100 @@ func TestVMRequest(t *testing.T) {
 		t.Errorf("%d requests still target the deleted server", n)
 	}
 }
+
+// TestItemReservationRequest: an item-reservation request names an existing
+// item of its project and, once approved, sets its own window on that item,
+// creating nothing; rejecting it leaves the item alone, overriding the approval
+// clears the window again. An item already carrying a window is refused at
+// filing and, reserved since, at approval.
+func TestItemReservationRequest(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	A := uint(s.projA)
+	engA := a.user("eng-a@example.com", models.RoleTech, map[uint]string{A: models.RoleEngineer})
+	seA := a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
+	pmA := a.user("pm-a@example.com", models.RoleTech, map[uint]string{A: models.RoleProjectManager})
+	pmB := a.user("pm-b@example.com", models.RoleTech, map[uint]string{uint(s.projB): models.RoleProjectManager})
+	server := func(u int, extra string) int {
+		return a.create("servers", fmt.Sprintf(`{"name":"s%d","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":%d,"rail":"front"%s}`, u, s.four, u, extra))
+	}
+	free, taken := server(1, ""), server(2, `,"reservation_to":"2099-03-01T00:00:00Z"`)
+	ofB := server(3, fmt.Sprintf(`,"project_id":%d`, s.projB))
+	shared := a.create("servers", fmt.Sprintf(`{"name":"shared","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":1,"rail":"front","tags":["internal"]}`, s.two))
+	res := func(project int, kind string, id int) string {
+		return fmt.Sprintf(`{"type":"item-reservation","project_id":%d,"item_kind":"%s","item_id":%d,%s}`, project, kind, id, window)
+	}
+	srvWindow := func(id int) string {
+		j := a.must(200, "GET", fmt.Sprint("/api/v1/servers/", id), "").json
+		return fmt.Sprint(j["reservation_from"], " ", j["reservation_to"])
+	}
+	decide := func(u user, code int, id any, what string) response {
+		t.Helper()
+		return a.asUser(u, code, "POST", fmt.Sprintf("/api/v1/requests/%v/%s", id, what), "")
+	}
+
+	for _, tt := range []struct {
+		name, body string
+		code       int
+		err        string
+	}{
+		{"no such server", res(s.projA, "server", 999), 422, "server 999 does not exist"},
+		{"no such kind", res(s.projA, "room", free), 422, "reserves one of"},
+		{"already reserved", res(s.projA, "server", taken), 409, fmt.Sprintf("server %d already carries a reservation window", taken)},
+		{"another project's item", res(s.projA, "server", ofB), 403, fmt.Sprintf("server %d is of project %d", ofB, s.projB)},
+		{"internal item", res(s.projA, "server", shared), 403, "may only reserve an item of that project"},
+		{"no window", strings.Replace(res(s.projA, "server", free), ","+window, "", 1), 422, "needs reservation_to"},
+		{"with a rack", strings.Replace(res(s.projA, "server", free), "{", fmt.Sprintf(`{"rack_id":%d,`, s.four), 1), 422, "needs item_id and no other target"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if r := a.as(engA.token, "POST", "/api/v1/requests", tt.body); r.code != tt.code || !strings.Contains(r.body, tt.err) {
+				t.Errorf("got %d %s, want %d %q", r.code, r.body, tt.code, tt.err)
+			}
+		})
+	}
+	a.asUser(pmB, 403, "POST", "/api/v1/requests", res(s.projA, "server", free)) // no role on A
+
+	// Rejected: the item is unchanged and stays.
+	r := a.asUser(engA, 201, "POST", "/api/v1/requests", res(s.projA, "server", free)).json
+	if r["item_id"] != float64(free) || r["item_kind"] != "server" || r["status"] != "pending" {
+		t.Errorf("filed = %v", r)
+	}
+	decide(pmB, 403, r["id"], "approve")
+	decide(seA, 200, r["id"], "reject")
+	if got := srvWindow(free); got != "<nil> <nil>" {
+		t.Errorf("window after a rejection = %s, want none", got)
+	}
+	if n := a.count(&models.Server{}, "id = ?", free); n != 1 {
+		t.Errorf("rejecting deleted the server")
+	}
+
+	// Approved: the window lands on the item itself; nothing is created.
+	second := a.asUser(engA, 201, "POST", "/api/v1/requests", res(s.projA, "server", free)).json["id"]
+	racedBy := a.asUser(engA, 201, "POST", "/api/v1/requests", res(s.projA, "server", free)).json["id"]
+	if r := decide(seA, 200, second, "approve").json; r["item_id"] != float64(free) {
+		t.Errorf("approved = %v, want item_id kept", r)
+	}
+	if got := srvWindow(free); got != "2099-01-01T00:00:00Z 2099-02-01T00:00:00Z" {
+		t.Errorf("window after approval = %s", got)
+	}
+	if n := a.count(&models.Server{}, "1 = 1"); n != 4 {
+		t.Errorf("%d servers, want the 4 made by hand", n)
+	}
+	// Reserved since it was filed: its approval is refused, it stays pending.
+	if r := decide(seA, 409, racedBy, "approve"); !strings.Contains(r.body, "already carries a reservation window") {
+		t.Errorf("second approval = %s", r.body)
+	}
+	// A project-manager overrides the approval: the window goes, the server stays.
+	decide(pmA, 200, second, "reject")
+	if got := srvWindow(free); got != "<nil> <nil>" {
+		t.Errorf("window after overriding the approval = %s, want none", got)
+	}
+	if n := a.count(&models.Server{}, "id = ?", free); n != 1 {
+		t.Errorf("overriding deleted the server")
+	}
+	// Deleting the item forgets the requests reserving it.
+	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", free), "")
+	if n := a.count(&models.Request{}, "item_kind = ? AND item_id = ?", models.KindServer, free); n != 0 {
+		t.Errorf("%d requests still reserve the deleted server", n)
+	}
+}

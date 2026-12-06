@@ -1,20 +1,21 @@
 // Reservation requests (DESIGN §5, §9) as the API takes and returns them. Who may file or
 // decide is the server's call; `can_approve` carries it for the reader, a project-manager's
 // override of a system-engineer's decision included.
-import { mountFields, mountFormOf, PATHS, type Kind, type MountForm, type Placed } from './rack';
+import { mountFields, type Kind, type MountForm } from './rack';
+import { OBJ_PATHS, type ObjKind } from './scope';
 
 export interface Request {
 	id: number;
 	account_id: number;
 	project_id: number;
-	type: 'rack-position' | 'rack-space' | 'vm';
+	type: 'rack-position' | 'rack-space' | 'vm' | 'item-reservation';
 	status: 'pending' | 'approved' | 'rejected';
 	rack_space_id: number | null;
 	rack_id: number | null;
 	server_id: number | null;
-	item_kind: string; // '' for a vm request, which creates no item
+	item_kind: string; // '' for a vm request, which creates no item; the reserved item's for item-reservation
 	item: { name?: string } | null;
-	item_id: number | null;
+	item_id: number | null; // the item created on approval, or the one an item-reservation request reserves
 	decided_by: number | null;
 	decided_by_role: '' | 'system-engineer' | 'project-manager';
 	reservation_from: string | null;
@@ -70,27 +71,43 @@ export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: Mo
  */
 export const vmRequest = (f: Filing, serverId: number) => ({ type: 'vm', ...common(f), server_id: serverId });
 
-/** The request types, as the request modal's picker lays them out left to right. */
-export const TYPES: Request['type'][] = ['rack-space', 'rack-position', 'vm'];
-
-/** The type a `/requests/?type=` query pre-selects, '' (none, the picker shown blank) for anything else. */
-export const typeOf = (q: URLSearchParams): Request['type'] | '' => TYPES.find((t) => t === q.get('type')) ?? '';
+/**
+ * A request to put the window on an existing object of the project: approving it sets that
+ * object's own reservation window, creating nothing. Its name is the object's, `f.name` unused.
+ */
+export const itemReservationRequest = (f: Filing, kind: ObjKind, id: number) => ({
+	type: 'item-reservation',
+	...common(f),
+	item_kind: kind,
+	item_id: id
+});
 
 /**
- * Where "Make a reservation" on an object leads: the rack-position request modal, pre-filled
- * from that object (slotOf). Null for a kind no rack-position request creates (a rack,
- * non-rack-equipment). Approving the request creates a new item: it does not put a window
- * on this one.
+ * The request types, as the request modal's picker lays them out left to right. Not
+ * item-reservation: it is filed from the object's own page (reserveHref), which names the object.
+ */
+export const TYPES: Exclude<Request['type'], 'item-reservation'>[] = ['rack-space', 'rack-position', 'vm'];
+
+/** The type a `/requests/?type=` query pre-selects, '' (none, the picker shown blank) for anything else. */
+export const typeOf = (q: URLSearchParams): Request['type'] | '' =>
+	[...TYPES, 'item-reservation' as const].find((t) => t === q.get('type')) ?? '';
+
+/**
+ * Where "Make a reservation" on an object leads: the request modal on an item-reservation
+ * request for that very object, its window left to fill. Null for anything not an object.
  */
 export const reserveHref = (kind: string, id: number): string | null =>
-	Object.hasOwn(PATHS, kind) ? `/requests/?type=rack-position&kind=${kind}&id=${id}` : null;
-
-/** A rack-position request describing `p`'s own slot: its rack (0, none picked, off a rack), kind and mount. Name and window stay the requester's. */
-export const slotOf = (p: Placed) => ({ rackId: p.item.parent_type === 'rack' ? p.item.parent_id : 0, kind: p.kind, m: mountFormOf(p) });
+	Object.hasOwn(OBJ_PATHS, kind) ? `/requests/?type=item-reservation&kind=${kind}&id=${id}` : null;
 
 /** What `r` targets, for a list. */
 export const targetOf = (r: Request): string =>
-	r.type === 'rack-space' ? `rack-space ${r.rack_space_id}` : r.type === 'vm' ? `server ${r.server_id}` : `rack ${r.rack_id}`;
+	r.type === 'rack-space'
+		? `rack-space ${r.rack_space_id}`
+		: r.type === 'vm'
+			? `server ${r.server_id}`
+			: r.type === 'item-reservation'
+				? `${r.item_kind} ${r.item_id}`
+				: `rack ${r.rack_id}`;
 
 /** The requests `me` filed, and those it may decide now. */
 export const splitRequests = (list: Request[], me: number) => ({

@@ -20,6 +20,10 @@ type Reservation struct {
 	ReservationTo   *time.Time `json:"reservation_to"`
 }
 
+// Window is r itself: lets a caller holding any kind that embeds Reservation
+// read its window.
+func (r *Reservation) Window() *Reservation { return r }
+
 func (r *Reservation) validateReservation() error {
 	if r.ReservationFrom == nil {
 		return nil
@@ -42,6 +46,9 @@ const (
 	RequestRackPosition = "rack-position"
 	RequestRackSpace    = "rack-space"
 	RequestVM           = "vm"
+	// RequestItemReservation puts a window on an existing item (ItemKind,
+	// ItemID, both set at filing): approving it creates nothing.
+	RequestItemReservation = "item-reservation"
 
 	StatusPending  = "pending"
 	StatusApproved = "approved"
@@ -56,9 +63,12 @@ var requestKinds = map[string][]Kind{
 	RequestRackSpace:    {KindRack},
 	RequestRackPosition: {KindServer, KindEquipment, KindPowerSupply},
 	RequestVM:           nil,
+	// Not created: the existing item it reserves, any kind with a window.
+	RequestItemReservation: {KindRack, KindServer, KindEquipment, KindNonRackEquipment, KindPowerSupply},
 }
 
-// requestTargets is the container kind each request type targets.
+// requestTargets is the container kind each request type targets. An
+// item-reservation request targets its item itself (ItemKind, ItemID).
 var requestTargets = map[string]Kind{RequestRackSpace: KindRackSpace, RequestRackPosition: KindRack, RequestVM: KindServer}
 
 // Request asks for rack room on behalf of project ProjectID (DESIGN §5). Once
@@ -72,7 +82,9 @@ var requestTargets = map[string]Kind{RequestRackSpace: KindRackSpace, RequestRac
 // a rack-position request into an internal rack marks it "<project tag>::srv".
 // Its window stays on the request: the time that hosting is meant for, alerted
 // on as an item's reservation is (KindRequest) once approved. Its end removes
-// nothing, as an item's does not.
+// nothing, as an item's does not. An item-reservation request names an
+// existing item of its project (ItemKind, ItemID, set at filing, no Item and
+// no other target): approving it sets the request's window on that item.
 //
 // AccountID (the requester), Status and the decision fields are set by the
 // server, never by the client. DecidedBy approved or rejected it, per Status,
@@ -114,10 +126,20 @@ type Request struct {
 func (r *Request) Validate(now time.Time) error {
 	kinds, ok := requestKinds[r.Type]
 	if !ok {
-		return invalid("type must be %q, %q or %q, got %q", RequestRackPosition, RequestRackSpace, RequestVM, r.Type)
+		return invalid("type must be %q, %q, %q or %q, got %q", RequestRackPosition, RequestRackSpace, RequestVM, RequestItemReservation, r.Type)
 	}
 	var errs []error
 	switch {
+	case r.Type == RequestItemReservation:
+		if !slices.Contains(kinds, r.ItemKind) {
+			errs = append(errs, invalid("an %s request reserves one of %q, got %q", r.Type, kinds, r.ItemKind))
+		}
+		if len(r.Item) > 0 && string(r.Item) != "null" {
+			errs = append(errs, invalid("an %s request creates no item: leave item out", r.Type))
+		}
+		if r.ReservationTo == nil {
+			errs = append(errs, invalid("an %s request needs reservation_to", r.Type))
+		}
 	case r.Type == RequestVM && (r.ItemKind != "" || len(r.Item) > 0 && string(r.Item) != "null"):
 		errs = append(errs, invalid("a %s request creates no item: leave item_kind and item out", r.Type))
 	case r.Type != RequestVM && !slices.Contains(kinds, r.ItemKind):
@@ -129,7 +151,11 @@ func (r *Request) Validate(now time.Time) error {
 			set++
 		}
 	}
-	if _, id := r.Target(); id == 0 || set != 1 {
+	if r.Type == RequestItemReservation {
+		if _, id := r.Target(); id == 0 || set != 0 {
+			errs = append(errs, invalid("an %s request needs item_id and no other target", r.Type))
+		}
+	} else if _, id := r.Target(); id == 0 || set != 1 {
 		want := strings.ReplaceAll(string(requestTargets[r.Type]), "-", "_") + "_id"
 		errs = append(errs, invalid("a %s request needs %s and no other target", r.Type, want))
 	}
@@ -140,11 +166,13 @@ func (r *Request) Validate(now time.Time) error {
 }
 
 // Target is what r targets: the rack its item goes into for a rack-position
-// request, the server for a vm one, else the rack-space. The id is 0 while
-// unset.
+// request, the server for a vm one, the item itself for an item-reservation
+// one, else the rack-space. The id is 0 while unset.
 func (r *Request) Target() (Kind, uint) {
 	k, id := KindRackSpace, r.RackSpaceID
 	switch r.Type {
+	case RequestItemReservation:
+		k, id = r.ItemKind, r.ItemID
 	case RequestRackPosition:
 		k, id = KindRack, r.RackID
 	case RequestVM:

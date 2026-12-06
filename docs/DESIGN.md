@@ -165,6 +165,13 @@ any item in stock:             stock-area (own project or internal, no inheritan
   it. Nothing is placed, no item is created; it is its own request type, since nothing
   about a physical mount says "VM workload". It takes the same reservation window as the
   other requests (§9).
+- Request a **reservation window on an existing object** of the filer's own project (an
+  `internal` object, which has no project, is not one): nothing is placed or created;
+  approving it sets the request's window on that object, refused if the object already
+  carries one (at filing and again at approval). It is filed from the object's own page,
+  which names the object, not picked in the request modal. A `project manager`
+  overriding its approval clears the window again, unless it was changed since; a
+  rejection leaves the object as it was. It relates nothing.
 - **Approval writes the relation tag** (§4), when the target is `internal` and does not
   carry it yet: an approved rack-position request into an `internal` rack adds
   `<project tag>::srv` to that rack (into the project's own rack, nothing); an approved
@@ -388,12 +395,16 @@ settings:
   approved, its window raises the same reservation alerts as an item's (§11), on the
   request itself. As for an item, the end of the window removes nothing: the `::vm` tag
   stays until a `project manager` overrides the approval or the request is deleted.
+- An **item-reservation** request asks for a window on an existing object (§5):
+  approving it sets that window on the object itself.
 - Requests are filed from one *Make a reservation* modal above the request tables: its
   first step picks the type (rack space, server position, VM hosting), then that type's
-  fields follow. A rackable object (server, equipment, power-supply) whose reservation is
-  `none` links to it from its own page, opened on a server-position request pre-filled
-  with that object's rack, kind and mount; its name and window are left to fill. The
-  request still asks for a new item in that slot: it does not put a window on the object.
+  fields follow. An object (server, equipment, power-supply, non-rack-equipment) whose
+  reservation is `none` links to it from its own page, opened on an item-reservation
+  request for that very object: no type picker, the object named, its project
+  pre-picked, only the window left to fill (the release date required). That type is not
+  in the picker: choosing the object from a list there would be worse than starting from
+  its own page.
 
 ## 10. Views
 

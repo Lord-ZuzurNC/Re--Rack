@@ -1,8 +1,9 @@
 <script lang="ts">
 	// Reservation requests (DESIGN §5, §9): the tables, and "Make a reservation" above them, a
 	// modal whose first step picks the type (rack-space, rack position, VM hosting) and then
-	// shows that type's fields. `?type=` opens it on a type; `&kind=&id=` (an object's
-	// "Make a reservation", reserveHref) pre-fills it from that object's slot (slotOf).
+	// shows that type's fields. `?type=` opens it on a type. An object's "Make a reservation"
+	// (reserveHref) opens it on `?type=item-reservation&kind=&id=`: no picker, that object
+	// named and its project pre-picked, only the window left to fill.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -10,10 +11,11 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
-	import { newMountForm, PATHS, type Item, type Kind } from '#lib/rack';
+	import { newMountForm, type Kind } from '#lib/rack';
+	import { OBJ_PATHS, type Obj, type ObjKind } from '#lib/scope';
 	import type { IconName } from '#lib/icons';
 	import MountFields from '#lib/MountFields.svelte';
-	import { decisions, rackPositionRequest, rackSpaceRequest, slotOf, splitRequests, targetOf, toDate, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
 
@@ -29,7 +31,7 @@
 	const split = $derived(splitRequests(requests, me));
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
 
-	const PICKER: Record<Request['type'], { icon: IconName; label: string }> = {
+	const PICKER: Record<(typeof TYPES)[number], { icon: IconName; label: string }> = {
 		'rack-space': { icon: 'rack', label: 'Rack space reservation' },
 		'rack-position': { icon: 'server', label: 'Server position reservation' },
 		vm: { icon: 'vm', label: 'VM Hosting reservation' }
@@ -50,6 +52,8 @@
 	let m = $state(newMountForm());
 	// vm form
 	let serverId = $state(0);
+	// item-reservation: the object it reserves, set from the query only
+	let target = $state<{ kind: ObjKind; item: Obj } | null>(null);
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -72,12 +76,13 @@
 		]);
 	}
 
-	// An object's "Make a reservation": the same slot and configuration, a new item's name and window left to fill.
+	// An object's "Make a reservation": that object and its project; without one, no item-reservation.
 	async function prefill(q: URLSearchParams) {
 		const k = q.get('kind') ?? '';
-		if (!Object.hasOwn(PATHS, k)) return;
-		const item = await api<Item>('GET', `${PATHS[k as Kind]}/${Number(q.get('id'))}`);
-		({ rackId, kind, m } = slotOf({ kind: k as Kind, item }));
+		if (type !== 'item-reservation') return;
+		if (!Object.hasOwn(OBJ_PATHS, k)) return void (type = '');
+		const item = await api<Obj>('GET', `${OBJ_PATHS[k as ObjKind]}/${Number(q.get('id'))}`);
+		[target, filing.projectId] = [{ kind: k as ObjKind, item }, item.project_id ?? 0];
 	}
 
 	onMount(() => {
@@ -87,6 +92,7 @@
 			type = typeOf(page.url.searchParams);
 			if (!type) return;
 			await prefill(page.url.searchParams);
+			if (!type) return;
 			dialog.showModal();
 			open = true;
 		});
@@ -94,7 +100,14 @@
 
 	function file(e: SubmitEvent) {
 		e.preventDefault();
-		const body = type === 'rack-space' ? rackSpaceRequest(filing, rackSpaceId, height, shape) : type === 'vm' ? vmRequest(filing, serverId) : rackPositionRequest(filing, rackId, kind, m);
+		const body =
+			type === 'rack-space'
+				? rackSpaceRequest(filing, rackSpaceId, height, shape)
+				: type === 'vm'
+					? vmRequest(filing, serverId)
+					: type === 'item-reservation' && target
+						? itemReservationRequest(filing, target.kind, target.item.id)
+						: rackPositionRequest(filing, rackId, kind, m);
 		run(async () => {
 			await api('POST', 'requests', body);
 			[filing.name, type] = ['', ''];
@@ -131,7 +144,7 @@
 							<td>{r.type}</td>
 							<td>{projectName(r.project_id)}</td>
 							<td>{targetOf(r)}</td>
-							<td>{#if r.type === 'vm'}VMs, no item{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
+							<td>{#if r.type === 'vm'}VMs, no item{:else if r.type === 'item-reservation'}the existing {r.item_kind}{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
 							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
 							<td><span class="badge" data-status={r.status}>{r.status}</span></td>
 							<td data-requester>{r.requester}</td>
@@ -157,7 +170,7 @@
 <main>
 	<Bell />
 	<h1>Reservation requests</h1>
-	<p><button type="button" class="primary" data-new onclick={() => ((open = true), dialog.showModal())}><Icon name="plus" size={16} /> Make a reservation</button></p>
+	<p><button type="button" class="primary" data-new onclick={() => ((type = type === 'item-reservation' ? '' : type), (open = true), dialog.showModal())}><Icon name="plus" size={16} /> Make a reservation</button></p>
 	{@render table('To decide', split.toDecide)}
 	{@render table('Mine', split.mine)}
 	{@render table('All requests', requests)}
@@ -165,12 +178,16 @@
 	<dialog bind:this={dialog} aria-labelledby="reserve-title" onclose={() => (open = false)}>
 		<form onsubmit={file} aria-label="Make a reservation">
 			<h2 id="reserve-title">Make a reservation</h2>
-			<fieldset class="types">
-				<legend>Type</legend>
-				{#each TYPES as t (t)}
-					<label><input type="radio" name="type" value={t} bind:group={type} /><Icon name={PICKER[t].icon} size={28} />{PICKER[t].label}</label>
-				{/each}
-			</fieldset>
+			{#if type === 'item-reservation'}
+				<p data-target>Reserve the existing {target?.kind} <strong>{target?.item.name}</strong> (id {target?.item.id}).</p>
+			{:else}
+				<fieldset class="types">
+					<legend>Type</legend>
+					{#each TYPES as t (t)}
+						<label><input type="radio" name="type" value={t} bind:group={type} /><Icon name={PICKER[t].icon} size={28} />{PICKER[t].label}</label>
+					{/each}
+				</fieldset>
+			{/if}
 			{#if type === 'rack-space'}
 				<label>
 					Rack-space
@@ -213,15 +230,17 @@
 					</select>
 				</label>
 				<p class="hint">You may file only against a project you hold a role on.</p>
-				{#if type !== 'vm'}<label>Item name <input required bind:value={filing.name} /></label>{/if}
+				{#if type !== 'vm' && type !== 'item-reservation'}<label>Item name <input required bind:value={filing.name} /></label>{/if}
 				<label>Reserved from <input type="date" bind:value={filing.from} /></label>
-				<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
+				<label>Released on <input type="date" required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
 			{/if}
 			{#if type === 'rack-space'}
 				<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
 				<label>Shape <select bind:value={shape}><option>2-posts</option><option>4-posts</option></select></label>
 			{:else if type === 'rack-position'}
 				<MountFields {kind} bind:form={m} rack={racks.find((r) => r.id === rackId)} />
+			{:else if type === 'item-reservation'}
+				<p class="hint">Nothing is created or moved: approving it sets this window on the object itself.</p>
 			{:else if type === 'vm'}
 				<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs; the window is the time that hosting is meant for, alerted on as it nears its end like any reservation.</p>
 			{/if}

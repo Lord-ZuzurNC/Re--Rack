@@ -222,11 +222,12 @@ the relation tags naming it. Deleting an item deletes its tags.
 `rack`, `server`, `equipment`, `non-rack-equipment` and `power-supply` carry
 `reservation_from` / `reservation_to` (RFC 3339 timestamps, both nullable). `to` is
 required once `from` is set and cannot precede it (`422`). On a non-rack-equipment they
-are plain fields: no request type creates one.
+are plain fields: no request type creates one, though an `item-reservation` request may set
+its window.
 
 A request asks for rack room for a project (DESIGN §5). Once approved it creates a
 placeholder item for hardware still to arrive, owned by that project and carrying the
-request's window:
+request's window (`item-reservation` instead puts the window on an existing item):
 
 - `rack-space`: `{"type":"rack-space","rack_space_id","item_kind":"rack","item":{"name","height","shape"}}`
   creates a rack in that empty rack-space.
@@ -237,6 +238,14 @@ request's window:
   server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
   no `item_kind` nor `item` (`422`). Its window stays on the request: once approved, the
   reservation alerts fire on it with `object_kind` `request` and the request's id.
+- `item-reservation`: `{"type":"item-reservation","item_kind":"rack|server|equipment|non-rack-equipment|power-supply","item_id"}`
+  asks for a window on that existing item. It creates nothing and takes no `item` nor
+  other target (`422`), and `reservation_to` is required (`422`). The item must exist
+  (`422`), be of the request's project (`403`; an `internal` item has none) and carry no
+  window yet (`409`), at filing and again at approval. Approving sets the request's window
+  on the item; rejecting a pending one changes nothing; a project-manager overriding the
+  approval clears the item's window unless its `reservation_to` changed since. Deleting
+  the item deletes the requests naming it.
 
 All take `project_id`, `reservation_from` (not in the past) and `reservation_to`. `item` cannot set the parent, project, window, id or tags: the request
 does.

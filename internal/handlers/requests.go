@@ -90,14 +90,17 @@ type requests struct {
 // every rule it will be held to on approval.
 func (rq requests) file(r *http.Request) (int, any, error) {
 	a := account(r)
-	var req models.Request
-	if err := decode(r, &req); err != nil {
+	var in models.Request
+	if err := decode(r, &in); err != nil {
 		return 0, nil, err
 	}
-	req = models.Request{
-		AccountID: a.ID, ProjectID: req.ProjectID, Type: req.Type, Status: models.StatusPending,
-		Reservation: req.Reservation, RackSpaceID: req.RackSpaceID, RackID: req.RackID, ServerID: req.ServerID,
-		ItemKind: req.ItemKind, Item: req.Item,
+	req := models.Request{
+		AccountID: a.ID, ProjectID: in.ProjectID, Type: in.Type, Status: models.StatusPending,
+		Reservation: in.Reservation, RackSpaceID: in.RackSpaceID, RackID: in.RackID, ServerID: in.ServerID,
+		ItemKind: in.ItemKind, Item: in.Item,
+	}
+	if req.Type == models.RequestItemReservation {
+		req.ItemID = in.ItemID // the item it reserves; any other type's is set on approval
 	}
 	return http.StatusCreated, &req, rq.db.Transaction(func(tx *gorm.DB) error {
 		ms, err := memberships(tx, a)
@@ -123,10 +126,14 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 // placeholder builds req's item and checks it against the database as the
 // generic POST would: fields, container, project, rack placement; then, into
 // a rack, the landing rule of a move (mayLand). A vm request has no item
-// (nil): its server must be internal (vmHost).
+// (nil): its server must be internal (vmHost). Nor has an item-reservation
+// request: its item must be free to reserve (reservable).
 func placeholder(tx *gorm.DB, req *models.Request) (models.Model, error) {
-	if req.Type == models.RequestVM {
+	switch req.Type {
+	case models.RequestVM:
 		return nil, vmHost(tx, req)
+	case models.RequestItemReservation:
+		return nil, reservable(tx, req)
 	}
 	item, err := req.Placeholder()
 	if err != nil {
@@ -154,6 +161,27 @@ func vmHost(tx *gorm.DB, req *models.Request) error {
 		return err
 	}
 	return fmt.Errorf("%w: a vm request targets a server tagged %q; server %d is not", models.ErrInvalid, models.TagInternal, id)
+}
+
+// reservable refuses an item-reservation request whose item does not exist,
+// is not of the request's project (an internal one has none), or already
+// carries a window: checked at filing and again at approval, as a slot is.
+func reservable(tx *gorm.DB, req *models.Request) error {
+	k, id := req.Target()
+	item := models.New(k)
+	switch err := find(tx, item, id); {
+	case errors.Is(err, errNotFound):
+		return fmt.Errorf("%w: %s %d does not exist", models.ErrInvalid, k, id)
+	case err != nil:
+		return err
+	}
+	if p := models.ProjectOf(item); p != req.ProjectID {
+		return fmt.Errorf("%w: a request of project %d may only reserve an item of that project; %s %d is of project %d", errForbidden, req.ProjectID, k, id, p)
+	}
+	if w := item.(interface{ Window() *models.Reservation }).Window(); w.ReservationFrom != nil || w.ReservationTo != nil {
+		return fmt.Errorf("%w: %s %d already carries a reservation window", models.ErrConflict, k, id)
+	}
+	return nil
 }
 
 func tagsOf(tx *gorm.DB, k models.Kind, id uint) ([]string, error) {
@@ -326,6 +354,10 @@ func approve(tx *gorm.DB, req *models.Request) error {
 	if err != nil {
 		return err
 	}
+	if req.Type == models.RequestItemReservation {
+		return tx.Model(models.New(kind)).Where("id = ?", id).
+			Updates(map[string]any{"reservation_from": req.ReservationFrom, "reservation_to": req.ReservationTo}).Error
+	}
 	if item != nil {
 		if err := tx.Create(item).Error; err != nil {
 			return err
@@ -365,11 +397,27 @@ func relate(tx *gorm.DB, req *models.Request, add bool) error {
 	return models.DropRelation(tx, k, id, tag)
 }
 
+// unreserve undoes an approved item-reservation request: its item's window
+// is cleared, unless changed since (no longer ending on the request's
+// reservation_to). The item itself always stays. Rejecting a pending one
+// changes nothing.
+func unreserve(tx *gorm.DB, req *models.Request) error {
+	if req.Status != models.StatusApproved {
+		return nil
+	}
+	k, id := req.Target()
+	return tx.Model(models.New(k)).Where("id = ? AND reservation_to = ?", id, req.ReservationTo).
+		Updates(map[string]any{"reservation_from": nil, "reservation_to": nil}).Error
+}
+
 // unapprove deletes the placeholder an approval of req created, if any and
 // still there, as a plain DELETE would: refused while it contains anything.
 // Overriding an approval also drops the relation it added (relate) and a vm
 // request's reservation alerts.
 func unapprove(tx *gorm.DB, req *models.Request) error {
+	if req.Type == models.RequestItemReservation {
+		return unreserve(tx, req)
+	}
 	if req.Status == models.StatusApproved {
 		// A vm request's reservation alerts go, as an item's go with it.
 		if err := errors.Join(relate(tx, req, false), models.ForgetAlerts(tx, models.KindRequest, req.ID)); err != nil {
