@@ -476,9 +476,8 @@ that kind has. Where the object goes is part of the same form, since an object a
 sits in a container (§3): a rack (then its depth, rail and U position, §7), a stock-area,
 a table, or a power-socket for a power-supply; the mount fields only show once a rack is
 picked. A refusal (§5, §7) shows in the modal; once created, the object's own page opens.
-The building editor keeps its own forms for adding an item to the table at hand; the rack
-page's *Place an item* button, above its Contents, opens the same kind of modal for the
-rack at hand.
+These lists are the only place an object is created: the rack page only shows and moves
+what its rack holds.
 
 **Creation modals.** Everywhere else a page creates something, the same pattern holds: a
 button above the list or table it creates into opens a modal holding the form, the refusal

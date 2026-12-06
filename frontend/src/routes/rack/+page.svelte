@@ -1,21 +1,21 @@
 <script lang="ts">
-	// Rack detail, /rack/?id=<rack>: its contents per rail, placing a new item, moving an
-	// item or the rack itself, and deleting the rack (DESIGN §7). The server holds the
-	// placement rules: the form only keeps to what the inputs can say (U range, no rear
-	// rail or full depth on 2-posts) and shows the API's rejection as-is.
+	// Rack detail, /rack/?id=<rack>: its contents per rail, moving an item or the rack
+	// itself, and deleting the rack (DESIGN §7). New items are created from Objects →
+	// Rackable (CreateObject), never here. The server holds the placement rules: the move
+	// form only keeps to what the inputs can say (U range, no rear rail or full depth on
+	// 2-posts) and shows the API's rejection as-is.
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Back from '#lib/Back.svelte';
-	import Icon from '#lib/Icon.svelte';
 	import { returnTo } from '#lib/nav';
-	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
+	import { columns, defaultStockArea, heightU, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { COLORS, objectHref } from '#lib/scope';
-	import { ownerFields, ownerLabel, vmHosts, type Owned, type Project } from '#lib/ownership';
+	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import { POWER_UNITS, powerFields, type Cable, type Unit } from '#lib/power';
+	import type { Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
 
 	interface Entity {
@@ -56,17 +56,6 @@
 	let cables = $state<Cable[]>([]);
 	let projects = $state<Project[]>([]);
 	let error = $state('');
-
-	// Place form, in its modal, which shows its own refusal.
-	let placeDialog = $state<HTMLDialogElement>();
-	let placeError = $state('');
-	let kind = $state<Kind>('server');
-	let name = $state('');
-	let m = $state(newMountForm());
-	let owner = $state(''); // '' takes the rack's project; see ownerFields
-	let powerMode = $state('single');
-	let powerValue = $state<number | null>(null);
-	let powerUnit = $state<Unit>('W');
 
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);
@@ -130,28 +119,6 @@
 		run(load);
 	});
 
-	function place(e: SubmitEvent) {
-		e.preventDefault();
-		const body = {
-			name,
-			parent_type: 'rack',
-			parent_id: id,
-			...ownerFields(owner),
-			...mountFields(kind, m),
-			...powerFields(kind, powerMode, powerValue, powerUnit)
-		};
-		run(
-			async () => {
-				await api('POST', PATHS[kind], body);
-				name = '';
-				powerValue = null;
-				placeDialog?.close();
-				await load();
-			},
-			(msg) => (placeError = msg)
-		);
-	}
-
 	function startMove(p: Placed) {
 		moving = key(p);
 		moveTo = '';
@@ -203,7 +170,6 @@
 		<Back />
 		<h1>Rack <span class="mono">{rack.name}</span></h1>
 		<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
-		<!-- An item placed without a project gets the rack's, once, when it is created. -->
 		{#snippet owned(path: string, item: unknown)}
 			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 		{/snippet}
@@ -247,7 +213,6 @@
 		{/snippet}
 		<section class="card">
 		<h2>Contents</h2>
-		<p><button type="button" class="primary" data-new onclick={() => placeDialog?.showModal()}><Icon name="plus" size={16} /> Place an item</button></p>
 		<div class="slots">
 			{@render slots('Front', cols.front)}
 			{#if !twoPosts}{@render slots('Rear', cols.rear)}{/if}
@@ -319,42 +284,6 @@
 		{/if}
 		</section>
 		</div>
-		<dialog bind:this={placeDialog} aria-labelledby="place-title">
-			<form onsubmit={place} aria-label="Place an item">
-				<h2 id="place-title">Place an item</h2>
-				<label>
-					Kind
-					<select bind:value={kind}>
-						<option value="server">server</option>
-						<option value="equipment">equipment</option>
-						<option value="power-supply">power-supply</option>
-					</select>
-				</label>
-				<label>Name <input required bind:value={name} /></label>
-				<label>
-					Project
-					<!-- An internal rack has no project to hand down: the item needs its own. -->
-					<select required={rack.project_id === null} bind:value={owner}>
-						<option value="" disabled={rack.project_id === null}>{rack.project_id === null ? 'pick a project' : `the rack's: ${ownerLabel(rack.project_id, projects)}`}</option>
-						{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-						<option value="internal">none, internal (admin only)</option>
-					</select>
-				</label>
-				<MountFields {kind} bind:form={m} {rack} />
-				<label>Power input <select bind:value={powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
-				<label>
-					{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
-					<input type="number" min="0" step="any" placeholder="optional" bind:value={powerValue} />
-				</label>
-				<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
-				{#if powerUnit === 'V' && powerValue}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
-				{#if placeError}<p role="alert">{placeError}</p>{/if}
-				<p class="row actions">
-					<button>Place</button>
-					<button type="button" onclick={() => placeDialog?.close()}>Cancel</button>
-				</p>
-			</form>
-		</dialog>
 	{/if}
 
 	{#if error}<p role="alert">{error}</p>{/if}
