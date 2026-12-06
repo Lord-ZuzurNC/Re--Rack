@@ -5,7 +5,7 @@
 	// (reserveHref) opens it on `?type=item-reservation&kind=&id=`: no picker, that object
 	// named and its project pre-picked, only the window left to fill.
 	import Icon from '#lib/Icon.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
@@ -62,9 +62,12 @@
 	let serverId = $state(0);
 	// item-reservation: the object it reserves, set from the query only
 	let target = $state<{ kind: ObjKind; item: Obj } | null>(null);
-	// A "Released on" the new "Reserved from" now passes is cleared, to be picked again.
+	// A "Released on" the new "Reserved from" now passes is cleared, to be picked again. On a
+	// "Reserved from" change only: typing a year into "Released on" passes through 0002, 0020...
+	// (an earlier day typed there is the input's own min refusal).
 	$effect(() => {
-		filing.to = releaseOn(filing.from, filing.to);
+		const from = filing.from;
+		untrack(() => (filing.to = releaseOn(from, filing.to)));
 	});
 
 	async function run(fn: () => Promise<void>) {
