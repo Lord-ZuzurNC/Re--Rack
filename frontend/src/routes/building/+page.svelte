@@ -601,7 +601,7 @@
 			<fieldset class="tools">
 				<legend>Tool</legend>
 				{#each Object.entries(MODES) as [m, label] (m)}
-					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={16} /> {label}</label>
+					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={24} />{label}</label>
 				{/each}
 			</fieldset>
 			{#if mode === 'stock-area'}
@@ -921,6 +921,15 @@
 		height: 100%;
 		opacity: 0;
 		cursor: pointer;
+	}
+	/* The tools proper (not the stock-area option): a big icon over its label. */
+	.tools:not(.option) label {
+		flex-direction: column;
+		justify-content: center;
+		gap: 2px;
+		height: auto;
+		padding: var(--space-1) 0.75rem;
+		font-size: 0.8rem;
 	}
 	/* The stock-area toggle: its checkbox shows, the label tints when it is on. */
 	.option label:has(:checked) {
