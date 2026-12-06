@@ -500,8 +500,11 @@ neutral.
   Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
-  The Not-Rackable list (§13), whose items never sit in a rack, trades rack, rack height and
-  rack-space for **location**, the stock-area or table it sits on; its export does too.
+  The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
+  Racks has no rack (a rack's own name) nor kind; Rackable has no rack-space (rack already
+  says where it sits); Not-Rackable, whose items never sit in a rack, trades rack, rack
+  height and rack-space for **location**, the stock-area or table it sits on, and has no
+  kind. Any other kind filter keeps every column.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the

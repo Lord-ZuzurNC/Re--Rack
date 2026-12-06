@@ -239,12 +239,23 @@ export function placeHref(l: Location): string {
 }
 
 export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
+/** The Racks list's: every row is a rack, its own Rack is its Name, so no Rack nor Kind. */
+export const RACK_COLUMNS = ['name', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
+/** The Rackable list's: Rack already names where each sits, so no Rack-space. */
+export const RACKABLE_COLUMNS = ['name', 'kind', 'rack', 'height', 'room', 'building', 'project'] as const;
 /** The Not-Rackable list's: its objects sit on a stock-area or a table, never in a rack, so
- *  Location (that holder) replaces the always-empty rack columns. */
-export const NOT_RACKABLE_COLUMNS = ['name', 'kind', 'location', 'room', 'building', 'project'] as const;
+ *  Location (that holder) replaces the always-empty rack columns; every row is one kind, so no Kind. */
+export const NOT_RACKABLE_COLUMNS = ['name', 'location', 'room', 'building', 'project'] as const;
 export type Column = (typeof COLUMNS)[number] | (typeof NOT_RACKABLE_COLUMNS)[number];
-/** device-list's columns for its URL `kind` (internal/report's columnsFor mirrors it). */
-export const columnsFor = (kind: string): readonly Column[] => (kind === OBJECT_KINDS.notRackable ? NOT_RACKABLE_COLUMNS : COLUMNS);
+// A Map, not an object literal: `kind` comes from the URL (?kind=constructor).
+const KIND_COLUMNS = new Map<string, readonly Column[]>([
+	[OBJECT_KINDS.rack, RACK_COLUMNS],
+	[OBJECT_KINDS.rackable, RACKABLE_COLUMNS],
+	[OBJECT_KINDS.notRackable, NOT_RACKABLE_COLUMNS]
+]);
+/** device-list's columns for its URL `kind`: the sidebar's three lists drop what is redundant
+ *  there, any other kind (or none) shows them all (internal/report's columnsFor mirrors it). */
+export const columnsFor = (kind: string): readonly Column[] => KIND_COLUMNS.get(kind) ?? COLUMNS;
 /** `color` is the project's swatch, outside the columns so sortRows never sorts on a hex. */
 export type Row = Record<Column, string> & { key: string; href: string; color: string };
 

@@ -1,9 +1,11 @@
 package report
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -87,10 +89,27 @@ func TestDeviceList(t *testing.T) {
 	}
 	// Not-Rackable only: Location (its stock-area or table) instead of the rack columns, sortable.
 	d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: []models.Kind{models.KindNonRackEquipment}, Sort: "location", Desc: true})
-	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Kind|Location|Room|Building|Project" || tb.Title != "1 object(s) in scope, by location descending" {
+	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Location|Room|Building|Project" || tb.Title != "1 object(s) in scope, by location descending" {
 		t.Errorf("not-rackable: %q %q", tb.Title, tb.Header)
 	}
-	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|non-rack-equipment|dock|R1|HQ|C"})
+	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|dock|R1|HQ|C"})
+	// Racks only: no Rack (its own name) nor Kind; Rackable only: no Rack-space; and a
+	// list sorted on a column it dropped is refused, as any unknown column.
+	for _, tt := range []struct {
+		kinds  []models.Kind
+		header string
+	}{
+		{[]models.Kind{models.KindRack}, "Name|Rack height|Rack-space|Room|Building|Project"},
+		{[]models.Kind{models.KindServer, models.KindEquipment, models.KindPowerSupply}, "Name|Kind|Rack|Rack height|Room|Building|Project"},
+	} {
+		d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: tt.kinds})
+		if h := strings.Join(d.Tables[0].Header, "|"); h != tt.header {
+			t.Errorf("%v: %q", tt.kinds, h)
+		}
+	}
+	if _, _, err := ExportView(w.db, time.Now(), DeviceList, ViewQuery{Kinds: []models.Kind{models.KindRack}, Sort: "kind"}); !errors.Is(err, models.ErrInvalid) {
+		t.Errorf("racks sorted on kind: %v", err)
+	}
 	// On the rack's frame, no U position: 0U.
 	w.create(&models.PowerSupply{Base: models.Base{Name: "pdu"}, Parent: inRack(w.ra), OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1, MountMode: ptr(models.Mount0U)})
 	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Name: "pdu"}})

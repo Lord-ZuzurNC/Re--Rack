@@ -5,6 +5,8 @@ import {
 	COLUMNS,
 	columnsFor,
 	NOT_RACKABLE_COLUMNS,
+	RACK_COLUMNS,
+	RACKABLE_COLUMNS,
 	exportQuery,
 	contentsOf,
 	freeU,
@@ -348,10 +350,14 @@ describe('sortRows', () => {
 	it('lists the device-list columns', () => {
 		expect(COLUMNS).toEqual(['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project']);
 	});
-	it('trades the rack columns for Location on the Not-Rackable list only', () => {
-		expect(NOT_RACKABLE_COLUMNS).toEqual(['name', 'kind', 'location', 'room', 'building', 'project']);
+	it('trims what each sidebar list makes redundant, and only there', () => {
+		expect(RACK_COLUMNS).toEqual(['name', 'height', 'rackSpace', 'room', 'building', 'project']);
+		expect(RACKABLE_COLUMNS).toEqual(['name', 'kind', 'rack', 'height', 'room', 'building', 'project']);
+		expect(NOT_RACKABLE_COLUMNS).toEqual(['name', 'location', 'room', 'building', 'project']);
+		expect(columnsFor('rack')).toBe(RACK_COLUMNS);
+		expect(columnsFor('server,equipment,power-supply')).toBe(RACKABLE_COLUMNS);
 		expect(columnsFor('non-rack-equipment')).toBe(NOT_RACKABLE_COLUMNS);
-		for (const k of ['', 'rack', 'server,equipment,power-supply', 'server,non-rack-equipment']) expect(columnsFor(k)).toBe(COLUMNS);
+		for (const k of ['', 'server', 'equipment,server,power-supply', 'server,non-rack-equipment', 'constructor']) expect(columnsFor(k)).toBe(COLUMNS);
 	});
 });
 
