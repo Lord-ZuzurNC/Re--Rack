@@ -15,6 +15,8 @@
 	const projectTag = $derived(project.tag || tagOf(project.name));
 	const projectColor = $derived(project.color || freeColor(projects));
 	let error = $state('');
+	let newError = $state(''); // the modal's own, shown inside it
+	let newDialog: HTMLDialogElement;
 	let entries = $state<Entry[]>([]);
 	// A project's count is what its link opens: the device-list rows under its project filter.
 	const count = (id: number) => {
@@ -22,13 +24,13 @@
 		return entries.filter((e) => inScope(e, s)).length;
 	};
 
-	async function run(fn: () => Promise<void>) {
+	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
 		try {
-			error = '';
+			fail('');
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			fail(String(err));
 		}
 	}
 
@@ -51,10 +53,14 @@
 	const createProject = (e: SubmitEvent) => {
 		e.preventDefault();
 		const body = { project_code: project.code, project_name: project.name, tag: project.tag || undefined, color: projectColor, tags: project.tags };
-		run(async () => {
-			projects.push(await api('POST', 'projects', body));
-			project = { code: '', name: '', tag: '', tags: [], color: '' };
-		});
+		run(
+			async () => {
+				projects.push(await api('POST', 'projects', body));
+				project = { code: '', name: '', tag: '', tags: [], color: '' };
+				newDialog.close();
+			},
+			(msg) => (newError = msg)
+		);
 	};
 	// An edited tag follows the project tag rule as it is typed: lowercase, a space is "_".
 	const typedTag = (e: Event) => (e.currentTarget as HTMLInputElement).value.toLowerCase().replace(/\s/g, '_');
@@ -99,23 +105,7 @@
 <main>
 	<h1>Projects</h1>
 	<Bell />
-	<section class="card projects" aria-label="New project">
-		<h2>New project</h2>
-		<form onsubmit={createProject} aria-label="New project">
-			<label>Code <input required bind:value={project.code} /></label>
-			<label>Name <input required bind:value={project.name} /></label>
-			<label>
-				Tag
-				<input class="tag-preview" value={projectTag} oninput={retag} aria-describedby="tag-source" />
-			</label>
-			<span id="tag-source" class="hint">
-				{#if project.tag}edited <button type="button" class="small" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
-			</span>
-			<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
-			<span class="field"><span class="caption">Color</span> <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
-			<button>Add project</button>
-		</form>
-	</section>
+	<p class="projects"><button type="button" class="primary" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New project</button></p>
 	<ul class="grid cards" aria-label="Projects">
 		{#each projects as p (p.id)}
 			{@const n = count(p.id)}
@@ -148,6 +138,27 @@
 			<p class="row actions">
 				<button>Save</button>
 				<button type="button" onclick={() => dialog.close()}>Cancel</button>
+			</p>
+		</form>
+	</dialog>
+	<dialog bind:this={newDialog} aria-labelledby="new-project-title">
+		<form onsubmit={createProject} aria-label="New project">
+			<h2 id="new-project-title">New project</h2>
+			<label>Code <input required bind:value={project.code} /></label>
+			<label>Name <input required bind:value={project.name} /></label>
+			<label>
+				Tag
+				<input class="tag-preview" value={projectTag} oninput={retag} aria-describedby="tag-source" />
+			</label>
+			<span id="tag-source" class="hint">
+				{#if project.tag}edited <button type="button" class="small" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
+			</span>
+			<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
+			<span class="field"><span class="caption">Color</span> <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
+			{#if newError}<p role="alert">{newError}</p>{/if}
+			<p class="row actions">
+				<button>Add project</button>
+				<button type="button" onclick={() => newDialog.close()}>Cancel</button>
 			</p>
 		</form>
 	</dialog>

@@ -4,10 +4,12 @@
 	// placement rules: the form only keeps to what the inputs can say (U range, no rear
 	// rail or full depth on 2-posts) and shows the API's rejection as-is.
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Back from '#lib/Back.svelte';
+	import Icon from '#lib/Icon.svelte';
+	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, heightU, mountFields, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { COLORS, objectHref } from '#lib/scope';
@@ -41,6 +43,9 @@
 	// Same list as models.SocketTypes on the server.
 
 	const id = Number(page.url.searchParams.get('id'));
+	// The page this one was opened from, where deleting its object returns (nav.ts returnTo).
+	let origin: URL | undefined;
+	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let rack = $state<Rack | null>(null);
 	let racks = $state<Rack[]>([]);
 	let contents = $state<Placed[]>([]);
@@ -52,7 +57,9 @@
 	let projects = $state<Project[]>([]);
 	let error = $state('');
 
-	// Place form.
+	// Place form, in its modal, which shows its own refusal.
+	let placeDialog = $state<HTMLDialogElement>();
+	let placeError = $state('');
 	let kind = $state<Kind>('server');
 	let name = $state('');
 	let m = $state(newMountForm());
@@ -88,13 +95,13 @@
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
 
-	async function run(fn: () => Promise<void>) {
+	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
 		try {
-			error = '';
+			fail('');
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			fail(String(err));
 		}
 	}
 
@@ -133,12 +140,16 @@
 			...mountFields(kind, m),
 			...powerFields(kind, powerMode, powerValue, powerUnit)
 		};
-		run(async () => {
-			await api('POST', PATHS[kind], body);
-			name = '';
-			powerValue = null;
-			await load();
-		});
+		run(
+			async () => {
+				await api('POST', PATHS[kind], body);
+				name = '';
+				powerValue = null;
+				placeDialog?.close();
+				await load();
+			},
+			(msg) => (placeError = msg)
+		);
 	}
 
 	function startMove(p: Placed) {
@@ -180,7 +191,7 @@
 		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
-			goto('/');
+			goto(returnTo(origin, page.url), { replaceState: true });
 		});
 	}
 </script>
@@ -236,6 +247,7 @@
 		{/snippet}
 		<section class="card">
 		<h2>Contents</h2>
+		<p><button type="button" class="primary" data-new onclick={() => placeDialog?.showModal()}><Icon name="plus" size={16} /> Place an item</button></p>
 		<div class="slots">
 			{@render slots('Front', cols.front)}
 			{#if !twoPosts}{@render slots('Rear', cols.rear)}{/if}
@@ -270,40 +282,6 @@
 		{/if}
 
 		<div class="grid">
-		<section class="card">
-		<h2>Place an item</h2>
-		<form onsubmit={place} aria-label="Place an item">
-			<label>
-				Kind
-				<select bind:value={kind}>
-					<option value="server">server</option>
-					<option value="equipment">equipment</option>
-					<option value="power-supply">power-supply</option>
-				</select>
-			</label>
-			<label>Name <input required bind:value={name} /></label>
-			<label>
-				Project
-				<!-- An internal rack has no project to hand down: the item needs its own. -->
-				<select required={rack.project_id === null} bind:value={owner}>
-					<option value="" disabled={rack.project_id === null}>{rack.project_id === null ? 'pick a project' : `the rack's: ${ownerLabel(rack.project_id, projects)}`}</option>
-					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-					<option value="internal">none, internal (admin only)</option>
-				</select>
-			</label>
-			<MountFields {kind} bind:form={m} {rack} />
-			<label>Power input <select bind:value={powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
-			<label>
-				{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
-				<input type="number" min="0" step="any" placeholder="optional" bind:value={powerValue} />
-			</label>
-			<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
-			{#if powerUnit === 'V' && powerValue}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
-			<button>Place</button>
-		</form>
-		</section>
-
-		<div>
 		<section class="card">
 		<h2>Move the rack</h2>
 		<form onsubmit={moveRackTo} aria-label="Move the rack">
@@ -341,7 +319,42 @@
 		{/if}
 		</section>
 		</div>
-		</div>
+		<dialog bind:this={placeDialog} aria-labelledby="place-title">
+			<form onsubmit={place} aria-label="Place an item">
+				<h2 id="place-title">Place an item</h2>
+				<label>
+					Kind
+					<select bind:value={kind}>
+						<option value="server">server</option>
+						<option value="equipment">equipment</option>
+						<option value="power-supply">power-supply</option>
+					</select>
+				</label>
+				<label>Name <input required bind:value={name} /></label>
+				<label>
+					Project
+					<!-- An internal rack has no project to hand down: the item needs its own. -->
+					<select required={rack.project_id === null} bind:value={owner}>
+						<option value="" disabled={rack.project_id === null}>{rack.project_id === null ? 'pick a project' : `the rack's: ${ownerLabel(rack.project_id, projects)}`}</option>
+						{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+						<option value="internal">none, internal (admin only)</option>
+					</select>
+				</label>
+				<MountFields {kind} bind:form={m} {rack} />
+				<label>Power input <select bind:value={powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
+				<label>
+					{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
+					<input type="number" min="0" step="any" placeholder="optional" bind:value={powerValue} />
+				</label>
+				<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+				{#if powerUnit === 'V' && powerValue}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
+				{#if placeError}<p role="alert">{placeError}</p>{/if}
+				<p class="row actions">
+					<button>Place</button>
+					<button type="button" onclick={() => placeDialog?.close()}>Cancel</button>
+				</p>
+			</form>
+		</dialog>
 	{/if}
 
 	{#if error}<p role="alert">{error}</p>{/if}

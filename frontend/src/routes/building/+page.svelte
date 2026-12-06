@@ -10,12 +10,13 @@
 	// Saving: walls on the explicit "Save walls" button (a plan is only valid from 2
 	// points on); everything else is saved as soon as it is created, dragged or rotated.
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Back from '#lib/Back.svelte';
+	import { returnTo } from '#lib/nav';
 	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
 	import { closerThan, overlaps } from '#lib/geometry/overlap';
@@ -68,6 +69,9 @@
 	type Mode = keyof typeof MODES;
 
 	const id = Number(page.url.searchParams.get('id'));
+	// The page this one was opened from, where deleting its object returns (nav.ts returnTo).
+	let origin: URL | undefined;
+	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let building = $state<Building | null>(null);
 	let walls = $state<readonly Point[]>([]);
 	let floors = $state<Floor[]>([]);
@@ -541,7 +545,7 @@
 		<div class="bar">
 			<Back />
 			<h1>{building?.name ?? ''}</h1>
-			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto('/'))}</span>{/if}
+			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replaceState: true }))}</span>{/if}
 			<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
 				<label>Template name <input required bind:value={templateName} /></label>
 				<button>Save as template</button>

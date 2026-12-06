@@ -20,14 +20,16 @@
 	let projects = $state<Project[]>([]);
 	let form = $state({ project_id: '', name: '', from: '', to: '', advance_days: 3 });
 	let error = $state('');
+	let newError = $state(''); // the modal's own, shown inside it
+	let dialog: HTMLDialogElement;
 
-	async function run(fn: () => Promise<void>) {
+	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
 		try {
-			error = '';
+			fail('');
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			error = String(err instanceof Error ? err.message : err);
+			fail(String(err instanceof Error ? err.message : err));
 		}
 	}
 	onMount(() => {
@@ -41,10 +43,14 @@
 	const create = (e: SubmitEvent) => {
 		e.preventDefault();
 		const body = { ...form, project_id: Number(form.project_id), from: `${form.from}T00:00:00Z`, to: `${form.to}T00:00:00Z` };
-		run(async () => {
-			events.push(await api<Milestone>('POST', 'milestone-events', body));
-			form = { ...form, name: '', from: '', to: '' };
-		});
+		run(
+			async () => {
+				events.push(await api<Milestone>('POST', 'milestone-events', body));
+				form = { ...form, name: '', from: '', to: '' };
+				dialog.close();
+			},
+			(msg) => (newError = msg)
+		);
 	};
 	const remove = (ev: Milestone) =>
 		run(async () => {
@@ -87,6 +93,7 @@
 
 	<section class="card">
 	<h2>Milestone-events</h2>
+	<p><button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New milestone-event</button></p>
 	<ul class="list">
 		{#each events as ev (ev.id)}
 			<li>
@@ -99,22 +106,28 @@
 			<li>None yet.</li>
 		{/each}
 	</ul>
-	<h3>New milestone-event</h3>
-	<form onsubmit={create} aria-label="New milestone-event">
-		<label>
-			Project
-			<select required bind:value={form.project_id}>
-				<option value="" disabled>pick one</option>
-				{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name}</option>{/each}
-			</select>
-		</label>
-		<label>Name <input required bind:value={form.name} /></label>
-		<label>From <input type="date" required bind:value={form.from} /></label>
-		<label>To <input type="date" required min={form.from} bind:value={form.to} /></label>
-		<label>Alert days before <input type="number" min="0" required bind:value={form.advance_days} /></label>
-		<button>Add milestone</button>
-	</form>
 	</section>
+	<dialog bind:this={dialog} aria-labelledby="new-milestone-title">
+		<form onsubmit={create} aria-label="New milestone-event">
+			<h2 id="new-milestone-title">New milestone-event</h2>
+			<label>
+				Project
+				<select required bind:value={form.project_id}>
+					<option value="" disabled>pick one</option>
+					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name}</option>{/each}
+				</select>
+			</label>
+			<label>Name <input required bind:value={form.name} /></label>
+			<label>From <input type="date" required bind:value={form.from} /></label>
+			<label>To <input type="date" required min={form.from} bind:value={form.to} /></label>
+			<label>Alert days before <input type="number" min="0" required bind:value={form.advance_days} /></label>
+			{#if newError}<p role="alert">{newError}</p>{/if}
+			<p class="row actions">
+				<button>Add milestone</button>
+				<button type="button" onclick={() => dialog.close()}>Cancel</button>
+			</p>
+		</form>
+	</dialog>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 

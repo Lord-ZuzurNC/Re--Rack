@@ -107,3 +107,11 @@ export function current(url: URL, groups: NavGroup[]): string {
 	const parent = parentOf(url);
 	return best || (hrefs.find((h) => h === parent) ?? '');
 }
+
+/**
+ * Where a page goes once its own object is deleted: the page it was opened from (`from`,
+ * the first navigation into it), else its parent. A `from` on the same path is a step
+ * within the page itself (a building's floor tabs), not where the user came from.
+ */
+export const returnTo = (from: URL | undefined, url: URL): string =>
+	from && pathOf(from) !== pathOf(url) ? from.pathname + from.search : parentOf(url);

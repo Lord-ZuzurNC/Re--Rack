@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM, current, navGroups, parentOf } from './nav';
+import { BOTTOM, current, navGroups, parentOf, returnTo } from './nav';
 
 const nav = navGroups([
 	{ id: 3, name: 'HQ' },
@@ -90,5 +90,19 @@ describe('parentOf', () => {
 	it('is nothing for a sidebar page', () => {
 		expect(up('/')).toBe('');
 		expect(up('/device-list/?kind=rack')).toBe('');
+	});
+});
+
+describe('returnTo', () => {
+	const u = (path: string) => new URL(path, 'http://x');
+	it('goes back to the page the deleted object was opened from, query included', () => {
+		expect(returnTo(u('/device-list/?kind=rack'), u('/rack/?id=4'))).toBe('/device-list/?kind=rack');
+		expect(returnTo(u('/building/?id=2&floor=1'), u('/rack/?id=4'))).toBe('/building/?id=2&floor=1');
+		expect(returnTo(u('/templates/'), u('/building/?id=2'))).toBe('/templates/');
+	});
+	it('falls back to the parent when opened directly or from a step within the page itself', () => {
+		expect(returnTo(undefined, u('/rack/?id=4'))).toBe('/device-list/?kind=rack');
+		expect(returnTo(u('/building/?id=2&floor=3'), u('/building/?id=2'))).toBe('/');
+		expect(returnTo(u('/building?id=2'), u('/building/?id=2'))).toBe('/');
 	});
 });
