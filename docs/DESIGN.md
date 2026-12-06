@@ -692,7 +692,9 @@ viewing one is not enough.
 ## 13. Navigation
 
 Collapsible left sidebar; collapsed, each link stays as its icon alone. It slides open and
-closed (a short width transition), and snaps instead under reduced motion. Report, Settings,
+closed (a short width transition): closing, each label slides away behind its icon as the
+icons glide to the rail and the group headings fold; opening, the labels slide back out from
+behind them. It snaps instead under reduced motion. Report, Settings,
 Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
 the groups above them however short those are:
 - **Buildings**: the home page, a table of the buildings (name linking into its editor,
