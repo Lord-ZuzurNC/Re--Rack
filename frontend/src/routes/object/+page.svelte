@@ -111,7 +111,7 @@
 		{#if hosts.length}
 			<p class="vm-hosts" data-vm-hosts>
 				<span class="badge vm">VM host</span> Hosting VMs for:
-				{#each hosts as p, i (p.id)}{#if i},{/if} <span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>{/each}
+				{#each hosts as p, i (p.id)}<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}{i < hosts.length - 1 ? ',' : ''}</span>{/each}
 			</p>
 		{/if}
 		<div class="grid">

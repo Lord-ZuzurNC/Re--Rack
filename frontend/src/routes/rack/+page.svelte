@@ -392,8 +392,10 @@
 	.entry.vm {
 		border-left-color: var(--info);
 	}
+	/* Wraps rather than squeezing the name when the badges fill a narrow card. */
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
 		min-width: 0;
