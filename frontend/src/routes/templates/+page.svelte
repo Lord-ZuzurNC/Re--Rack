@@ -13,15 +13,17 @@
 	let templates = $state<BuildingTemplate[]>([]);
 	let fromTemplate = $state({ id: null as number | null, name: '' });
 	let error = $state('');
+	let newError = $state(''); // the modal's own, shown inside it
+	let dialog: HTMLDialogElement;
 	let nameInput = $state<HTMLInputElement>();
 
-	async function run(fn: () => Promise<void>) {
+	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
 		try {
-			error = '';
+			fail('');
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			fail(String(err));
 		}
 	}
 
@@ -36,16 +38,21 @@
 	const applyTemplate = (e: SubmitEvent) => {
 		e.preventDefault();
 		const body = { name: fromTemplate.name };
-		run(async () => {
-			const b = await api<{ id: number }>('POST', `building-templates/${fromTemplate.id}/apply`, body);
-			await loadBuildings(); // the sidebar links it too
-			await goto(`/building/?id=${b.id}`);
-		});
+		run(
+			async () => {
+				const b = await api<{ id: number }>('POST', `building-templates/${fromTemplate.id}/apply`, body);
+				dialog.close();
+				await loadBuildings(); // the sidebar links it too
+				await goto(`/building/?id=${b.id}`);
+			},
+			(msg) => (newError = msg)
+		);
 	};
 
-	// A row's Use: picks it in the form below, which still asks the new building's name.
+	// A row's Use: opens the modal with it picked, which still asks the new building's name.
 	function useTemplate(t: BuildingTemplate) {
 		fromTemplate.id = t.id;
+		dialog.showModal();
 		nameInput?.focus();
 	}
 
@@ -87,6 +94,7 @@
 	<div class="grid">
 		<section class="card wide" aria-label="Templates">
 			<h2>Templates</h2>
+			<p><button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New building from a template</button></p>
 			<div class="table-wrap"><table>
 				<thead><tr><th>Name</th><th>Created</th><th>Created by</th><th></th></tr></thead>
 				<tbody>
@@ -109,22 +117,26 @@
 			<label>Import a template file <input type="file" accept={TEMPLATE_EXT} onchange={importFile} /></label>
 			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
 		</section>
-		<section class="card" aria-label="New building from a template">
-			<h2>New building from a template</h2>
-			<form onsubmit={applyTemplate}>
-				<label>
-					Template
-					<select required bind:value={fromTemplate.id}>
-						<option value={null} disabled>pick a template</option>
-						{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-					</select>
-				</label>
-				<label>Name <input required bind:this={nameInput} bind:value={fromTemplate.name} /></label>
-				<button>Use template</button>
-				<p class="hint">Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
-			</form>
-		</section>
 	</div>
+	<dialog bind:this={dialog} aria-labelledby="from-template-title">
+		<form onsubmit={applyTemplate} aria-label="New building from a template">
+			<h2 id="from-template-title">New building from a template</h2>
+			<label>
+				Template
+				<select required bind:value={fromTemplate.id}>
+					<option value={null} disabled>pick a template</option>
+					{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+				</select>
+			</label>
+			<label>Name <input required bind:this={nameInput} bind:value={fromTemplate.name} /></label>
+			<p class="hint">Its racks and power-supplies are created <code>internal</code>, which only an admin may do.</p>
+			{#if newError}<p role="alert">{newError}</p>{/if}
+			<p class="row actions">
+				<button>Use template</button>
+				<button type="button" onclick={() => dialog.close()}>Cancel</button>
+			</p>
+		</form>
+	</dialog>
 	{#if error}<p role="alert">{error}</p>{/if}
 </main>
 
