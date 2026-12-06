@@ -32,6 +32,11 @@
 	let memberships = $state<Membership[]>([]);
 	let projects = $state<Project[]>([]);
 	let newAccount = $state({ email: '', global_role: 'tech' });
+	// The New user modal's second step: the account the server holds pending its code.
+	let newDialog: HTMLDialogElement;
+	let pending = $state<{ id: number; email: string } | null>(null);
+	let code = $state('');
+	let newError = $state('');
 	let newRole = $state({ account_id: 0, project_id: 0, role: 'engineer' });
 	let error = $state('');
 	let saved = $state('');
@@ -75,12 +80,41 @@
 			saved = 'Alert preferences saved.';
 		});
 	};
-	const createAccount = (e: SubmitEvent) => {
+	// As run, but the error shows in the modal; a 404 (expired, or out of attempts) goes
+	// back to the first step.
+	async function inModal(fn: () => Promise<void>) {
+		try {
+			newError = '';
+			await fn();
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
+			if (err instanceof ApiError && err.status === 404) pending = null;
+			newError = String(err instanceof Error ? err.message : err);
+		}
+	}
+	const resetNew = () => {
+		newAccount = { email: '', global_role: 'tech' };
+		pending = null;
+		code = '';
+		newError = '';
+	};
+	const requestAccount = (e: SubmitEvent) => {
 		e.preventDefault();
-		run(async () => {
-			await api('POST', 'accounts', newAccount);
-			saved = `Account ${newAccount.email} created; its first login token was mailed.`;
-			newAccount = { email: '', global_role: 'tech' };
+		inModal(async () => {
+			pending = await api<{ id: number; email: string }>('POST', 'accounts', newAccount);
+			code = '';
+		});
+	};
+	const confirmAccount = (e: SubmitEvent) => {
+		e.preventDefault();
+		inModal(async () => {
+			try {
+				await api('POST', 'accounts/confirm', { id: pending!.id, code });
+			} finally {
+				code = '';
+			}
+			saved = `Account ${pending!.email} created; its first login token was mailed.`;
+			newDialog.close();
 			await loadAdmin();
 		});
 	};
@@ -94,12 +128,14 @@
 				await loadAdmin();
 			}
 		});
-	const setWebhook = (a: Account, input: HTMLInputElement) =>
+	// Write-only: the field never holds the stored URL (the API does not send it), a
+	// typed one replaces it, then the field empties again.
+	const setWebhook = (a: Account, url: string) =>
 		run(async () => {
 			try {
-				await api('PUT', `accounts/${a.id}`, withWebhook(a, input.value));
+				await api('PUT', `accounts/${a.id}`, withWebhook(a, url));
+				saved = url.trim() ? `Webhook of ${a.email} replaced.` : `Webhook of ${a.email} removed.`;
 			} finally {
-				input.value = a.webhook_url;
 				await loadAdmin();
 			}
 		});
@@ -147,7 +183,7 @@
 							<legend>Send me reservation, power and milestone alerts</legend>
 							<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
 							<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
-							<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook{me.webhook_url ? `, ${me.webhook_url}` : ' (none set)'}</label>
+							<label><input type="checkbox" bind:checked={prefs.webhook} /> To my webhook{me.webhook_set ? ' (set by an admin)' : ' (none set)'}</label>
 						</fieldset>
 						<p class="hint">Each alert is sent as a JSON <code>POST</code> to the webhook URL. Only an admin sets that URL, in Settings, Webhook. Login links and report mails are not alerts: they are always mailed.</p>
 						<button>Save preferences</button>
@@ -156,7 +192,10 @@
 			</section>
 		{:else if tab === 'accounts'}
 			<section class="card" aria-labelledby="accounts-title">
-				<h2 id="accounts-title">Accounts</h2>
+				<div class="head">
+					<h2 id="accounts-title">Accounts</h2>
+					<button type="button" class="primary small" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New user</button>
+				</div>
 				<div class="table-wrap"><table>
 					<thead><tr><th>Email</th><th>Global role</th><th>Last login</th><th></th></tr></thead>
 					<tbody>
@@ -175,42 +214,40 @@
 					</tbody>
 				</table></div>
 				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first, in Permissions. Deleting an account also deletes the reports it created.</p>
-
-				<form class="sub" aria-label="New account" onsubmit={createAccount}>
-					<h3>New account</h3>
-					<label>Email <input type="email" required bind:value={newAccount.email} /></label>
-					<label>
-						Global role
-						<select bind:value={newAccount.global_role}>{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}</select>
-					</label>
-					<button>Create and mail a login token</button>
-				</form>
 			</section>
+			<dialog bind:this={newDialog} aria-labelledby="new-user-title" onclose={resetNew}>
+				{#if !pending}
+					<form onsubmit={requestAccount} aria-label="New user">
+						<h2 id="new-user-title">New user</h2>
+						<label>Email <input type="email" required bind:value={newAccount.email} /></label>
+						<label>
+							Global role
+							<select bind:value={newAccount.global_role}>{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}</select>
+						</label>
+						<p class="hint">A 6-digit code is mailed to this address. The account is created once you enter it, in the next step.</p>
+						{#if newError}<p role="alert">{newError}</p>{/if}
+						<p class="row actions">
+							<button class="primary">Mail a code</button>
+							<button type="button" onclick={() => newDialog.close()}>Cancel</button>
+						</p>
+					</form>
+				{:else}
+					<form onsubmit={confirmAccount} aria-label="Confirm new user">
+						<h2 id="new-user-title">Confirm {pending.email}</h2>
+						<p class="hint">Enter the 6-digit code mailed to <strong>{pending.email}</strong>: ask its owner. It is valid 15 minutes, and 5 wrong codes cancel it.</p>
+						<label>Code <input class="code tabular" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" bind:value={code} /></label>
+						{#if newError}<p role="alert">{newError}</p>{/if}
+						<p class="row actions">
+							<button class="primary">Confirm</button>
+							<button type="button" onclick={() => ((pending = null), (newError = ''))}>Back</button>
+							<button type="button" onclick={() => newDialog.close()}>Cancel</button>
+						</p>
+					</form>
+				{/if}
+			</dialog>
 		{:else if tab === 'permissions'}
 			<section class="card" aria-labelledby="permissions-title">
 				<h2 id="permissions-title">Project roles</h2>
-				<div class="table-wrap"><table>
-					<thead><tr><th>Email</th><th>Project roles</th></tr></thead>
-					<tbody>
-						{#each accounts as a (a.id)}
-							<tr data-account={a.email}>
-								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td>
-									<ul class="roles">
-										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
-											{@const full = `${m.role} of ${projectName(m.project_id)}`}
-											<li class="badge" title={full}><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> <abbr title={m.role}>{ROLE_ABBR[m.role] ?? m.role}</abbr><button class="danger" onclick={() => removeRole(m)} aria-label="Remove {full}" title="Remove {full}">×</button></li>
-										{:else}
-											<li class="muted">none</li>
-										{/each}
-									</ul>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table></div>
-				<p class="hint">A viewer holds no project role.</p>
-
 				<form class="sub" aria-label="New project role" onsubmit={addRole}>
 					<h3>New project role</h3>
 					<label>
@@ -233,6 +270,27 @@
 					</label>
 					<button>Add role</button>
 				</form>
+				<div class="table-wrap"><table>
+					<thead><tr><th>Email</th><th>Project roles</th></tr></thead>
+					<tbody>
+						{#each accounts as a (a.id)}
+							<tr data-account={a.email}>
+								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
+								<td>
+									<ul class="roles">
+										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
+											{@const full = `${m.role} of ${projectName(m.project_id)}`}
+											<li class="badge" title={full}><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> <abbr title={m.role}>{ROLE_ABBR[m.role] ?? m.role}</abbr><button class="danger" onclick={() => removeRole(m)} aria-label="Remove {full}" title="Remove {full}">×</button></li>
+										{:else}
+											<li class="muted">none</li>
+										{/each}
+									</ul>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table></div>
+				<p class="hint">A viewer holds no project role.</p>
 			</section>
 		{:else if tab === 'webhook'}
 			<section class="card" aria-labelledby="webhook-title">
@@ -243,12 +301,17 @@
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email}>
 								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td><input class="hook" type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
+								<td>
+									<span class="row">
+										<input class="hook" type="url" placeholder={a.webhook_set ? '•••••••• set, type to replace' : 'none'} aria-label="Webhook URL of {a.email}" value="" onchange={(e) => { setWebhook(a, e.currentTarget.value); e.currentTarget.value = ''; }} />
+										{#if a.webhook_set}<button class="danger icon" onclick={() => setWebhook(a, '')} aria-label="Remove the webhook of {a.email}" title="Remove"><Icon name="trash" /></button>{/if}
+									</span>
+								</td>
 							</tr>
 						{/each}
 					</tbody>
 				</table></div>
-				<p class="hint">Each alert to an account that has not muted its webhook is sent as a JSON <code>POST</code> to this URL; a change is saved when the field loses focus. A webhook URL is set here only, never by its account: the server calls it, so whoever sets it chooses an address the server calls.</p>
+				<p class="hint">Each alert to an account that has not muted its webhook is sent as a JSON <code>POST</code> to this URL; a change is saved when the field loses focus. A URL once set is never shown again, to anyone: it may carry a secret, so it can only be replaced or removed. A webhook URL is set here only, never by its account: the server calls it, so whoever sets it chooses an address the server calls.</p>
 			</section>
 		{/if}
 	{/if}
@@ -298,8 +361,23 @@
 	.roles button:hover {
 		color: var(--danger);
 	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin-bottom: var(--space-3);
+	}
+	.head h2 {
+		margin-bottom: 0;
+	}
+	.code {
+		width: 8ch;
+		font-size: 1.25rem;
+		letter-spacing: 0.2em;
+	}
 	.sub {
-		margin: 0;
+		margin: 0 0 var(--space-4);
 		padding: var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);

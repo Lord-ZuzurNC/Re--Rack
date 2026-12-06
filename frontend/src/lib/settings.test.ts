@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { prefsBody, prefsOf, tabOf, tabsFor, withWebhook, type Account } from './settings';
 
-const acc: Account = { id: 1, email: 'a@x.io', global_role: 'tech', display_name: '', webhook_url: 'https://h/x', mute_mail: true, mute_webhook: false, mute_in_app: true, last_login_at: null };
+const acc: Account = { id: 1, email: 'a@x.io', global_role: 'tech', display_name: '', webhook_set: true, mute_mail: true, mute_webhook: false, mute_in_app: true, last_login_at: null };
 
 describe('alert preferences', () => {
 	it('shows each channel on unless muted', () => {
