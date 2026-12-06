@@ -31,6 +31,8 @@
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
+	import Cables from '#lib/Cables.svelte';
+	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
 	import { captureLayout, type Rack, type Supply } from '#lib/templates';
 	import { rackColors } from '#lib/scope';
 
@@ -521,6 +523,7 @@
 			{rackSpaces}
 			{sockets}
 			rackColors={rackColors(racks, projects)}
+			powerLinks={powerLinks(racks, supplies, cables)}
 			editable={mode === 'edit'}
 			selected={selectedRack}
 			{selectedSocket}

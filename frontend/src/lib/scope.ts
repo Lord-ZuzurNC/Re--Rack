@@ -4,7 +4,7 @@
 // this only reads what the API returns (u_position, load_watts...).
 import { heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './rack';
 import type { Owned, Project, ProjectColor } from './ownership';
-import { watts } from './power';
+import { watts, type Cable } from './power';
 import { OBJECT_KINDS } from './nav';
 
 /** The five object kinds (DESIGN §3), the rows of device-list. */
@@ -202,6 +202,7 @@ export interface Inventory {
 	entries: Entry[];
 	projects: Project[];
 	places: Places;
+	cables: Cable[]; // global-visual's power lines
 }
 
 export interface Location {

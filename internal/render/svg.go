@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -113,6 +114,73 @@ type Plan struct {
 	// rack-space id: the rack-space's front edge is drawn in it (DESIGN §10),
 	// in neutral grey when the rack-space is empty.
 	RackColor map[uint]string
+	// Power are the rack-spaces whose rack's power-supply is cabled to a
+	// socket (PowerLinks): a yellow line each, from the rack-space to it.
+	Power []PowerLink
+}
+
+// PowerLink is one complete rack-space -> rack -> power-supply -> power-socket
+// chain (DESIGN §8), as frontend/src/lib/power.ts powerLinks.
+type PowerLink struct{ RackSpace, Socket uint }
+
+// PowerLinks are the chains of objs and cables, once per pair: a power-supply
+// in a rack (0U or rack-u), that rack in a rack-space, the power-supply's own
+// cable landing on a socket. A link missing anywhere gives nothing.
+func PowerLinks(objs []Obj, cables []models.PowerCable) []PowerLink {
+	find := func(k, parent models.Kind, id uint) (Obj, bool) {
+		i := slices.IndexFunc(objs, func(o Obj) bool { return o.Kind == k && o.ID == id && o.ParentType == parent })
+		if i < 0 {
+			return Obj{}, false
+		}
+		return objs[i], true
+	}
+	var out []PowerLink
+	for _, c := range cables {
+		if c.ConsumerKind != models.KindPowerSupply || c.ProviderKind != models.KindPowerSocket {
+			continue
+		}
+		s, ok := find(models.KindPowerSupply, models.KindRack, c.ConsumerID)
+		if !ok {
+			continue
+		}
+		if r, ok := find(models.KindRack, models.KindRackSpace, s.ParentID); ok {
+			if l := (PowerLink{r.ParentID, c.ProviderID}); !slices.Contains(out, l) {
+				out = append(out, l)
+			}
+		}
+	}
+	return out
+}
+
+// FaceToward is the midpoint of the box lo-hi's side facing p: top or bottom
+// when p lies further off the centre vertically than horizontally, each axis
+// in the box's half-sizes, else left or right; a tie goes vertical, the dead
+// centre down (frontend/src/lib/geometry/containment.ts faceToward).
+func FaceToward(lo, hi, p models.Point) models.Point {
+	hw, hh := (hi.X-lo.X)/2, (hi.Y-lo.Y)/2
+	cx, cy := lo.X+hw, lo.Y+hh
+	u, v := (p.X-cx)/hw, (p.Y-cy)/hh
+	if math.Abs(v) >= math.Abs(u) {
+		if v < 0 {
+			return models.Point{X: cx, Y: lo.Y}
+		}
+		return models.Point{X: cx, Y: hi.Y}
+	}
+	if u < 0 {
+		return models.Point{X: lo.X, Y: cy}
+	}
+	return models.Point{X: hi.X, Y: cy}
+}
+
+// rackBox is the bounding box of a rack-space footprint centred on c, turned
+// deg clockwise (y down), as Plan.svelte draws it.
+func rackBox(c models.Point, deg float64) (lo, hi models.Point) {
+	sin, cos := math.Sincos(deg * math.Pi / 180)
+	var pts []models.Point
+	for _, k := range []models.Point{{X: -rsW / 2, Y: -rsH / 2}, {X: rsW / 2, Y: -rsH / 2}, {X: rsW / 2, Y: rsH / 2}, {X: -rsW / 2, Y: rsH / 2}} {
+		pts = append(pts, models.Point{X: c.X + k.X*cos - k.Y*sin, Y: c.Y + k.X*sin + k.Y*cos})
+	}
+	return bounds(pts)
 }
 
 // The plan's colors and sizes, those of Plan.svelte.
@@ -120,10 +188,14 @@ const (
 	planMargin = 300.0
 	rsW, rsH   = 600.0, 1000.0
 	dimmed     = 0.25
+	// PowerInk is the power line's yellow on paper, the Latte flavor's
+	// --power-line (app.css): 3.9:1 on white, where a pale yellow vanishes.
+	PowerInk = "#a17c00"
 )
 
 // FloorPlan draws p: grid, walls, rooms, and in each room its tables,
-// stock-areas, rack-spaces (front edge red) and power-sockets. Labels name
+// stock-areas, rack-spaces (front edge red), the power lines of p.Power and
+// power-sockets. Labels name
 // the rooms (top of the room), tables and stock-areas (centred) and the
 // rack-spaces (their rack's name, else their own, in a centred 600 mm square
 // that stays inside whatever the rotation).
@@ -254,6 +326,24 @@ func FloorPlan(p Plan) Drawing {
 			name = rack
 		}
 		labels = append(labels, Label{name, c.X - rsW/2 - x0, c.Y - rsW/2 - y0, rsW, rsW, ""})
+	}
+	// Power lines over the rack-spaces, under the sockets they end on.
+	for _, l := range p.Power {
+		r := slices.IndexFunc(p.RackSpaces, func(r models.RackSpace) bool { return r.ID == l.RackSpace })
+		k := slices.IndexFunc(p.Sockets, func(k models.PowerSocket) bool { return k.ID == l.Socket })
+		if r < 0 || k < 0 {
+			continue
+		}
+		rs, sk := p.RackSpaces[r], p.Sockets[k]
+		c, ok := at(rs.RoomID, rs.X, rs.Y)
+		to, ok2 := at(sk.RoomID, sk.X, sk.Y)
+		if !ok || !ok2 {
+			continue
+		}
+		lo, hi := rackBox(c, rs.Orientation)
+		from := FaceToward(lo, hi, to)
+		s.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="30" stroke-linecap="round" opacity="%g"/>`,
+			cents(from.X), cents(from.Y), to.X, to.Y, PowerInk, opacity(fmt.Sprintf("rack-space:%d", rs.ID)))
 	}
 	for _, k := range p.Sockets {
 		c, ok := at(k.RoomID, k.X, k.Y)

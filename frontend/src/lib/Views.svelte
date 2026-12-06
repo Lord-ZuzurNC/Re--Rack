@@ -9,6 +9,7 @@
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, type Milestone } from '#lib/milestones';
+	import type { Cable } from '#lib/power';
 	import { exportQuery, inScope, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 
 	// `formats` the view exports in (DESIGN §14), `extra` its own state the export needs (device-list's sort).
@@ -41,14 +42,15 @@
 		if (!getToken()) return void goto('/login/');
 		try {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
-			const [objs, places, projects, events] = await Promise.all([
+			const [objs, places, projects, events, cables] = await Promise.all([
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
 				Promise.all(Object.entries(PLACE_PATHS).map(async ([k, path]) => [k, await api('GET', path)])),
 				api<Project[]>('GET', 'projects'),
-				api<Milestone[]>('GET', 'milestone-events')
+				api<Milestone[]>('GET', 'milestone-events'),
+				api<Cable[]>('GET', 'power-cables')
 			]);
 			on = breathing(events, today);
-			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects };
+			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects, cables };
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
 			error = String(err);

@@ -64,6 +64,32 @@ export const pluggedInto = (cables: Cable[], kind: ProviderKind, id: number): nu
 /** A power-supply's outlets are all taken by object cables (its own upstream cable is no outlet). */
 export const outletsFull = (cables: Cable[], s: PowerItem): boolean => pluggedInto(cables, 'power-supply', s.id) >= (s.outlet_count ?? 0);
 
+interface Held {
+	id: number;
+	parent_type?: string;
+	parent_id?: number;
+}
+/** A rack-space whose rack holds a power-supply cabled to a socket: one yellow line on the plan. */
+export interface PowerLink {
+	rackSpace: number;
+	socket: number;
+}
+/**
+ * Every complete rack-space -> rack -> power-supply -> power-socket chain, once per pair:
+ * the power-supply sits in the rack (0U or rack-u), the rack in the rack-space, and the
+ * power-supply's own cable lands on the socket. A link missing anywhere gives nothing.
+ */
+export function powerLinks(racks: readonly Held[], supplies: readonly Held[], cables: readonly Cable[]): PowerLink[] {
+	const seen = new Map<string, PowerLink>();
+	for (const c of cables) {
+		if (c.consumer_kind !== 'power-supply' || c.provider_kind !== 'power-socket') continue;
+		const s = supplies.find((x) => x.id === c.consumer_id && x.parent_type === 'rack');
+		const r = s && racks.find((x) => x.id === s.parent_id && x.parent_type === 'rack-space');
+		if (r) seen.set(`${r.parent_id}:${c.provider_id}`, { rackSpace: r.parent_id!, socket: c.provider_id });
+	}
+	return [...seen.values()];
+}
+
 /** What a power-supply's load becomes once a load declaring `usage` is cabled to it. */
 export interface Preview {
 	watts: number;

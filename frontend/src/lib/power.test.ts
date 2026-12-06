@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, watts, type Cable, type Load, type Power } from './power';
+import { label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, powerLinks, preview, providers, watts, type Cable, type Load, type Power } from './power';
 
 const p = (value: number, unit: Power['unit']): Power => ({ value, unit });
 const load = (load_watts: number, maximum_watts: number | null): Load => ({
@@ -129,5 +129,53 @@ describe('cables on a provider', () => {
 		[3, undefined, true]
 	])('power-supply %d with outlet_count %s full: %s', (id, outlet_count, want) => {
 		expect(outletsFull(cables, { id, name: 'p', outlet_count })).toBe(want);
+	});
+});
+
+describe('powerLinks', () => {
+	// Rack 5 in rack-space 10, rack 6 in rack-space 11, rack 7 in a stock-area (id 10 too).
+	const racks = [
+		{ id: 7, parent_type: 'stock-area', parent_id: 10 },
+		{ id: 5, parent_type: 'rack-space', parent_id: 10 },
+		{ id: 6, parent_type: 'rack-space', parent_id: 11 }
+	];
+	// Supplies 1, 2 in rack 5, 3 in rack 6, 4 in a stock-area, 8 in rack 7 (in the stock-area).
+	const supplies = [
+		{ id: 1, parent_type: 'rack', parent_id: 5 },
+		{ id: 2, parent_type: 'rack', parent_id: 5 },
+		{ id: 3, parent_type: 'rack', parent_id: 6 },
+		{ id: 4, parent_type: 'stock-area', parent_id: 5 },
+		{ id: 8, parent_type: 'rack', parent_id: 7 }
+	];
+	let n = 0;
+	const cable = (consumer_kind: string, consumer_id: number, provider_kind: Cable['provider_kind'], provider_id: number): Cable => ({ id: ++n, consumer_kind, consumer_id, provider_kind, provider_id });
+	it('links the rack-space of a rack whose power-supply is cabled to a socket', () => {
+		expect(powerLinks(racks, supplies, [cable('power-supply', 1, 'power-socket', 20)])).toEqual([{ rackSpace: 10, socket: 20 }]);
+	});
+	it('links each socket of a redundant supply, and each rack-space, once per pair', () => {
+		const cables = [
+			cable('power-supply', 1, 'power-socket', 20),
+			cable('power-supply', 1, 'power-socket', 21),
+			cable('power-supply', 2, 'power-socket', 20),
+			cable('power-supply', 3, 'power-socket', 20)
+		];
+		expect(powerLinks(racks, supplies, cables)).toEqual([
+			{ rackSpace: 10, socket: 20 },
+			{ rackSpace: 10, socket: 21 },
+			{ rackSpace: 11, socket: 20 }
+		]);
+	});
+	it.each([
+		// Server 1 shares supply 1's id; supply 3 shares socket ids with nothing.
+		['an object cabled to a socket', cable('server', 1, 'power-socket', 20)],
+		['a cable into a power-supply', cable('power-supply', 1, 'power-supply', 3)],
+		['a supply outside any rack (its parent_id names a rack)', cable('power-supply', 4, 'power-socket', 20)],
+		['a supply in a rack outside any rack-space', cable('power-supply', 8, 'power-socket', 20)],
+		['no such supply', cable('power-supply', 9, 'power-socket', 20)]
+	])('links nothing for %s', (_, c) => {
+		expect(powerLinks(racks, supplies, [c])).toEqual([]);
+	});
+	it('links nothing for a supply whose rack is gone', () => {
+		expect(powerLinks([], supplies, [cable('power-supply', 1, 'power-socket', 20)])).toEqual([]);
 	});
 });

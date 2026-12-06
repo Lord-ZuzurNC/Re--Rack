@@ -34,6 +34,7 @@ export const ICONS = {
 	box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', // a stock-area
 	plug: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
 	upload: 'M12 15V3M7 8l5-5 5 5M3 15v6h18v-6', // an arrow out of a tray (Lucide's shape, square-cornered)
-	download: 'M12 3v12M7 10l5 5 5-5M3 15v6h18v-6' // an arrow into a tray
+	download: 'M12 3v12M7 10l5 5 5-5M3 15v6h18v-6', // an arrow into a tray
+	cord: 'M14 2v4M18 2v4M12 6h8v3a4 4 0 0 1-8 0zM16 13v1a4 4 0 0 1-4 4H7a3 3 0 0 0-3 3v1' // a plug on its cord: plug this item into something
 };
 export type IconName = keyof typeof ICONS;
