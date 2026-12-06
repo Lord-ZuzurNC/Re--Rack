@@ -695,3 +695,35 @@ main > p[role='alert'] {
 		animation-delay: 0s;
 	}
 }
+
+/* DESIGN §10 "breathing": what belongs to a project in a milestone window today pulses in that
+   project's color, set as `--breathe` on the element. One animation for every view: it only
+   swings `--breathe-level` 0 → 1 → 0 (2.4 s, ease-in-out), and each look reads that level.
+   `.breathing` alone is a soft glow growing and fading around the element (a rack, a rack
+   item, a calendar chip); `.breathing.tint` pulses the background between transparent and a
+   light tint instead (a table or list row). Reduced motion: no animation, held at its peak. */
+@property --breathe-level {
+	syntax: '<number>';
+	inherits: false;
+	initial-value: 0;
+}
+@keyframes breathe {
+	50% {
+		--breathe-level: 1;
+	}
+}
+.breathing {
+	animation: breathe 2.4s ease-in-out infinite;
+	box-shadow: 0 0 calc(var(--breathe-level) * 14px) calc(var(--breathe-level) * 3px)
+		color-mix(in srgb, var(--breathe) calc(var(--breathe-level) * 85%), transparent);
+}
+.breathing.tint {
+	box-shadow: none;
+	background-color: color-mix(in srgb, var(--breathe) calc(var(--breathe-level) * 30%), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+	.breathing {
+		animation: none;
+		--breathe-level: 1;
+	}
+}

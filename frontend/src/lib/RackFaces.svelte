@@ -153,23 +153,6 @@
 	.item.out {
 		opacity: 0.3;
 	}
-	/* DESIGN §10 "breathing": a slow pulse of the project's color around the object. */
-	.breathing {
-		outline: 3px solid transparent;
-		outline-offset: 1px;
-		animation: breathe 2.4s ease-in-out infinite;
-	}
-	@keyframes breathe {
-		50% {
-			outline-color: var(--breathe);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.breathing {
-			animation: none;
-			outline-color: var(--breathe);
-		}
-	}
 	.note {
 		position: absolute;
 		inset: 40% 0 auto;

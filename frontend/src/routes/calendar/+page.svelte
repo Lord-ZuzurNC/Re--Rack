@@ -74,13 +74,14 @@
 		});
 </script>
 
-{#snippet chip(ev: CalEvent)}
+{#snippet chip(ev: CalEvent, today: boolean = false)}
 	{@const c = projectFill(ev.project_id, projects)}
 	<span
 		class="event {ev.kind}"
+		class:breathing={today}
 		data-event={ev.label}
 		data-kind={ev.kind}
-		style={ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : `border-color: ${c.fill}`}
+		style="--breathe: {c.fill}; {ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : `border-color: ${c.fill}`}"
 		title="{ev.label}, {name(ev.project_id)}{ev.kind === 'reservation' ? ', reservation' : ''}">{ev.label}</span
 	>
 {/snippet}
@@ -106,13 +107,13 @@
 							{#if day}
 								{@const list = all.filter((ev) => covers(ev, day))}
 								<span class="num">{Number(day.slice(8))}</span>
-								{#each list.slice(0, MAX) as ev (ev.key)}{@render chip(ev)}{/each}
+								{#each list.slice(0, MAX) as ev (ev.key)}{@render chip(ev, day === today)}{/each}
 								{#if list.length > MAX}
 									<span class="more" data-more tabindex="0">
 										+{list.length - MAX} event{list.length - MAX > 1 ? 's' : ''}
 										<span class="bubble" role="tooltip">
 											<strong>{formatDate(day)}</strong>
-											{#each list as ev (ev.key)}{@render chip(ev)}{/each}
+											{#each list as ev (ev.key)}{@render chip(ev, day === today)}{/each}
 										</span>
 									</span>
 								{/if}
