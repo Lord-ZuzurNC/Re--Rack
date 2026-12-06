@@ -1,6 +1,6 @@
 import type { Point } from './geometry/grid';
 import type { DragModifier, Polygon, Quad } from './geometry/deformableQuad';
-import { bbox, type Box } from './geometry/containment';
+import { bbox, faceToward, type Box } from './geometry/containment';
 import { MARGIN_MM, overlaps } from './geometry/overlap';
 
 /** Maps the keys held during a corner drag to a drag mode. Ctrl wins over Shift. */
@@ -115,6 +115,33 @@ export function rackQuad(r: { x: number; y: number; orientation: number }): Quad
 	const a = (r.orientation * Math.PI) / 180;
 	const [cos, sin] = [Math.cos(a), Math.sin(a)];
 	return RACK_FOOTPRINT.map((c) => ({ x: r.x + c.x * cos - c.y * sin, y: r.y + c.x * sin + c.y * cos })) as Quad;
+}
+
+/**
+ * The yellow power line of each link (power.ts powerLinks), on the floor plan: from the
+ * midpoint of the rack-space footprint's bounding-box side facing the socket (faceToward)
+ * to the socket. A link whose rack-space or socket is unplaced, or whose room is not among
+ * `rooms` (not drawn, or on another floor), draws nothing.
+ */
+export function powerLines(
+	links: readonly { rackSpace: number; socket: number }[],
+	rackSpaces: readonly RackSpace[],
+	sockets: readonly Socket[],
+	rooms: readonly Room[]
+): { rackSpace: number; points: [Point, Point] }[] {
+	// A placed point of a drawn room, on the plan.
+	const at = (roomId: number, x: number | null, y: number | null) => {
+		const c = rooms.find((r) => r.id === roomId)?.corners;
+		return c && x !== null && y !== null ? offset({ x, y }, roomOrigin(c)) : null;
+	};
+	return links.flatMap(({ rackSpace, socket }) => {
+		const r = rackSpaces.find((x) => x.id === rackSpace);
+		const s = sockets.find((x) => x.id === socket);
+		const from = r && at(r.room_id, r.x, r.y);
+		const to = s && at(s.room_id, s.x, s.y);
+		if (!from || !to) return [];
+		return [{ rackSpace, points: [faceToward(bbox(rackQuad({ ...from, orientation: r!.orientation }))!, to), to] }];
+	});
 }
 
 /**

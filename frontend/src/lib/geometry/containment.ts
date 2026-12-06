@@ -33,6 +33,21 @@ export function extent(points: readonly Point[]): Box {
 	return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
 }
 
+/**
+ * The midpoint of `box`'s side facing `p`: top or bottom when `p` lies further off the
+ * centre vertically than horizontally, each axis measured in the box's half-sizes (the
+ * box's diagonals split the plan into four), else left or right. A tie goes vertical, the
+ * dead centre down. `box` has an area (bbox's).
+ */
+export function faceToward(box: Box, p: Point): Point {
+	const hw = (box.maxX - box.minX) / 2;
+	const hh = (box.maxY - box.minY) / 2;
+	const [cx, cy] = [box.minX + hw, box.minY + hh];
+	const [u, v] = [(p.x - cx) / hw, (p.y - cy) / hh];
+	if (Math.abs(v) >= Math.abs(u)) return { x: cx, y: cy + (Math.sign(v) || 1) * hh };
+	return { x: cx + Math.sign(u) * hw, y: cy };
+}
+
 const within = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
 /** `p` moved to the nearest point of `box`; unchanged when inside it or with no box. */

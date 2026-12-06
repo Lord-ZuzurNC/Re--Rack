@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './grid';
-import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from './containment';
+import { bbox, clampCorners, clampMove, clampPoint, extent, faceToward, holdAround, type Box } from './containment';
 
 const p = (x: number, y: number): Point => ({ x, y });
 const BOX: Box = { minX: 0, minY: 0, maxX: 1000, maxY: 500 };
@@ -134,5 +134,24 @@ describe('holdAround', () => {
 	});
 	it('holds nothing with no contents (an empty extent)', () => {
 		expect(holdAround(shape, drag(2, p(100, 50)), extent([]))).toEqual(drag(2, p(100, 50)));
+	});
+});
+
+describe('faceToward', () => {
+	// 600 x 1000 off the origin, centre (400, 700).
+	const R: Box = { minX: 100, minY: 200, maxX: 700, maxY: 1200 };
+	it.each([
+		['above: top', p(450, -300), p(400, 200)],
+		['below: bottom', p(350, 1900), p(400, 1200)],
+		['left: left', p(-500, 750), p(100, 700)],
+		['right: right', p(1200, 650), p(700, 700)],
+		// Off a corner, each axis in half-sizes: 1.5 across beats 1.2 down.
+		['off the bottom-right corner, further across: right', p(850, 1300), p(700, 700)],
+		['off the top-left corner, further up: top', p(0, -200), p(400, 200)],
+		['on the diagonal (a tie): vertical', p(1000, 1700), p(400, 1200)],
+		['inside, nearer a side: that side', p(150, 700), p(100, 700)],
+		['at the dead centre: bottom', p(400, 700), p(400, 1200)]
+	])('%s', (_, at, face) => {
+		expect(faceToward(R, at)).toEqual(face);
 	});
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearance, flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, toRoom, type Room } from './plan';
+import { clearance, flat, modifierOf, offset, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -177,5 +177,52 @@ describe('clearance', () => {
 	])('lets a %s touch a %s, either way round', (a, b) => {
 		expect(clearance(a, b)).toBe(0);
 		expect(clearance(b, a)).toBe(0);
+	});
+});
+
+describe('powerLines', () => {
+	// Room 1 at (1000, 1000), room 2 at (5000, 1000); room 3 not drawn yet.
+	const rooms: Room[] = [
+		{ id: 1, name: 'A', floor_id: 1, corners: rectQuad({ x: 1000, y: 1000 }, 3000, 3000) },
+		{ id: 2, name: 'B', floor_id: 1, corners: rectQuad({ x: 5000, y: 1000 }, 3000, 3000) },
+		{ id: 3, name: 'C', floor_id: 1, corners: null }
+	];
+	const rs = (id: number, room_id: number, x: number | null, y: number | null, orientation = 0): RackSpace => ({ id, name: `rs${id}`, room_id, x, y, orientation });
+	const so = (id: number, room_id: number, x: number | null, y: number | null): Socket => ({ id, name: `s${id}`, room_id, x, y, type: 'C13', shared_socket: false });
+	const link = { rackSpace: 10, socket: 20 };
+	it('runs from the rack-space side facing the socket to the socket, both on the plan', () => {
+		// Rack-space centred at (2000, 2500) on the plan: 600 x 1000, top at y 2000. Socket at (2100, 1200).
+		expect(powerLines([link], [rs(10, 1, 1000, 1500)], [so(20, 1, 1100, 200)], rooms)).toEqual([
+			{ rackSpace: 10, points: [{ x: 2000, y: 2000 }, { x: 2100, y: 1200 }] }
+		]);
+	});
+	it('crosses rooms, each point in its own room frame', () => {
+		// Socket at (5200, 2500) on the plan, right of the rack-space (its right side at x 2300).
+		expect(powerLines([link], [rs(10, 1, 1000, 1500)], [so(20, 2, 200, 1500)], rooms)).toEqual([
+			{ rackSpace: 10, points: [{ x: 2300, y: 2500 }, { x: 5200, y: 2500 }] }
+		]);
+	});
+	it('takes the turned footprint\'s bounding box', () => {
+		// Turned 90°: 1000 wide, 600 high, so its right side is at x 2500.
+		const [line] = powerLines([link], [rs(10, 1, 1000, 1500, 90)], [so(20, 2, 200, 1500)], rooms);
+		expect(line.points[0].x).toBeCloseTo(2500);
+		expect(line.points[0].y).toBeCloseTo(2500);
+	});
+	it('draws one line per link', () => {
+		expect(powerLines([link, { rackSpace: 11, socket: 20 }], [rs(10, 1, 1000, 1500), rs(11, 1, 2000, 1500)], [so(20, 1, 1100, 200)], rooms).map((l) => l.rackSpace)).toEqual([10, 11]);
+	});
+	it.each([
+		['no such rack-space', [rs(11, 1, 1000, 1500)], [so(20, 1, 1100, 200)]],
+		['no such socket', [rs(10, 1, 1000, 1500)], [so(21, 1, 1100, 200)]],
+		['the rack-space unplaced (x)', [rs(10, 1, null, 1500)], [so(20, 1, 1100, 200)]],
+		['the rack-space unplaced (y)', [rs(10, 1, 1000, null)], [so(20, 1, 1100, 200)]],
+		['the socket unplaced (x)', [rs(10, 1, 1000, 1500)], [so(20, 1, null, 200)]],
+		['the socket unplaced (y)', [rs(10, 1, 1000, 1500)], [so(20, 1, 1100, null)]],
+		['the rack-space in a room not drawn', [rs(10, 3, 1000, 1500)], [so(20, 1, 1100, 200)]],
+		['the socket in a room not drawn', [rs(10, 1, 1000, 1500)], [so(20, 3, 1100, 200)]],
+		['the rack-space in a room off this floor', [rs(10, 9, 1000, 1500)], [so(20, 1, 1100, 200)]],
+		['the socket in a room off this floor', [rs(10, 1, 1000, 1500)], [so(20, 9, 1100, 200)]]
+	])('draws nothing with %s', (_, spaces, sockets) => {
+		expect(powerLines([link], spaces, sockets, rooms)).toEqual([]);
 	});
 });

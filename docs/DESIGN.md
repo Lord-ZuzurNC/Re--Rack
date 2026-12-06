@@ -387,6 +387,17 @@ settings:
 - A connected item with no `power_usage` adds nothing (missing data is no overload).
 - Values are summed and compared in whole milliwatts, so decimal inputs add up exactly.
 
+**On the plan.** A rack-space whose rack holds a `power-supply` (0U or rack-u) that is itself
+cabled to a `power-socket` gets a yellow **power line**, on the building editor, on
+global-visual and in their SVG/PDF exports: from the midpoint of the rack-space's side
+facing the socket (top, bottom, left or right of its footprint's bounding box, whichever
+the socket lies further off, each axis measured in the box's half-sizes) to the socket,
+over the rack-spaces and under the socket's disc, dimmed with its rack-space. Only the
+whole rack-space → rack → power-supply → power-socket chain draws one; an object plugged
+straight into a wall socket draws none. The yellow is the flavor's (`--power-line`):
+Catppuccin's own yellow on the dark flavors, a darker `#a17c00` on Latte, which is also
+the exports' color on paper (3:1 or more on the page, where Latte's own yellow is 2.3:1).
+
 ## 9. Reservations & Dates
 
 - `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if

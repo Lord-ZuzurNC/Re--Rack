@@ -37,6 +37,7 @@ type inventory struct {
 	tables     []models.Table
 	stockAreas []models.StockArea
 	sockets    []models.PowerSocket
+	cables     []models.PowerCable
 }
 
 func deref(p *uint) uint {
@@ -121,7 +122,7 @@ func load(tx *gorm.DB) (inventory, error) {
 	}
 	inv.objs = slices.Concat(racks, servers, equipment, nre, psus)
 
-	for _, q := range []any{&inv.projects, &inv.buildings, &inv.floors, &inv.rooms, &inv.rackSpaces, &inv.tables, &inv.stockAreas, &inv.sockets} {
+	for _, q := range []any{&inv.projects, &inv.buildings, &inv.floors, &inv.rooms, &inv.rackSpaces, &inv.tables, &inv.stockAreas, &inv.sockets, &inv.cables} {
 		if err := tx.Order("id").Find(q).Error; err != nil {
 			return inv, err
 		}
@@ -323,7 +324,8 @@ func floorPlan(inv inventory, s render.Scope, f models.Floor) (render.Plan, stri
 			rackColor[o.ParentID] = render.ColorOf(o.ProjectID, inv.scope)
 		}
 	}
-	plan := render.Plan{Floor: f.ID, Lit: s.Lit(inv.objs), RackIn: rackIn, RackColor: rackColor, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets}
+	plan := render.Plan{Floor: f.ID, Lit: s.Lit(inv.objs), RackIn: rackIn, RackColor: rackColor, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets,
+		Power: render.PowerLinks(inv.objs, inv.cables)}
 	for _, r := range inv.rooms {
 		if r.FloorID == f.ID {
 			plan.Rooms = append(plan.Rooms, r)

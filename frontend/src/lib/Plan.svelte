@@ -7,9 +7,10 @@
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type { Point } from '#lib/geometry/grid';
 	import { SCALE, clampScale, gridPoints, isPan, scrollBy, viewOf, zoomAt } from '#lib/viewport';
-	import { flat, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { flat, powerLines, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { CLOSE_RADIUS_MM } from '#lib/geometry/wall';
+	import type { PowerLink } from '#lib/power';
 
 	type Ev<T = MouseEvent> = KonvaEventObject<T>;
 	let {
@@ -31,6 +32,7 @@
 		gridOpacity = 1,
 		breathing = new Map(),
 		rackColors,
+		powerLinks = [],
 		scale = $bindable(SCALE),
 		onstageclick,
 		onstagemove,
@@ -66,6 +68,7 @@
 		gridOpacity?: number; // the grid dots' opacity, below 1 where the plan matters more than aligning on it
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
+		powerLinks?: PowerLink[]; // rack-spaces whose rack's power-supply is cabled to a socket: a yellow line each (power.ts)
 		scale?: number; // px per mm; with `inset`, Ctrl+wheel and zoomTo change it, between MIN_SCALE and MAX_SCALE
 		onstageclick?: (e: Ev) => void;
 		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
@@ -134,11 +137,12 @@
 
 	// The plan's neutral colors, from the Catppuccin flavor's tokens (app.css), read again
 	// whenever Settings switches flavor (data-theme on <html>). Colors that mean something
-	// (projects, selection, sockets, scope) stay the same in every flavor.
+	// (projects, selection, sockets, scope) stay the same in every flavor, but the power
+	// line's yellow: lighter on the dark flavors, darker on Latte (--power-line).
 	const readInk = () => {
 		const css = getComputedStyle(document.documentElement);
 		const v = (name: string) => css.getPropertyValue(name).trim();
-		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted') };
+		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted'), power: v('--power-line') };
 	};
 	let ink = $state(readInk());
 	$effect(() => {
@@ -154,6 +158,7 @@
 		...inRoom(tables, r).map((item) => ({ path: 'tables', kind: 'table', item, color: '#2e8b57' })),
 		...stockIn(stockAreas, 'room', r.id).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: STOCK_COLOR }))
 	];
+	const lines = $derived(powerLines(powerLinks, rackSpaces, sockets, placedRooms));
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
 
 	// The "breathing" outline's opacity, cycled while anything breathes; still with reduced motion.
@@ -180,6 +185,7 @@
 	data-pan="{pan.x},{pan.y}"
 	data-scale={scale}
 	data-breathing={[...breathing.keys()].join(' ')}
+	data-power-lines={lines.map((l) => l.rackSpace).join(' ')}
 >
 	{#if width && height}
 	<Stage
@@ -315,6 +321,14 @@
 							<Text x={-250} y={-420} text={r.name} fontSize={12 / scale} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
 						</Group>
 					{/each}
+				</Group>
+			{/each}
+			<!-- Power lines over the rack-spaces, under the sockets they end on, dimmed with their rack-space. -->
+			{#each lines as l, i (i)}
+				<Line points={flat(l.points)} stroke={ink.power} strokeWidth={3} strokeScaleEnabled={false} lineCap="round" opacity={opacity('rack-space', l.rackSpace)} listening={false} />
+			{/each}
+			{#each placedRooms as room (room.id)}
+				<Group {...roomOrigin(room.corners)}>
 					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
 						<Group
 							x={s.x!}

@@ -259,3 +259,39 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+// TestGlobalVisualPowerLine: ra's power-supply (0U) cabled to a placed socket
+// draws one yellow line from rs1's face toward the socket (its bottom: the
+// socket is below) to the socket; an unplaced socket, or a power-supply out of
+// any rack, draws none.
+func TestGlobalVisualPowerLine(t *testing.T) {
+	w := newWorld(t)
+	line := `stroke="` + render.PowerInk + `"`
+	count := func() int {
+		_, dr := export(t, w.db, GlobalVisual, ViewQuery{})
+		return strings.Count(string(dr.SVG), line)
+	}
+	var r1 models.Room
+	w.db.Where("name = ?", "R1").First(&r1)
+	placed := models.PowerSocket{Base: models.Base{Name: "wall"}, InRoom: models.InRoom{RoomID: r1.ID}, Position: models.Position{X: ptr(1000.0), Y: ptr(3000.0)}, Type: models.SocketTypes[0]}
+	unplaced := models.PowerSocket{Base: models.Base{Name: "loose"}, InRoom: models.InRoom{RoomID: r1.ID}, Type: models.SocketTypes[0]}
+	zero := models.Mount0U
+	pdu := models.PowerSupply{Base: models.Base{Name: "pdu"}, Parent: inRack(w.ra), OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1, MountMode: &zero}
+	spare := models.PowerSupply{Base: models.Base{Name: "spare"}, Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock.ID}, OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1}
+	w.create(&placed, &unplaced, &pdu, &spare)
+	w.create(&models.PowerCable{ConsumerKind: models.KindPowerSupply, ConsumerID: spare.ID, ProviderKind: models.KindPowerSocket, ProviderID: placed.ID})
+	if n := count(); n != 0 {
+		t.Fatalf("%d line(s) before the rack's power-supply is cabled", n)
+	}
+	w.create(&models.PowerCable{ConsumerKind: models.KindPowerSupply, ConsumerID: pdu.ID, ProviderKind: models.KindPowerSocket, ProviderID: unplaced.ID})
+	if n := count(); n != 0 {
+		t.Fatalf("%d line(s) to an unplaced socket", n)
+	}
+	w.create(&models.PowerCable{ConsumerKind: models.KindPowerSupply, ConsumerID: pdu.ID, ProviderKind: models.KindPowerSocket, ProviderID: placed.ID})
+	_, dr := export(t, w.db, GlobalVisual, ViewQuery{})
+	// rs1 is at (1000, 1000) in R1, whose origin is (0, 0): its footprint ends at y 1500.
+	wantLine := `<line x1="1000" y1="1500" x2="1000" y2="3000" ` + line + ` stroke-width="30" stroke-linecap="round" opacity="1"/>`
+	if !strings.Contains(string(dr.SVG), wantLine) || strings.Count(string(dr.SVG), line) != 1 {
+		t.Errorf("want one %s in\n%s", wantLine, dr.SVG)
+	}
+}

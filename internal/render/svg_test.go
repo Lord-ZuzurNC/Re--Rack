@@ -195,3 +195,83 @@ func TestFloorPlanPolygons(t *testing.T) {
 		`<polygon points="100,100 500,100 700,300 500,500 100,500 0,300" fill="#2e8b57"`,
 	)
 }
+
+func TestFaceToward(t *testing.T) {
+	// 600 x 1000 off the origin, centre (400, 700); as containment.test.ts.
+	lo, hi := models.Point{X: 100, Y: 200}, models.Point{X: 700, Y: 1200}
+	for _, tt := range []struct {
+		what     string
+		at, face models.Point
+	}{
+		{"above: top", models.Point{X: 450, Y: -300}, models.Point{X: 400, Y: 200}},
+		{"below: bottom", models.Point{X: 350, Y: 1900}, models.Point{X: 400, Y: 1200}},
+		{"left: left", models.Point{X: -500, Y: 750}, models.Point{X: 100, Y: 700}},
+		{"right: right", models.Point{X: 1200, Y: 650}, models.Point{X: 700, Y: 700}},
+		{"off a corner, further across: right", models.Point{X: 850, Y: 1300}, models.Point{X: 700, Y: 700}},
+		{"off a corner, further up: top", models.Point{X: 0, Y: -200}, models.Point{X: 400, Y: 200}},
+		{"a tie: vertical", models.Point{X: 1000, Y: 1700}, models.Point{X: 400, Y: 1200}},
+		{"inside, nearer a side", models.Point{X: 150, Y: 700}, models.Point{X: 100, Y: 700}},
+		{"the dead centre: bottom", models.Point{X: 400, Y: 700}, models.Point{X: 400, Y: 1200}},
+	} {
+		if got := FaceToward(lo, hi, tt.at); got != tt.face {
+			t.Errorf("%s: %v, want %v", tt.what, got, tt.face)
+		}
+	}
+}
+
+func TestPowerLinks(t *testing.T) {
+	obj := func(k models.Kind, id uint, parent models.Kind, pid uint) Obj {
+		return Obj{Kind: k, ID: id, ParentType: parent, ParentID: pid}
+	}
+	// Rack 5 in rack-space 10, rack 6 in rack-space 11, rack 7 in a stock-area;
+	// supplies 1, 2 in rack 5, 3 in rack 6, 4 in a stock-area, 8 in rack 7; a
+	// server 1 in rack 5.
+	objs := []Obj{
+		obj(models.KindRack, 7, models.KindStockArea, 10), obj(models.KindRack, 5, models.KindRackSpace, 10), obj(models.KindRack, 6, models.KindRackSpace, 11),
+		obj(models.KindPowerSupply, 1, models.KindRack, 5), obj(models.KindPowerSupply, 2, models.KindRack, 5), obj(models.KindPowerSupply, 3, models.KindRack, 6),
+		obj(models.KindPowerSupply, 4, models.KindStockArea, 5), obj(models.KindPowerSupply, 8, models.KindRack, 7), obj(models.KindServer, 9, models.KindRack, 5),
+	}
+	cable := func(ck models.Kind, cid uint, pk models.Kind, pid uint) models.PowerCable {
+		return models.PowerCable{ConsumerKind: ck, ConsumerID: cid, ProviderKind: pk, ProviderID: pid}
+	}
+	got := PowerLinks(objs, []models.PowerCable{
+		cable(models.KindPowerSupply, 1, models.KindPowerSocket, 20),
+		cable(models.KindPowerSupply, 1, models.KindPowerSocket, 21),
+		cable(models.KindPowerSupply, 2, models.KindPowerSocket, 20), // same pair as the first
+		cable(models.KindPowerSupply, 3, models.KindPowerSocket, 20),
+		cable(models.KindServer, 9, models.KindPowerSocket, 22),       // an object
+		cable(models.KindPowerSupply, 1, models.KindPowerSupply, 3),   // not into a socket
+		cable(models.KindPowerSupply, 4, models.KindPowerSocket, 23),  // out of any rack
+		cable(models.KindPowerSupply, 8, models.KindPowerSocket, 24),  // its rack out of any rack-space
+		cable(models.KindPowerSupply, 99, models.KindPowerSocket, 25), // no such supply
+	})
+	if want := []PowerLink{{10, 20}, {10, 21}, {11, 20}}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// TestFloorPlanPowerLine: a turned rack-space's line starts on its turned
+// footprint's bounding box (90°: 1000 wide), dimmed with the rack-space; a
+// socket of a room not on the plan draws none.
+func TestFloorPlanPowerLine(t *testing.T) {
+	p := Plan{
+		Rooms: []models.Room{{Base: models.Base{ID: 1}, Shape: models.Shape{Corners: quadAt(0, 0, 4000, 3000)}}},
+		RackSpaces: []models.RackSpace{
+			{Base: models.Base{ID: 3}, InRoom: room(3, 1), Position: pos(1000, 1000), Orientation: 90},
+		},
+		Sockets: []models.PowerSocket{
+			{Base: models.Base{ID: 6}, InRoom: room(6, 1), Position: pos(3000, 1200)},
+			{Base: models.Base{ID: 7}, InRoom: room(7, 2), Position: pos(0, 0)},
+		},
+		Power: []PowerLink{{3, 6}, {3, 7}, {4, 6}},
+	}
+	svg := string(FloorPlan(p).SVG)
+	wantSVG(t, svg, `<line x1="1500" y1="1000" x2="3000" y2="1200" stroke="#a17c00" stroke-width="30" stroke-linecap="round" opacity="0.25"/>`)
+	if n := strings.Count(svg, `stroke="#a17c00"`); n != 1 {
+		t.Errorf("%d power lines, want 1", n)
+	}
+	// Under the sockets: the line comes before the socket's disc.
+	if strings.Index(svg, `stroke="#a17c00"`) > strings.Index(svg, `<circle cx="3000" cy="1200"`) {
+		t.Error("the line is drawn over its socket")
+	}
+}

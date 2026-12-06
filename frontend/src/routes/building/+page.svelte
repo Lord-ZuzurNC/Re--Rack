@@ -32,7 +32,7 @@
 	import { ownerFields, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
-	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
+	import { POWER_UNITS, powerFields, powerLinks, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { captureLayout, type Rack, type Supply } from '#lib/templates';
 	import { rackColors } from '#lib/scope';
 
@@ -521,6 +521,7 @@
 			{rackSpaces}
 			{sockets}
 			rackColors={rackColors(racks, projects)}
+			powerLinks={powerLinks(racks, supplies, cables)}
 			editable={mode === 'edit'}
 			selected={selectedRack}
 			{selectedSocket}

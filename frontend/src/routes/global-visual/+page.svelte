@@ -14,6 +14,7 @@
 	import type { RackSpace, Room, Shaped, Socket, StockArea } from '#lib/plan';
 	import { contentsOf, inScope, litPlaces, locate, objectHref, projectColor, rackSpaceColors, type Entry, type Place } from '#lib/scope';
 	import { breathes, breathingPlaces } from '#lib/milestones';
+	import { powerLinks } from '#lib/power';
 
 	let preview = $state<{ rack: Entry; x: number; y: number } | null>(null);
 	const pick = (key: string, id: number) => {
@@ -26,7 +27,7 @@
 </script>
 
 <Views view="global-visual">
-	{#snippet children({ entries, places, projects, scope, breathing })}
+	{#snippet children({ entries, places, projects, cables, scope, breathing })}
 		{@const shown = entries.filter((e) => inScope(e, scope))}
 		{@const where = (e: Entry) => locate(e, entries, places)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
@@ -61,6 +62,7 @@
 				lit={litPlaces(entries, scope)}
 				gridOpacity={0.4}
 				rackColors={rackSpaceColors(entries, projects)}
+				powerLinks={powerLinks(racks.map((e) => e.item), entries.filter((e) => e.kind === 'power-supply').map((e) => e.item), cables)}
 				breathing={breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
 					const rack = rs && racks.find((r) => r.item.parent_type === 'rack-space' && r.item.parent_id === rs.id);
