@@ -7,6 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
+	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
 	import { prefsBody, prefsOf, withWebhook, type Account, type Prefs } from '#lib/settings';
 
@@ -156,7 +157,7 @@
 								<td>
 									<ul>
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
-											<li><span class="badge accent">{m.role}</span> of {projectName(m.project_id)} <button class="danger icon" onclick={() => removeRole(m)} aria-label="Remove" title="Remove"><Icon name="trash" /></button></li>
+											<li><span class="badge accent">{m.role}</span> of <span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span> {projectName(m.project_id)} <button class="danger icon" onclick={() => removeRole(m)} aria-label="Remove" title="Remove"><Icon name="trash" /></button></li>
 										{:else}
 											<li class="muted">none</li>
 										{/each}

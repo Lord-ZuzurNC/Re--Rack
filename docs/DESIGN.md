@@ -412,6 +412,10 @@ settings:
 
 ## 10. Views
 
+A project's name, wherever it is shown as text (device-list, an object's ownership and
+summary, the requests, reports, Projects, Tags and account-role lists), follows a swatch of
+its color, grey for none; a select's options and tooltips stay plain text.
+
 Filtering shared across all 3 views: **project, tag, name, free-U, power-usage, reservation
 status**.
 

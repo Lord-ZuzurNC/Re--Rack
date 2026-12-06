@@ -9,6 +9,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
+	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
 	import { CADENCES, scheduleBody, scopeName, windowOf, type Allowed, type Report, type Schedule, type ScheduleForm } from '#lib/reports';
 
@@ -120,7 +121,7 @@
 					<tr data-report={r.id}>
 						<td class="tabular">{formatDate(r.created_at, true)}</td>
 						<td><span class="badge">{r.type}</span>{r.schedule_id ? ` (schedule ${r.schedule_id})` : ''}</td>
-						<td>{scopeName(r.project_id, projects)}</td>
+						<td>{#if r.project_id}<span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {/if}{scopeName(r.project_id, projects)}</td>
 						<td>{r.created_by}</td>
 						<td><button class="small" onclick={() => open(r)}>Open</button></td>
 						<td>{#if r.can_delete}<button class="danger icon" onclick={() => remove(r)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
@@ -139,7 +140,7 @@
 			<tbody>
 				{#each schedules as s (s.id)}
 					<tr data-schedule={s.id}>
-						<td>{scopeName(s.project_id, projects)}</td>
+						<td>{#if s.project_id}<span class="swatch" style="background: {projectColor(s.project_id, projects)}"></span> {/if}{scopeName(s.project_id, projects)}</td>
 						<td>{s.cadence}</td>
 						<td>{windowOf(s)}</td>
 						<td>{s.created_by}</td>
