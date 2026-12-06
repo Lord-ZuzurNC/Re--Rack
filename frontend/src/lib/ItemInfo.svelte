@@ -1,6 +1,6 @@
 <script lang="ts">
 	// An object's summary (DESIGN §10), shown when hovering it and on its own page: name,
-	// project and its color, size, mount, power (declared usage, or a power-supply's load
+	// kind, project (with its color swatch), size, mount, power (declared usage, or a power-supply's load
 	// and alert) and its reservation window. `reserve` (its own page, not a hover) offers an
 	// object with no window a "Make a reservation" link: an item-reservation request for it (reserveHref).
 	import { heightU, type Placed } from '#lib/rack';
@@ -17,11 +17,11 @@
 
 <dl data-info={item.name}>
 	<dt>Name</dt>
-	<dd>{kind} {item.name}</dd>
+	<dd>{item.name}</dd>
 	<dt>Project</dt>
 	<dd data-info-project><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</dd>
-	<dt>Color</dt>
-	<dd><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projects.find((p) => p.id === item.project_id)?.color ?? 'grey'} {projectColor(item.project_id, projects)}</dd>
+	<dt>Kind</dt>
+	<dd data-info-kind>{kind}</dd>
 	{#if kind !== 'rack' && kind !== 'non-rack-equipment'}
 		<dt>Size</dt>
 		<dd data-info-size>

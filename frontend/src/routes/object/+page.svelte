@@ -107,7 +107,7 @@
 <main>
 	{#if item && entry}
 		<Back />
-		<h1><span class="kind">{kind}</span> {item.name}</h1>
+		<h1>{item.name}</h1>
 		{#if hosts.length}
 			<p class="vm-hosts" data-vm-hosts>
 				<span class="badge vm">VM host</span> Hosting VMs for:
@@ -169,7 +169,7 @@
 				</form>
 			</section>
 
-			<section class="card" aria-label="Project and tags">
+			<section class="card owner-card" aria-label="Project and tags">
 				<h2>Project and tags</h2>
 				<p><Ownership path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} /></p>
 			</section>
@@ -185,13 +185,13 @@
 </main>
 
 <style>
-	.kind {
-		text-transform: capitalize;
-		color: var(--muted);
-		font-weight: 500;
-	}
 	p {
 		margin: 0 0 var(--space-3);
+	}
+	/* Project, shared tags and relation tags each on their own line here (other pages keep them inline). */
+	.owner-card :global(:is([data-owner], [data-tags], [data-relations])) {
+		display: block;
+		margin-bottom: var(--space-2);
 	}
 	.vm-hosts {
 		display: flex;
