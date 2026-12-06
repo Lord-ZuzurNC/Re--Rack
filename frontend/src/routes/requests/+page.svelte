@@ -63,8 +63,8 @@
 	let serverId = $state(0);
 	// item-reservation: the object it reserves, set from the query only
 	let target = $state<{ kind: ObjKind; item: Obj } | null>(null);
-	// A "Released on" the new "Reserved from" now passes is cleared, to be picked again. On a
-	// "Reserved from" change only: typing a year into "Released on" passes through 0002, 0020...
+	// A "Release on" the new "Reserve from" now passes is cleared, to be picked again. On a
+	// "Reserve from" change only: typing a year into "Release on" passes through 0002, 0020...
 	// (an earlier day typed there is the input's own min refusal).
 	$effect(() => {
 		const from = filing.from;
@@ -218,8 +218,8 @@
 			{/snippet}
 			{#snippet dates()}
 				<div class="fields">
-					<label>Reserved from <input type="date" bind:value={filing.from} /></label>
-					<label>Released on <input type="date" min={filing.from || undefined} required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
+					<label>Reserve from <input type="date" bind:value={filing.from} /></label>
+					<label>Release on <input type="date" min={filing.from || undefined} required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
 				</div>
 			{/snippet}
 			{#if type === 'rack-space'}
