@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearance, flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, toRoom, type Room } from './plan';
+import { clearance, flat, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type Room } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -20,6 +20,25 @@ describe('rectQuad', () => {
 			{ x: 400, y: 200 },
 			{ x: 100, y: 200 }
 		]);
+	});
+});
+
+describe('spanQuad', () => {
+	const want = rectQuad({ x: 100, y: -200 }, 300, 400);
+	it.each([
+		['down-right', { x: 100, y: -200 }, { x: 400, y: 200 }],
+		['up-left', { x: 400, y: 200 }, { x: 100, y: -200 }],
+		['down-left', { x: 400, y: -200 }, { x: 100, y: 200 }],
+		['up-right', { x: 100, y: 200 }, { x: 400, y: -200 }]
+	])('a %s drag starts at the top-left corner', (_, a, b) => {
+		expect(spanQuad(a, b)).toEqual(want);
+	});
+	it.each([
+		['a click', { x: 100, y: 100 }, { x: 100, y: 100 }],
+		['a horizontal drag', { x: 100, y: 100 }, { x: 500, y: 100 }],
+		['a vertical drag', { x: 100, y: 100 }, { x: 100, y: 500 }]
+	])('%s has no area', (_, a, b) => {
+		expect(spanQuad(a, b)).toBeNull();
 	});
 });
 

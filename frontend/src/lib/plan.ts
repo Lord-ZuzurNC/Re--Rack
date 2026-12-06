@@ -15,6 +15,14 @@ export const rectQuad = ({ x, y }: Point, w: number, h: number): Quad => [
 	{ x, y: y + h }
 ];
 
+/**
+ * The rectangle drawn by a drag from `a` to `b`, its opposite corners, as rectQuad lays it
+ * out (first corner top-left), whichever way the drag went. null when it has no area: a
+ * plain click, or a drag along one axis.
+ */
+export const spanQuad = (a: Point, b: Point): Quad | null =>
+	a.x === b.x || a.y === b.y ? null : rectQuad({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+
 /** Konva's flat [x0, y0, x1, y1, ...] form of a point list. */
 export const flat = (points: readonly Point[]): number[] => points.flatMap((p) => [p.x, p.y]);
 

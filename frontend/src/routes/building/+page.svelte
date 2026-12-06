@@ -26,7 +26,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
@@ -88,7 +88,8 @@
 	let socketCount = $state(3);
 	let socketType = $state(SOCKET_TYPES[0]);
 	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // where a socket line's press landed, in its room's frame
-	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls or a socket line
+	let rectStart = $state<{ frame: Frame; at: Point } | null>(null); // where a room/table/stock-area drag's press landed, in its frame
+	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls, a socket line or a shape
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
 	let error = $state('');
@@ -117,9 +118,15 @@
 	const wallPreview = $derived(
 		mode === 'walls' && cursor && walls.length && !wallsClosed ? (closesLoop(walls, cursor) ? walls[0] : snapToGrid(cursor)) : null
 	);
-	// The dashed segment shown while drawing: from the last wall point, or along the socket line held down.
+	// The shape a drag in progress would place, closed, on the plan: null until it has an area.
+	const rectPreview = $derived.by(() => {
+		const q = rectStart && cursor && spanQuad(rectStart.at, inFrame(rectStart.frame, cursor));
+		return q ? [...q, q[0]].map((p) => offset(p, rectStart!.frame.origin)) : null;
+	});
+	// The dashed line shown while drawing: from the last wall point, along the socket line held
+	// down, or around the shape being dragged out.
 	const preview = $derived(
-		wallPreview ? [walls.at(-1)!, wallPreview] : lineStart && cursor ? [lineStart.at, lineEnd(lineStart.room, cursor)].map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : null
+		wallPreview ? [walls.at(-1)!, wallPreview] : lineStart && cursor ? [lineStart.at, lineEnd(lineStart.room, cursor)].map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : rectPreview
 	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
@@ -283,45 +290,76 @@
 			return;
 		}
 		if (mode === 'edit') return void (selectedRack = selectedSocket = null);
-		if (mode === 'room' || (mode === 'stock-area' && stockOnFloor)) {
-			if (!floorId) return void (error = 'Add a floor first.');
-			const floor_id = floorId;
-			const box = bbox(walls);
-			const corners = mode === 'room' ? clampMove(rectQuad(snapToGrid(raw), 3000, 2000), box) : clampMove(rectQuad(clampPoint(snapToGrid(raw), box), 2000, 1000), box);
-			const hit = clash('floor', corners, mode === 'room' ? 'room' : 'stock-area');
-			if (hit) return void (error = hit);
-			return void run(async () => {
-				if (mode === 'room') {
-					const r = await create<Room>('rooms', { name: `Room ${floorRooms.length + 1}`, floor_id, corners });
-					rooms.push(r);
-					roomId = r.id;
-				} else {
-					stockAreas.push(await create('stock-areas', { name: `Stock ${stockAreas.length + 1}`, parent_type: 'floor', parent_id: floor_id, corners }));
-				}
-			});
-		}
-		if (mode === 'sockets') return; // pressed, dragged and released: onLineDown, onLineUp
-		// The room clicked in, not the one picked in the room panel.
+		if (mode === 'sockets' || onFloor) return; // pressed, dragged and released: onLineDown/Up, onRectDown/Up
+		// The room clicked in, not the one picked in the room panel. A table or stock-area is
+		// drawn by onRectDown/Up: a click lands here only when no pan swallowed it, so outside
+		// a room it says where to press.
 		const room = roomAt(placedRooms, raw);
 		if (!room) return void (error = floorRooms.length ? 'Click inside a room.' : 'Add a room first.');
+		if (mode !== 'rack-space') return;
 		roomId = room.id;
 		const room_id = room.id;
-		// Contents snap to the grid of their own room frame, and are kept inside the room.
-		const box = roomBox(room.corners);
-		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), box);
-		const corners = clampMove(mode === 'table' ? rectQuad(at, 1600, 800) : rectQuad(at, 2000, 1000), box);
-		const hit = mode === 'rack-space' ? clash(room_id, rackQuad({ ...at, orientation: 0 }), mode) : clash(room_id, corners, mode);
+		// A rack-space is a fixed footprint (RACK_FOOTPRINT), placed by its centre: snapped
+		// to the grid of its room frame and kept inside the room.
+		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
+		const hit = clash(room_id, rackQuad({ ...at, orientation: 0 }), mode);
 		if (hit) return void (error = hit);
 		run(async () => {
-			if (mode === 'table') {
-				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id, corners }));
-			} else if (mode === 'stock-area') {
-				const name = `Stock ${stockAreas.length + 1}`;
-				stockAreas.push(await create('stock-areas', { name, parent_type: 'room', parent_id: room_id, corners }));
-			} else if (mode === 'rack-space') {
-				const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
-				rackSpaces.push(r);
-				[selectedRack, selectedSocket] = [r.id, null];
+			const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
+			rackSpaces.push(r);
+			[selectedRack, selectedSocket] = [r.id, null];
+		});
+	}
+
+	// A room, table or stock-area is drawn in one gesture: pressed at one corner, dragged (the
+	// dashed outline follows), released at the opposite one, both snapped to the grid of its
+	// frame and kept in it. A drag with no area (a plain click) places today's default size
+	// with its first corner there. Either way it is checked like any placed shape (clash).
+	// A room, or a stock-area outside any room, goes on the floor: the plan's frame, kept in
+	// the walls; a table or a stock-area in a room, in the room the press landed in, its frame.
+	type Frame = { room: (Room & { corners: Polygon }) | null; origin: Point; box: Box | null };
+	const DRAWN: readonly string[] = ['room', 'table', 'stock-area'];
+	const onFloor = $derived(mode === 'room' || (mode === 'stock-area' && stockOnFloor));
+	const DEFAULT_SIZE: Record<string, [number, number]> = { room: [3000, 2000], table: [1600, 800], 'stock-area': [2000, 1000] };
+	const inFrame = (f: Frame, raw: Point) => clampPoint(snapToGrid(toRoom(raw, f.origin)), f.box);
+	function onRectDown(e: KonvaEventObject<MouseEvent>) {
+		const raw = pointer(e);
+		if (!DRAWN.includes(mode) || e.evt.button !== 0 || !raw) return;
+		if (onFloor) {
+			if (!floorId) return void (error = 'Add a floor first.');
+			const frame = { room: null, origin: { x: 0, y: 0 }, box: bbox(walls) };
+			rectStart = { frame, at: inFrame(frame, raw) };
+		} else {
+			// Outside a room the press pans the plan, the click then says where to press (onStageClick).
+			const room = roomAt(placedRooms, raw);
+			if (!room) return;
+			roomId = room.id;
+			const frame = { room, origin: roomOrigin(room.corners), box: roomBox(room.corners) };
+			rectStart = { frame, at: inFrame(frame, raw) };
+		}
+		error = '';
+		cursor = raw;
+	}
+	function onRectUp(e: KonvaEventObject<MouseEvent>) {
+		const raw = pointer(e);
+		const start = rectStart;
+		rectStart = null;
+		if (!start || !raw) return;
+		const { room } = start.frame;
+		const corners = spanQuad(start.at, inFrame(start.frame, raw)) ?? clampMove(rectQuad(start.at, ...DEFAULT_SIZE[mode]), start.frame.box);
+		const hit = clash(room ? room.id : 'floor', corners, mode);
+		if (hit) return void (error = hit);
+		const floor_id = floorId;
+		run(async () => {
+			if (mode === 'room') {
+				const r = await create<Room>('rooms', { name: `Room ${floorRooms.length + 1}`, floor_id, corners });
+				rooms.push(r);
+				roomId = r.id;
+			} else if (mode === 'table') {
+				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id: room!.id, corners }));
+			} else {
+				const parent = room ? { parent_type: 'room', parent_id: room.id } : { parent_type: 'floor', parent_id: floor_id };
+				stockAreas.push(await create('stock-areas', { name: `Stock ${stockAreas.length + 1}`, ...parent, corners }));
 			}
 		});
 	}
@@ -457,8 +495,8 @@
 	}
 </script>
 
-<!-- A socket line released off the plan (over a panel, outside the window) is dropped. -->
-<svelte:window onmouseup={() => (lineStart = null)} />
+<!-- A socket line or a shape released off the plan (over a panel, outside the window) is dropped. -->
+<svelte:window onmouseup={() => (lineStart = rectStart = null)} />
 
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
@@ -489,10 +527,17 @@
 			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
 			{preview}
 			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
+			drawing={onFloor}
 			onstageclick={onStageClick}
-			onstagedown={onLineDown}
-			onstageup={onLineUp}
-			onstagemove={(e) => (cursor = e && (mode === 'walls' || lineStart) ? pointer(e) : null)}
+			onstagedown={(e) => {
+				onLineDown(e);
+				onRectDown(e);
+			}}
+			onstageup={(e) => {
+				onLineUp(e);
+				onRectUp(e);
+			}}
+			onstagemove={(e) => (cursor = e && (mode === 'walls' || lineStart || rectStart) ? pointer(e) : null)}
 			oncornermove={onCornerMove}
 			onsidemove={onSideMove}
 			onshapeend={onCornerEnd}
@@ -595,10 +640,13 @@
 				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
 				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click one to select it (a power-socket's details can delete it), click elsewhere to deselect.
 			</p>
-		{:else if mode !== 'room'}
+		{:else}
 			<p class="hintbar">
-				{#if mode === 'table' || mode === 'rack-space' || (mode === 'stock-area' && !stockOnFloor)}Click inside a room to place it there.{/if}
-				{#if mode === 'stock-area' && stockOnFloor}Click on the floor, outside any room, to place it there.{/if}
+				{#if mode === 'room'}Press at one corner of the room, drag to the opposite corner and release. A click places a 3 × 2 m room.{/if}
+				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A click places a 1.6 × 0.8 m table.{/if}
+				{#if mode === 'stock-area' && !stockOnFloor}Inside a room, press at one corner of the stock area, drag to the opposite corner and release. A click places a 2 × 1 m one.{/if}
+				{#if mode === 'stock-area' && stockOnFloor}On the floor, outside any room, press at one corner of the stock area, drag to the opposite corner and release. A click places a 2 × 1 m one.{/if}
+				{#if mode === 'rack-space'}Click inside a room to place it there.{/if}
 				{#if mode === 'sockets'}
 					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
 					<label>

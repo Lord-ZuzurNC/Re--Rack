@@ -26,6 +26,7 @@
 		marker = null,
 		preview = null,
 		closable = false,
+		drawing = false,
 		inset = null,
 		lit = null,
 		gridOpacity = 1,
@@ -61,6 +62,7 @@
 		marker?: Point | null; // floor-plan point to circle
 		preview?: readonly Point[] | null; // a dashed segment: where the next wall would go, or the socket line being drawn
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
+		drawing?: boolean; // a press on empty plan starts drawing a shape (onstagedown), not panning
 		inset?: Point | null; // fill the parent instead of the fixed size, the plan's origin this far (px) from its top-left corner; the wheel scrolls the plan
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
 		gridOpacity?: number; // the grid dots' opacity, below 1 where the plan matters more than aligning on it
@@ -116,11 +118,11 @@
 	}
 	const grid = $derived(gridPoints(view));
 	// A press on empty plan (the stage itself: the background layer does not listen), with
-	// `inset`: past isPan it drags the plan, `scroll` staying the one position the wheel moves
+	// `inset` and not `drawing`: past isPan it drags the plan, `scroll` staying the one position the wheel moves
 	// too, and the click Konva still fires on release is swallowed. Under it, a plain click.
 	let grab: { x: number; y: number; scroll: Point; panning: boolean } | null = null;
 	const press = (e: Ev) => {
-		if (inset && e.evt.button === 0 && e.target === e.target.getStage()) grab = { x: e.evt.clientX, y: e.evt.clientY, scroll, panning: false };
+		if (inset && !drawing && e.evt.button === 0 && e.target === e.target.getStage()) grab = { x: e.evt.clientX, y: e.evt.clientY, scroll, panning: false };
 	};
 	const drag = (e: MouseEvent) => {
 		if (!grab) return;
