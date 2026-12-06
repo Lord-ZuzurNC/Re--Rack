@@ -17,6 +17,7 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import type { Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
+	import { slotReserveHref } from '#lib/requests';
 
 	interface Entity {
 		id: number;
@@ -24,6 +25,7 @@
 	}
 	interface Rack extends Entity {
 		project_id: number | null;
+		tags: string[];
 		parent_type: string;
 		parent_id: number;
 		height: number;
@@ -174,6 +176,7 @@
 			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 		{/snippet}
 		<p>{@render owned('racks', rack)}</p>
+		{#if slotReserveHref('rack', rack)}<p><a href={slotReserveHref('rack', rack)} data-reserve>Make a reservation</a> <span class="muted">for a server position in this internal rack.</span></p>{/if}
 
 		{#snippet slots(title: string, list: Placed[])}
 			<section class="slot" aria-label={title}>

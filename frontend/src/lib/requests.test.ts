@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisions, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { decisions, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -140,5 +140,32 @@ describe('reserveHref', () => {
 		['toString', null]
 	])('%s -> %j', (kind, want) => {
 		expect(reserveHref(kind, 4)).toBe(want);
+	});
+});
+
+describe('slotReserveHref', () => {
+	it.each([
+		['rack', ['internal'], '/requests/?type=rack-position&rack=4'],
+		['server', ['noc', 'internal'], '/requests/?type=vm&server=4'],
+		['rack', ['acme'], null],
+		['server', [], null],
+		['equipment', ['internal'], null],
+		['power-supply', ['internal'], null]
+	])('%s tagged %j -> %j', (kind, tags, want) => {
+		expect(slotReserveHref(kind, { id: 4, tags })).toBe(want);
+	});
+});
+
+describe('pickedId', () => {
+	const list = [{ id: 3 }, { id: 9 }];
+	it.each([
+		['rack=9', 'rack', 9],
+		['server=3', 'server', 3],
+		['rack=9', 'server', 0],
+		['rack=5', 'rack', 0],
+		['rack=abc', 'rack', 0],
+		['', 'rack', 0]
+	])('%s, %s -> %d', (q, param, want) => {
+		expect(pickedId(new URLSearchParams(q), param, list)).toBe(want);
 	});
 });

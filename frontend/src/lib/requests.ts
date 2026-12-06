@@ -108,6 +108,26 @@ export const typeOf = (q: URLSearchParams): Request['type'] | '' =>
 export const reserveHref = (kind: string, id: number): string | null =>
 	Object.hasOwn(OBJ_PATHS, kind) ? `/requests/?type=item-reservation&kind=${kind}&id=${id}` : null;
 
+/**
+ * "Make a reservation" on an internal rack or server, reserving a slot on it rather than the
+ * object itself: a server position in that rack, VM hosting on that server. Null for anything
+ * else (a project's own keeps reserveHref).
+ */
+export const slotReserveHref = (kind: string, item: { id: number; tags: string[] }): string | null =>
+	!item.tags.includes('internal')
+		? null
+		: kind === 'rack'
+			? `/requests/?type=rack-position&rack=${item.id}`
+			: kind === 'server'
+				? `/requests/?type=vm&server=${item.id}`
+				: null;
+
+/** The id a `/requests/?` query's `param` pre-picks, when it is one of `list`'s; else 0 (none picked). */
+export const pickedId = (q: URLSearchParams, param: string, list: { id: number }[]): number => {
+	const id = Number(q.get(param));
+	return list.some((o) => o.id === id) ? id : 0;
+};
+
 /** What `r` targets, for a list. */
 export const targetOf = (r: Request): string =>
 	r.type === 'rack-space'
