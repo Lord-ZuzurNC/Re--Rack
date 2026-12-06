@@ -488,8 +488,12 @@ for holding one), in its export too.
 shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power-supply`
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
-or to the building plan on its room; a form there moves it to another container (§5 move
-scope applies). A server carrying `<project tag>::vm` relations (§4) says so under
+or to the building plan on its room. Top-right beside its title (the rack page's too), *Move*
+(its form, opened under the title, moves it to another container; §5 move scope applies)
+and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
+becomes of its contents, §7), and under them, for an `internal` rack or server only, a
+*Server position reservation* or *VM hosting reservation* button to the request form with
+that rack or server picked. A server carrying `<project tag>::vm` relations (§4) says so under
 its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
 and name, and a × that drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
 with those projects' swatches, and an edge in the badge's color. Its *Edit* button turns the attributes into a form with the fields a new

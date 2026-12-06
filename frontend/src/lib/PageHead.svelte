@@ -35,6 +35,7 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: var(--space-3) var(--space-4);
+		margin-bottom: var(--space-4);
 	}
 	.title {
 		min-width: 0;
