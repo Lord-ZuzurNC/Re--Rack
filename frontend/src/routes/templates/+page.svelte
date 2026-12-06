@@ -17,6 +17,7 @@
 	let newError = $state(''); // the modal's own, shown inside it
 	let dialog: HTMLDialogElement;
 	let nameInput = $state<HTMLInputElement>();
+	let fileInput: HTMLInputElement;
 
 	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
 		try {
@@ -95,7 +96,11 @@
 	<div class="grid">
 		<section class="card wide" aria-label="Templates">
 			<h2>Templates</h2>
-			<p><button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New building from a template</button></p>
+			<p class="row">
+				<button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New building from a template</button>
+				<button type="button" class="icon end" onclick={() => fileInput.click()} aria-label="Import a template file" title="Import a template file"><Icon name="upload" /></button>
+				<input bind:this={fileInput} type="file" accept={TEMPLATE_EXT} onchange={importFile} hidden />
+			</p>
 			<div class="table-wrap"><table>
 				<thead><tr><th>Name</th><th>Created</th><th>Created by</th><th></th></tr></thead>
 				<tbody>
@@ -105,7 +110,7 @@
 							<td class="tabular">{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
 							<td>{t.created_by_name || '—'}</td>
 							<td class="actions">
-								<button class="small" onclick={() => exportTemplate(t)}>Export</button>
+								<button class="icon" onclick={() => exportTemplate(t)} aria-label="Export {t.name}" title="Export"><Icon name="download" /></button>
 								<button class="icon" onclick={() => useTemplate(t)} aria-label="Use {t.name}" title="Use"><Icon name="hand" /></button>
 								{#if !t.seeded}<button class="danger icon" onclick={() => deleteTemplate(t)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
 							</td>
@@ -115,7 +120,6 @@
 					{/each}
 				</tbody>
 			</table></div>
-			<label>Import a template file <input type="file" accept={TEMPLATE_EXT} onchange={importFile} /></label>
 			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
 		</section>
 	</div>
@@ -147,6 +151,9 @@
 	}
 	.wide {
 		grid-column: 1 / -1; /* the table needs the whole row */
+	}
+	.end {
+		margin-left: auto; /* import sits top-right, above the table */
 	}
 	.actions,
 	.tabular {

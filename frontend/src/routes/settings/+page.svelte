@@ -19,6 +19,9 @@
 	}
 	const GLOBAL_ROLES = ['viewer', 'tech', 'admin'];
 	const PROJECT_ROLES = ['engineer', 'system-engineer', 'project-manager'];
+	// The accounts table shows a role as a chip (project swatch, tag, this abbreviation), so
+	// many roles wrap as one dense row; the chip's title spells it out.
+	const ROLE_ABBR: Record<string, string> = { engineer: 'ENG', 'system-engineer': 'SE', 'project-manager': 'PM' };
 
 	let me = $state<Account | null>(null);
 	let prefs = $state<Prefs>({ inApp: true, mail: true, webhook: true });
@@ -33,6 +36,7 @@
 
 	const admin = $derived(me?.global_role === 'admin');
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
+	const projectTag = (id: number) => projects.find((p) => p.id === id)?.tag ?? `#${id}`;
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -155,9 +159,10 @@
 								</td>
 								<td><input type="url" placeholder="none" aria-label="Webhook URL of {a.email}" value={a.webhook_url} onchange={(e) => setWebhook(a, e.currentTarget)} /></td>
 								<td>
-									<ul>
+									<ul class="roles">
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
-											<li><span class="badge accent">{m.role}</span> of <span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span> {projectName(m.project_id)} <button class="danger icon" onclick={() => removeRole(m)} aria-label="Remove" title="Remove"><Icon name="trash" /></button></li>
+											{@const full = `${m.role} of ${projectName(m.project_id)}`}
+											<li class="badge" title={full}><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> <abbr title={m.role}>{ROLE_ABBR[m.role] ?? m.role}</abbr><button class="danger" onclick={() => removeRole(m)} aria-label="Remove {full}" title="Remove {full}">×</button></li>
 										{:else}
 											<li class="muted">none</li>
 										{/each}
@@ -222,8 +227,33 @@
 	td {
 		vertical-align: top;
 	}
-	td li + li {
-		margin-top: var(--space-1);
+	.roles {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		max-width: 22rem;
+	}
+	.roles code {
+		border: none;
+		background: none;
+		padding: 0;
+	}
+	.roles abbr {
+		text-decoration: none;
+	}
+	.roles button {
+		padding: 0 0.2em;
+		border: none;
+		background: none;
+		box-shadow: none;
+		color: var(--muted);
+		line-height: 1;
+	}
+	.roles button:hover {
+		color: var(--danger);
 	}
 	.sub {
 		margin: 0;
