@@ -629,7 +629,10 @@ the groups above them however short those are:
   `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
-  itself). A build with no git at all shows `0.0.0-dev` and no commit.
+  itself). A build with no git at all shows `0.0.0-dev` and no commit. The page is
+  centered; below the version comes a **Changelog**, one entry per tagged release (version,
+  date, summary), newest first. Its one source is `frontend/src/lib/changelog.ts`: append new
+  releases to the TOP of that array when tagging.
 - **Account** (last): the signed-in account's name (its display name, else its email) and
   global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
   red, its name kept as its accessible name and tooltip.
