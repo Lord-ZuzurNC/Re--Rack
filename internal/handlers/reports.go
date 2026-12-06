@@ -46,7 +46,7 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		if err := mayReport(db, a, project); err != nil {
 			return 0, nil, err
 		}
-		b, err := report.Generate(db, now(), project, nil, a.Email)
+		b, err := report.Generate(db, now(), project, nil, a.Label())
 		if err != nil {
 			return 0, nil, err
 		}

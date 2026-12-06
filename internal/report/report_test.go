@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -389,6 +391,7 @@ func TestRun(t *testing.T) {
 		&models.ScheduledReport{Cadence: "weekly", AlertsFrom: &from, AlertsTo: &to, CreatedBy: "admin@x.io"},
 		&models.ScheduledReport{Cadence: "daily", AlertsFrom: &from, AlertsTo: &to, CreatedBy: "admin@x.io"},
 	)
+	w.db.Exec("UPDATE accounts SET display_name = 'SE of A' WHERE email = 'se-a@x.io'")
 	m := &fakeMailer{}
 	r := Runner{DB: w.db, Mailer: m, Now: func() time.Time { return now }}
 	if err := r.Run(context.Background(), "daily"); err != nil {
@@ -396,6 +399,17 @@ func TestRun(t *testing.T) {
 	}
 	var reps []models.Report
 	w.db.Order("id").Find(&reps)
+	// The PDF names its creator as the app does: display name, else the email.
+	if _, err := exec.LookPath("pdftotext"); err == nil {
+		for i, by := range []string{"by SE of A (daily schedule 1).", "by admin@x.io (daily schedule 3)."} {
+			path := filepath.Join(t.TempDir(), "r.pdf")
+			os.WriteFile(path, reps[i].PDF, 0o644)
+			out, _ := exec.Command("pdftotext", path, "-").Output()
+			if !strings.Contains(strings.Join(strings.Fields(string(out)), " "), by) {
+				t.Errorf("report %d does not say %q", i+1, by)
+			}
+		}
+	}
 	var got []string
 	for _, x := range reps {
 		got = append(got, fmt.Sprintf("%s p%v s%d %s pdf:%v", x.Type, deref(x.ProjectID), *x.ScheduleID, x.CreatedBy, strings.HasPrefix(string(x.PDF), "%PDF-")))

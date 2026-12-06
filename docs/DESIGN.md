@@ -489,6 +489,8 @@ neutral.
   Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
+  The Not-Rackable list (§13), whose items never sit in a rack, trades rack, rack height and
+  rack-space for **location**, the stock-area or table it sits on; its export does too.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
@@ -540,7 +542,9 @@ neutral.
 ## 12. Reports
 
 Reports are generated as **PDF**, viewable and exportable from within the app. The reports
-list view carries a **Created by** column. A report may be deleted by its creator, an
+list view carries a **Created by** column. The PDF opens on when and by whom it was
+generated, naming the account as the app does everywhere: its display name, else its email
+(a scheduled one names who scheduled it). A report may be deleted by its creator, an
 `admin`, or (a project-report) a `system engineer` or `project manager` of its project:
 viewing one is not enough.
 
@@ -636,7 +640,10 @@ the groups above them however short those are:
   `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
-  itself). A build with no git at all shows `0.0.0-dev` and no commit.
+  itself). A build with no git at all shows `0.0.0-dev` and no commit. The page is
+  centered; below the version comes a **Changelog**, one entry per tagged release (version,
+  date, summary), newest first. Its one source is `frontend/src/lib/changelog.ts`: append new
+  releases to the TOP of that array when tagging.
 - **Account** (last): the signed-in account's name (its display name, else its email) and
   global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
   red, its name kept as its accessible name and tooltip.

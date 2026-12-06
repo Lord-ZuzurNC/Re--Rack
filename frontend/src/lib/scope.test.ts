@@ -3,6 +3,8 @@ import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
 	COLUMNS,
+	columnsFor,
+	NOT_RACKABLE_COLUMNS,
 	exportQuery,
 	contentsOf,
 	freeU,
@@ -323,11 +325,11 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 	});
 	it('fills the device-list columns', () => {
 		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects);
-		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', height: '42U', rackSpace: 'RS1', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
+		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', height: '42U', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
 		expect(row(mounted)).toMatchObject({ rack: 'r9', height: 'U12.5', project: 'Vega', color: COLORS.pink });
 		expect(row(zeroU)).toMatchObject({ height: '0U', project: 'none (internal)', color: '#9e9e9e' });
-		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
-		expect(row(lost)).toMatchObject({ rack: '', height: '', room: '', building: '', href: '/object/?kind=server&id=4' });
+		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
+		expect(row(lost)).toMatchObject({ rack: '', height: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });
 	});
 });
 
@@ -345,6 +347,11 @@ describe('sortRows', () => {
 	});
 	it('lists the device-list columns', () => {
 		expect(COLUMNS).toEqual(['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project']);
+	});
+	it('trades the rack columns for Location on the Not-Rackable list only', () => {
+		expect(NOT_RACKABLE_COLUMNS).toEqual(['name', 'kind', 'location', 'room', 'building', 'project']);
+		expect(columnsFor('non-rack-equipment')).toBe(NOT_RACKABLE_COLUMNS);
+		for (const k of ['', 'rack', 'server,equipment,power-supply', 'server,non-rack-equipment']) expect(columnsFor(k)).toBe(COLUMNS);
 	});
 });
 

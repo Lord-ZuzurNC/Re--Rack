@@ -173,7 +173,7 @@ const day = 24 * time.Hour
 func date(t time.Time) string { return t.UTC().Format(time.DateOnly) }
 
 // Build is the document of the report of project (0: global) at now, by the
-// account by. A window adds the alert history a scheduled report bundles.
+// account named by (its Label, as models.Labels gives it). A window adds the alert history a scheduled report bundles.
 func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.Doc, error) {
 	inv, err := load(tx)
 	if err != nil {
