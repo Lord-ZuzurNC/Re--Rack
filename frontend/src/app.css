@@ -645,16 +645,18 @@ body {
 	border: 1px solid var(--danger-line);
 	color: var(--danger);
 }
-/* A page's own error (or save confirmation) is main's last child: fixed at the top centre of the
-   viewport, over everything, so a refusal (a taken U position, a 403...) is seen wherever the
-   page is scrolled to. It clears itself after 5 s (lib/dismiss.svelte.ts). */
+/* A page's own error (or save confirmation) is main's last child: fixed at the top centre of
+   the content pane (to the right of the sidebar, --aside-w), over everything, so a refusal
+   (a taken U position, a 403...) is seen wherever the page is scrolled to. It clears itself
+   after 5 s (lib/dismiss.svelte.ts). */
 main > p:is([role='alert'], [role='status']) {
 	position: fixed;
 	top: var(--space-4);
-	inset-inline: 0;
+	left: var(--aside-w, 0px);
+	right: 0;
 	z-index: 15; /* over the bell (10), under a tip (20) */
 	width: max-content;
-	max-width: min(40rem, calc(100vw - 2 * var(--space-4)));
+	max-width: min(40rem, calc(100vw - var(--aside-w, 0px) - 2 * var(--space-4)));
 	margin: 0 auto;
 	box-shadow: var(--shadow);
 }
