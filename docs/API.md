@@ -186,7 +186,9 @@ tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equip
 `projects` carry shared `tags` too (never `internal`), next to their own `tag`: the one the
 body sends, else derived from `project_name`, on every write (so a `PUT` leaving `tag` out
 re-derives it). Either way it is trimmed and lowercased, each whitespace character turned
-into `_`; one containing `::` is refused (`422`).
+into `_`; one containing `::` is refused (`422`). A `PUT` changing a project's `tag`
+renames the `<tag>::srv` / `<tag>::vm` relation tags naming it in the same transaction;
+`project_code` and `project_name` are stored nowhere else (everything holds `project_id`).
 
 No tag ever contains whitespace: a space separates tags, so a tag holding one is refused
 (`422`).

@@ -57,7 +57,29 @@
 		});
 	};
 	// An edited tag follows the project tag rule as it is typed: lowercase, a space is "_".
-	const retag = (e: Event) => (project.tag = (e.currentTarget as HTMLInputElement).value.toLowerCase().replace(/\s/g, '_'));
+	const typedTag = (e: Event) => (e.currentTarget as HTMLInputElement).value.toLowerCase().replace(/\s/g, '_');
+	const retag = (e: Event) => (project.tag = typedTag(e));
+
+	// Editing a project's code, name and tag (DESIGN §4): the server renames the relation tags
+	// naming its old tag in the same save. A tag left as it was keeps following the name if it
+	// did; a cleared one goes back to the name's.
+	let dialog: HTMLDialogElement;
+	let editing = $state<(Project & { project_code: string; tags: string[] }) | null>(null);
+	let edit = $state({ code: '', name: '', tag: '' });
+	const openEdit = (p: (typeof projects)[number]) => {
+		editing = p;
+		edit = { code: p.project_code, name: p.project_name, tag: p.tag };
+		error = '';
+		dialog.showModal();
+	};
+	const saveEdit = (e: SubmitEvent) => {
+		e.preventDefault();
+		const p = editing!;
+		run(async () => {
+			Object.assign(p, await api('PUT', `projects/${p.id}`, { ...p, project_code: edit.code, project_name: edit.name, tag: edit.tag }));
+			dialog.close();
+		});
+	};
 
 	// A project's color stays editable, like its name.
 	const recolor = (p: Project, color: ProjectColor) =>
@@ -100,7 +122,10 @@
 			<li class="card" style="border-top-color: {COLORS[p.color]}">
 				<div class="head">
 					<h3><span class="code">{p.project_code}</span> {p.project_name}</h3>
-					<button class="danger icon" onclick={() => deleteProject(p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
+					<span class="row">
+						<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
+						<button class="danger icon" onclick={() => deleteProject(p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
+					</span>
 				</div>
 				<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
 				<div class="foot">
@@ -112,7 +137,21 @@
 			<li class="muted">No project yet.</li>
 		{/each}
 	</ul>
-	{#if error}<p role="alert">{error}</p>{/if}
+	<dialog bind:this={dialog} aria-labelledby="edit-title" onclose={() => (editing = null)}>
+		<form onsubmit={saveEdit} aria-label="Edit project">
+			<h2 id="edit-title">Edit {editing?.project_name}</h2>
+			<label>Code <input required bind:value={edit.code} /></label>
+			<label>Name <input required bind:value={edit.name} /></label>
+			<label>Tag <input class="tag-preview" value={edit.tag} oninput={(e) => (edit.tag = typedTag(e))} placeholder={tagOf(edit.name)} /></label>
+			<p class="hint">Changing the tag renames its <code>::vm</code> and <code>::srv</code> relation tags too. Left empty, it follows the name.</p>
+			{#if editing && error}<p role="alert">{error}</p>{/if}
+			<p class="row actions">
+				<button>Save</button>
+				<button type="button" onclick={() => dialog.close()}>Cancel</button>
+			</p>
+		</form>
+	</dialog>
+	{#if !editing && error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>

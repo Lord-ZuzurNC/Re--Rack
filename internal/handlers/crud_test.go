@@ -410,6 +410,55 @@ func TestProjectTag(t *testing.T) {
 	a.must(204, "DELETE", "/api/v1/projects/1", "")
 }
 
+// TestProjectEditCascade: editing a project's code and tag by hand (the Edit
+// form) renames the relation tags naming it, ::vm and ::srv alike, and only
+// those: they are the only copies of a project tag stored elsewhere. Code and
+// name are copied nowhere (everything else holds project_id).
+func TestProjectEditCascade(t *testing.T) {
+	a := newAPI(t)
+	acme := a.create("projects", `{"project_code":"P-1","project_name":"Acme","color":"red"}`)
+	a.create("projects", `{"project_code":"P-2","project_name":"Other","color":"pink"}`)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	fl := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"R1","floor_id":%d}`, fl))
+	rs := a.create("rack-spaces", fmt.Sprintf(`{"name":"A1","room_id":%d}`, room))
+	rack := a.create("racks", fmt.Sprintf(`{"name":"R","parent_type":"rack-space","parent_id":%d,"height":42,"shape":"4-posts","tags":["internal"]}`, rs))
+	srv := a.create("servers", fmt.Sprintf(`{"name":"S","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":1,"rail":"front","tags":["internal"]}`, rack))
+	a.relate(models.KindRack, rack, "acme::srv")
+	a.relate(models.KindRack, rack, "other::srv")
+	a.relate(models.KindServer, srv, "acme::vm")
+
+	// Same rules as create: code and name required, no "::" in the tag.
+	for _, body := range []string{
+		`{"project_code":"","project_name":"Acme","color":"red"}`,
+		`{"project_code":"P-1","project_name":" ","color":"red"}`,
+		`{"project_code":"P-1","project_name":"Acme","color":"red","tag":"x::srv"}`,
+	} {
+		a.must(422, "PUT", fmt.Sprint("/api/v1/projects/", acme), body)
+	}
+	r := a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", acme), `{"project_code":"P-9","project_name":"Acme Corp","color":"red","tag":"Ac Me"}`)
+	if r.json["project_code"] != "P-9" || r.json["project_name"] != "Acme Corp" || r.json["tag"] != "ac_me" {
+		t.Errorf("edit = %s", r.body)
+	}
+	get := func(path string) string { return fmt.Sprint(a.must(200, "GET", "/api/v1/"+path, "").json["tags"]) }
+	if got := get(fmt.Sprint("racks/", rack)); got != "[ac_me::srv internal other::srv]" {
+		t.Errorf("rack tags = %s, want acme's renamed, other's kept", got)
+	}
+	if got := get(fmt.Sprint("servers/", srv)); got != "[ac_me::vm internal]" {
+		t.Errorf("server tags = %s, want acme's renamed", got)
+	}
+	var n int64
+	a.gdb.Model(&models.Tag{}).Where("tag LIKE ?", "acme%").Count(&n)
+	if n != 0 {
+		t.Errorf("%d tag row(s) still name the old tag acme", n)
+	}
+	// The tag, now an override, stays put across a later rename.
+	r = a.must(200, "PUT", fmt.Sprint("/api/v1/projects/", acme), `{"project_code":"P-9","project_name":"Renamed","color":"red","tag":"ac_me"}`)
+	if r.json["tag"] != "ac_me" || get(fmt.Sprint("servers/", srv)) != "[ac_me::vm internal]" {
+		t.Errorf("rename after override = %s, server tags %s", r.body, get(fmt.Sprint("servers/", srv)))
+	}
+}
+
 func TestInternalError(t *testing.T) {
 	a := newAPI(t)
 	sqlDB, _ := a.gdb.DB()
