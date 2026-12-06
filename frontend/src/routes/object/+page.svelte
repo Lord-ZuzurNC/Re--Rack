@@ -14,9 +14,9 @@
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
-	import type { Owned, Project } from '#lib/ownership';
+	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
-	import { HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
+	import { COLORS, HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -40,6 +40,7 @@
 
 	const entry = $derived(item && ({ kind, item } as Entry));
 	const loc = $derived(entry ? locate(entry, [...racks.map((r): Entry => ({ kind: 'rack', item: r })), entry], places) : {});
+	const hosts = $derived(item ? vmHosts(item.tags, projects) : []); // a server's `<project>::vm`, DESIGN §4
 	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 
@@ -107,6 +108,12 @@
 	{#if item && entry}
 		<Back />
 		<h1><span class="kind">{kind}</span> {item.name}</h1>
+		{#if hosts.length}
+			<p class="vm-hosts" data-vm-hosts>
+				<span class="badge vm">VM host</span> Hosting VMs for:
+				{#each hosts as p, i (p.id)}{#if i},{/if} <span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>{/each}
+			</p>
+		{/if}
 		<div class="grid">
 			<section class="card" aria-label="Details">
 				<h2>Details</h2>
@@ -185,5 +192,16 @@
 	}
 	p {
 		margin: 0 0 var(--space-3);
+	}
+	.vm-hosts {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		margin-bottom: var(--space-4);
+	}
+	.vm-hosts .project {
+		font-weight: 600;
+		white-space: nowrap;
 	}
 </style>

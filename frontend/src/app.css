@@ -45,6 +45,7 @@
 	--danger: var(--ctp-red);
 	--success: var(--ctp-green);
 	--warning: var(--ctp-peach);
+	--info: var(--ctp-sapphire);
 	--accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
 	--danger-soft: color-mix(in srgb, var(--danger) 12%, var(--surface));
 	--success-soft: color-mix(in srgb, var(--success) 12%, var(--surface));
@@ -53,6 +54,8 @@
 	--danger-line: color-mix(in srgb, var(--danger) 35%, var(--surface));
 	--success-line: color-mix(in srgb, var(--success) 35%, var(--surface));
 	--warning-line: color-mix(in srgb, var(--warning) 35%, var(--surface));
+	--info-soft: color-mix(in srgb, var(--info) 12%, var(--surface));
+	--info-line: color-mix(in srgb, var(--info) 35%, var(--surface));
 
 	--radius-sm: 6px;
 	--radius: 10px;
@@ -138,6 +141,7 @@
 	--danger: color-mix(in srgb, var(--ctp-red) 60%, var(--ctp-text));
 	--success: color-mix(in srgb, var(--ctp-green) 40%, var(--ctp-text));
 	--warning: color-mix(in srgb, var(--ctp-peach) 40%, var(--ctp-text));
+	--info: color-mix(in srgb, var(--ctp-sapphire) 50%, var(--ctp-text));
 	color-scheme: light;
 }
 [data-theme='frappe'] {
@@ -575,6 +579,13 @@ body {
 	background: var(--danger-soft);
 	color: var(--danger);
 	border-color: var(--danger-line);
+}
+/* A server hosting projects' VMs (DESIGN §4, `<project>::vm`): its own hue, apart from
+   the project colors and the request statuses. */
+.badge.vm {
+	background: var(--info-soft);
+	color: var(--info);
+	border-color: var(--info-line);
 }
 
 .swatch {
