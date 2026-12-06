@@ -82,6 +82,7 @@
 	let racks = $state<Rack[]>([]);
 	let projects = $state<Project[]>([]);
 	let supplies = $state<Supply[]>([]); // for a template's 0U power-supplies
+	let cables = $state<Cable[]>([]); // for the powered-rack line to its socket
 
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
@@ -157,7 +158,7 @@
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
 		const first = building === null;
-		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies] = await Promise.all([
+		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies, cables] = await Promise.all([
 			api<Building>('GET', `buildings/${id}`),
 			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
 			all<Room>('rooms'),
@@ -167,7 +168,8 @@
 			all<Socket>('power-sockets'),
 			all<Rack>('racks'),
 			all<Project>('projects'),
-			all<Supply>('power-supplies')
+			all<Supply>('power-supplies'),
+			all<Cable>('power-cables')
 		]);
 		if (first) {
 			walls = building.walls ?? [];
