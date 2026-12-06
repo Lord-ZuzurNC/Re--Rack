@@ -189,7 +189,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - Only `admin` creates/manages accounts.
 - Each account may set its own optional **display name** (Settings): the app names the
   account by it, by its email when unset.
-- The initial MagicLink is sent by the admin at account creation. Afterwards, the user
+- Creating an account takes a 6-digit code mailed to its address, which the new user gives
+  the admin to confirm: nothing is created before. The initial MagicLink is then sent at
+  account creation. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
 
 

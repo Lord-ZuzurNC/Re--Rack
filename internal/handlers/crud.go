@@ -43,10 +43,8 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.PowerCable](mux, db, "power-cables")
 	Resource[models.MilestoneEvent](mux, db, "milestone-events")
 	Templates(mux, db)
-	// DESIGN §5: the admin's account creation sends the first login link.
-	Resource[models.Account](mux, db, "accounts", func(ctx context.Context, tx *gorm.DB, a *models.Account) error {
-		return sendLink(ctx, tx, m, a)
-	})
+	// No plain POST: an account is created by confirming a mailed code (DESIGN §5).
+	resource[models.Account](mux, db, "accounts", false)
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
 	Requests(mux, db)
 	Notifications(mux, db)
@@ -54,6 +52,8 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Views(mux, db, time.Now)
 
 	au := auth{db, m}
+	mux.Handle("POST /api/v1/accounts", serve(au.requestAccount))
+	mux.Handle("POST /api/v1/accounts/confirm", serve(au.confirmAccount))
 	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))
 	mux.Handle("POST /api/v1/auth/verify", serve(au.verify))
 }
@@ -72,26 +72,33 @@ type entity[T any] interface {
 // (see emptyRack). Each created hook runs in the create transaction
 // after the insert; an error rolls the creation back.
 func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, created ...func(context.Context, *gorm.DB, P) error) {
+	resource(mux, db, path, true, created...)
+}
+
+// resource is Resource, without the POST unless post.
+func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, post bool, created ...func(context.Context, *gorm.DB, P) error) {
 	base := "/api/v1/" + path
 
-	mux.Handle("POST "+base, serve(func(r *http.Request) (int, any, error) {
-		v := P(new(T))
-		if err := decode(r, v); err != nil {
-			return 0, nil, err
-		}
-		v.SetID(0)
-		return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
-			if err := insert(tx, account(r), v); err != nil {
-				return err
+	if post {
+		mux.Handle("POST "+base, serve(func(r *http.Request) (int, any, error) {
+			v := P(new(T))
+			if err := decode(r, v); err != nil {
+				return 0, nil, err
 			}
-			for _, hook := range created {
-				if err := hook(r.Context(), tx, v); err != nil {
+			v.SetID(0)
+			return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
+				if err := insert(tx, account(r), v); err != nil {
 					return err
 				}
-			}
-			return models.Annotate(tx, v)
-		})
-	}))
+				for _, hook := range created {
+					if err := hook(r.Context(), tx, v); err != nil {
+						return err
+					}
+				}
+				return models.Annotate(tx, v)
+			})
+		}))
+	}
 
 	// ?tag=<tag> lists only the rows carrying that tag.
 	mux.Handle("GET "+base, serve(func(r *http.Request) (int, any, error) {
@@ -146,6 +153,9 @@ func Resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			}
 			if _, ok := sent["project_id"]; !ok {
 				models.KeepProject(old, v)
+			}
+			if _, ok := sent["webhook_url"]; !ok {
+				models.KeepWebhook(old, v)
 			}
 			if err := validate(tx, v); err != nil {
 				return err
