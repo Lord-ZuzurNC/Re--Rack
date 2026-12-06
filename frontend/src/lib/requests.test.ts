@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mountFormOf, type Item } from './rack';
-import { decisions, rackPositionRequest, rackSpaceRequest, reserveHref, slotOf, splitRequests, targetOf, toDate, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toDate, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -59,9 +58,19 @@ describe('vmRequest, targetOf', () => {
 	it.each<[Partial<Request>, string]>([
 		[{ type: 'rack-space', rack_space_id: 4 }, 'rack-space 4'],
 		[{ type: 'rack-position', rack_id: 5 }, 'rack 5'],
-		[{ type: 'vm', server_id: 6 }, 'server 6']
+		[{ type: 'vm', server_id: 6 }, 'server 6'],
+		[{ type: 'item-reservation', item_kind: 'equipment', item_id: 8 }, 'equipment 8']
 	])('%j -> %s', (r, want) => {
 		expect(targetOf(r as Request)).toBe(want);
+	});
+});
+
+describe('itemReservationRequest', () => {
+	it('names the existing object and its window, no item to create, no name', () => {
+		expect(itemReservationRequest(filing, 'server', 9)).toEqual({ type: 'item-reservation', project_id: 3, ...window, item_kind: 'server', item_id: 9 });
+	});
+	it('leaves an unset reservation date null', () => {
+		expect(itemReservationRequest({ ...filing, from: '' }, 'rack', 2)).toMatchObject({ reservation_from: null, reservation_to: '2099-02-01T00:00:00Z' });
 	});
 });
 
@@ -95,6 +104,7 @@ describe('typeOf', () => {
 		['type=rack-space', 'rack-space'],
 		['type=rack-position', 'rack-position'],
 		['type=vm', 'vm'],
+		['type=item-reservation', 'item-reservation'],
 		['type=rack', ''],
 		['', '']
 	])('%s -> %j', (q, want) => {
@@ -104,24 +114,14 @@ describe('typeOf', () => {
 
 describe('reserveHref', () => {
 	it.each([
-		['server', '/requests/?type=rack-position&kind=server&id=4'],
-		['equipment', '/requests/?type=rack-position&kind=equipment&id=4'],
-		['power-supply', '/requests/?type=rack-position&kind=power-supply&id=4'],
-		['rack', null],
-		['non-rack-equipment', null],
+		['server', '/requests/?type=item-reservation&kind=server&id=4'],
+		['equipment', '/requests/?type=item-reservation&kind=equipment&id=4'],
+		['power-supply', '/requests/?type=item-reservation&kind=power-supply&id=4'],
+		['rack', '/requests/?type=item-reservation&kind=rack&id=4'],
+		['non-rack-equipment', '/requests/?type=item-reservation&kind=non-rack-equipment&id=4'],
+		['rack-space', null],
 		['toString', null]
 	])('%s -> %j', (kind, want) => {
 		expect(reserveHref(kind, 4)).toBe(want);
-	});
-});
-
-describe('slotOf', () => {
-	const server = { id: 1, name: 's', parent_type: 'rack', parent_id: 2, u_position: 7, size: 2, depth: 'full' } as Item;
-	it("is the object's rack, kind and mount", () => {
-		const p = { kind: 'server', item: server } as const;
-		expect(slotOf(p)).toEqual({ rackId: 2, kind: 'server', m: mountFormOf(p) });
-	});
-	it('picks no rack for an object off a rack', () => {
-		expect(slotOf({ kind: 'equipment', item: { ...server, parent_type: 'stock-area' } }).rackId).toBe(0);
 	});
 });
