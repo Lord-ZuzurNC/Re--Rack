@@ -483,6 +483,8 @@ neutral.
   Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
+  The Not-Rackable list (§13), whose items never sit in a rack, trades rack, rack height and
+  rack-space for **location**, the stock-area or table it sits on; its export does too.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the

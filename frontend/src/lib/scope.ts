@@ -5,6 +5,7 @@
 import { heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './rack';
 import type { Owned, Project, ProjectColor } from './ownership';
 import { watts } from './power';
+import { OBJECT_KINDS } from './nav';
 
 /** The five object kinds (DESIGN §3), the rows of device-list. */
 export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
@@ -238,7 +239,12 @@ export function placeHref(l: Location): string {
 }
 
 export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
-export type Column = (typeof COLUMNS)[number];
+/** The Not-Rackable list's: its objects sit on a stock-area or a table, never in a rack, so
+ *  Location (that holder) replaces the always-empty rack columns. */
+export const NOT_RACKABLE_COLUMNS = ['name', 'kind', 'location', 'room', 'building', 'project'] as const;
+export type Column = (typeof COLUMNS)[number] | (typeof NOT_RACKABLE_COLUMNS)[number];
+/** device-list's columns for its URL `kind` (internal/report's columnsFor mirrors it). */
+export const columnsFor = (kind: string): readonly Column[] => (kind === OBJECT_KINDS.notRackable ? NOT_RACKABLE_COLUMNS : COLUMNS);
 /** `color` is the project's swatch, outside the columns so sortRows never sorts on a hex. */
 export type Row = Record<Column, string> & { key: string; href: string; color: string };
 
@@ -258,6 +264,7 @@ export function rowOf(e: Entry, l: Location, projects: Project[]): Row {
 		rack: l.rack?.name ?? '',
 		height,
 		rackSpace: l.rackSpace?.name ?? '',
+		location: l.holder?.name ?? '',
 		room: l.room?.name ?? '',
 		building: l.building?.name ?? '',
 		project: p ? p.project_name : 'none (internal)',

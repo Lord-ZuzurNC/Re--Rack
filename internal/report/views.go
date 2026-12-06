@@ -34,10 +34,27 @@ type ViewQuery struct {
 	Kinds           []models.Kind
 }
 
+type column struct{ Key, Title string }
+
 // Columns are device-list's columns, by their scope.ts name, and their titles.
-var Columns = []struct{ Key, Title string }{
+var Columns = []column{
 	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"height", "Rack height"},
 	{"rackSpace", "Rack-space"}, {"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+}
+
+// NotRackableColumns are the Not-Rackable list's (scope.ts columnsFor): its objects sit on
+// a stock-area or a table, never in a rack, so Location replaces the rack columns.
+var NotRackableColumns = []column{
+	{"name", "Name"}, {"kind", "Kind"}, {"location", "Location"},
+	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+}
+
+// columnsFor is device-list's columns when it lists only kinds.
+func columnsFor(kinds []models.Kind) []column {
+	if slices.Equal(kinds, []models.Kind{models.KindNonRackEquipment}) {
+		return NotRackableColumns
+	}
+	return Columns
 }
 
 // ExportView is view under q at now, as the live view shows it: the PDF
@@ -45,7 +62,8 @@ var Columns = []struct{ Key, Title string }{
 // made of (device-list's is zero). Only the filter's in-scope set, the same
 // as scope.ts's, is lit or listed.
 func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, render.Drawing, error) {
-	col := slices.IndexFunc(Columns, func(c struct{ Key, Title string }) bool { return c.Key == q.Sort })
+	cols := columnsFor(q.Kinds)
+	col := slices.IndexFunc(cols, func(c column) bool { return c.Key == q.Sort })
 	switch {
 	case view != GlobalVisual && view != RackView && view != DeviceList:
 		return pdf.Doc{}, render.Drawing{}, fmt.Errorf("%w: no view %q", models.ErrInvalid, view)
@@ -111,12 +129,17 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 	}
 	d.Title, d.Landscape = "Device list", true
 	t := pdf.Table{Empty: "Nothing in scope."}
-	for _, c := range Columns {
+	for _, c := range cols {
 		t.Header = append(t.Header, c.Title)
 	}
 	for _, o := range shown {
 		if len(q.Kinds) == 0 || slices.Contains(q.Kinds, o.Kind) {
-			t.Rows = append(t.Rows, row(o, at(o), inv))
+			r := row(o, at(o), inv)
+			cells := make([]string, len(cols))
+			for i, c := range cols {
+				cells[i] = r[c.Key]
+			}
+			t.Rows = append(t.Rows, cells)
 		}
 	}
 	col = max(col, 0)
@@ -127,7 +150,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		slices.Reverse(t.Rows)
 		order = "descending"
 	}
-	t.Title = fmt.Sprintf("%d object(s) in scope, by %s %s", len(t.Rows), strings.ToLower(Columns[col].Title), order)
+	t.Title = fmt.Sprintf("%d object(s) in scope, by %s %s", len(t.Rows), strings.ToLower(cols[col].Title), order)
 	d.Tables = []pdf.Table{t}
 	return d, render.Drawing{}, nil
 }
@@ -261,10 +284,10 @@ func locator(inv inventory) func(render.Obj) loc {
 	}
 }
 
-// row is o's device-list row (scope.ts rowOf), in Columns order. Rack height:
+// row is o's device-list row (scope.ts rowOf), by column key. Rack height:
 // a rack's own height, a mounted object's U position (0U on the frame),
 // nothing outside a rack.
-func row(o render.Obj, l loc, inv inventory) []string {
+func row(o render.Obj, l loc, inv inventory) map[string]string {
 	height := ""
 	switch {
 	case o.Kind == models.KindRack:
@@ -280,5 +303,6 @@ func row(o render.Obj, l loc, inv inventory) []string {
 			project = p.ProjectName
 		}
 	}
-	return []string{o.Name, string(o.Kind), l.rackName, height, l.rackSpace, l.roomName, l.buildingName, project}
+	return map[string]string{"name": o.Name, "kind": string(o.Kind), "rack": l.rackName, "height": height, "rackSpace": l.rackSpace,
+		"location": l.holder, "room": l.roomName, "building": l.buildingName, "project": project}
 }

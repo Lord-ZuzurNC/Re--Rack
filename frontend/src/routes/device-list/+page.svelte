@@ -10,29 +10,33 @@
 	import Views from '#lib/Views.svelte';
 	import CreateObject from '#lib/CreateObject.svelte';
 	import { OBJECT_KINDS } from '#lib/nav';
-	import { COLUMNS, inScope, locate, rowOf, sortRows, type Column } from '#lib/scope';
+	import { columnsFor, inScope, locate, rowOf, sortRows, type Column } from '#lib/scope';
 
-	const TITLES: Record<Column, string> = { name: 'Name', kind: 'Kind', rack: 'Rack', height: 'Rack height', rackSpace: 'Rack-space', room: 'Room', building: 'Building', project: 'Project' };
+	const TITLES: Record<Column, string> = { name: 'Name', kind: 'Kind', rack: 'Rack', height: 'Rack height', rackSpace: 'Rack-space', location: 'Location', room: 'Room', building: 'Building', project: 'Project' };
 	let sortBy = $state<Column>('name');
 	let desc = $state(false);
 	const kind = $derived(page.url.searchParams.get('kind') ?? '');
 	const kinds = $derived(kind.split(',').filter((k) => k !== ''));
+	// Not-Rackable trades the rack columns for Location; a sort on a column this list
+	// lacks falls back to the name.
+	const columns = $derived(columnsFor(kind));
+	const sortCol = $derived(columns.includes(sortBy) ? sortBy : 'name');
 	const allKinds = $derived.by(() => {
 		const q = new URLSearchParams(page.url.searchParams);
 		q.delete('kind');
 		return q.size ? `?${q}` : './';
 	});
 	const sort = (c: Column) => {
-		desc = sortBy === c && !desc;
+		desc = sortCol === c && !desc;
 		sortBy = c;
 	};
 </script>
 
-<Views view="device-list" formats={['pdf']} extra={{ sort: sortBy, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
+<Views view="device-list" formats={['pdf']} extra={{ sort: sortCol, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
 	{#snippet children({ entries, projects, places, scope })}
 		{@const rows = sortRows(
 			entries.filter((e) => inScope(e, scope) && (kinds.length === 0 || kinds.includes(e.kind))).map((e) => rowOf(e, locate(e, entries, places), projects)),
-			sortBy,
+			sortCol,
 			desc
 		)}
 		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
@@ -49,9 +53,9 @@
 		<div class="table-wrap"><table>
 			<thead>
 				<tr>
-					{#each COLUMNS as c (c)}
-						<th aria-sort={sortBy === c ? (desc ? 'descending' : 'ascending') : 'none'}>
-							<button type="button" onclick={() => sort(c)}>{TITLES[c]}{sortBy === c ? (desc ? ' ▼' : ' ▲') : ''}</button>
+					{#each columns as c (c)}
+						<th aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
+							<button type="button" onclick={() => sort(c)}>{TITLES[c]}{sortCol === c ? (desc ? ' ▼' : ' ▲') : ''}</button>
 						</th>
 					{/each}
 				</tr>
@@ -61,10 +65,10 @@
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
 					<tr data-row={r.key} class:link={r.href} onclick={() => r.href && goto(r.href)}>
 						<td class:mono={r.kind === 'rack'}>{#if r.href}<a href={r.href}>{r.name}</a>{:else}{r.name}{/if}</td>
-						{#each COLUMNS.slice(1) as c (c)}<td class:tabular={c === 'height'} class:mono={c === 'rack' || c === 'height'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
+						{#each columns.slice(1) as c (c)}<td class:tabular={c === 'height'} class:mono={c === 'rack' || c === 'height'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
-					<tr><td colspan={COLUMNS.length}>Nothing in scope.</td></tr>
+					<tr><td colspan={columns.length}>Nothing in scope.</td></tr>
 				{/each}
 			</tbody>
 		</table></div>

@@ -85,9 +85,15 @@ func TestDeviceList(t *testing.T) {
 		}
 		want(t, tt.what, rows(tb), tt.rows)
 	}
+	// Not-Rackable only: Location (its stock-area or table) instead of the rack columns, sortable.
+	d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: []models.Kind{models.KindNonRackEquipment}, Sort: "location", Desc: true})
+	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Kind|Location|Room|Building|Project" || tb.Title != "1 object(s) in scope, by location descending" {
+		t.Errorf("not-rackable: %q %q", tb.Title, tb.Header)
+	}
+	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|non-rack-equipment|dock|R1|HQ|C"})
 	// On the rack's frame, no U position: 0U.
 	w.create(&models.PowerSupply{Base: models.Base{Name: "pdu"}, Parent: inRack(w.ra), OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1, MountMode: ptr(models.Mount0U)})
-	d, _ := export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Name: "pdu"}})
+	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Name: "pdu"}})
 	want(t, "0U", rows(d.Tables[0]), []string{"pdu|power-supply|ra|0U|rs1|R1|HQ|none (internal)", "ra|rack|ra|12U|rs1|R1|HQ|A"})
 }
 
