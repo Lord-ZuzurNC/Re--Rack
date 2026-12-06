@@ -24,5 +24,20 @@ export const prefsOf = (a: Account): Prefs => ({ inApp: !a.mute_in_app, mail: !a
 /** The PUT /me body of a preferences form. No webhook_url: /me refuses it (DESIGN §11, SSRF). */
 export const prefsBody = (p: Prefs) => ({ mute_mail: !p.mail, mute_webhook: !p.webhook, mute_in_app: !p.inApp });
 
+/** The Settings page's tabs, in order: an admin's last three manage the other accounts. */
+export const TABS = [
+	{ id: 'you', label: 'You' },
+	{ id: 'accounts', label: 'Accounts' },
+	{ id: 'permissions', label: 'Permissions' },
+	{ id: 'webhook', label: 'Webhook' }
+] as const;
+export type Tab = (typeof TABS)[number]['id'];
+
+/** The tabs `a` sees: only "You" unless it is an admin (DESIGN §5, §11). */
+export const tabsFor = (a: Account | null) => (a?.global_role === 'admin' ? [...TABS] : TABS.slice(0, 1));
+
+/** The tab a `?tab=` value opens for `a`: one it sees, else "You". */
+export const tabOf = (param: string | null, a: Account | null): Tab => tabsFor(a).find((t) => t.id === param)?.id ?? 'you';
+
 /** The admin's PUT /accounts/{id} body setting `a`'s webhook URL, trimmed. */
 export const withWebhook = (a: Account, url: string): Account => ({ ...a, webhook_url: url.trim() });
