@@ -195,7 +195,7 @@
 					Rack-space
 					<select required bind:value={rackSpaceId}>
 						<option value={0} disabled>pick an empty rack-space</option>
-						{#each freeRackSpaces as s (s.id)}<option value={s.id}>{s.name} (id {s.id})</option>{/each}
+						{#each freeRackSpaces as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
 					</select>
 				</label>
 			{:else if type === 'rack-position'}
@@ -203,7 +203,7 @@
 					Rack
 					<select required bind:value={rackId}>
 						<option value={0} disabled>pick a rack</option>
-						{#each racks as r (r.id)}<option value={r.id}>{r.name} ({r.height}U, {r.shape})</option>{/each}
+						{#each racks as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 					</select>
 				</label>
 				<label>
@@ -219,7 +219,7 @@
 					Internal server
 					<select required bind:value={serverId}>
 						<option value={0} disabled>pick an internal server</option>
-						{#each hosts as h (h.id)}<option value={h.id}>{h.name} (id {h.id})</option>{/each}
+						{#each hosts as h (h.id)}<option value={h.id}>{h.name}</option>{/each}
 					</select>
 				</label>
 			{/if}
