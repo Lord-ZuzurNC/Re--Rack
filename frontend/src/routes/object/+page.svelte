@@ -12,6 +12,7 @@
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { slotReserveHref } from '#lib/requests';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
@@ -39,6 +40,7 @@
 	// The head's Move or Delete form, open under it.
 	let open = $state<'move' | 'delete' | null>(null);
 	const toggle = (form: 'move' | 'delete') => (open = open === form ? null : form);
+	autoDismiss(() => error, () => (error = ''));
 
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"

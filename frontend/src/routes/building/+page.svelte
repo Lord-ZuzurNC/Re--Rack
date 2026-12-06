@@ -1,9 +1,10 @@
 <script lang="ts">
 	// Building plan editor, /building/?id=<building>&floor=<floor>.
 	// The plan fills the page; everything else floats over it (DESIGN §6, Editor layout): a
-	// ribbon on top (title, template, floors, tools), the tool's hints and any error at the
-	// bottom left, and on the right the details of the room and of the selected rack-space,
-	// a panel that opens on a selection and folds down to its title otherwise.
+	// ribbon on top (title, template, floors, tools), the tool's hints at the bottom left, any
+	// error at the top centre (app.css, as on every page), and on the right the details of the
+	// room and of the selected rack-space, a panel that opens on a selection and folds down to
+	// its title otherwise.
 	// Every coordinate is in millimetres. Walls and room corners are on one plan shared by
 	// the building and its floors; whatever sits in a room is stored relative to the room's
 	// origin (see roomOrigin) and drawn in a Group placed there, so it moves with the room.
@@ -15,6 +16,7 @@
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Back from '#lib/Back.svelte';
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
@@ -95,6 +97,7 @@
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
 	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
@@ -736,14 +739,13 @@
 <style>
 	/* The plan is the page: main is the viewport, and a grid laid over the plan that lets
 	   the pointer through wherever nothing floats. The error stays main's last child, as on
-	   every page (alerts.test.ts): here it floats under the hints. */
+	   every page (alerts.test.ts), fixed at the top centre by app.css. */
 	main {
 		display: grid;
 		grid-template:
 			'ribbon ribbon' auto
 			'. details' minmax(0, 1fr)
 			'status details' auto
-			'alert details' auto
 			/ minmax(0, 1fr) auto;
 		column-gap: var(--space-3);
 		max-width: none;
@@ -770,14 +772,6 @@
 	}
 	main form {
 		margin: 0;
-	}
-	main > p[role='alert'] {
-		grid-area: alert;
-		justify-self: start;
-		position: relative; /* not app.css's sticky pin: nothing scrolls here */
-		bottom: auto;
-		margin: var(--space-2) 0 0;
-		box-shadow: var(--shadow-lg);
 	}
 	.bar {
 		display: flex;
@@ -1011,7 +1005,7 @@
 	/* Narrow: the panel is a sheet along the bottom, under the hints. */
 	@media (max-width: 720px) {
 		main {
-			grid-template: 'ribbon' auto '.' minmax(0, 1fr) 'status' auto 'alert' auto 'details' auto / minmax(0, 1fr);
+			grid-template: 'ribbon' auto '.' minmax(0, 1fr) 'status' auto 'details' auto / minmax(0, 1fr);
 		}
 		.ribbon {
 			max-height: 35dvh;

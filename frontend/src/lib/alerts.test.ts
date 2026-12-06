@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 // A refused write (a taken U position: 409 "U5-U6 overlaps server ...") is shown in the
-// page's role="alert" line, which app.css pins to the bottom of the viewport only as the
-// last child of main. Placed anywhere else, it sat below the fold of a long page and the
+// page's role="alert" line, which app.css fixes at the top centre of the viewport only as
+// the last child of main. Placed anywhere else, it sat below the fold of a long page and the
 // refusal looked silent.
 describe('error alerts', () => {
 	// Only full pages (every one has its own <main>) get the viewport-pin treatment. A

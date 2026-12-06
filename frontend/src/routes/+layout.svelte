@@ -132,6 +132,12 @@
 		display: flex;
 		align-items: flex-start;
 		min-height: 100vh;
+		/* The sidebar's current width, so main's own overlays (its error/status callout) can
+		   centre over the content pane instead of the whole window. */
+		--aside-w: 15rem;
+	}
+	.shell:has(aside.collapsed) {
+		--aside-w: calc(18px + 2 * 7px + 2 * var(--space-2) + 1px);
 	}
 	aside {
 		flex: none;

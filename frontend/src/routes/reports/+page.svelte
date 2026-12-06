@@ -7,6 +7,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
@@ -21,6 +22,7 @@
 	let form = $state<ScheduleForm>({ scope: '', cadence: 'weekly', mode: 'last', last: 10, from: '', to: '' });
 	let busy = $state(false);
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 	// Each modal shows its own refusal, inside it.
 	let generateError = $state('');
 	let scheduleError = $state('');

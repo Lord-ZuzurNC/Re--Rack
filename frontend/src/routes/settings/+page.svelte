@@ -8,6 +8,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
@@ -35,6 +36,8 @@
 	let newRole = $state({ account_id: 0, project_id: 0, role: 'engineer' });
 	let error = $state('');
 	let saved = $state('');
+	autoDismiss(() => error, () => (error = ''));
+	autoDismiss(() => saved, () => (saved = ''));
 
 	const admin = $derived(me?.global_role === 'admin');
 	// One tab per concern, picked by ?tab= so a reload or a link keeps it (as global-visual).

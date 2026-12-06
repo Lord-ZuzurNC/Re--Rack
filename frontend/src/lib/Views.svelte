@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, type Milestone } from '#lib/milestones';
@@ -32,6 +33,7 @@
 	// Projects in a milestone window today: their objects breathe on global-visual and rack-view.
 	let on = $state(new Set<number>());
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 	const filter = $derived(readFilter(page.url.searchParams));
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);

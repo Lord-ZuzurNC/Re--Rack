@@ -9,6 +9,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, heightU, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
@@ -58,6 +59,7 @@
 	let cables = $state<Cable[]>([]);
 	let projects = $state<Project[]>([]);
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
+	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
@@ -13,6 +14,7 @@
 	const counts = $derived(buildingCounts({ ...lists, racks }));
 	let name = $state('');
 	let error = $state('');
+	autoDismiss(() => error, () => (error = ''));
 	let newError = $state(''); // the modal's own, shown inside it
 	let dialog: HTMLDialogElement;
 
