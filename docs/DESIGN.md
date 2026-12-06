@@ -533,7 +533,12 @@ neutral.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
-  project's color during the milestone window.
+  project's color during the milestone window: a rack and its items with a soft glow growing
+  and fading around them, a device-list or global-visual list row with its background
+  swinging between transparent and a light tint, and the calendar's chip of an event on
+  today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
+  reduced motion it holds still at its peak. The building plan's canvas fades its outline of
+  the places holding them on the same 2.4 s cycle.
 
 ## 11. Alerts & Notifications
 

@@ -81,7 +81,7 @@
 							{#if day}
 								<span class="num">{Number(day.slice(8))}</span>
 								{#each events.filter((ev) => covers(ev, day)) as ev (ev.id)}
-									<span class="event" data-event={ev.name} style="background: {projectColor(ev.project_id, projects)}" title="{ev.name}, {name(ev.project_id)}">{ev.name}</span>
+									<span class="event" class:breathing={covers(ev, today)} data-event={ev.name} style="--breathe: {projectColor(ev.project_id, projects)}; background: {projectColor(ev.project_id, projects)}" title="{ev.name}, {name(ev.project_id)}">{ev.name}</span>
 								{/each}
 							{/if}
 						</td>

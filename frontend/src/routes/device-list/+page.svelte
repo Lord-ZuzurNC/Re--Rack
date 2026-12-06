@@ -10,7 +10,8 @@
 	import Views from '#lib/Views.svelte';
 	import CreateObject from '#lib/CreateObject.svelte';
 	import { OBJECT_KINDS } from '#lib/nav';
-	import { columnsFor, inScope, locate, rowOf, sortRows, type Column } from '#lib/scope';
+	import { columnsFor, inScope, keyOf, locate, rowOf, sortRows, type Column } from '#lib/scope';
+	import { breathes } from '#lib/milestones';
 
 	const TITLES: Record<Column, string> = { name: 'Name', kind: 'Kind', rack: 'Rack', height: 'Rack height', rackSpace: 'Rack-space', location: 'Location', room: 'Room', building: 'Building', project: 'Project' };
 	let sortBy = $state<Column>('name');
@@ -33,12 +34,14 @@
 </script>
 
 <Views view="device-list" formats={['pdf']} extra={{ sort: sortCol, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
-	{#snippet children({ entries, projects, places, scope })}
+	{#snippet children({ entries, projects, places, scope, breathing })}
 		{@const rows = sortRows(
 			entries.filter((e) => inScope(e, scope) && (kinds.length === 0 || kinds.includes(e.kind))).map((e) => rowOf(e, locate(e, entries, places), projects)),
 			sortCol,
 			desc
 		)}
+		<!-- A row of a project in a milestone window today breathes in its color (DESIGN §10). -->
+		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
 		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
 		{#if kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
@@ -63,7 +66,7 @@
 			<tbody>
 				{#each rows as r (r.key)}
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
-					<tr data-row={r.key} class:link={r.href} onclick={() => r.href && goto(r.href)}>
+					<tr data-row={r.key} class:link={r.href} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}" onclick={() => r.href && goto(r.href)}>
 						<td class:mono={r.kind === 'rack'}>{#if r.href}<a href={r.href}>{r.name}</a>{:else}{r.name}{/if}</td>
 						{#each columns.slice(1) as c (c)}<td class:tabular={c === 'height'} class:mono={c === 'rack' || c === 'height'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>

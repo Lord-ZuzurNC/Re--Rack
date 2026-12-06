@@ -71,7 +71,7 @@
 				<h2>In scope on {floor.name}</h2>
 				<ul class="list">
 					{#each here as e (e.kind + e.item.id)}
-						<li data-scope={e.kind} class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} <a href={objectHref(e)}>{e.item.name}</a>, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
+						<li data-scope={e.kind} class="tint" class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} <a href={objectHref(e)}>{e.item.name}</a>, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
 					{:else}
 						<li>nothing</li>
 					{/each}
@@ -96,20 +96,5 @@
 	}
 	section h2 {
 		margin-top: 0;
-	}
-	.breathing {
-		outline: 3px solid transparent;
-		animation: breathe 2.4s ease-in-out infinite;
-	}
-	@keyframes breathe {
-		50% {
-			outline-color: var(--breathe);
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.breathing {
-			animation: none;
-			outline-color: var(--breathe);
-		}
 	}
 </style>
