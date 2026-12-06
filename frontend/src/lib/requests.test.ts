@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { decisions, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -10,6 +10,29 @@ describe('toTimestamp', () => {
 		['', null]
 	])('%j -> %j', (d, want) => {
 		expect(toTimestamp(d)).toBe(want);
+	});
+});
+
+describe('releaseOn', () => {
+	it('clears a release before the start, keeps the same day, a later one, or any without a start', () => {
+		expect(releaseOn('2099-01-10', '2099-01-05')).toBe('');
+		expect(releaseOn('2099-01-10', '2099-01-10')).toBe('2099-01-10');
+		expect(releaseOn('2099-01-10', '2099-02-01')).toBe('2099-02-01');
+		expect(releaseOn('', '2099-01-05')).toBe('2099-01-05');
+		expect(releaseOn('2099-01-10', '')).toBe('');
+	});
+});
+
+describe('rackProject', () => {
+	const mine = [{ id: 3 }, { id: 7 }];
+	it("is the rack's own project when the filer holds a role on it", () => {
+		expect(rackProject({ project_id: 7, tags: ['noc'] }, mine)).toBe(7);
+	});
+	it('is 0 for an internal rack, one of no project, or one of a project not the filer’s', () => {
+		expect(rackProject({ project_id: 7, tags: ['internal'] }, mine)).toBe(0);
+		expect(rackProject({ project_id: null, tags: [] }, mine)).toBe(0);
+		expect(rackProject({ tags: [] }, mine)).toBe(0);
+		expect(rackProject({ project_id: 5, tags: [] }, mine)).toBe(0);
 	});
 });
 
@@ -45,9 +68,9 @@ describe('rackPositionRequest', () => {
 });
 
 describe('vmRequest, targetOf', () => {
-	it('files a vm request with no item, with the window of its hosting', () => {
-		expect(vmRequest(filing, 7)).toEqual({ type: 'vm', project_id: 3, ...window, server_id: 7 });
-		expect(vmRequest({ ...filing, from: '', to: '' }, 7)).toEqual({ type: 'vm', project_id: 3, reservation_from: null, reservation_to: null, server_id: 7 });
+	it('files a vm request with no item but the VMs name, with the window of its hosting', () => {
+		expect(vmRequest(filing, 7)).toEqual({ type: 'vm', project_id: 3, ...window, server_id: 7, item: { name: filing.name } });
+		expect(vmRequest({ ...filing, from: '', to: '' }, 7)).toEqual({ type: 'vm', project_id: 3, reservation_from: null, reservation_to: null, server_id: 7, item: { name: filing.name } });
 	});
 	it.each<[Partial<Request>, string]>([
 		[{ type: 'rack-space', rack_space_id: 4 }, 'rack-space 4'],

@@ -238,7 +238,8 @@ request's window (`item-reservation` instead puts the window on an existing item
   (`size`/`size_u`, `depth`, `rail`, `u_position`, `mount_mode`...).
 - `vm`: `{"type":"vm","server_id"}` asks for the project's workload to run as VMs on that
   server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
-  no `item_kind` nor `item` (`422`). Its window stays on the request: once approved, the
+  no `item_kind`, and an `item` of at most `{"name"}`, what the filer calls the VMs, kept on
+  the request (anything else `422`). Its window stays on the request: once approved, the
   reservation alerts fire on it with `object_kind` `request` and the request's id.
 - `item-reservation`: `{"type":"item-reservation","item_kind":"rack|server|equipment|non-rack-equipment|power-supply","item_id"}`
   asks for a window on that existing item. It creates nothing and takes no `item` nor
@@ -266,6 +267,7 @@ server. Deleting a server deletes the `vm` requests targeting it.
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `DELETE /api/v1/requests/{id}` | its filer, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` says whether the reader may. An approved request's item stays |
 | `GET /api/v1/me` | everyone: the logged-in account |
+| `GET /api/v1/me/projects` | everyone: the projects the logged-in account may file a request against (a role on them, never as a `viewer`), the request form's list |
 
 Filing checks the placeholder exactly as a `POST` of it would (fields, container,
 project, placement against the rack's current contents), so an impossible request is

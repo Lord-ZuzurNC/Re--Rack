@@ -140,8 +140,8 @@ func (r *Request) Validate(now time.Time) error {
 		if r.ReservationTo == nil {
 			errs = append(errs, invalid("an %s request needs reservation_to", r.Type))
 		}
-	case r.Type == RequestVM && (r.ItemKind != "" || len(r.Item) > 0 && string(r.Item) != "null"):
-		errs = append(errs, invalid("a %s request creates no item: leave item_kind and item out", r.Type))
+	case r.Type == RequestVM && (r.ItemKind != "" || !vmItem(r.Item)):
+		errs = append(errs, invalid("a %s request creates no item: leave item_kind out, and item but for the VMs' name", r.Type))
 	case r.Type != RequestVM && !slices.Contains(kinds, r.ItemKind):
 		errs = append(errs, invalid("a %s request creates one of %q, got %q", r.Type, kinds, r.ItemKind))
 	}
@@ -163,6 +163,20 @@ func (r *Request) Validate(now time.Time) error {
 		errs = append(errs, invalid("reservation_from must not be in the past"))
 	}
 	return errors.Join(append(errs, r.validateReservation())...)
+}
+
+// vmItem reports whether item fits a vm request, which creates nothing: none,
+// or only {"name"}, what its filer calls the VMs, kept on the request.
+func vmItem(item json.RawMessage) bool {
+	if len(item) == 0 || string(item) == "null" {
+		return true
+	}
+	var v struct {
+		Name string `json:"name"`
+	}
+	d := json.NewDecoder(bytes.NewReader(item))
+	d.DisallowUnknownFields()
+	return d.Decode(&v) == nil
 }
 
 // Target is what r targets: the rack its item goes into for a rack-position

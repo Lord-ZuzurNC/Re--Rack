@@ -50,7 +50,7 @@ const STATIC: NavGroup[] = [
 	{
 		title: 'Planning',
 		items: [
-			{ href: '/requests/', label: 'Reservation requests', icon: 'inbox' },
+			{ href: '/requests/', label: 'Requests', icon: 'inbox' },
 			{ href: '/calendar/', label: 'Calendar', icon: 'calendar' }
 		]
 	}

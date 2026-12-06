@@ -40,7 +40,7 @@ describe('navGroups', () => {
 			['/global-visual/', 'Global visual', 'map'],
 			['/rack-view/', 'Rack view', 'columns'],
 			['/device-list/', 'Device list', 'list'],
-			['/requests/', 'Reservation requests', 'inbox'],
+			['/requests/', 'Requests', 'inbox'],
 			['/calendar/', 'Calendar', 'calendar']
 		]);
 		expect(nav.flatMap((g) => g.items).every((i) => i.icon)).toBe(true);

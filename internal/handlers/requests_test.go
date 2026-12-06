@@ -1112,3 +1112,33 @@ func TestItemReservationRequest(t *testing.T) {
 		t.Errorf("%d requests still reserve the deleted server", n)
 	}
 }
+
+// GET /me/projects lists only the projects the caller may file against: a role
+// on them, never as a viewer; an admin with no role gets none.
+func TestMyProjects(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	ids := func(u user) []any {
+		var out []any
+		var list []map[string]any
+		if err := json.Unmarshal([]byte(a.asUser(u, 200, "GET", "/api/v1/me/projects", "").body), &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range list {
+			out = append(out, p["id"])
+		}
+		return out
+	}
+	eng := a.user("eng@example.com", models.RoleTech, map[uint]string{uint(s.projB): models.RoleEngineer})
+	viewer := a.user("viewer@example.com", models.RoleViewer, map[uint]string{uint(s.projA): models.RoleEngineer})
+	admin := a.user("boss@example.com", models.RoleAdmin, nil)
+	if got := fmt.Sprint(ids(eng)); got != fmt.Sprint([]any{float64(s.projB)}) {
+		t.Errorf("eng = %s", got)
+	}
+	if got := ids(viewer); len(got) != 0 {
+		t.Errorf("viewer = %v", got)
+	}
+	if r := a.asUser(admin, 200, "GET", "/api/v1/me/projects", ""); r.body != "[]\n" && r.body != "[]" {
+		t.Errorf("admin = %q", r.body)
+	}
+}
