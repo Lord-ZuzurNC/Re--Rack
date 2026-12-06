@@ -201,17 +201,28 @@
 		{#snippet slots(title: string, list: Placed[])}
 			<section class="slot" aria-label={title}>
 				<h3>{title}</h3>
-				<ul class="list">
+				<!-- One card per item: its name and kind first, Move off to the side; then where it
+				     sits and its size; then its project/tags and its power, one block each. -->
+				<ul class="entries">
 					{#each list as p (key(p))}
-						<li>
-							{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span>{:else}{p.item.mount_mode === '0u' ? '0U' : 'not placed'}{/if}
-							{p.kind} <a href={objectHref(p)}>{p.item.name}</a> ({heightU(p)}U{p.item.depth ? `, ${p.item.depth} depth` : ''})
-							<button class="small" onclick={() => startMove(p)}>Move</button>
-							<br />{@render owned(PATHS[p.kind], p.item)}
-							<br /><Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />
+						<li class="entry">
+							<div class="head">
+								<a class="name" href={objectHref(p)}>{p.item.name}</a>
+								<span class="badge">{p.kind}</span>
+								<button class="small move" onclick={() => startMove(p)}>Move</button>
+							</div>
+							<div class="meta">
+								{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span>{:else}<span>{p.item.mount_mode === '0u' ? '0U' : 'not placed'}</span>{/if}
+								<span class="tabular">{heightU(p)}U</span>
+								{#if p.item.depth}<span>{p.item.depth} depth</span>{/if}
+							</div>
+							<div class="details">
+								<div class="row">{@render owned(PATHS[p.kind], p.item)}</div>
+								<Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />
+							</div>
 						</li>
 					{:else}
-						<li>empty</li>
+						<li class="empty">empty</li>
 					{/each}
 				</ul>
 			</section>
@@ -345,6 +356,74 @@
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--surface-2);
+	}
+	/* minmax(0, 1fr): a long select or cable label is cut to the card, not widening the slot. */
+	.entries,
+	.entry,
+	.details {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.entries {
+		display: grid;
+		gap: var(--space-3);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.entry {
+		display: grid;
+		gap: var(--space-2);
+		min-width: 0;
+		padding: var(--space-3) var(--space-4);
+		border: 1px solid var(--border);
+		border-left: 3px solid var(--accent-line);
+		border-radius: var(--radius);
+		background: var(--surface);
+		box-shadow: var(--shadow-sm);
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.name {
+		min-width: 0;
+		font-weight: 650;
+		font-size: 1.05em;
+		overflow-wrap: anywhere;
+	}
+	.move {
+		margin-left: auto;
+	}
+	/* Position, height, depth: one muted line, dot-separated. */
+	.meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		color: var(--muted);
+		font-size: 0.9em;
+	}
+	.meta > * + *::before {
+		content: '·';
+		margin-right: var(--space-2);
+	}
+	.details {
+		display: grid;
+		gap: var(--space-2);
+		padding-top: var(--space-2);
+		border-top: 1px solid var(--border);
+	}
+	.details > .row {
+		font-size: 0.92em; /* as the power block under it */
+	}
+	/* Nothing on that rail: an outline only, as the plan's dashed preview of what is not there yet. */
+	.empty {
+		padding: var(--space-3) var(--space-4);
+		border: 1px dashed var(--border-strong);
+		border-radius: var(--radius);
+		color: var(--muted);
+		text-align: center;
 	}
 	form.card {
 		padding: var(--space-5);
