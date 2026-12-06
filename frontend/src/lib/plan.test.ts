@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearance, flat, modifierOf, offset, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
+import { clearance, drawFrame, flat, inFrame, modifierOf, offset, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -106,6 +106,41 @@ describe('roomAt', () => {
 	it('holds nothing for a room with a zero-area (degenerate) footprint', () => {
 		const flat: Room = { id: 3, name: 'R3', floor_id: 1, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 0 }] };
 		expect(roomAt([flat], { x: 50, y: 0 })).toBeUndefined();
+	});
+});
+
+describe('drawFrame', () => {
+	const room: Room = { id: 1, name: 'R1', floor_id: 1, corners: rectQuad({ x: 1000, y: 1000 }, 3000, 2000) };
+	const rooms: Room[] = [{ id: 9, name: 'unplaced', floor_id: 1, corners: null }, room];
+	const walls = { minX: 0, minY: 0, maxX: 10000, maxY: 6000 };
+	const inRoom = { x: 1500, y: 1500 };
+	const outside = { x: 500, y: 500 };
+	const floor = { room: null, origin: { x: 0, y: 0 }, box: walls };
+	const roomFrame = { room, origin: { x: 1000, y: 1000 }, box: { minX: 0, minY: 0, maxX: 3000, maxY: 2000 } };
+	// One drag, press to release, as the building page draws it: both ends in the press's frame.
+	const drag = (kind: string, a: { x: number; y: number }, b: { x: number; y: number }) => {
+		const f = drawFrame(kind, rooms, a, walls)!;
+		return { room: f.room?.id ?? 'floor', quad: spanQuad(inFrame(f, a), inFrame(f, b))!.map((p) => offset(p, f.origin)) };
+	};
+	it.each([
+		['a stock-area pressed in a room goes in it', 'stock-area', inRoom, roomFrame],
+		['a stock-area pressed outside every room goes on the floor', 'stock-area', outside, floor],
+		['a table pressed in a room goes in it', 'table', inRoom, roomFrame],
+		['a table pressed outside every room goes nowhere', 'table', outside, null],
+		['a room pressed in a room still goes on the floor', 'room', inRoom, floor]
+	])('%s', (_, kind, p, want) => {
+		expect(drawFrame(kind, rooms, p, walls)).toEqual(want);
+	});
+	it('keeps a stock-area started in a room fully in it, released outside it', () => {
+		expect(drag('stock-area', inRoom, { x: 6000, y: 5000 })).toEqual({ room: 1, quad: rectQuad({ x: 1500, y: 1500 }, 2500, 1500) });
+	});
+	it('keeps a stock-area started outside every room on the floor, dragged over a room and past the walls', () => {
+		// Clamped to the walls, not moved into the room: overlapping it is clash's to refuse.
+		expect(drag('stock-area', outside, { x: 12000, y: 2049 })).toEqual({ room: 'floor', quad: rectQuad(outside, 9500, 1500) });
+	});
+	it('snaps to the grid of the frame, measured from its origin', () => {
+		const offGrid: Room = { ...room, corners: rectQuad({ x: 1050, y: 1050 }, 3000, 2000) };
+		expect(inFrame(drawFrame('table', [offGrid], { x: 1500, y: 1500 }, walls)!, { x: 1500, y: 1500 })).toEqual({ x: 500, y: 500 });
 	});
 });
 

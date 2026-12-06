@@ -26,7 +26,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { clearance, drawFrame, inFrame, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
@@ -87,7 +87,6 @@
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
 	let floorName = $state('');
-	let stockOnFloor = $state(false); // a new stock-area goes on the floor, outside any room
 	let socketCount = $state(3);
 	let socketType = $state(SOCKET_TYPES[0]);
 	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // where a socket line's press landed, in its room's frame
@@ -294,10 +293,10 @@
 			return;
 		}
 		if (mode === 'edit') return void (selectedRack = selectedSocket = null);
-		if (mode === 'sockets' || onFloor) return; // pressed, dragged and released: onLineDown/Up, onRectDown/Up
-		// The room clicked in, not the one picked in the room panel. A table or stock-area is
-		// drawn by onRectDown/Up: a click lands here only when no pan swallowed it, so outside
-		// a room it says where to press.
+		if (mode === 'sockets' || drawsAnywhere) return; // pressed, dragged and released: onLineDown/Up, onRectDown/Up
+		// The room clicked in, not the one picked in the room panel. A table is drawn by
+		// onRectDown/Up: a click lands here only when no pan swallowed it, so outside a room
+		// it says where to press.
 		const room = roomAt(placedRooms, raw);
 		if (!room) return void (error = floorRooms.length ? 'Click inside a room.' : 'Add a room first.');
 		if (mode !== 'rack-space') return;
@@ -319,28 +318,21 @@
 	// dashed outline follows), released at the opposite one, both snapped to the grid of its
 	// frame and kept in it. A drag with no area (a plain click) places today's default size
 	// with its first corner there. Either way it is checked like any placed shape (clash).
-	// A room, or a stock-area outside any room, goes on the floor: the plan's frame, kept in
-	// the walls; a table or a stock-area in a room, in the room the press landed in, its frame.
-	type Frame = { room: (Room & { corners: Polygon }) | null; origin: Point; box: Box | null };
+	// Where it goes is picked from the press (drawFrame): a room on the floor, a table in the
+	// room the press landed in, a stock-area in the room the press landed in or, pressed
+	// outside every room, on the floor.
 	const DRAWN: readonly string[] = ['room', 'table', 'stock-area'];
-	const onFloor = $derived(mode === 'room' || (mode === 'stock-area' && stockOnFloor));
+	const drawsAnywhere = $derived(mode === 'room' || mode === 'stock-area'); // every press draws, none pans
 	const DEFAULT_SIZE: Record<string, [number, number]> = { room: [3000, 2000], table: [1600, 800], 'stock-area': [2000, 1000] };
-	const inFrame = (f: Frame, raw: Point) => clampPoint(snapToGrid(toRoom(raw, f.origin)), f.box);
 	function onRectDown(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
 		if (!DRAWN.includes(mode) || e.evt.button !== 0 || !raw) return;
-		if (onFloor) {
-			if (!floorId) return void (error = 'Add a floor first.');
-			const frame = { room: null, origin: { x: 0, y: 0 }, box: bbox(walls) };
-			rectStart = { frame, at: inFrame(frame, raw) };
-		} else {
-			// Outside a room the press pans the plan, the click then says where to press (onStageClick).
-			const room = roomAt(placedRooms, raw);
-			if (!room) return;
-			roomId = room.id;
-			const frame = { room, origin: roomOrigin(room.corners), box: roomBox(room.corners) };
-			rectStart = { frame, at: inFrame(frame, raw) };
-		}
+		const frame = drawFrame(mode, placedRooms, raw, bbox(walls));
+		// A table pressed outside a room pans the plan, the click then says where to press (onStageClick).
+		if (!frame) return;
+		if (frame.room) roomId = frame.room.id;
+		else if (!floorId) return void (error = 'Add a floor first.');
+		rectStart = { frame, at: inFrame(frame, raw) };
 		error = '';
 		cursor = raw;
 	}
@@ -532,7 +524,7 @@
 			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
 			{preview}
 			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
-			drawing={onFloor}
+			drawing={drawsAnywhere}
 			onstageclick={onStageClick}
 			onstagedown={(e) => {
 				onLineDown(e);
@@ -604,14 +596,6 @@
 					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={24} />{label}</label>
 				{/each}
 			</fieldset>
-			{#if mode === 'stock-area'}
-				<!-- The tool's one option, in the tool picker's frame but a visible checkbox: a
-				     switch, not another tool. Tinted in the accent when on. -->
-				<fieldset class="tools option">
-					<legend>Stock area</legend>
-					<label><input type="checkbox" bind:checked={stockOnFloor} /> Outside any room, on the floor</label>
-				</fieldset>
-			{/if}
 			</div>
 		</div>
 	</header>
@@ -649,8 +633,7 @@
 			<p class="hintbar">
 				{#if mode === 'room'}Press at one corner of the room, drag to the opposite corner and release. A click places a 3 × 2 m room.{/if}
 				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A click places a 1.6 × 0.8 m table.{/if}
-				{#if mode === 'stock-area' && !stockOnFloor}Inside a room, press at one corner of the stock area, drag to the opposite corner and release. A click places a 2 × 1 m one.{/if}
-				{#if mode === 'stock-area' && stockOnFloor}On the floor, outside any room, press at one corner of the stock area, drag to the opposite corner and release. A click places a 2 × 1 m one.{/if}
+				{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A click places a 2 × 1 m one.{/if}
 				{#if mode === 'rack-space'}Click inside a room to place it there.{/if}
 				{#if mode === 'sockets'}
 					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
@@ -922,21 +905,14 @@
 		opacity: 0;
 		cursor: pointer;
 	}
-	/* The tools proper (not the stock-area option): a big icon over its label. */
-	.tools:not(.option) label {
+	/* The tools: a big icon over its label. */
+	.tools label {
 		flex-direction: column;
 		justify-content: center;
 		gap: 2px;
 		height: auto;
 		padding: var(--space-1) 0.75rem;
 		font-size: 0.8rem;
-	}
-	/* The stock-area toggle: its checkbox shows, the label tints when it is on. */
-	.option label:has(:checked) {
-		background: var(--accent-soft);
-		color: var(--accent-text);
-		border-color: var(--accent-line);
-		box-shadow: none;
 	}
 
 	/* Beside the floors, at the far right: one place whatever the tool. */
