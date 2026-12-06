@@ -37,9 +37,6 @@ export interface Filing {
 /** A date input's value as the API's timestamp (midnight UTC), null when empty. */
 export const toTimestamp = (date: string): string | null => (date ? `${date}T00:00:00Z` : null);
 
-/** A timestamp back to its yyyy-mm-dd day, '' for none. */
-export const toDate = (ts: string | null): string => ts?.slice(0, 10) ?? '';
-
 const common = (f: Filing) => ({
 	project_id: f.projectId,
 	reservation_from: toTimestamp(f.from),

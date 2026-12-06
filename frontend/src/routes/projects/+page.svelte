@@ -111,7 +111,7 @@
 			{@const n = count(p.id)}
 			<li class="card" style="border-top-color: {COLORS[p.color]}">
 				<div class="head">
-					<h3><span class="code">{p.project_code}</span> {p.project_name}</h3>
+					<h3><span class="code">{p.project_code}</span> <span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</h3>
 					<span class="row">
 						<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
 						<button class="danger icon" onclick={() => deleteProject(p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>

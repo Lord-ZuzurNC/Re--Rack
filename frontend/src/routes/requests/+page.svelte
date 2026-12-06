@@ -12,10 +12,11 @@
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { newMountForm, type Kind } from '#lib/rack';
-	import { OBJ_PATHS, type Obj, type ObjKind } from '#lib/scope';
+	import { OBJ_PATHS, projectColor, type Obj, type ObjKind } from '#lib/scope';
 	import type { IconName } from '#lib/icons';
 	import MountFields from '#lib/MountFields.svelte';
-	import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { formatDate } from '#lib/dates';
+	import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
 
@@ -142,10 +143,10 @@
 						<tr>
 							<td>{r.id}</td>
 							<td>{r.type}</td>
-							<td>{projectName(r.project_id)}</td>
+							<td><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {projectName(r.project_id)}</td>
 							<td>{targetOf(r)}</td>
 							<td>{#if r.type === 'vm'}VMs, no item{:else if r.type === 'item-reservation'}the existing {r.item_kind}{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
-							<td>{toDate(r.reservation_from) || '–'} → {toDate(r.reservation_to) || '–'}</td>
+							<td>{formatDate(r.reservation_from) || '–'} → {formatDate(r.reservation_to) || '–'}</td>
 							<td><span class="badge" data-status={r.status}>{r.status}</span></td>
 							<td data-requester>{r.requester}</td>
 							<td data-approver>{#if r.approver}{r.approver}{#if r.decided_by_role}&nbsp;<span class="muted">({r.decided_by_role})</span>{/if}{:else}–{/if}</td>

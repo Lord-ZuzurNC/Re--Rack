@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toDate, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
 
-describe('toTimestamp / toDate', () => {
+describe('toTimestamp', () => {
 	it.each([
 		['2099-01-31', '2099-01-31T00:00:00Z'],
 		['', null]
 	])('%j -> %j', (d, want) => {
 		expect(toTimestamp(d)).toBe(want);
-	});
-	it.each([
-		['2099-01-31T00:00:00Z', '2099-01-31'],
-		[null, '']
-	])('%j -> %j', (ts, want) => {
-		expect(toDate(ts)).toBe(want);
 	});
 });
 

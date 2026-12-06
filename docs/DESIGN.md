@@ -405,8 +405,16 @@ settings:
   pre-picked, only the window left to fill (the release date required). That type is not
   in the picker: choosing the object from a list there would be worse than starting from
   its own page.
+- Every date shown as text, in the UI, alert and notification messages and PDF reports,
+  reads European **DD/MM/YYYY** (a time, where one is shown, follows as HH:MM, UTC); date
+  inputs keep the browser's own format. One helper per side renders it:
+  `frontend/src/lib/dates.ts` `formatDate`, and `models.DateLayout` in Go.
 
 ## 10. Views
+
+A project's name, wherever it is shown as text (device-list, an object's ownership and
+summary, the requests, reports, Projects, Tags and account-role lists), follows a swatch of
+its color, grey for none; a select's options and tooltips stay plain text.
 
 Filtering shared across all 3 views: **project, tag, name, free-U, power-usage, reservation
 status**.
@@ -513,8 +521,11 @@ neutral.
   Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
-  The Not-Rackable list (§13), whose items never sit in a rack, trades rack, rack height and
-  rack-space for **location**, the stock-area or table it sits on; its export does too.
+  The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
+  Racks has no rack (a rack's own name) nor kind; Rackable has no rack-space (rack already
+  says where it sits); Not-Rackable, whose items never sit in a rack, trades rack, rack
+  height and rack-space for **location**, the stock-area or table it sits on, and has no
+  kind. Any other kind filter keeps every column.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the

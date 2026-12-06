@@ -16,7 +16,7 @@ describe('scopeName', () => {
 describe('windowOf', () => {
 	it('is the last n, else the range by day', () => {
 		expect(windowOf({ last_alerts: 5, alerts_from: null, alerts_to: null })).toBe('last 5 alert(s)');
-		expect(windowOf({ last_alerts: 0, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toBe('alerts from 2026-01-01 to 2026-02-01');
+		expect(windowOf({ last_alerts: 0, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toBe('alerts from 01/01/2026 to 01/02/2026');
 	});
 });
 

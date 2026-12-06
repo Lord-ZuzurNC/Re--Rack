@@ -8,6 +8,7 @@
 	// neither line nor field.
 	import Icon from '#lib/Icon.svelte';
 	import { api } from '#lib/api';
+	import { projectColor } from '#lib/scope';
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 	import TagInput from '#lib/TagInput.svelte';
 
@@ -56,7 +57,7 @@
 	}
 </script>
 
-{#if object}<span data-owner>Project: {ownerLabel(item.project_id ?? null, projects)}</span>{/if}
+{#if object}<span data-owner>Project: <span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</span>{/if}
 {#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.length}<span data-relations>Hosts for: {#each split.relations as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if !editing}

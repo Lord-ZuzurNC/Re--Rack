@@ -7,6 +7,7 @@
 	import { ownerLabel, splitTags, type Project } from '#lib/ownership';
 	import { label } from '#lib/power';
 	import { reserveHref } from '#lib/requests';
+	import { formatDate } from '#lib/dates';
 	import { projectColor, reservationStatus, type Entry } from '#lib/scope';
 
 	let { entry, projects, today, reserve = false }: { entry: Entry; projects: Project[]; today: string; reserve?: boolean } = $props();
@@ -18,7 +19,7 @@
 	<dt>Name</dt>
 	<dd>{kind} {item.name}</dd>
 	<dt>Project</dt>
-	<dd data-info-project>{ownerLabel(item.project_id ?? null, projects)}</dd>
+	<dd data-info-project><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</dd>
 	<dt>Color</dt>
 	<dd><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projects.find((p) => p.id === item.project_id)?.color ?? 'grey'} {projectColor(item.project_id, projects)}</dd>
 	{#if kind !== 'rack' && kind !== 'non-rack-equipment'}
@@ -47,7 +48,7 @@
 	{/if}
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
-		{reservationStatus(item, today)}{#if item.reservation_to}: {item.reservation_from?.slice(0, 10) ?? '…'} to {item.reservation_to.slice(0, 10)}{/if}
+		{reservationStatus(item, today)}{#if item.reservation_to}: {formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
 		{#if reserve && reservationStatus(item, today) === 'none' && reserveHref(kind, item.id)}<a href={reserveHref(kind, item.id)} data-reserve>Make a reservation</a>{/if}
 	</dd>
 	{#if item.tags.length}

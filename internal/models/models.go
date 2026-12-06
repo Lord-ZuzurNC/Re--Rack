@@ -273,3 +273,10 @@ func oneOf(field, v string, allowed []string) error {
 	}
 	return nil
 }
+
+// The one way a date is shown as text (alerts, notifications, PDF reports): European
+// DD/MM/YYYY in UTC, as frontend/src/lib/dates.ts formatDate; DateTimeLayout adds HH:MM.
+const (
+	DateLayout     = "02/01/2006"
+	DateTimeLayout = DateLayout + " 15:04"
+)

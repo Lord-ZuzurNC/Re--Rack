@@ -8,6 +8,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
+	import { formatDate } from '#lib/dates';
 	import { readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
 
 	let templates = $state<BuildingTemplate[]>([]);
@@ -101,7 +102,7 @@
 					{#each templates as t (t.id)}
 						<tr data-template={t.name}>
 							<td>{t.name} {#if t.seeded}<span class="badge">default</span>{/if}</td>
-							<td class="tabular">{t.created_at.startsWith('0001') ? '—' : t.created_at.slice(0, 10)}</td>
+							<td class="tabular">{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
 							<td>{t.created_by_name || '—'}</td>
 							<td class="actions">
 								<button class="small" onclick={() => exportTemplate(t)}>Export</button>

@@ -42,16 +42,35 @@ var Columns = []column{
 	{"rackSpace", "Rack-space"}, {"room", "Room"}, {"building", "Building"}, {"project", "Project"},
 }
 
-// NotRackableColumns are the Not-Rackable list's (scope.ts columnsFor): its objects sit on
-// a stock-area or a table, never in a rack, so Location replaces the rack columns.
-var NotRackableColumns = []column{
-	{"name", "Name"}, {"kind", "Kind"}, {"location", "Location"},
+// RackColumns are the Racks list's (scope.ts columnsFor): a rack's Rack is its Name and
+// every row is a rack, so no Rack nor Kind.
+var RackColumns = []column{
+	{"name", "Name"}, {"height", "Rack height"}, {"rackSpace", "Rack-space"},
 	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
 }
 
-// columnsFor is device-list's columns when it lists only kinds.
+// RackableColumns are the Rackable list's: Rack already names where each sits, so no Rack-space.
+var RackableColumns = []column{
+	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"height", "Rack height"},
+	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+}
+
+// NotRackableColumns are the Not-Rackable list's: its objects sit on a stock-area or a
+// table, never in a rack, so Location replaces the rack columns; one kind, so no Kind.
+var NotRackableColumns = []column{
+	{"name", "Name"}, {"location", "Location"},
+	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+}
+
+// columnsFor is device-list's columns when it lists only kinds: the sidebar's
+// three lists (nav.ts OBJECT_KINDS) trim theirs, anything else shows them all.
 func columnsFor(kinds []models.Kind) []column {
-	if slices.Equal(kinds, []models.Kind{models.KindNonRackEquipment}) {
+	switch {
+	case slices.Equal(kinds, []models.Kind{models.KindRack}):
+		return RackColumns
+	case slices.Equal(kinds, []models.Kind{models.KindServer, models.KindEquipment, models.KindPowerSupply}):
+		return RackableColumns
+	case slices.Equal(kinds, []models.Kind{models.KindNonRackEquipment}):
 		return NotRackableColumns
 	}
 	return Columns
@@ -76,7 +95,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 	}
 	s := render.ScopeOf(inv.objs, inv.scope, q.Filter, date(now))
 	at := locator(inv)
-	d := pdf.Doc{Lines: []string{fmt.Sprintf("Generated %s UTC.", now.UTC().Format("2006-01-02 15:04")), describe(q.Filter, inv.projects)}}
+	d := pdf.Doc{Lines: []string{fmt.Sprintf("Generated %s UTC.", now.UTC().Format(models.DateTimeLayout)), describe(q.Filter, inv.projects)}}
 	var shown []render.Obj
 	for _, o := range inv.objs {
 		if s.In(o) {
