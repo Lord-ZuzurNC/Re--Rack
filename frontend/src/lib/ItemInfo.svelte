@@ -3,7 +3,7 @@
 	// kind, project (with its color swatch), size, mount, power (declared usage, or a power-supply's load
 	// and alert) and its reservation window. `reserve` (its own page, not a hover) offers an
 	// object with no window a "Make a reservation" link: an item-reservation request for it (reserveHref);
-	// an internal server, VM hosting on it instead, whatever its own window (slotReserveHref).
+	// not an internal server, whose VM hosting reservation is its page's head button (PageHead, slotReserveHref).
 	import { heightU, type Placed } from '#lib/rack';
 	import { ownerLabel, splitTags, type Project } from '#lib/ownership';
 	import { label } from '#lib/power';
@@ -50,8 +50,7 @@
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
 		{reservationStatus(item, today)}{#if item.reservation_to}: {formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
-		{#if reserve && slotReserveHref(kind, item)}<a href={slotReserveHref(kind, item)} data-reserve>Make a reservation</a>
-		{:else if reserve && reservationStatus(item, today) === 'none' && reserveHref(kind, item.id)}<a href={reserveHref(kind, item.id)} data-reserve>Make a reservation</a>{/if}
+		{#if reserve && !slotReserveHref(kind, item) && reservationStatus(item, today) === 'none' && reserveHref(kind, item.id)}<a href={reserveHref(kind, item.id)} data-reserve>Make a reservation</a>{/if}
 	</dd>
 	{#if item.tags.length}
 		<dt>Tags</dt>

@@ -8,7 +8,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import Back from '#lib/Back.svelte';
+	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, heightU, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
@@ -65,8 +65,8 @@
 	let mv = $state(newMountForm());
 	let rackTo = $state('');
 
-	// Delete.
-	let deleting = $state(false);
+	// The head's Move (the rack's) or Delete form, open under it.
+	let open = $state<'move' | 'delete' | null>(null);
 	let deleteMode = $state<'stock' | 'cascade'>('stock');
 	let deleteTo = $state<number | null>(null);
 
@@ -144,13 +144,14 @@
 		const [parent_type, pid] = rackTo.split(':');
 		run(async () => {
 			rack = await api<Rack>('PUT', `racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
-			rackTo = '';
+			[rackTo, open] = ['', null];
 			await load();
 		});
 	}
 
 	function startDelete() {
-		deleting = true;
+		if (open === 'delete') return void (open = null);
+		open = 'delete';
 		deleteMode = 'stock';
 		deleteTo = defaultStockArea(stockAreas, roomId);
 	}
@@ -169,14 +170,45 @@
 
 <main>
 	{#if rack}
-		<Back />
-		<h1>Rack <span class="mono">{rack.name}</span></h1>
-		<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
+		<PageHead {open} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={startDelete} reserve={slotReserveHref('rack', rack)} reserveLabel="Server position reservation">
+			<h1>Rack <span class="mono">{rack.name}</span></h1>
+			<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
+		</PageHead>
+		{#if open === 'move'}
+			<form class="card panel" onsubmit={moveRackTo} aria-label="Move the rack">
+				<h2>Move the rack</h2>
+				<select required bind:value={rackTo}>
+					<option value="" disabled>pick a target</option>
+					<optgroup label="Empty rack-spaces">
+						{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">rack-space {s.name}</option>{/each}
+					</optgroup>
+					<optgroup label="Stock areas">
+						{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
+					</optgroup>
+				</select>
+				<button>Move rack</button>
+				<button type="button" onclick={() => (open = null)}>Cancel</button>
+			</form>
+		{:else if open === 'delete'}
+			<form class="card panel" onsubmit={deleteRack} aria-label="Delete the rack">
+				<h2>Delete the rack</h2>
+				{#if contents.length}
+					<p>This rack holds {contents.length} item(s).</p>
+					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to stock-area</label>
+					<select required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
+						<option value={null} disabled>pick a stock-area</option>
+						{#each stockAreas as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
+					</select>
+					<label><input type="radio" bind:group={deleteMode} value="cascade" /> Delete everything</label>
+				{/if}
+				<button class="danger">Confirm delete</button>
+				<button type="button" onclick={() => (open = null)}>Cancel</button>
+			</form>
+		{/if}
 		{#snippet owned(path: string, item: unknown)}
 			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
 		{/snippet}
 		<p>{@render owned('racks', rack)}</p>
-		{#if slotReserveHref('rack', rack)}<p><a href={slotReserveHref('rack', rack)} data-reserve>Make a reservation</a> <span class="muted">for a server position in this internal rack.</span></p>{/if}
 
 		{#snippet slots(title: string, list: Placed[])}
 			<section class="slot" aria-label={title}>
@@ -249,44 +281,6 @@
 			</form>
 		{/if}
 
-		<div class="grid">
-		<section class="card">
-		<h2>Move the rack</h2>
-		<form onsubmit={moveRackTo} aria-label="Move the rack">
-			<select required bind:value={rackTo}>
-				<option value="" disabled>pick a target</option>
-				<optgroup label="Empty rack-spaces">
-					{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">rack-space {s.name}</option>{/each}
-				</optgroup>
-				<optgroup label="Stock areas">
-					{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
-				</optgroup>
-			</select>
-			<button>Move rack</button>
-		</form>
-		</section>
-
-		<section class="card">
-		<h2>Delete</h2>
-		{#if !deleting}
-			<button class="danger" onclick={startDelete}>Delete rack</button>
-		{:else}
-			<form onsubmit={deleteRack} aria-label="Delete the rack">
-				{#if contents.length}
-					<p>This rack holds {contents.length} item(s).</p>
-					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to stock-area</label>
-					<select required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
-						<option value={null} disabled>pick a stock-area</option>
-						{#each stockAreas as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
-					</select>
-					<label><input type="radio" bind:group={deleteMode} value="cascade" /> Delete everything</label>
-				{/if}
-				<button class="danger">Confirm delete</button>
-				<button type="button" onclick={() => (deleting = false)}>Cancel</button>
-			</form>
-		{/if}
-		</section>
-		</div>
 	{/if}
 
 	{#if error}<p role="alert">{error}</p>{/if}
@@ -385,5 +379,8 @@
 	}
 	form.card {
 		padding: var(--space-5);
+	}
+	.panel {
+		margin-top: var(--space-3);
 	}
 </style>
