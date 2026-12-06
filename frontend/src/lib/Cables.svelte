@@ -123,10 +123,10 @@
 					<span>none</span>
 				{/each}
 			{/if}
-			<span class="head">Power-sockets{kind !== 'power-supply' ? ': straight into the wall, counted in no power-supply load' : ''}</span>
+			<span class="head">Power-sockets{#if kind !== 'power-supply'}<span class="note">: straight into the wall, in no power-supply's load</span>{/if}</span>
 			{#each sockets as s (s.id)}
 				<button class="small" disabled={taken.includes(`power-socket:${s.id}`)} onclick={() => plug('power-socket', s.id)}>
-					power-socket {s.name}{onSocket(s.id) ? ` (already ${onSocket(s.id)} cable(s) on it: shares it, allowed, warned)` : ''}
+					power-socket {s.name}{onSocket(s.id) ? ` (${onSocket(s.id)} cable(s) on it already: shared, a warning)` : ''}
 				</button>
 			{:else}
 				<span>none</span>
@@ -190,10 +190,16 @@
 	.picker button {
 		max-width: 100%;
 		text-align: start;
+		white-space: normal;
+		text-wrap: pretty;
 	}
 	.head {
 		color: var(--text);
 		font-weight: 600;
+	}
+	.note {
+		color: var(--muted);
+		font-weight: 400;
 	}
 	.head:not(:first-child) {
 		margin-top: var(--space-1);
