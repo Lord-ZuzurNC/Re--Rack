@@ -1,13 +1,15 @@
 <script lang="ts">
 	// An object's summary (DESIGN §10), shown when hovering it and on its own page: name,
 	// project and its color, size, mount, power (declared usage, or a power-supply's load
-	// and alert) and its reservation window.
+	// and alert) and its reservation window. `reserve` (its own page, not a hover) offers a
+	// rackable object with no window a "Make a reservation" link (reserveHref).
 	import { heightU, type Placed } from '#lib/rack';
 	import { ownerLabel, splitTags, type Project } from '#lib/ownership';
 	import { label } from '#lib/power';
+	import { reserveHref } from '#lib/requests';
 	import { projectColor, reservationStatus, type Entry } from '#lib/scope';
 
-	let { entry, projects, today }: { entry: Entry; projects: Project[]; today: string } = $props();
+	let { entry, projects, today, reserve = false }: { entry: Entry; projects: Project[]; today: string; reserve?: boolean } = $props();
 	const { kind, item } = $derived(entry);
 	const tags = $derived(splitTags(item.tags));
 </script>
@@ -46,6 +48,7 @@
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
 		{reservationStatus(item, today)}{#if item.reservation_to}: {item.reservation_from?.slice(0, 10) ?? '…'} to {item.reservation_to.slice(0, 10)}{/if}
+		{#if reserve && reservationStatus(item, today) === 'none' && reserveHref(kind, item.id)}<a href={reserveHref(kind, item.id)} data-reserve>Make a reservation</a>{/if}
 	</dd>
 	{#if item.tags.length}
 		<dt>Tags</dt>

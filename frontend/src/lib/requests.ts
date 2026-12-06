@@ -1,7 +1,7 @@
 // Reservation requests (DESIGN §5, §9) as the API takes and returns them. Who may file or
 // decide is the server's call; `can_approve` carries it for the reader, a project-manager's
 // override of a system-engineer's decision included.
-import { mountFields, type Kind, type MountForm } from './rack';
+import { mountFields, mountFormOf, PATHS, type Kind, type MountForm, type Placed } from './rack';
 
 export interface Request {
 	id: number;
@@ -69,6 +69,24 @@ export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: Mo
  * hosting is meant for, alerted on like an item's reservation (DESIGN §9).
  */
 export const vmRequest = (f: Filing, serverId: number) => ({ type: 'vm', ...common(f), server_id: serverId });
+
+/** The request types, as the request modal's picker lays them out left to right. */
+export const TYPES: Request['type'][] = ['rack-space', 'rack-position', 'vm'];
+
+/** The type a `/requests/?type=` query pre-selects, '' (none, the picker shown blank) for anything else. */
+export const typeOf = (q: URLSearchParams): Request['type'] | '' => TYPES.find((t) => t === q.get('type')) ?? '';
+
+/**
+ * Where "Make a reservation" on an object leads: the rack-position request modal, pre-filled
+ * from that object (slotOf). Null for a kind no rack-position request creates (a rack,
+ * non-rack-equipment). Approving the request creates a new item: it does not put a window
+ * on this one.
+ */
+export const reserveHref = (kind: string, id: number): string | null =>
+	Object.hasOwn(PATHS, kind) ? `/requests/?type=rack-position&kind=${kind}&id=${id}` : null;
+
+/** A rack-position request describing `p`'s own slot: its rack (0, none picked, off a rack), kind and mount. Name and window stay the requester's. */
+export const slotOf = (p: Placed) => ({ rackId: p.item.parent_type === 'rack' ? p.item.parent_id : 0, kind: p.kind, m: mountFormOf(p) });
 
 /** What `r` targets, for a list. */
 export const targetOf = (r: Request): string =>

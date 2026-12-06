@@ -1,13 +1,19 @@
 <script lang="ts">
+	// Reservation requests (DESIGN §5, §9): the tables, and "Make a reservation" above them, a
+	// modal whose first step picks the type (rack-space, rack position, VM hosting) and then
+	// shows that type's fields. `?type=` opens it on a type; `&kind=&id=` (an object's
+	// "Make a reservation", reserveHref) pre-fills it from that object's slot (slotOf).
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
-	import { newMountForm, type Kind } from '#lib/rack';
+	import { newMountForm, PATHS, type Item, type Kind } from '#lib/rack';
+	import type { IconName } from '#lib/icons';
 	import MountFields from '#lib/MountFields.svelte';
-	import { decisions, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { decisions, rackPositionRequest, rackSpaceRequest, slotOf, splitRequests, targetOf, toDate, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
 
@@ -23,7 +29,16 @@
 	const split = $derived(splitRequests(requests, me));
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
 
-	// Shared by both forms.
+	const PICKER: Record<Request['type'], { icon: IconName; label: string }> = {
+		'rack-space': { icon: 'rack', label: 'Rack space reservation' },
+		'rack-position': { icon: 'server', label: 'Server position reservation' },
+		vm: { icon: 'vm', label: 'VM Hosting reservation' }
+	};
+	let dialog: HTMLDialogElement;
+	let open = $state(false); // the modal is: its refusals show in it, not behind it
+	let type = $state<Request['type'] | ''>('');
+
+	// Shared by every type.
 	let filing = $state<Filing>({ projectId: 0, name: '', from: '', to: '' });
 	// rack-space form
 	let rackSpaceId = $state(0);
@@ -57,19 +72,36 @@
 		]);
 	}
 
+	// An object's "Make a reservation": the same slot and configuration, a new item's name and window left to fill.
+	async function prefill(q: URLSearchParams) {
+		const k = q.get('kind') ?? '';
+		if (!Object.hasOwn(PATHS, k)) return;
+		const item = await api<Item>('GET', `${PATHS[k as Kind]}/${Number(q.get('id'))}`);
+		({ rackId, kind, m } = slotOf({ kind: k as Kind, item }));
+	}
+
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
-		run(load);
+		run(async () => {
+			await load();
+			type = typeOf(page.url.searchParams);
+			if (!type) return;
+			await prefill(page.url.searchParams);
+			dialog.showModal();
+			open = true;
+		});
 	});
 
-	const file = (body: () => unknown) => (e: SubmitEvent) => {
+	function file(e: SubmitEvent) {
 		e.preventDefault();
+		const body = type === 'rack-space' ? rackSpaceRequest(filing, rackSpaceId, height, shape) : type === 'vm' ? vmRequest(filing, serverId) : rackPositionRequest(filing, rackId, kind, m);
 		run(async () => {
-			await api('POST', 'requests', body());
-			filing.name = '';
+			await api('POST', 'requests', body);
+			[filing.name, type] = ['', ''];
+			dialog.close();
 			await load();
 		});
-	};
+	}
 
 	const decide = (r: Request, verb: 'approve' | 'reject') =>
 		run(async () => {
@@ -122,95 +154,86 @@
 	</section>
 {/snippet}
 
-{#snippet common()}
-	<label>
-		For project
-		<select required bind:value={filing.projectId}>
-			<option value={0} disabled>pick a project</option>
-			{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
-		</select>
-	</label>
-	<p class="hint">You may file only against a project you hold a role on.</p>
-	<label>Item name <input required bind:value={filing.name} /></label>
-	<label>Reserved from <input type="date" bind:value={filing.from} /></label>
-	<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
-{/snippet}
-
 <main>
 	<Bell />
 	<h1>Reservation requests</h1>
+	<p><button type="button" class="primary" data-new onclick={() => ((open = true), dialog.showModal())}><Icon name="plus" size={16} /> Make a reservation</button></p>
 	{@render table('To decide', split.toDecide)}
 	{@render table('Mine', split.mine)}
 	{@render table('All requests', requests)}
 
-	<div class="grid">
-	<section class="card">
-	<h2>Request rack positions</h2>
-	<form onsubmit={file(() => rackPositionRequest(filing, rackId, kind, m))} aria-label="Request rack positions">
-		<label>
-			Rack
-			<select required bind:value={rackId}>
-				<option value={0} disabled>pick a rack</option>
-				{#each racks as r (r.id)}<option value={r.id}>{r.name} ({r.height}U, {r.shape})</option>{/each}
-			</select>
-		</label>
-		<label>
-			Kind
-			<select bind:value={kind}>
-				<option value="server">server</option>
-				<option value="equipment">equipment</option>
-				<option value="power-supply">power-supply</option>
-			</select>
-		</label>
-		{@render common()}
-		<MountFields {kind} bind:form={m} rack={racks.find((r) => r.id === rackId)} />
-		<button>File request</button>
-	</form>
-	</section>
+	<dialog bind:this={dialog} aria-labelledby="reserve-title" onclose={() => (open = false)}>
+		<form onsubmit={file} aria-label="Make a reservation">
+			<h2 id="reserve-title">Make a reservation</h2>
+			<fieldset class="types">
+				<legend>Type</legend>
+				{#each TYPES as t (t)}
+					<label><input type="radio" name="type" value={t} bind:group={type} /><Icon name={PICKER[t].icon} size={28} />{PICKER[t].label}</label>
+				{/each}
+			</fieldset>
+			{#if type === 'rack-space'}
+				<label>
+					Rack-space
+					<select required bind:value={rackSpaceId}>
+						<option value={0} disabled>pick an empty rack-space</option>
+						{#each freeRackSpaces as s (s.id)}<option value={s.id}>{s.name} (id {s.id})</option>{/each}
+					</select>
+				</label>
+			{:else if type === 'rack-position'}
+				<label>
+					Rack
+					<select required bind:value={rackId}>
+						<option value={0} disabled>pick a rack</option>
+						{#each racks as r (r.id)}<option value={r.id}>{r.name} ({r.height}U, {r.shape})</option>{/each}
+					</select>
+				</label>
+				<label>
+					Kind
+					<select bind:value={kind}>
+						<option value="server">server</option>
+						<option value="equipment">equipment</option>
+						<option value="power-supply">power-supply</option>
+					</select>
+				</label>
+			{:else if type === 'vm'}
+				<label>
+					Internal server
+					<select required bind:value={serverId}>
+						<option value={0} disabled>pick an internal server</option>
+						{#each hosts as h (h.id)}<option value={h.id}>{h.name} (id {h.id})</option>{/each}
+					</select>
+				</label>
+			{/if}
+			{#if type}
+				<label>
+					For project
+					<select required bind:value={filing.projectId}>
+						<option value={0} disabled>pick a project</option>
+						{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+					</select>
+				</label>
+				<p class="hint">You may file only against a project you hold a role on.</p>
+				{#if type !== 'vm'}<label>Item name <input required bind:value={filing.name} /></label>{/if}
+				<label>Reserved from <input type="date" bind:value={filing.from} /></label>
+				<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
+			{/if}
+			{#if type === 'rack-space'}
+				<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
+				<label>Shape <select bind:value={shape}><option>2-posts</option><option>4-posts</option></select></label>
+			{:else if type === 'rack-position'}
+				<MountFields {kind} bind:form={m} rack={racks.find((r) => r.id === rackId)} />
+			{:else if type === 'vm'}
+				<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs; the window is the time that hosting is meant for, alerted on as it nears its end like any reservation.</p>
+			{/if}
+			{#if open && error}<p role="alert">{error}</p>{/if}
+			<p class="row actions">
+				<button disabled={!type}>File request</button>
+				<button type="button" onclick={() => dialog.close()}>Cancel</button>
+			</p>
+		</form>
+	</dialog>
 
-	<section class="card">
-	<h2>Request a rack-space</h2>
-	<form onsubmit={file(() => rackSpaceRequest(filing, rackSpaceId, height, shape))} aria-label="Request a rack-space">
-		<label>
-			Rack-space
-			<select required bind:value={rackSpaceId}>
-				<option value={0} disabled>pick an empty rack-space</option>
-				{#each freeRackSpaces as s (s.id)}<option value={s.id}>{s.name} (id {s.id})</option>{/each}
-			</select>
-		</label>
-		{@render common()}
-		<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
-		<label>Shape <select bind:value={shape}><option>2-posts</option><option>4-posts</option></select></label>
-		<button>File request</button>
-	</form>
-	</section>
-
-	<section class="card">
-	<h2>Request VM hosting</h2>
-	<form onsubmit={file(() => vmRequest(filing, serverId))} aria-label="Request VM hosting">
-		<label>
-			Internal server
-			<select required bind:value={serverId}>
-				<option value={0} disabled>pick an internal server</option>
-				{#each hosts as h (h.id)}<option value={h.id}>{h.name} (id {h.id})</option>{/each}
-			</select>
-		</label>
-		<label>
-			For project
-			<select required bind:value={filing.projectId}>
-				<option value={0} disabled>pick a project</option>
-				{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
-			</select>
-		</label>
-		<label>Reserved from <input type="date" bind:value={filing.from} /></label>
-		<label>Released on <input type="date" required={filing.from !== ''} bind:value={filing.to} /></label>
-		<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs; the window is the time that hosting is meant for, alerted on as it nears its end like any reservation.</p>
-		<button>File request</button>
-	</form>
-	</section>
-	</div>
-
-	{#if error}<p role="alert">{error}</p>{/if}
+	{#if !open && error}<p role="alert">{error}</p>{/if}
 </main>
 
 <style>
@@ -222,5 +245,48 @@
 	}
 	.actions button + button {
 		margin-left: var(--space-1);
+	}
+	/* The type picker: one segmented control, three zones of icon and label, a radio each. */
+	.types {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 0;
+		padding: 0;
+		overflow: hidden;
+	}
+	.types legend {
+		padding: 0;
+		margin-bottom: var(--space-1);
+	}
+	.types label {
+		flex-direction: column;
+		justify-content: center;
+		gap: var(--space-2);
+		padding: var(--space-3) var(--space-2);
+		text-align: center;
+		text-wrap: balance;
+		color: var(--muted);
+		font-weight: 550;
+		font-size: 0.85em;
+		cursor: pointer;
+	}
+	.types label + label {
+		border-left: 1px solid var(--border);
+	}
+	.types label:hover {
+		color: var(--text);
+		background: var(--surface-2);
+	}
+	.types label:has(:checked) {
+		color: var(--accent-text);
+		background: var(--accent-soft);
+	}
+	.types label:has(:focus-visible) {
+		box-shadow: inset var(--ring);
+	}
+	.types input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
 	}
 </style>

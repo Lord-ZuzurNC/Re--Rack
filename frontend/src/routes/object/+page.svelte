@@ -126,7 +126,7 @@
 						</p>
 					</form>
 				{:else}
-					<ItemInfo {entry} {projects} {today} />
+					<ItemInfo {entry} {projects} {today} reserve />
 					<button type="button" data-edit onclick={() => (editing = true)}>Edit</button>
 				{/if}
 			</section>

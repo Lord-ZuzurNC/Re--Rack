@@ -388,6 +388,12 @@ settings:
   approved, its window raises the same reservation alerts as an item's (§11), on the
   request itself. As for an item, the end of the window removes nothing: the `::vm` tag
   stays until a `project manager` overrides the approval or the request is deleted.
+- Requests are filed from one *Make a reservation* modal above the request tables: its
+  first step picks the type (rack space, server position, VM hosting), then that type's
+  fields follow. A rackable object (server, equipment, power-supply) whose reservation is
+  `none` links to it from its own page, opened on a server-position request pre-filled
+  with that object's rack, kind and mount; its name and window are left to fill. The
+  request still asks for a new item in that slot: it does not put a window on the object.
 
 ## 10. Views
 
