@@ -14,7 +14,7 @@
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
-	import { vmHosts, type Owned, type Project } from '#lib/ownership';
+	import { dropVmHost, vmHosts, type Owned, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { COLORS, HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 
@@ -108,12 +108,6 @@
 	{#if item && entry}
 		<Back />
 		<h1><span class="kind">{kind}</span> {item.name}</h1>
-		{#if hosts.length}
-			<p class="vm-hosts" data-vm-hosts>
-				<span class="badge vm">VM host</span> Hosting VMs for:
-				{#each hosts as p, i (p.id)}<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}{i < hosts.length - 1 ? ',' : ''}</span>{/each}
-			</p>
-		{/if}
 		<div class="grid">
 			<section class="card" aria-label="Details">
 				<h2>Details</h2>
@@ -174,6 +168,20 @@
 				<p><Ownership path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} /></p>
 			</section>
 
+			{#if hosts.length}
+				<section class="card" aria-label="VM hosting" data-vm-hosts>
+					<h2><span class="badge vm">VM host</span> VM hosting</h2>
+					<ul class="vm-hosts">
+						{#each hosts as p (p.id)}
+							<li>
+								<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>
+								<button class="danger" onclick={() => run(async () => { await dropVmHost(item as Owned, p); await load(); })} aria-label="Stop hosting VMs for {p.project_name}" title="Stop hosting VMs for {p.project_name}">×</button>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
 			<section class="card" aria-label="Power">
 				<h2>Power</h2>
 				<p><Cables {kind} {item} {cables} {supplies} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} /></p>
@@ -194,14 +202,18 @@
 		margin: 0 0 var(--space-3);
 	}
 	.vm-hosts {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.vm-hosts li {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
+		justify-content: space-between;
 		gap: var(--space-2);
-		margin-bottom: var(--space-4);
+		padding: var(--space-1) 0;
 	}
 	.vm-hosts .project {
 		font-weight: 600;
-		white-space: nowrap;
 	}
 </style>
