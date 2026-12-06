@@ -236,7 +236,8 @@ request's window (`item-reservation` instead puts the window on an existing item
   (`size`/`size_u`, `depth`, `rail`, `u_position`, `mount_mode`...).
 - `vm`: `{"type":"vm","server_id"}` asks for the project's workload to run as VMs on that
   server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
-  no `item_kind` nor `item` (`422`). Its window stays on the request: once approved, the
+  no `item_kind`, and an `item` of at most `{"name"}`, what the filer calls the VMs, kept on
+  the request (anything else `422`). Its window stays on the request: once approved, the
   reservation alerts fire on it with `object_kind` `request` and the request's id.
 - `item-reservation`: `{"type":"item-reservation","item_kind":"rack|server|equipment|non-rack-equipment|power-supply","item_id"}`
   asks for a window on that existing item. It creates nothing and takes no `item` nor

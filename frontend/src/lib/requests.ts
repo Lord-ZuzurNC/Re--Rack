@@ -43,6 +43,14 @@ export const toDate = (ts: string | null): string => ts?.slice(0, 10) ?? '';
 /** "Released on" kept only while not before "Reserved from" (yyyy-mm-dd compares as text), else cleared. */
 export const releaseOn = (from: string, to: string): string => (to < from ? '' : to);
 
+/**
+ * The project a server-position request into `rack` is for, when the rack tells: its owner,
+ * if the filer may file for it. 0 (leave it to the filer) for an internal rack or one of no
+ * project (DESIGN §6).
+ */
+export const rackProject = (rack: { project_id?: number | null; tags: string[] }, fileable: { id: number }[]): number =>
+	!rack.tags.includes('internal') && fileable.some((p) => p.id === rack.project_id) ? (rack.project_id as number) : 0;
+
 const common = (f: Filing) => ({
 	project_id: f.projectId,
 	reservation_from: toTimestamp(f.from),
@@ -68,11 +76,12 @@ export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: Mo
 });
 
 /**
- * A request to run the project's workload as VMs on an internal server: it creates no item;
+ * A request to run the project's workload as VMs on an internal server, `f.name` what the filer
+ * calls them (kept on the request as its only item field): it creates no item;
  * approving it marks the server `<project tag>::vm` (DESIGN §6). Its window is the time that
  * hosting is meant for, alerted on like an item's reservation (DESIGN §9).
  */
-export const vmRequest = (f: Filing, serverId: number) => ({ type: 'vm', ...common(f), server_id: serverId });
+export const vmRequest = (f: Filing, serverId: number) => ({ type: 'vm', ...common(f), server_id: serverId, item: { name: f.name } });
 
 /**
  * A request to put the window on an existing object of the project: approving it sets that
