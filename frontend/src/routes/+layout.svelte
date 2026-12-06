@@ -139,6 +139,15 @@
 		width: 15rem;
 		border-right: 1px solid var(--border);
 		background: var(--surface);
+		/* Open and close slide: the width moves, clipped (not a scroll box, so .inner stays
+		   sticky); under reduced motion it snaps, as the login → home glide stills (app.css). */
+		overflow: clip;
+		transition: width 200ms cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		aside {
+			transition: none;
+		}
 	}
 	/* The panel spans the page's height, its contents stay in view while it scrolls. */
 	.inner {
@@ -150,9 +159,14 @@
 		overflow-y: auto;
 		padding: var(--space-4) var(--space-3);
 	}
-	/* Collapsed: an icon rail, each link its icon alone (DESIGN §13). */
+	/* Open, laid out at full width from the start: the slide uncovers it, nothing reflows. */
+	aside:not(.collapsed) .inner {
+		width: calc(15rem - 1px); /* the aside's, its border off */
+	}
+	/* Collapsed: an icon rail, each link its icon alone (DESIGN §13). A fixed width, so the
+	   slide has an end: an icon, a link's whole-pixel sides, .inner's sides, the border. */
 	aside.collapsed {
-		width: auto;
+		width: calc(18px + 2 * 7px + 2 * var(--space-2) + 1px);
 	}
 	.collapsed .inner {
 		padding: var(--space-4) var(--space-2);
