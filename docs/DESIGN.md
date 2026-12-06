@@ -283,7 +283,7 @@ any item in stock:             stock-area (own project or internal, no inheritan
   the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options, the shared
   power-socket warning and any refusal sit at the bottom left. A details panel on the
   right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
-  and the current room (tags, its tables and stock-areas, non-rack equipment): it opens
+  and the current room (tags, its tables and stock-areas): it opens
   when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
   folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
   the panel is a sheet along the bottom instead. Zoom: 100% is 10 px per grid cell, from
@@ -479,7 +479,8 @@ a table, or a power-socket for a power-supply; for a rack, an empty rack-space o
 stock-area; the mount fields only show once a rack is
 picked. A refusal (§5, §7) shows in the modal; once created, the object's own page opens.
 These lists are the only place an object is created: the rack page only shows and moves
-what its rack holds.
+what its rack holds, and the building editor draws the containers (an empty rack-space
+points to Racks) without creating or listing what sits on its tables.
 
 **Creation modals.** Everywhere else a page creates something, the same pattern holds: a
 button above the list or table it creates into opens a modal holding the form, the refusal

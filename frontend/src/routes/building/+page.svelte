@@ -29,10 +29,8 @@
 	import { clearance, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, stockDrop, stockIn, toRoom, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
-	import { ownerFields, type Owned, type Project } from '#lib/ownership';
+	import type { Owned, Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import Cables from '#lib/Cables.svelte';
-	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { captureLayout, type Rack, type Supply } from '#lib/templates';
 	import { rackColors } from '#lib/scope';
 
@@ -45,10 +43,6 @@
 	}
 	interface Floor extends Entity {
 		building_id: number;
-	}
-	interface NonRack extends PowerItem {
-		parent_type: string;
-		parent_id: number;
 	}
 
 	// Same list as models.SocketTypes on the server.
@@ -85,11 +79,7 @@
 	let sockets = $state<Socket[]>([]);
 	let racks = $state<Rack[]>([]);
 	let projects = $state<Project[]>([]);
-	let nonRack = $state<NonRack[]>([]);
-	let supplies = $state<PowerItem[]>([]);
-	let cables = $state<Cable[]>([]);
-	// Non-rack equipment form: it sits on a table and needs its own project.
-	let nre = $state({ table: null as number | null, name: '', owner: '', mode: 'single', value: null as number | null, unit: 'W' as Unit });
+	let supplies = $state<Supply[]>([]); // for a template's 0U power-supplies
 
 	let mode = $state<Mode>('walls');
 	let roomId = $state<number | null>(null);
@@ -101,8 +91,6 @@
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls or a socket line
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
-	let newRack = $state({ name: '', height: 42, shape: '4-posts' });
-	let newRackOwner = $state(''); // a project id, or 'internal' (see ownerFields)
 	let error = $state('');
 	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
@@ -123,8 +111,6 @@
 	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
 	const roomTables = $derived(currentRoom ? inRoom(tables, currentRoom) : []);
-	const tableName = (id: number) => tables.find((t) => t.id === id)?.name ?? `#${id}`;
-	const roomNonRack = $derived(nonRack.filter((n) => n.parent_type === 'table' && roomTables.some((t) => t.id === n.parent_id)));
 	const wallIssues = $derived(validatePlan(walls));
 	const wallsClosed = $derived(isClosed(walls));
 	// Where a click would put the next wall point: the first one when it closes the loop.
@@ -162,7 +148,7 @@
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
 		const first = building === null;
-		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, nonRack, supplies, cables] = await Promise.all([
+		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies] = await Promise.all([
 			api<Building>('GET', `buildings/${id}`),
 			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
 			all<Room>('rooms'),
@@ -172,9 +158,7 @@
 			all<Socket>('power-sockets'),
 			all<Rack>('racks'),
 			all<Project>('projects'),
-			all<NonRack>('non-rack-equipment'),
-			all<PowerItem>('power-supplies'),
-			all<Cable>('power-cables')
+			all<Supply>('power-supplies')
 		]);
 		if (first) {
 			walls = building.walls ?? [];
@@ -283,8 +267,7 @@
 	// Saves this building's layout as a reusable template (DESIGN §15), its walls as saved.
 	const saveTemplate = (e: SubmitEvent) => {
 		e.preventDefault();
-		// The power-supplies list is loaded for cables, but the API sends every field.
-		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies as unknown as Supply[]);
+		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
 		run(async () => {
 			await create('building-templates', { name: templateName, layout });
 			templateName = '';
@@ -462,27 +445,6 @@
 		s.x = p.x;
 		s.y = p.y;
 		save('power-sockets', s);
-	}
-
-	const addRack = (e: SubmitEvent) => {
-		e.preventDefault();
-		if (!rack) return;
-		const parent_id = rack.id;
-		run(async () => {
-			racks.push(await create('racks', { ...newRack, ...ownerFields(newRackOwner), parent_type: 'rack-space', parent_id }));
-			newRack.name = '';
-		});
-	};
-
-	function placeNonRack(e: SubmitEvent) {
-		e.preventDefault();
-		const body = { name: nre.name, parent_type: 'table', parent_id: nre.table, ...ownerFields(nre.owner), ...powerFields('non-rack-equipment', nre.mode, nre.value, nre.unit) };
-		run(async () => {
-			await create('non-rack-equipment', body);
-			nre.name = '';
-			nre.value = null;
-			await load();
-		});
 	}
 
 	function rotate(by: number) {
@@ -686,20 +648,7 @@
 				{#if rackIn}
 					<p>Holds <a href="/rack/?id={rackIn.id}">rack {rackIn.name}</a>.</p>
 				{:else}
-					<form onsubmit={addRack} aria-label="Add a rack">
-						<label>Rack <input required placeholder="name" bind:value={newRack.name} /></label>
-						<label>Height (U) <input type="number" required min="6" max="48" bind:value={newRack.height} /></label>
-						<label>Shape <select bind:value={newRack.shape}><option>2-posts</option><option>4-posts</option></select></label>
-						<label>
-							Project
-							<select required bind:value={newRackOwner}>
-								<option value="" disabled>pick a project</option>
-								{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-								<option value="internal">none, internal (admin only)</option>
-							</select>
-						</label>
-						<button>Add rack</button>
-					</form>
+					<p class="hint">Empty: create a rack from Objects → <a href="/device-list/?kind=rack">Racks</a>, picking this rack-space.</p>
 				{/if}
 				</section>
 				{/if}
@@ -719,47 +668,6 @@
 						{/each}
 					</ul>
 				{/if}
-				<section aria-label="Non-rack equipment">
-					<h3>Non-rack equipment in {currentRoom.name}</h3>
-					<ul class="list">
-						{#each roomNonRack as n (n.id)}
-							<li>
-								non-rack-equipment <a href="/object/?kind=non-rack-equipment&id={n.id}">{n.name}</a> on table {tableName(n.parent_id)}
-								<br />{@render owned('non-rack-equipment', n)}
-								<br /><Cables kind="non-rack-equipment" item={n} {cables} {supplies} {sockets} {run} reload={load} />
-							</li>
-						{:else}
-							<li>none</li>
-						{/each}
-					</ul>
-					{#if roomTables.length}
-						<form onsubmit={placeNonRack} aria-label="Place non-rack equipment">
-							<label>
-								Table
-								<select required bind:value={nre.table}>
-									<option value={null} disabled>pick a table</option>
-									{#each roomTables as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-								</select>
-							</label>
-							<label>Name <input required bind:value={nre.name} /></label>
-							<label>
-								Project
-								<select required bind:value={nre.owner}>
-									<option value="" disabled>pick a project</option>
-									{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-									<option value="internal">none, internal (admin only)</option>
-								</select>
-							</label>
-							<label>Power input <select bind:value={nre.mode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
-							<label>Power usage <input type="number" min="0" step="any" placeholder="optional" bind:value={nre.value} /></label>
-							<label>Unit <select bind:value={nre.unit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
-							{#if nre.unit === 'V' && nre.value}<span role="status">A value in V alone does not convert to watts (no current): it is left out of any load sum.</span>{/if}
-							<button>Place</button>
-						</form>
-					{:else}
-						<p class="hint">Add a table to this room to place non-rack equipment on it.</p>
-					{/if}
-				</section>
 				</section>
 				{/if}
 				{#if floorStock.length}
