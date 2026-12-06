@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toDate, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { decisions, itemReservationRequest, releaseOn, rackPositionRequest, rackSpaceRequest, reserveHref, splitRequests, targetOf, toDate, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -16,6 +16,16 @@ describe('toTimestamp / toDate', () => {
 		[null, '']
 	])('%j -> %j', (ts, want) => {
 		expect(toDate(ts)).toBe(want);
+	});
+});
+
+describe('releaseOn', () => {
+	it('clears a release before the start, keeps the same day, a later one, or any without a start', () => {
+		expect(releaseOn('2099-01-10', '2099-01-05')).toBe('');
+		expect(releaseOn('2099-01-10', '2099-01-10')).toBe('2099-01-10');
+		expect(releaseOn('2099-01-10', '2099-02-01')).toBe('2099-02-01');
+		expect(releaseOn('', '2099-01-05')).toBe('2099-01-05');
+		expect(releaseOn('2099-01-10', '')).toBe('');
 	});
 });
 

@@ -15,7 +15,7 @@
 	import { OBJ_PATHS, type Obj, type ObjKind } from '#lib/scope';
 	import type { IconName } from '#lib/icons';
 	import MountFields from '#lib/MountFields.svelte';
-	import { decisions, itemReservationRequest, rackPositionRequest, rackSpaceRequest, splitRequests, targetOf, toDate, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { decisions, itemReservationRequest, rackPositionRequest, releaseOn, rackSpaceRequest, splitRequests, targetOf, toDate, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number };
 
@@ -55,6 +55,10 @@
 	let serverId = $state(0);
 	// item-reservation: the object it reserves, set from the query only
 	let target = $state<{ kind: ObjKind; item: Obj } | null>(null);
+	// A "Released on" the new "Reserved from" now passes is cleared, to be picked again.
+	$effect(() => {
+		filing.to = releaseOn(filing.from, filing.to);
+	});
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -233,7 +237,7 @@
 				</label>
 				{#if type !== 'vm' && type !== 'item-reservation'}<label>Item name <input required bind:value={filing.name} /></label>{/if}
 				<label>Reserved from <input type="date" bind:value={filing.from} /></label>
-				<label>Released on <input type="date" required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
+				<label>Released on <input type="date" min={filing.from || undefined} required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
 			{/if}
 			{#if type === 'rack-space'}
 				<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>

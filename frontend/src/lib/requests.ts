@@ -40,6 +40,9 @@ export const toTimestamp = (date: string): string | null => (date ? `${date}T00:
 /** A timestamp back to its yyyy-mm-dd day, '' for none. */
 export const toDate = (ts: string | null): string => ts?.slice(0, 10) ?? '';
 
+/** "Released on" kept only while not before "Reserved from" (yyyy-mm-dd compares as text), else cleared. */
+export const releaseOn = (from: string, to: string): string => (to < from ? '' : to);
+
 const common = (f: Filing) => ({
 	project_id: f.projectId,
 	reservation_from: toTimestamp(f.from),
