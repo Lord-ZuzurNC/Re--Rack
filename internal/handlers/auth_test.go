@@ -45,9 +45,17 @@ func (a *api) exists(email string) bool {
 	return a.gdb.Where("email = ?", email).Find(&[]models.Account{}).RowsAffected > 0
 }
 
+// resetLinkLimit forgets every login link sent, as linkGap passing does.
+func resetLinkLimit() {
+	linkLimit.Lock()
+	defer linkLimit.Unlock()
+	clear(linkLimit.last)
+}
+
 // lastToken is the login token in the most recent mail, sent to want.
 func (a *api) lastToken(want string) string {
 	a.t.Helper()
+	links.Wait() // request-link mails after replying
 	if len(a.mail.to) == 0 {
 		a.t.Fatal("no mail sent")
 	}
@@ -87,6 +95,7 @@ func TestLoginFlow(t *testing.T) {
 	if r := a.as("", "POST", "/api/v1/auth/request-link", `{"email":"nobody@example.com"}`); r.code != 200 || r.body != sent {
 		t.Errorf("unknown email = %d %s", r.code, r.body)
 	}
+	links.Wait()
 	if len(a.mail.to) != 1 {
 		t.Errorf("mails = %v, want only the one to tech", a.mail.to)
 	}
@@ -123,15 +132,15 @@ func TestLoginFlow(t *testing.T) {
 	if !tokenRe.MatchString(session) || session == tok {
 		t.Errorf("session token = %q", session)
 	}
-	if ttl := time.Until(exp); ttl < 23*time.Hour || ttl > sessionTTL {
+	if ttl := time.Until(exp); ttl < sessionTTL-time.Minute || ttl > sessionTTL {
 		t.Errorf("session ttl = %v", ttl)
 	}
 	if n := a.gdb.Find(&[]models.LoginToken{}).RowsAffected; n != 0 {
 		t.Errorf("%d login tokens left, want the used one gone", n)
 	}
 
-	a.must(201, "POST", "/api/v1/buildings", `{"name":"HQ"}`)
-	if r := a.as(session, "POST", "/api/v1/buildings", `{"name":"Annex"}`); r.code != 201 {
+	hq := a.must(201, "POST", "/api/v1/buildings", `{"name":"HQ"}`).json["id"]
+	if r := a.as(session, "POST", "/api/v1/floors", fmt.Sprintf(`{"name":"F1","building_id":%v}`, hq)); r.code != 201 {
 		t.Errorf("tech session create = %d %s", r.code, r.body)
 	}
 	if r := a.as(session, "GET", "/api/v1/accounts", ""); r.code != 403 {
@@ -149,6 +158,15 @@ func TestLoginFlow(t *testing.T) {
 	}
 	a.must(400, "POST", "/api/v1/auth/verify", `{"token":`)
 	a.must(400, "POST", "/api/v1/auth/request-link", `{"mail":"tech@example.com"}`)
+
+	// One link per address per linkGap, whoever asks, known address or not.
+	for _, email := range []string{"tech@example.com", "nobody@example.com"} {
+		r := a.as("", "POST", "/api/v1/auth/request-link", fmt.Sprintf(`{"email":%q}`, email))
+		if wait, _ := strconv.Atoi(r.header.Get("Retry-After")); r.code != 429 || wait < 1 || wait > int(linkGap.Seconds()) {
+			t.Errorf("%s again = %d %s, Retry-After %q", email, r.code, r.body, r.header.Get("Retry-After"))
+		}
+	}
+	resetLinkLimit()
 
 	// An expired login token is refused and stays unusable.
 	a.as("", "POST", "/api/v1/auth/request-link", `{"email":"tech@example.com"}`)
@@ -203,6 +221,7 @@ func TestGlobalRoles(t *testing.T) {
 	viewer := a.session("viewer@example.com", models.RoleViewer)
 	tech := a.session("tech@example.com", models.RoleTech)
 	b := a.create("buildings", `{"name":"HQ"}`)
+	a.create("projects", `{"project_code":"P","project_name":"P","color":"red"}`)
 	one := fmt.Sprintf("/api/v1/buildings/%d", b)
 
 	for _, tt := range []struct {
@@ -215,23 +234,22 @@ func TestGlobalRoles(t *testing.T) {
 		{viewer, "PUT", one, `{"name":"x"}`, 403},
 		{viewer, "DELETE", one, "", 403},
 		{viewer, "GET", "/api/v1/accounts", "", 403},
-		{viewer, "GET", "/api/v1/project-memberships", "", 403},
+		{viewer, "GET", "/api/v1/project-memberships", "", 200}, // a team is no secret
+		{viewer, "GET", "/api/v1/people", "", 200},
 		{tech, "GET", "/api/v1/accounts", "", 403},
 		{tech, "GET", "/api/v1/accounts/1", "", 403},
 		{tech, "POST", "/api/v1/accounts", `{"email":"me@example.com","global_role":"admin"}`, 403},
 		{tech, "POST", "/api/v1/accounts/confirm", `{"id":1,"code":"000000"}`, 403},
 		{tech, "PUT", "/api/v1/accounts/2", `{"email":"tech@example.com","global_role":"admin"}`, 403},
-		{tech, "GET", "/api/v1/project-memberships", "", 403},
 		{tech, "POST", "/api/v1/project-memberships", `{"account_id":3,"project_id":1,"role":"project-manager"}`, 403},
 		{tech, "PUT", one, `{"name":"Head office"}`, 200},
-		{tech, "POST", "/api/v1/buildings", `{"name":"Annex"}`, 201},
-		{tech, "DELETE", "/api/v1/buildings/2", "", 403}, // a spatial container: admin only (SPEC §5)
+		{tech, "POST", "/api/v1/buildings", `{"name":"Annex"}`, 403}, // admin only (SPEC §5)
+		{tech, "DELETE", one, "", 403},                                // a spatial container: admin only (SPEC §5)
 	} {
 		if r := a.as(tt.token, tt.method, tt.path, tt.body); r.code != tt.code {
 			t.Errorf("%s %s %s = %d %s, want %d", tt.token[:6], tt.method, tt.path, r.code, r.body, tt.code)
 		}
 	}
-	a.must(204, "DELETE", "/api/v1/buildings/2", "")
 	if r := a.must(200, "GET", one, ""); r.json["name"] != "Head office" {
 		t.Errorf("viewer writes leaked through: %s", r.body)
 	}
@@ -266,7 +284,7 @@ func TestAccounts(t *testing.T) {
 	// The right code creates it and mails its first login link.
 	confirm := fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], code)
 	r := a.must(201, "POST", "/api/v1/accounts/confirm", confirm)
-	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":null}`+"\n" {
+	if r.body != `{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":null,"deactivated":false}`+"\n" {
 		t.Errorf("confirm = %s", r.body)
 	}
 	tok := a.lastToken("new@example.com")
@@ -277,7 +295,7 @@ func TestAccounts(t *testing.T) {
 	a.must(404, "POST", "/api/v1/accounts/confirm", confirm)
 	list := a.must(200, "GET", "/api/v1/accounts", "").body
 	// The admin's session was made without a login; the new account just logged in.
-	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":null},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":"`) {
+	if !strings.HasPrefix(list, `[{"id":1,"email":"admin@example.com","global_role":"admin","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":null,"deactivated":false},{"id":2,"email":"new@example.com","global_role":"tech","display_name":"","mute_mail":false,"mute_in_app":false,"last_login_at":"`) {
 		t.Errorf("list = %s", list)
 	}
 
@@ -315,8 +333,11 @@ func TestAccounts(t *testing.T) {
 		t.Error("account kept after failed mail")
 	}
 	a.must(201, "POST", "/api/v1/accounts/confirm", confirm)
+	// A login mail failing is only logged: the reply never says whether an account exists.
 	a.mail.err = errors.New("smtp down")
-	a.must(500, "POST", "/api/v1/auth/request-link", `{"email":"new@example.com"}`)
+	resetLinkLimit()
+	a.must(200, "POST", "/api/v1/auth/request-link", `{"email":"new@example.com"}`)
+	links.Wait()
 	a.mail.err = nil
 }
 

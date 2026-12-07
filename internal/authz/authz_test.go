@@ -272,9 +272,10 @@ func TestRouteAllowed(t *testing.T) {
 		{"POST", "/api/v1/accounts", want{false, false, true}},
 		{"PUT", "/api/v1/accounts/1", want{false, false, true}},
 		{"DELETE", "/api/v1/accounts/1", want{false, false, true}},
-		{"GET", "/api/v1/project-memberships", want{false, false, true}},
-		{"POST", "/api/v1/project-memberships", want{false, false, true}},
-		{"DELETE", "/api/v1/project-memberships/2", want{false, false, true}},
+		// Roles on a project: judged per project (CanManageProject), routed as any write.
+		{"GET", "/api/v1/project-memberships", want{true, true, true}},
+		{"POST", "/api/v1/project-memberships", want{false, true, true}},
+		{"DELETE", "/api/v1/project-memberships/2", want{false, true, true}},
 		// Only whole path segments are admin-only.
 		{"GET", "/api/v1/accountsx", want{true, true, true}},
 		{"POST", "/api/v1/accountsx", want{false, true, true}},
@@ -414,6 +415,41 @@ func TestCanDeleteReport(t *testing.T) {
 		a := models.Account{ID: self, Email: mine, GlobalRole: tt.role}
 		if got := CanDeleteReport(a, tt.ms, tt.by, tt.project); got != tt.want {
 			t.Errorf("%s: CanDeleteReport = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestCanCreate(t *testing.T) {
+	admin, tech := models.Account{GlobalRole: models.RoleAdmin}, models.Account{GlobalRole: models.RoleTech}
+	if !CanCreate(admin, models.KindBuilding) || CanCreate(tech, models.KindBuilding) {
+		t.Error("a building takes an admin")
+	}
+	if !CanCreate(tech, models.KindFloor) || !CanCreate(tech, models.KindRack) {
+		t.Error("anything else passes on its kind")
+	}
+}
+
+func TestCanManageProject(t *testing.T) {
+	a := func(id uint, role string) models.Account { return models.Account{ID: id, GlobalRole: role} }
+	ms := []models.ProjectMembership{
+		{AccountID: 2, ProjectID: 7, Role: models.RoleProjectManager},
+		{AccountID: 3, ProjectID: 7, Role: models.RoleSystemEngineer},
+		{AccountID: 4, ProjectID: 7, Role: models.RoleProjectManager},
+	}
+	for _, tt := range []struct {
+		who     models.Account
+		project uint
+		want    bool
+	}{
+		{a(1, models.RoleAdmin), 7, true},
+		{a(1, models.RoleAdmin), 9, true},
+		{a(2, models.RoleTech), 7, true},    // its project-manager
+		{a(2, models.RoleTech), 9, false},   // another project
+		{a(3, models.RoleTech), 7, false},   // a system-engineer
+		{a(4, models.RoleViewer), 7, false}, // a viewer holds no role
+	} {
+		if got := CanManageProject(tt.who, ms, tt.project); got != tt.want {
+			t.Errorf("account %d (%s) on project %d = %v, want %v", tt.who.ID, tt.who.GlobalRole, tt.project, got, tt.want)
 		}
 	}
 }

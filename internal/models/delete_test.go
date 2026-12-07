@@ -1,48 +1,64 @@
 package models
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
 
-// TestAccountDeleteHooks: an account that filed a request is kept; one that did
-// not takes its reports along and leaves no email or id behind.
+// TestAccountDeleteHooks: an account with history (a request filed or decided,
+// a report, a schedule, a template) is kept, named; one without goes; the last
+// active admin is never deleted, demoted or deactivated.
 func TestAccountDeleteHooks(t *testing.T) {
 	db := testDB(t)
 	a := Account{Email: "a@x.io", GlobalRole: RoleTech}
-	b := Account{Email: "b@x.io", GlobalRole: RoleTech}
-	for _, v := range []any{&a, &b} {
+	admin := Account{Email: "root@x.io", GlobalRole: RoleAdmin}
+	for _, v := range []any{&a, &admin} {
 		if err := db.Create(v).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	filed := Request{AccountID: a.ID, ProjectID: 1, Type: RequestRackSpace, Status: StatusPending, ItemKind: KindRack}
-	decided := Request{AccountID: b.ID, ProjectID: 1, Type: RequestRackSpace, Status: StatusRejected, ItemKind: KindRack, DecidedBy: &a.ID, DecidedByRole: RoleSystemEngineer}
-	for _, v := range []any{&filed, &decided,
-		&Report{Type: ReportGlobal, CreatedBy: a.Email, PDF: []byte("x")}, &Report{Type: ReportGlobal, CreatedBy: b.Email, PDF: []byte("x")},
-		&ScheduledReport{Cadence: "daily", LastAlerts: 1, CreatedBy: a.Email}, &ScheduledReport{Cadence: "daily", LastAlerts: 1, CreatedBy: b.Email},
+	for _, h := range []struct {
+		row  any
+		want string
+	}{
+		{&Request{AccountID: a.ID, ProjectID: 1, Type: RequestRackSpace, Status: StatusPending, ItemKind: KindRack}, "1 filed request"},
+		{&Request{AccountID: admin.ID, ProjectID: 1, Type: RequestRackSpace, Status: StatusRejected, ItemKind: KindRack, DecidedBy: &a.ID, DecidedByRole: RoleSystemEngineer}, "1 decided request"},
+		{&Report{Type: ReportGlobal, CreatedBy: a.Email, PDF: []byte("x")}, "1 report"},
+		{&ScheduledReport{Cadence: "daily", LastAlerts: 1, CreatedBy: a.Email}, "1 scheduled report"},
+		{&BuildingTemplate{Name: "t", CreatedBy: a.Email}, "1 template"},
 	} {
-		if err := db.Create(v).Error; err != nil {
+		if err := db.Create(h.row).Error; err != nil {
+			t.Fatal(err)
+		}
+		err := db.Delete(&a).Error
+		if err == nil || !strings.Contains(err.Error(), h.want) || !strings.Contains(err.Error(), "deactivate it instead") {
+			t.Errorf("with %s: delete = %v", h.want, err)
+		}
+		if err := db.Delete(h.row).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Delete(&a).Error; err == nil {
-		t.Fatal("deleted an account that filed a request")
-	}
-	db.Delete(&filed)
 	if err := db.Delete(&a).Error; err != nil {
-		t.Fatal(err)
+		t.Errorf("an account without history: %v", err)
 	}
-	var reports []Report
-	db.Order("id").Find(&reports)
-	var schedules []ScheduledReport
-	db.Order("id").Find(&schedules)
-	var got Request
-	db.First(&got, decided.ID)
-	if len(reports) != 1 || reports[0].CreatedBy != b.Email ||
-		len(schedules) != 2 || schedules[0].CreatedBy != DeletedAccount || schedules[1].CreatedBy != b.Email ||
-		got.DecidedBy != nil || got.DecidedByRole != RoleSystemEngineer {
-		t.Errorf("after delete: reports %+v, schedules %+v, decided request %+v", reports, schedules, got)
+
+	if err := db.Delete(&admin).Error; err == nil || !strings.Contains(err.Error(), "last active admin") {
+		t.Errorf("last admin delete = %v", err)
+	}
+	for _, change := range []Account{{ID: admin.ID, GlobalRole: RoleTech}, {ID: admin.ID, GlobalRole: RoleAdmin, Deactivated: true}} {
+		if err := change.Check(db); err == nil || !strings.Contains(err.Error(), "last active admin") {
+			t.Errorf("last admin %+v = %v", change, err)
+		}
+	}
+	other := Account{Email: "b@x.io", GlobalRole: RoleAdmin}
+	db.Create(&other)
+	if err := (&Account{ID: admin.ID, GlobalRole: RoleTech}).Check(db); err != nil {
+		t.Errorf("an admin with another one left: %v", err)
+	}
+	db.Model(&other).Update("deactivated", true)
+	if err := (&Account{ID: admin.ID, GlobalRole: RoleTech}).Check(db); err == nil {
+		t.Error("a deactivated admin counted as one left")
 	}
 }
 

@@ -30,6 +30,20 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/me", serve(func(r *http.Request) (int, any, error) {
 		return http.StatusOK, account(r), nil
 	}))
+	// Every account, as colleagues see one: who is on a team and who can be
+	// added to it, for any logged-in role. Settings, mute flags and login
+	// times stay on the admin-only /accounts.
+	mux.Handle("GET /api/v1/people", serve(func(r *http.Request) (int, any, error) {
+		type person struct {
+			ID          uint   `json:"id"`
+			Email       string `json:"email"`
+			DisplayName string `json:"display_name"`
+			GlobalRole  string `json:"global_role"`
+			Deactivated bool   `json:"deactivated"`
+		}
+		list := []person{}
+		return http.StatusOK, list, db.Model(&models.Account{}).Order("id").Find(&list).Error
+	}))
 	// The projects the logged-in account may file a request against
 	// (authz.CanFile): the request form's project list, nothing to refuse.
 	mux.Handle("GET /api/v1/me/projects", serve(func(r *http.Request) (int, any, error) {

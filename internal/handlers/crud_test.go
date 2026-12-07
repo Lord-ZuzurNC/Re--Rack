@@ -77,9 +77,10 @@ func (f *fakeMailer) Send(_ context.Context, to, _, body string) error {
 }
 
 type response struct {
-	code int
-	body string
-	json map[string]any
+	code   int
+	body   string
+	json   map[string]any
+	header http.Header
 }
 
 func (a *api) do(method, path, body string) response {
@@ -96,7 +97,7 @@ func (a *api) as(token, method, path, body string) response {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	a.h.ServeHTTP(rec, req)
-	r := response{code: rec.Code, body: rec.Body.String()}
+	r := response{code: rec.Code, body: rec.Body.String(), header: rec.Header()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &r.json)
 	return r
 }

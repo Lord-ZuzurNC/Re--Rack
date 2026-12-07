@@ -50,12 +50,14 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Notifications(mux, db)
 	Reports(mux, db, time.Now)
 	Views(mux, db, time.Now)
+	Tags(mux, db)
 
 	au := auth{db, m}
 	mux.Handle("POST /api/v1/accounts", serve(au.requestAccount))
 	mux.Handle("POST /api/v1/accounts/confirm", serve(au.confirmAccount))
-	mux.Handle("POST /api/v1/auth/request-link", serve(au.requestLink))
+	mux.Handle("POST /api/v1/auth/request-link", http.HandlerFunc(au.requestLink))
 	mux.Handle("POST /api/v1/auth/verify", serve(au.verify))
+	mux.Handle("POST /api/v1/auth/logout", serve(au.logout))
 }
 
 type entity[T any] interface {
@@ -166,6 +168,9 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := checkPlan(tx, account(r), old, v); err != nil {
 				return err
 			}
+			if err := checkProject(tx, account(r), old, v); err != nil {
+				return err
+			}
 			if err := tx.Save(v).Error; err != nil {
 				return err
 			}
@@ -187,6 +192,9 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				return err
 			}
 			if err := checkPlan(tx, account(r), v); err != nil {
+				return err
+			}
+			if err := checkProject(tx, account(r), v); err != nil {
 				return err
 			}
 			if !authz.CanDeleteContainer(account(r), v.Kind()) {
@@ -212,6 +220,7 @@ func insert(tx *gorm.DB, a models.Account, m models.Model) error {
 	for _, check := range []func() error{
 		func() error { return validate(tx, m) },
 		func() error { return checkPlan(tx, a, m) },
+		func() error { return checkTeam(tx, a, m) },
 		func() error { return checkTags(tx, a, m) },
 		func() error { return checkCreate(tx, a, m) },
 		func() error { return tx.Create(m).Error },
@@ -342,6 +351,40 @@ func checkPlan(tx *gorm.DB, a models.Account, ms ...models.Model) error {
 	return nil
 }
 
+// checkProject refuses changing or deleting a project, as it is (ms[0]) and,
+// on an update, as it becomes, or one of the roles on it, unless a may manage
+// that project (authz.CanManageProject). Any other entity passes.
+func checkProject(tx *gorm.DB, a models.Account, ms ...models.Model) error {
+	if _, ok := ms[0].(*models.Project); !ok {
+		return checkTeam(tx, a, ms...)
+	}
+	return manage(tx, a, ms[0].GetID(), "rename, recolour or delete it")
+}
+
+// checkTeam refuses writing a role on a project, as it is and as it becomes,
+// unless a may manage that project. Any other entity passes.
+func checkTeam(tx *gorm.DB, a models.Account, ms ...models.Model) error {
+	for _, m := range ms {
+		if pm, ok := m.(*models.ProjectMembership); ok {
+			if err := manage(tx, a, pm.ProjectID, "grant, change or remove its roles"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// manage refuses what on project unless a may manage it.
+func manage(tx *gorm.DB, a models.Account, project uint, what string) error {
+	ms, err := memberships(tx, a)
+	if err != nil || authz.CanManageProject(a, ms, project) {
+		return err
+	}
+	var p models.Project
+	tx.First(&p, project) // only names it in the refusal
+	return fmt.Errorf("%w: only an admin or the project-manager of %q may %s", errForbidden, p.ProjectName, what)
+}
+
 // checkMove refuses moving m, stored as old (models.Moved), unless mayTouch
 // allows it on old's project, then, into a new container, unless checkLanding
 // does. Any other edit passes; staying in its container (a new mount, a new
@@ -366,6 +409,9 @@ func checkMove(tx *gorm.DB, a models.Account, old, m models.Model) error {
 // project, then checkLanding. A container, of no project, needs only the
 // generic write; an internal item already needed an admin to be tagged so.
 func checkCreate(tx *gorm.DB, a models.Account, m models.Model) error {
+	if !authz.CanCreate(a, m.Kind()) {
+		return fmt.Errorf("%w: only an admin may create a %s", errForbidden, m.Kind())
+	}
 	project := models.ProjectOf(m)
 	if err := mayTouch(tx, a, project, "create a "+string(m.Kind())); err != nil {
 		return err
@@ -483,6 +529,16 @@ func serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
 		code, body, err := h(r)
 		if err != nil {
 			code, body = errorStatus(err), map[string]string{"error": err.Error()}
+			// A constraint the checks missed (a race, a rule kept only in the
+			// schema): never show its SQLSTATE text.
+			switch {
+			case errors.Is(err, gorm.ErrDuplicatedKey):
+				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+				body = map[string]string{"error": "conflict: this already exists: reload the page to see it"}
+			case errors.Is(err, gorm.ErrForeignKeyViolated):
+				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+				body = map[string]string{"error": "conflict: something else still refers to this, or what it refers to is gone: reload the page and try again"}
+			}
 			if code == http.StatusInternalServerError {
 				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 				body = map[string]string{"error": "internal error"}
@@ -510,6 +566,8 @@ func errorStatus(err error) int {
 		return http.StatusUnauthorized
 	case errors.Is(err, errForbidden):
 		return http.StatusForbidden
+	case errors.Is(err, errTooMany):
+		return http.StatusTooManyRequests
 	case errors.Is(err, models.ErrConflict),
 		errors.Is(err, gorm.ErrDuplicatedKey),
 		errors.Is(err, gorm.ErrForeignKeyViolated):
