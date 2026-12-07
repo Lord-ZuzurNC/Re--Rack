@@ -16,13 +16,17 @@ interface Movable {
 /** The lines a move confirmation lists for `item` of `kind`, none when nothing is at stake. */
 export function moveStakes(kind: string, item: Movable, requests: Request[], events: Milestone[], projectName: string, today: string): string[] {
 	const lines: string[] = [];
-	if (item.reservation_to && item.reservation_to.slice(0, 10) >= today) {
+	// A timestamp sorts after its own date, so one ending today still counts; it never equals
+	// the bare date, so >= and > (below, < and <=) are the same test.
+	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
+	if (item.reservation_to && item.reservation_to >= today) {
 		const req = requests.find((r) => r.status === 'approved' && r.item_kind === kind && r.item_id === item.id);
 		const from = item.reservation_from ? formatDate(item.reservation_from) : 'now';
 		lines.push(`It is reserved from ${from} to ${formatDate(item.reservation_to)}${req ? `, by request #${req.id} filed by ${req.requester}` : ''}.`);
 	}
 	for (const ev of events) {
-		if (ev.project_id !== item.project_id || ev.to.slice(0, 10) < today) continue;
+		// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
+		if (ev.project_id !== item.project_id || ev.to < today) continue;
 		const when = ev.from.slice(0, 10) <= today ? `now, until ${formatDate(ev.to)}` : `from ${formatDate(ev.from)} to ${formatDate(ev.to)}`;
 		lines.push(`${projectName}'s milestone “${ev.name}” says not to touch it ${when}.`);
 	}

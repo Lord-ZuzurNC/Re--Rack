@@ -28,9 +28,9 @@ export const rememberNext = (path: string): void => sessionStorage.setItem(NEXT_
  * path of this app: never `//host` or a full URL, so no link can send a login elsewhere.
  */
 export function takeNext(): string {
-	const next = sessionStorage.getItem(NEXT_KEY) ?? '';
+	const next = sessionStorage.getItem(NEXT_KEY);
 	sessionStorage.removeItem(NEXT_KEY);
-	return /^\/(?![/\\])/.test(next) && !next.startsWith('/login/') ? next : '/';
+	return next?.startsWith('/') && !/^\/[/\\]/.test(next) && !next.startsWith('/login/') ? next : '/';
 }
 
 /** Whether a session just ran out (a call answered 401), forgotten as it is read. */

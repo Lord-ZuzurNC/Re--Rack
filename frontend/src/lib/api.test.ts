@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, clearToken, getToken, login, rememberNext, requestLink, takeExpired, takeNext } from './api';
+import { api, ApiError, clearToken, getToken, login, logout, rememberNext, requestLink, takeExpired, takeNext } from './api';
 
 const KEY = 'rerack.session';
 let store: Map<string, string>;
@@ -111,6 +111,20 @@ describe('login flow', () => {
 	});
 });
 
+describe('logout', () => {
+	it('ends the session on the server, then forgets it, even when the server is unreachable', async () => {
+		store.set(KEY, 'sess');
+		fetchMock.mockResolvedValue(reply(204));
+		await logout();
+		expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.objectContaining({ method: 'POST' }));
+		expect(getToken()).toBeNull();
+		store.set(KEY, 'sess');
+		fetchMock.mockRejectedValue(new TypeError('offline'));
+		await logout();
+		expect(getToken()).toBeNull();
+	});
+});
+
 describe('back after login', () => {
 	it('notes an expired session once, only when a session was sent', async () => {
 		fetchMock.mockResolvedValue(reply(401, { error: 'unauthorized' }));
@@ -119,14 +133,18 @@ describe('back after login', () => {
 		store.set(KEY, 'sess');
 		await api('GET', 'me').catch(() => {});
 		expect(getToken()).toBeNull();
+		expect(tab.has('rerack.expired')).toBe(true); // this tab only
 		expect(takeExpired()).toBe(true);
 		expect(takeExpired()).toBe(false);
 	});
 
 	it('returns to the remembered page of this app, once, else home', () => {
 		rememberNext('/rack/?id=4');
+		expect(tab.get('rerack.next')).toBe('/rack/?id=4'); // this tab only
 		expect(takeNext()).toBe('/rack/?id=4');
 		expect(takeNext()).toBe('/');
+		rememberNext('/a//b'); // a doubled slash further on is still this app
+		expect(takeNext()).toBe('/a//b');
 		for (const away of ['//evil.example/x', '/\\evil.example', 'https://evil.example/', 'rack/', '/login/?next=/x']) {
 			rememberNext(away);
 			expect(takeNext()).toBe('/');
