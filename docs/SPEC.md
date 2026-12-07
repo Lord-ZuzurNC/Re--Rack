@@ -156,7 +156,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   moved into its container. Deleting one takes that role on its project where it is now;
   emptying a rack (moving its contents out or deleting them with it) is judged per item.
   An `internal` object is created by an `admin` only (the tag) and deleted by any
-  `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
+  `tech`, as is a `power-socket`. A `building` is created by an `admin` only (from a
+  template or empty, §15), under a name no other building has (case and surrounding
+  spaces aside). A `building`, `floor`, `room`, `rack-space`,
   `table` or `stock-area` is deleted by an `admin` only, and only once empty (no cascade:
   the refusal names what it still contains; §7's cascade choice is the rack's alone).
 
@@ -185,14 +187,32 @@ any item in stock:             stock-area (own project or internal, no inheritan
 - A request names who filed it (**requester**) and who approved or rejected it
   (**approver**). These are part of the request record itself, not a change history (§1).
 
+**Project management:** renaming, recolouring or deleting a project, and granting,
+changing or removing roles on it (its team), take an `admin` or a `project manager` of
+that project. Everyone else reads them; any `tech` creates a project. An account holds at
+most one role per project.
+
 **Account management:**
 - Only `admin` creates/manages accounts.
+- An account is **deactivated**, not deleted, once it has history (a request filed or
+  decided, a report or schedule, a template): it can no longer log in and its sessions end,
+  but it stays named in what it did, and an `admin` may reactivate it. Only an account with
+  no history is deleted. There is always at least one active `admin`: the last one cannot
+  be demoted, deactivated or deleted.
 - Each account may set its own optional **display name** (Settings): the app names the
   account by it, by its email when unset.
 - Creating an account takes a 6-digit code mailed to its address, which the new user gives
   the admin to confirm: nothing is created before. The initial MagicLink is then sent at
   account creation. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
+- **Login:** the user gives their email; a link (`/login/?token=…`, on the `PUBLIC_URL`
+  host) and its token are mailed, valid 15 minutes and once. Asking again cancels the
+  earlier one, and an address may ask once a minute. The answer never says whether the
+  address has an account. Following the link logs in at once; the token can be pasted
+  instead. A session lasts 7 days from its last use (sliding); an expired one sends back to
+  the login page, which says so, then returns to the page left. Logging out ends the
+  session on the server.
+- Every page, About included, needs a login.
 
 
 ## 6. Placement & Spatial Model
@@ -694,19 +714,26 @@ Theme, About and Account form one block pinned to the sidebar's foot, flush with
 the groups above them however short those are:
 - **Buildings**: the home page, a table of the buildings (name linking into its editor,
   floors, rooms, stock-areas wherever they sit, and racks as placed/rack-spaces, e.g. `2/4`)
-  under a *New building* button opening a modal form (name only), with a pointer to
-  Templates; then one link per existing
+  under a *New building* button (an `admin`'s) opening a modal form: start from a template
+  (the default, picked when there is only one) or an empty plan, then the name; from a
+  template it opens the new building's editor. `/?new=<template id>` opens it with that
+  template picked. Then one link per existing
   building straight into its editor (§6).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
 - **Projects**: its own page (`/projects/`): a *New project* button opening a modal form on top, then one card per
   project: its color as the card's top edge, code and name, tags, and the count of items
-  device-list shows under that project's filter ("12 items"), linking there. Then **Tags**:
-  every project's own tag, even one nothing carries yet (`0`/`0`), and every tag word on a
-  server or a rack (§4), one row per word, with how many servers carry `<word>::vm`, how
-  many racks `<word>::srv`, and the project whose tag the word is (name and color), a dash
-  for a plain tag like `noc`.
+  device-list shows under that project's filter ("12 items"), linking there, and its
+  **Team** (who holds which role), managed there by whoever manages the project (§5);
+  Settings only sums up each account's roles. Then **Tags**: every project's own tag, even
+  one nothing carries yet, and every tag on any item (§4), one row per word, with what
+  carries the word itself per kind ("3 servers · 1 building"), how many servers carry
+  `<word>::vm`, how many racks `<word>::srv`, and the project whose tag the word is (name
+  and color), a dash for a plain tag like `noc`. A word on objects links to them in
+  device-list (`?tag=`). An `admin` renames a free tag (no project's, not `internal`, no
+  `::`) on every item, after a preview of how many items it changes; renaming onto a tag
+  in use merges the two, an item carrying both keeping one.
 - **Templates**: **Building**, the building templates page (§15). One kind of template so
   far; other kinds may join it in this group later.
 - **Planning**: requests (§5/§6) and the calendar (§11).
@@ -771,9 +798,9 @@ sidebar's: inline SVG paths, no icon font, nothing fetched.
 
 A **building-template** is a named, reusable building layout. Two entry points:
 
-- **Use template** (the Templates page, §13; a *New building from a template* button above
-  the table, or a row's Use, opens a modal): pick a template, name the new building, and
-  it is created with its whole layout in one transaction — all of it or nothing.
+- **Use template** (an `admin`'s: home's *New building* form, §13, which a row's Use on the
+  Templates page opens with that template picked): pick a template, name the new building,
+  and it is created with its whole layout in one transaction — all of it or nothing.
 - **Save as template** (building editor): name the building's current layout (its walls
   as saved) and store it as a new template. Template names are unique.
 
@@ -795,7 +822,7 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
   applying is never a way around them; the first refusal is named and undoes the apply.
 
 Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
-deleting one leaves the buildings made from it as they are. The Templates page lists them,
+deleting one leaves the buildings made from it as they are. The Templates page, a library, lists them,
 deletes one (not the default), and moves one between installs as a file:
 
 - **Export**: a template downloads as `<name>.rrtmp`, its `{name, layout}` as JSON (no id,
