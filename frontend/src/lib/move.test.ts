@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { moveStakes } from './move';
+import type { Milestone } from './milestones';
+import type { Request } from './requests';
+
+const today = '2026-12-07';
+const req = (over: Partial<Request>): Request => ({ id: 12, status: 'approved', item_kind: 'server', item_id: 5, requester: 'Night shift', ...over }) as Request;
+const ev = (over: Partial<Milestone>): Milestone => ({ id: 1, project_id: 3, name: 'go-live', from: '2026-12-01T00:00:00Z', to: '2026-12-10T00:00:00Z', advance_days: 1, ...over });
+
+describe('moveStakes', () => {
+	it('names nothing for an unreserved item of a quiet project', () => {
+		expect(moveStakes('server', { id: 5, project_id: 3 }, [], [], 'Orion', today)).toEqual([]);
+	});
+
+	it('names the reservation and the approved request behind it', () => {
+		const item = { id: 5, project_id: 3, reservation_from: '2026-12-06T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' };
+		expect(moveStakes('server', item, [req({ status: 'pending', id: 9 }), req({})], [], 'Orion', today)).toEqual([
+			'It is reserved from 06/12/2026 to 20/12/2026, by request #12 filed by Night shift.'
+		]);
+		expect(moveStakes('equipment', item, [req({})], [], 'Orion', today)).toEqual(['It is reserved from 06/12/2026 to 20/12/2026.']);
+	});
+
+	it('leaves out a reservation that ended', () => {
+		expect(moveStakes('server', { id: 5, reservation_to: '2026-12-06T00:00:00Z' }, [], [], '', today)).toEqual([]);
+	});
+
+	it("names its project's milestone windows on now or ahead, not others", () => {
+		const events = [ev({}), ev({ id: 2, name: 'audit', from: '2027-01-04T00:00:00Z', to: '2027-01-05T00:00:00Z' }), ev({ id: 3, to: '2026-12-01T00:00:00Z' }), ev({ id: 4, project_id: 8 })];
+		expect(moveStakes('server', { id: 5, project_id: 3 }, [], events, 'Orion', today)).toEqual([
+			'Orion\'s milestone “go-live” says not to touch it now, until 10/12/2026.',
+			'Orion\'s milestone “audit” says not to touch it from 04/01/2027 to 05/01/2027.'
+		]);
+	});
+});
