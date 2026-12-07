@@ -1,4 +1,4 @@
-// Package placement holds the rack mounting rules of DESIGN §7 as pure
+// Package placement holds the rack mounting rules of SPEC §7 as pure
 // functions: plain data in, a decision out. It knows nothing of storage or
 // transport.
 package placement

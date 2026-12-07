@@ -12,7 +12,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 )
 
-// Reports registers DESIGN §12 under /api/v1:
+// Reports registers SPEC §12 under /api/v1:
 //
 //   - POST reports {"type": "global-report"} or {"type": "project-report",
 //     "project_id": n} generates one now (authz.CanReport); GET reports lists

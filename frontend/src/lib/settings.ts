@@ -1,4 +1,4 @@
-// The Settings page's alert preferences (DESIGN §11, §13): one checkbox per channel, the
+// The Settings page's alert preferences (SPEC §11, §13): one checkbox per channel, the
 // API storing opt-outs.
 export interface Account {
 	id: number;
@@ -29,7 +29,7 @@ export const TABS = [
 ] as const;
 export type Tab = (typeof TABS)[number]['id'];
 
-/** The tabs `a` sees: only "You" unless it is an admin (DESIGN §5, §11). */
+/** The tabs `a` sees: only "You" unless it is an admin (SPEC §5, §11). */
 export const tabsFor = (a: Account | null) => (a?.global_role === 'admin' ? [...TABS] : TABS.slice(0, 1));
 
 /** The tab a `?tab=` value opens for `a`: one it sees, else "You". */

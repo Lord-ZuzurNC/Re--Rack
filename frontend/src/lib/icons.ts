@@ -1,4 +1,4 @@
-// The app's icons (DESIGN §13), one inline SVG path each on a 24×24 grid, drawn as a 2px
+// The app's icons (SPEC §13), one inline SVG path each on a 24×24 grid, drawn as a 2px
 // stroke in the text color (Icon.svelte): what a collapsed sidebar still shows of each
 // link, the whole face of a one-word action button (Delete, Remove, Save, Add), and the
 // building ribbon's tools and zoom, beside their names.

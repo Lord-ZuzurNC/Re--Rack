@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T23:30:00Z",
+  "title": "Design System: Re::Rack",
+  "extensions": {
+    "colorMeta": {
+      "accent-mauve": { "role": "primary", "displayName": "Mauve Reservation", "canonical": "var(--ctp-mauve)", "tonalRamp": ["oklch(25% 0.06 305)", "oklch(35% 0.09 305)", "oklch(45% 0.12 305)", "oklch(55% 0.14 305)", "oklch(65% 0.14 305)", "oklch(76% 0.11 305)", "oklch(85% 0.07 305)", "oklch(94% 0.03 305)"] },
+      "page-mantle": { "role": "neutral", "displayName": "Mantle Page", "canonical": "var(--ctp-mantle)", "tonalRamp": ["#181926", "#1e2030", "#24273a", "#363a4f", "#494d64", "#5b6078", "#6e738d", "#8087a2"] },
+      "surface-base": { "role": "neutral", "displayName": "Base Surface", "canonical": "var(--ctp-base)" },
+      "surface-raised": { "role": "neutral", "displayName": "Raised Surface", "canonical": "var(--ctp-surface0)" },
+      "border-quiet": { "role": "neutral", "displayName": "Quiet Border", "canonical": "var(--ctp-surface1)" },
+      "border-strong": { "role": "neutral", "displayName": "Strong Border", "canonical": "var(--ctp-overlay0)" },
+      "text": { "role": "neutral", "displayName": "Text", "canonical": "var(--ctp-text)", "tonalRamp": ["#6e738d", "#8087a2", "#939ab7", "#a5adcb", "#b8c0e0", "#cad3f5", "#dde3f9", "#eef1fc"] },
+      "text-muted": { "role": "neutral", "displayName": "Muted Text", "canonical": "var(--ctp-subtext0); Latte: var(--ctp-subtext1)" },
+      "danger-red": { "role": "semantic", "displayName": "Danger Red", "canonical": "var(--ctp-red); Latte text: color-mix(in srgb, var(--ctp-red) 60%, var(--ctp-text))" },
+      "success-green": { "role": "semantic", "displayName": "Success Green", "canonical": "var(--ctp-green)" },
+      "warning-peach": { "role": "semantic", "displayName": "Warning Peach", "canonical": "var(--ctp-peach)" },
+      "info-sapphire": { "role": "semantic", "displayName": "Info Sapphire", "canonical": "var(--ctp-sapphire)" },
+      "power-yellow": { "role": "semantic", "displayName": "Power Yellow", "canonical": "var(--ctp-yellow); Latte: #a17c00" },
+      "rack-paper": { "role": "data", "displayName": "Rack Paper", "canonical": "#fff (every theme)" },
+      "rack-frame": { "role": "data", "displayName": "Rack Frame", "canonical": "#4a5063 (every theme)" },
+      "unowned-grey": { "role": "data", "displayName": "Unowned Grey", "canonical": "#9e9e9e (every theme)" }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "The page title, one per page." },
+      "title": { "displayName": "Title", "purpose": "Card and section headings." },
+      "subtitle": { "displayName": "Subtitle", "purpose": "Sub-sections inside a card." },
+      "body": { "displayName": "Body", "purpose": "Everything else." },
+      "label": { "displayName": "Label", "purpose": "Form labels above their field, dt, legend." },
+      "overline": { "displayName": "Overline", "purpose": "Table headers; sidebar group headings at 0.7rem / +0.08em." },
+      "identifier": { "displayName": "Identifier", "purpose": "Rack names, U positions, equipment references, project codes, the wordmark." }
+    },
+    "shadows": [
+      { "name": "shadow-sm", "value": "0 1px 2px rgb(16 24 40 / 0.06)", "purpose": "Rest: buttons, inputs, tables, the current tab." },
+      { "name": "shadow", "value": "0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05)", "purpose": "Cards and pinned callouts." },
+      { "name": "shadow-lg", "value": "0 12px 32px rgb(16 24 40 / 0.14)", "purpose": "Dialogs over a 50% black backdrop." },
+      { "name": "ring", "value": "0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)", "purpose": "Input and select focus." }
+    ],
+    "motion": [
+      { "name": "state", "value": "0.12s", "purpose": "Button and link background, border and shadow changes." },
+      { "name": "sidebar-slide", "value": "250ms ease", "purpose": "Sidebar open and close; snaps under reduced motion." },
+      { "name": "logo-glide", "value": "500ms cubic-bezier(0.65, 0, 0.35, 1)", "purpose": "Login to home view transition of the symbol; a 150ms crossfade under reduced motion." },
+      { "name": "breathe", "value": "2.4s ease-in-out infinite", "purpose": "Milestone pulse in the project's color; held at its peak under reduced motion." }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Neutral action; hover moves to the raised surface.",
+      "html": "<button class=\"ds-btn\">Export PDF</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 0.5rem; font: 550 14px/1.2 Inter, system-ui, sans-serif; padding: 0.5rem 0.9rem; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); cursor: pointer; transition: background 0.12s, border-color 0.12s; } .ds-btn:hover { background: var(--surface-2); } .ds-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "A form's submit action, in Mauve.",
+      "html": "<button class=\"ds-btn-primary\">Reserve</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; font: 550 14px/1.2 Inter, system-ui, sans-serif; padding: 0.5rem 0.9rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); cursor: pointer; transition: background 0.12s; } .ds-btn-primary:hover { background: var(--accent-hover); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action; tints danger-soft on hover.",
+      "html": "<button class=\"ds-btn-danger\">Reject</button>",
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; font: 550 14px/1.2 Inter, system-ui, sans-serif; padding: 0.5rem 0.9rem; border-radius: 6px; border: 1px solid var(--danger-line); background: var(--surface); color: var(--danger); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); cursor: pointer; transition: background 0.12s; } .ds-btn-danger:hover { background: var(--danger-soft); } .ds-btn-danger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Label above its field; Mauve border and ring on focus.",
+      "html": "<label class=\"ds-label\">Rack name<input class=\"ds-input\" value=\"R-A12\"></label>",
+      "css": ".ds-label { display: inline-flex; flex-direction: column; gap: 0.25rem; font: 550 12px Inter, system-ui, sans-serif; color: var(--muted); } .ds-input { font: 400 14px Inter, system-ui, sans-serif; color: var(--text); height: 2.25rem; padding: 0.4rem 0.65rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); } .ds-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--ring); }"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Request states as tinted pills with a word, never color alone.",
+      "html": "<span class=\"ds-badge ds-pending\">pending</span> <span class=\"ds-badge ds-approved\">approved</span> <span class=\"ds-badge ds-rejected\">rejected</span>",
+      "css": ".ds-badge { display: inline-flex; padding: 0.1em 0.6em; border-radius: 999px; font: 600 11px Inter, system-ui, sans-serif; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); } .ds-pending { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); } .ds-approved { background: var(--success-soft); color: var(--success); border-color: var(--success-line); } .ds-rejected { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-line); }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Base surface on the mantle page, quiet border, card shadow.",
+      "html": "<div class=\"ds-card\"><h2>Rack R-A12</h2><p><span class=\"ds-mono\">U12–U14</span> free until 14/01/2027</p></div>",
+      "css": ".ds-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05); padding: 1.5rem; color: var(--text); font: 400 14px/1.5 Inter, system-ui, sans-serif; } .ds-card h2 { margin: 0 0 0.75rem; font-size: 1.05rem; font-weight: 650; } .ds-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 600; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Sidebar Link",
+      "kind": "nav",
+      "refersTo": "nav-link-current",
+      "description": "Current page is Mauve-soft with Mauve text.",
+      "html": "<nav class=\"ds-nav\"><a href=\"#\">Global visual</a><a href=\"#\" aria-current=\"page\">Rack view</a><a href=\"#\">Device list</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; width: 14rem; padding: 0.75rem; background: var(--surface); border-right: 1px solid var(--border); } .ds-nav a { padding: 0.45rem 0.75rem; border-radius: 6px; color: var(--text); font: 500 14px Inter, system-ui, sans-serif; text-decoration: none; } .ds-nav a:hover { background: var(--surface-2); } .ds-nav a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; } .ds-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Rack Face",
+      "kind": "custom",
+      "refersTo": "rack-face",
+      "description": "White paper with a line per U, items in their project color; identical in every theme and export.",
+      "html": "<div class=\"ds-rack\"><div class=\"ds-item\" style=\"grid-row: 2 / span 2; background: #1565c0; color: #fff\">SRV-01</div><div class=\"ds-item\" style=\"grid-row: 5; background: #fbc02d; color: #000\">SW-02</div><div class=\"ds-item\" style=\"grid-row: 7 / span 2; background: #9e9e9e; color: #000\">NAS</div></div>",
+      "css": ".ds-rack { display: grid; grid-template-rows: repeat(10, 12px); width: 9em; border: 2px solid #4a5063; border-radius: 4px; background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px); } .ds-item { grid-column: 1; display: flex; align-items: center; justify-content: center; font: 700 9px/1 Inter, system-ui, sans-serif; border: 1px solid rgb(0 0 0 / 0.35); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Reserved Module",
+    "overview": "The logo has three solid squares and one outlined square, a space set aside for hardware that has not arrived yet. The interface follows the same idea: quiet structure, with color only on what is claimed, pending or at risk. Chrome stays neutral Catppuccin surfaces so that the project colors on a rack face, the Mauve of a pending request, and the red of an overload are the first things the eye finds.\n\nThe feel is calm, precise and operational. Screens are dense but unhurried: an engineer checks free U before a delivery, an approver scans a queue, and both should find the answer without the interface asking for attention. Identifiers (rack names, U positions, project codes, the wordmark) are set in JetBrains Mono; everything else in Inter. Depth is mostly tonal: cards are `base` on a `mantle` page, with soft shadows only to separate layers.\n\nThe identity rules out decorative server illustrations, gradients and 3D effects. Motion is limited to three named uses (the login-to-home glide of the logo, the sidebar slide, and the milestone \"breathing\" pulse), and all of them snap under reduced motion.",
+    "keyCharacteristics": [
+      "Catppuccin roles in four flavors (Latte, Frappé, Macchiato default, Mocha), one per browser.",
+      "Mauve is the single identity accent: active navigation, the primary action, pending states, the `::`.",
+      "Inter for the interface, JetBrains Mono SemiBold for identifiers.",
+      "Rack faces are white paper in every theme, because exports print them.",
+      "Project colors are fixed data colors and never follow the theme."
+    ],
+    "rules": [
+      { "name": "The One Accent Rule", "body": "Mauve is the only identity color. Never introduce a second brand hue; anything that needs to stand out uses a semantic or project color for what it means.", "section": "colors" },
+      { "name": "The Paper Rule", "body": "Anything that is exported (rack faces, floor-plan fills, project colors, sockets, selection) keeps its color in every theme. Only the chrome around it themes.", "section": "colors" },
+      { "name": "The Not-Color-Alone Rule", "body": "A state is never shown by color alone: badges carry a word, swatches sit next to a name, and icon buttons keep their action word as label and tooltip.", "section": "colors" },
+      { "name": "The Identifier Rule", "body": "Rack names, U positions, equipment references, project codes and the wordmark are always JetBrains Mono SemiBold. Nothing else is.", "section": "typography" },
+      { "name": "The Tabular Rule", "body": "Counts, U numbers, watts and dates use `tabular-nums` (`.tabular`), so columns of figures line up.", "section": "typography" },
+      { "name": "The Three Shadows Rule", "body": "Only these three shadows plus the focus ring exist. A new surface picks one of them by how high it floats, never a new value.", "section": "elevation" },
+      { "name": "The Breathing Exception", "body": "The one glow in the system is the milestone pulse: an element that belongs to a project in a milestone window today pulses in that project's color (2.4s, ease-in-out). Rows pulse a background tint instead of a glow. Under reduced motion it holds at its peak.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do take every color from a token in `app.css`; components never hard-code a theme color.",
+      "Do check every change in all four flavors, Latte especially, where accents need the text-mixed variants to reach 4.5:1.",
+      "Do set identifiers in JetBrains Mono SemiBold (`.mono`) and figures with `tabular-nums`.",
+      "Do keep rack faces, project colors and floor-plan fills theme-independent, as the exports need.",
+      "Do pair every project name with its swatch, and every icon-only button with its word as `aria-label` and `title`.",
+      "Do make every motion snap or hold still under `prefers-reduced-motion`."
+    ],
+    "donts": [
+      "Don't add a second accent hue, gradients, decorative illustrations or 3D effects.",
+      "Don't add shadows outside the three-step vocabulary, or glows other than the milestone pulse.",
+      "Don't theme the rack face or any color that carries meaning on paper.",
+      "Don't fill or recolor the outlined module of the logo (see IDENTITY.md).",
+      "Don't show a state by color alone."
+    ]
+  }
+}

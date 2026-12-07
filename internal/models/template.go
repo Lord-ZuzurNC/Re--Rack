@@ -7,13 +7,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// KindBuildingTemplate names a saved building layout (DESIGN §15).
+// KindBuildingTemplate names a saved building layout (SPEC §15).
 const KindBuildingTemplate Kind = "building-template"
 
 // DefaultTemplateName is the template seeded on a fresh install.
 const DefaultTemplateName = "Default test building"
 
-// BuildingTemplate is a reusable building layout (DESIGN §15). It is no
+// BuildingTemplate is a reusable building layout (SPEC §15). It is no
 // container and owns nothing: applying it creates a new building from Layout.
 // Seeded marks the one SeedTemplates stores, which can never be deleted, so
 // there is always a template to fall back to. It is the server's: see Check.
@@ -93,7 +93,7 @@ func (t *BuildingTemplate) BeforeDelete(*gorm.DB) error {
 }
 
 // TemplateLayout is what a template captures, in the coordinate frames of
-// DESIGN §6: walls and room corners on the building plan, everything in a
+// SPEC §6: walls and room corners on the building plan, everything in a
 // room relative to the room's origin. Racks and power-supplies carry no owner:
 // both are tagged internal when the template is applied.
 type TemplateLayout struct {
@@ -138,7 +138,7 @@ type TemplateRack struct {
 	PowerSupplies []TemplatePowerSupply `json:"power_supplies"`
 }
 
-// TemplatePowerSupply is a power-supply mounted in the rack (DESIGN §7), not
+// TemplatePowerSupply is a power-supply mounted in the rack (SPEC §7), not
 // a room's power-socket.
 type TemplatePowerSupply struct {
 	Name        string   `json:"name"`

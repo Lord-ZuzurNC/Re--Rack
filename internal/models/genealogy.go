@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// parents lists the container kinds each kind may sit in (DESIGN §3). A kind
+// parents lists the container kinds each kind may sit in (SPEC §3). A kind
 // with a single allowed parent stores it as a plain <parent>_id column; a kind
 // with several stores parent_type + parent_id.
 var parents = map[Kind][]Kind{
@@ -48,7 +48,7 @@ func CheckParent(child, parent Kind, parentID uint, exists func(Kind, uint) (boo
 }
 
 // ValidateParent checks m's container against the database. A rack-space
-// holds at most one rack (DESIGN §2): placing a second one is a conflict.
+// holds at most one rack (SPEC §2): placing a second one is a conflict.
 func ValidateParent(tx *gorm.DB, m Model) error {
 	c, ok := m.(Child)
 	if !ok {
@@ -116,7 +116,7 @@ func Delete(tx *gorm.DB, m Model) error {
 }
 
 // forget drops what still points at the deleted (k, id), id one id or a
-// subquery of them (DESIGN §1, no history): its alerts (in-app notifications,
+// subquery of them (SPEC §1, no history): its alerts (in-app notifications,
 // the alert log and history) and the requests that created it or target it.
 func forget(tx *gorm.DB, k Kind, id any) error {
 	requests := func() *gorm.DB {

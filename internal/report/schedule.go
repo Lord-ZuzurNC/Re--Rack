@@ -16,7 +16,7 @@ import (
 )
 
 // Specs are the cron specs of the cadences, in UTC: every day, every Sunday,
-// every 1st of the month, at midnight (DESIGN §12). REPORT_DAILY_SPEC,
+// every 1st of the month, at midnight (SPEC §12). REPORT_DAILY_SPEC,
 // REPORT_WEEKLY_SPEC and REPORT_MONTHLY_SPEC replace one, e.g. so an
 // end-to-end run can watch a schedule fire in seconds.
 func Specs(getenv func(string) string) map[string]string {
@@ -31,7 +31,7 @@ func Specs(getenv func(string) string) map[string]string {
 
 // Recipients of a report of project (0: global) are the accounts that may view
 // it (authz.CanReport: every admin, and on a project every holder of a role
-// on it, never a viewer) and have logged in at least once (DESIGN §12).
+// on it, never a viewer) and have logged in at least once (SPEC §12).
 func Recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 	var to []models.Account
 	err := tx.Where("last_login_at IS NOT NULL").

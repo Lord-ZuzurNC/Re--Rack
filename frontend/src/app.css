@@ -2,7 +2,8 @@
    by the root layout. Pages keep only layout that is theirs in scoped styles. Element
    rules sit in :where() so any scoped page style still wins over them. */
 
-/* Self-hosted (static/fonts, OFL): Inter regular + medium, JetBrains Mono semibold only.
+/* Self-hosted (static/fonts, OFL, Inter 4.1): Inter regular, medium, semibold and bold,
+   JetBrains Mono semibold only. The in-between weights (550, 650) take the next real cut up.
    The one mono face answers every weight, so an identifier is always semibold. */
 @font-face {
 	font-family: Inter;
@@ -15,6 +16,18 @@
 	font-weight: 500;
 	font-display: swap;
 	src: url('/fonts/Inter-Medium.woff2') format('woff2');
+}
+@font-face {
+	font-family: Inter;
+	font-weight: 600;
+	font-display: swap;
+	src: url('/fonts/Inter-SemiBold.woff2') format('woff2');
+}
+@font-face {
+	font-family: Inter;
+	font-weight: 700;
+	font-display: swap;
+	src: url('/fonts/Inter-Bold.woff2') format('woff2');
 }
 @font-face {
 	font-family: 'JetBrains Mono';
@@ -56,7 +69,7 @@
 	--warning-line: color-mix(in srgb, var(--warning) 35%, var(--surface));
 	--info-soft: color-mix(in srgb, var(--info) 12%, var(--surface));
 	--info-line: color-mix(in srgb, var(--info) 35%, var(--surface));
-	/* A rack-space's power line to its socket on the plan (DESIGN §8): the flavor's yellow,
+	/* A rack-space's power line to its socket on the plan (SPEC §8): the flavor's yellow,
 	   already light on the dark flavors. Read by Konva, so a plain color, never color-mix. */
 	--power-line: var(--ctp-yellow);
 
@@ -341,7 +354,7 @@ body {
 	font-size: 0.85em;
 }
 /* A one-word action (Delete, Remove, Save, Add) is its icon alone, in its semantic color
-   on the page background; its aria-label and title keep the word (DESIGN §13). */
+   on the page background; its aria-label and title keep the word (SPEC §13). */
 :where(button).icon {
 	padding: 0.3rem;
 	border-color: transparent;
@@ -472,7 +485,7 @@ body {
 	gap: var(--space-2) var(--space-3);
 }
 
-/* A creation modal (DESIGN §10): a <dialog> opened with showModal(), holding one form. */
+/* A creation modal (SPEC §10): a <dialog> opened with showModal(), holding one form. */
 :where(dialog) {
 	width: min(34rem, calc(100vw - 2rem));
 	padding: var(--space-5);
@@ -586,7 +599,7 @@ body {
 	color: var(--danger);
 	border-color: var(--danger-line);
 }
-/* A server hosting projects' VMs (DESIGN §4, `<project>::vm`): its own hue, apart from
+/* A server hosting projects' VMs (SPEC §4, `<project>::vm`): its own hue, apart from
    the project colors and the request statuses. */
 .badge.vm {
 	background: var(--info-soft);
@@ -709,7 +722,7 @@ main > p:is([role='alert'], [role='status']) {
 	}
 }
 
-/* DESIGN §10 "breathing": what belongs to a project in a milestone window today pulses in that
+/* SPEC §10 "breathing": what belongs to a project in a milestone window today pulses in that
    project's color, set as `--breathe` on the element. One animation for every view: it only
    swings `--breathe-level` 0 → 1 → 0 (2.4 s, ease-in-out), and each look reads that level.
    `.breathing` alone is a soft glow growing and fading around the element (a rack, a rack

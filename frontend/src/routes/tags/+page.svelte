@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Tags (DESIGN §4): every project's tag, even unused, and every tag word on a server or a
+	// Tags (SPEC §4): every project's tag, even unused, and every tag word on a server or a
 	// rack; how many servers carry `<word>::vm` and racks `<word>::srv`, and the project whose
 	// tag the word is, if any.
 	import { onMount } from 'svelte';

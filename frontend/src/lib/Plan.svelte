@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One floor's plan (DESIGN §6): walls, rooms and what sits in them, drawn by the building
+	// One floor's plan (SPEC §6): walls, rooms and what sits in them, drawn by the building
 	// editor (editable, with its handlers) and by global-visual (read-only, with `lit` and a
 	// rack-space hover). Every coordinate is in millimetres; whatever sits in a room is drawn
 	// in a Group placed at the room's origin, so it moves with the room.
@@ -314,7 +314,7 @@
 							onmouseenter={(e) => onrackhover?.(r, e)}
 							onmouseleave={(e) => onrackhover?.(null, e)}
 						>
-							<!-- Its rack breathes (DESIGN §10): a soft halo swelling and fading around it, like
+							<!-- Its rack breathes (SPEC §10): a soft halo swelling and fading around it, like
 							     app.css's .breathing glow. Its fill is hidden under the rack-space's, so only the
 							     shadow shows; Konva scales shadowBlur with the stage, hence / scale. -->
 							{#if breathing.has(`rack-space:${r.id}`)}

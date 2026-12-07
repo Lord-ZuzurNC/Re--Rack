@@ -1,4 +1,4 @@
-// Package pdf lays a report out as a PDF (DESIGN §12, §14) with gpdf: native
+// Package pdf lays a report out as a PDF (SPEC §12, §14) with gpdf: native
 // tables for the lists, and for each view page its drawings embedded as
 // vector SVG with their labels overlaid as native, selectable text.
 //
@@ -141,7 +141,7 @@ func FontSize(text string, w, h float64) float64 {
 	return fs
 }
 
-// inkHex is a label's Ink as 0xrrggbb: DESIGN §10 only ever puts black or white text on a fill.
+// inkHex is a label's Ink as 0xrrggbb: SPEC §10 only ever puts black or white text on a fill.
 func inkHex(ink string) uint32 {
 	if ink == "#fff" {
 		return 0xffffff

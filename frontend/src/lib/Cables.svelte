@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A consumer's power (DESIGN §8): its power_mode and declared power, on a power-supply
+	// A consumer's power (SPEC §8): its power_mode and declared power, on a power-supply
 	// its load and outlets, its cables, and a plug icon opening a picker to plug one more. An object plugs into
 	// a power-supply with a free outlet or straight into a power-socket; a power-supply into
 	// a power-socket. The server holds the caps; the picker only offers what it would take.

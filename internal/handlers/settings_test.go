@@ -226,7 +226,7 @@ func (a *api) alertsOn(k models.Kind, id uint) int64 {
 	return n
 }
 
-// TestDeleteLeavesNothing: DESIGN §1, no history. Deleting an object, a rack
+// TestDeleteLeavesNothing: SPEC §1, no history. Deleting an object, a rack
 // with its contents or a milestone-event drops its alerts and the requests
 // that made or target it; deleting a project its alert history, refused
 // while requests, reports or schedules still name it; deleting an account

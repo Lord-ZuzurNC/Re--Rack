@@ -8,7 +8,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// Notifications registers the in-app alert list (DESIGN §11 "push") of the
+// Notifications registers the in-app alert list (SPEC §11 "push") of the
 // logged-in account: GET /api/v1/notifications, newest first, and
 // POST /api/v1/notifications/{id}/read, POST /api/v1/notifications/read (all),
 // DELETE /api/v1/notifications/{id} and DELETE /api/v1/notifications/read (all read).

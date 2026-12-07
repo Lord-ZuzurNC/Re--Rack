@@ -1,4 +1,4 @@
-// Where a cursor tooltip goes (DESIGN §10): beside the pointer, never off-screen.
+// Where a cursor tooltip goes (SPEC §10): beside the pointer, never off-screen.
 
 /**
  * The top-left corner of a `w`×`h` panel shown `gap` px below-right of the pointer at

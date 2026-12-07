@@ -1,4 +1,4 @@
-// Package scheduler runs the periodic alert check of DESIGN §11: on each tick it
+// Package scheduler runs the periodic alert check of SPEC §11: on each tick it
 // evaluates the reservation, power and milestone triggers and delivers each
 // newly true one to its recipients by in-app notification and mail.
 package scheduler
@@ -24,7 +24,7 @@ const NearExpirationDays = 7
 // DefaultInterval is the tick period when ALERT_INTERVAL is unset.
 const DefaultInterval = 5 * time.Minute
 
-// Triggers (DESIGN §11).
+// Triggers (SPEC §11).
 const (
 	NearExpiration = "reservation-near-expiration"
 	Expired        = "reservation-expired"
@@ -162,7 +162,7 @@ func (al Alerter) record(key models.AlertLog, a Alert, now time.Time) error {
 }
 
 // recipients are every admin plus every holder of a project role on project
-// (DESIGN §11); only the admins when project is 0.
+// (SPEC §11); only the admins when project is 0.
 func recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 	var to []models.Account
 	err := tx.Where("global_role = ? OR (global_role <> ? AND id IN (?))", models.RoleAdmin, models.RoleViewer,
@@ -197,7 +197,7 @@ func (al Alerter) deliver(ctx context.Context, a Alert, acc models.Account) erro
 	return al.Mailer.Send(ctx, acc.Email, "Re::Rack alert: "+a.Trigger, a.Message)
 }
 
-// reserved are the kinds with a reservation window (DESIGN §9).
+// reserved are the kinds with a reservation window (SPEC §9).
 var reserved = []models.Model{&models.Rack{}, &models.Server{}, &models.Equipment{}, &models.NonRackEquipment{}, &models.PowerSupply{}}
 
 // Current lists every trigger true at now: the ongoing alerts.

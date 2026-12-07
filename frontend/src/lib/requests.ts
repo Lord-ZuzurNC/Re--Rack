@@ -1,4 +1,4 @@
-// Reservation requests (DESIGN §5, §9) as the API takes and returns them. Who may file or
+// Reservation requests (SPEC §5, §9) as the API takes and returns them. Who may file or
 // decide is the server's call; `can_approve` carries it for the reader, a project-manager's
 // override of a system-engineer's decision included.
 import { mountFields, type Kind, type MountForm } from './rack';
@@ -43,7 +43,7 @@ export const releaseOn = (from: string, to: string): string => (to < from ? '' :
 /**
  * The project a server-position request into `rack` is for, when the rack tells: its owner,
  * if the filer may file for it. 0 (leave it to the filer) for an internal rack or one of no
- * project (DESIGN §6).
+ * project (SPEC §6).
  */
 export const rackProject = (rack: { project_id?: number | null; tags: string[] }, fileable: { id: number }[]): number =>
 	!rack.tags.includes('internal') && fileable.some((p) => p.id === rack.project_id) ? (rack.project_id as number) : 0;
@@ -75,8 +75,8 @@ export const rackPositionRequest = (f: Filing, rackId: number, kind: Kind, m: Mo
 /**
  * A request to run the project's workload as VMs on an internal server, `f.name` what the filer
  * calls them (kept on the request as its only item field): it creates no item;
- * approving it marks the server `<project tag>::vm` (DESIGN §6). Its window is the time that
- * hosting is meant for, alerted on like an item's reservation (DESIGN §9).
+ * approving it marks the server `<project tag>::vm` (SPEC §6). Its window is the time that
+ * hosting is meant for, alerted on like an item's reservation (SPEC §9).
  */
 export const vmRequest = (f: Filing, serverId: number) => ({ type: 'vm', ...common(f), server_id: serverId, item: { name: f.name } });
 

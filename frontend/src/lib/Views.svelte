@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The shell of the three views (DESIGN §10): loads every object and container once,
+	// The shell of the three views (SPEC §10): loads every object and container once,
 	// shows the shared filter bar and hands the view the in-scope set from scope(). The
 	// filter lives in the URL, so it carries over from one view to the next.
 	import { onMount, type Snippet } from 'svelte';
@@ -13,7 +13,7 @@
 	import type { Cable } from '#lib/power';
 	import { exportQuery, inScope, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 
-	// `formats` the view exports in (DESIGN §14), `extra` its own state the export needs (device-list's sort).
+	// `formats` the view exports in (SPEC §14), `extra` its own state the export needs (device-list's sort).
 	let {
 		view,
 		children,

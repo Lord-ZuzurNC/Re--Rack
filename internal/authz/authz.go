@@ -1,4 +1,4 @@
-// Package authz holds the permission rules of DESIGN §5 as pure functions.
+// Package authz holds the permission rules of SPEC §5 as pure functions.
 package authz
 
 import (
@@ -10,7 +10,7 @@ import (
 )
 
 // CanFile reports whether a may file a request against projectID: a holder of
-// any project role on that very project, never a viewer (DESIGN §5).
+// any project role on that very project, never a viewer (SPEC §5).
 func CanFile(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	return slices.Contains(models.ProjectRoles, ProjectRole(a, memberships, projectID))
 }
@@ -73,14 +73,14 @@ func CanMove(a models.Account, memberships []models.ProjectMembership, projectID
 }
 
 // CanPlan reports whether a may create, edit or delete a milestone-event of
-// projectID (DESIGN §11): as for any project-owned write, an admin, or a
+// projectID (SPEC §11): as for any project-owned write, an admin, or a
 // system-engineer or project-manager of that project.
 func CanPlan(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	return a.GlobalRole == models.RoleAdmin || leads(a, memberships, projectID)
 }
 
 // CanReport reports whether a may generate, and view, a report of projectID
-// (DESIGN §12; 0: the global scope): an admin always; else, on a project only,
+// (SPEC §12; 0: the global scope): an admin always; else, on a project only,
 // a holder of any role on it. A viewer holds none, so never.
 func CanReport(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	return a.GlobalRole == models.RoleAdmin || ProjectRole(a, memberships, projectID) != ""
@@ -101,7 +101,7 @@ func CanSchedule(a models.Account, memberships []models.ProjectMembership, proje
 	return CanPlan(a, memberships, projectID)
 }
 
-// adminDeletes are the spatial containers only an admin deletes (DESIGN §5).
+// adminDeletes are the spatial containers only an admin deletes (SPEC §5).
 var adminDeletes = []models.Kind{models.KindBuilding, models.KindFloor, models.KindRoom,
 	models.KindRackSpace, models.KindTable, models.KindStockArea}
 
@@ -122,22 +122,22 @@ func leads(a models.Account, memberships []models.ProjectMembership, projectID u
 // of kind k whose project is destProject (0: none), the container tagged
 // destTags. A rack is the one container with a project: it takes p's own
 // racks, else only an internal one carrying the relation "<p's tag>::srv"
-// (DESIGN §4-5). Any other container belongs to no one and takes anything.
+// (SPEC §4-5). Any other container belongs to no one and takes anything.
 func CanLand(p models.Project, k models.Kind, destProject uint, destTags []string) bool {
 	return k != models.KindRack || destProject == p.ID ||
 		slices.Contains(destTags, models.TagInternal) && slices.Contains(destTags, p.Tag+"::srv")
 }
 
 // CanTarget reports whether a request of project p may target a rack of
-// project rackProject (0: none) tagged rackTags (DESIGN §5-6): the project's
+// project rackProject (0: none) tagged rackTags (SPEC §5-6): the project's
 // own rack, or any internal one, which approving then marks "<p's tag>::srv".
 // Wider than CanLand on purpose: the request is how the relation is gained.
 func CanTarget(p models.Project, rackProject uint, rackTags []string) bool {
 	return rackProject == p.ID || slices.Contains(rackTags, models.TagInternal)
 }
 
-// CanTag reports whether a may add or remove tag on an item by hand (DESIGN
-// §4): a relation tag, no one, approving a request writes it (DESIGN §6);
+// CanTag reports whether a may add or remove tag on an item by hand (SPEC
+// §4): a relation tag, no one, approving a request writes it (SPEC §6);
 // internal, an admin only; any other tag, anyone who may write.
 func CanTag(a models.Account, tag string) bool {
 	if _, ok := models.Relation(tag); ok {

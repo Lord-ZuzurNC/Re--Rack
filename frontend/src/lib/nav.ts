@@ -1,4 +1,4 @@
-// The sidebar (DESIGN §13): the buildings that exist, the objects by kind, projects and tags,
+// The sidebar (SPEC §13): the buildings that exist, the objects by kind, projects and tags,
 // templates, Views, Planning, then, pinned to its foot, Report, Settings, the theme picker, About
 // and the account with Log out, so every page is reachable from it. Buildings are data, so the
 // groups are built from the list the layout loads.
@@ -14,7 +14,7 @@ export interface NavGroup {
 	items: NavItem[];
 }
 
-/** device-list's kind lists behind the Objects links (DESIGN §3, §10). */
+/** device-list's kind lists behind the Objects links (SPEC §3, §10). */
 export const OBJECT_KINDS = {
 	rack: 'rack',
 	rackable: 'server,equipment,power-supply', // anything mounted in a rack, 0U power-supplies too

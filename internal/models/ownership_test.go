@@ -10,7 +10,7 @@ import (
 
 func id(v uint) *uint { return &v }
 
-// TestOnlyObjectsHaveAProject (DESIGN §3): the five object kinds embed Owned,
+// TestOnlyObjectsHaveAProject (SPEC §3): the five object kinds embed Owned,
 // every other entity has no ProjectID field at all.
 func TestOnlyObjectsHaveAProject(t *testing.T) {
 	objects := []Kind{KindRack, KindServer, KindEquipment, KindNonRackEquipment, KindPowerSupply}
@@ -45,7 +45,7 @@ func TestProjectOf(t *testing.T) {
 	}
 }
 
-// TestCheckTags (DESIGN §3-4): an object needs a project, but for a rack or
+// TestCheckTags (SPEC §3-4): an object needs a project, but for a rack or
 // server tagged internal, which may then have none; internal only on a rack or
 // server; a relation tag needs, in order, a known suffix, an existing project,
 // internal on the same item, then its kind.
@@ -59,7 +59,7 @@ func TestCheckTags(t *testing.T) {
 		msg     string // "" when valid
 	}{
 		{KindPowerSocket, nil, []string{"anything-goes-42"}, ""},
-		// a space separates tags (DESIGN §4): never inside one, whatever the kind.
+		// a space separates tags (SPEC §4): never inside one, whatever the kind.
 		{KindPowerSocket, nil, []string{"noc team"}, `tag "noc team": a space separates tags`},
 		{KindServer, id(3), []string{"noc\tteam"}, "a space separates tags"},
 		{KindServer, id(3), []string{" noc"}, "a space separates tags"},
@@ -263,7 +263,7 @@ func TestValidateRefs(t *testing.T) {
 	}
 }
 
-// TestRackInheritance (DESIGN §3): an object mounted in a rack, with no
+// TestRackInheritance (SPEC §3): an object mounted in a rack, with no
 // project of its own and not tagged internal, gets the rack's on write;
 // nothing else inherits anything.
 func TestRackInheritance(t *testing.T) {
@@ -418,7 +418,7 @@ func TestProjectReferences(t *testing.T) {
 		})
 	}
 
-	// Relation tags are system-written (DESIGN §4): deleting the project drops
+	// Relation tags are system-written (SPEC §4): deleting the project drops
 	// those naming it, renaming it renames them.
 	t.Run("relations follow", func(t *testing.T) {
 		gdb := testDB(t)

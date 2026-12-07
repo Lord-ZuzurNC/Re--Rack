@@ -1,4 +1,4 @@
-// Rack contents as the rack page lists them (DESIGN §7). The placement rules themselves
+// Rack contents as the rack page lists them (SPEC §7). The placement rules themselves
 // are the server's; this only sorts what is already there.
 import type { PowerItem } from './power';
 
@@ -23,7 +23,7 @@ export interface Placed {
 	item: Item;
 }
 
-/** The power-socket and power-supply socket types (DESIGN §2). */
+/** The power-socket and power-supply socket types (SPEC §2). */
 export const SOCKET_TYPES = ['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E'];
 
 export const PATHS: Record<Kind, string> = {
@@ -64,7 +64,7 @@ export function defaultStockArea(areas: { id: number; parent_type: string; paren
 	return here.length === 1 ? here[0].id : null;
 }
 
-/** What a form placing an item holds besides the name; `depth` is `full` or `half` (DESIGN §7). */
+/** What a form placing an item holds besides the name; `depth` is `full` or `half` (SPEC §7). */
 export interface MountForm {
 	size: number;
 	depth: string;

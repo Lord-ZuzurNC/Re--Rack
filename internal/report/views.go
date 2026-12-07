@@ -15,7 +15,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/render"
 )
 
-// The views (DESIGN §10) that export (DESIGN §14).
+// The views (SPEC §10) that export (SPEC §14).
 const (
 	GlobalVisual = "global-visual"
 	RackView     = "rack-view"

@@ -1,8 +1,8 @@
 <script lang="ts">
-	// "New object" from a list page (DESIGN §10): a button opening a modal that creates one
+	// "New object" from a list page (SPEC §10): a button opening a modal that creates one
 	// object of the list's kinds, with only the fields that kind has. Where it goes is part
-	// of the same form, since an object must sit somewhere (DESIGN §3): a rack (then its
-	// depth, rail and U position, DESIGN §7), a stock-area, a table, a power-socket. The
+	// of the same form, since an object must sit somewhere (SPEC §3): a rack (then its
+	// depth, rail and U position, SPEC §7), a stock-area, a table, a power-socket. The
 	// server holds every rule; its rejection shows in the modal. Once created, the object's
 	// own page opens. A rack (the Racks list) goes in an empty rack-space or a stock-area,
 	// with its height and shape instead of the mount and power fields.

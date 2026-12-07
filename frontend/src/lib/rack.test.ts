@@ -93,7 +93,7 @@ describe('mountFields', () => {
 		expect(newMountForm()).toEqual({ size: 1, depth: 'half', rail: 'front', outlets: 8, socketType: 'IEC 60320 C13', mountMode: 'rack-u', uPosition: 1 });
 		expect(newMountForm()).not.toBe(newMountForm());
 	});
-	it('lists the DESIGN socket types', () => {
+	it('lists the SPEC socket types', () => {
 		expect(SOCKET_TYPES).toEqual(['IEC 60320 C13', 'IEC 60320 C19', 'CEE 7/5 Type E+F', 'IEC 60309 32/30 3+E', 'IEC 60309 32/30 4+E']);
 	});
 });

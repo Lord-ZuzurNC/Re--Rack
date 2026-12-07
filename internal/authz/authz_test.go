@@ -18,7 +18,7 @@ func member(account, project uint, role string) models.ProjectMembership {
 	return models.ProjectMembership{AccountID: account, ProjectID: project, Role: role}
 }
 
-// TestEngine is the DESIGN §5 matrix: every global role crossed with every
+// TestEngine is the SPEC §5 matrix: every global role crossed with every
 // membership shape, checked on the member's project (A) and on another (B):
 // filing, deciding a request filed by
 // someone else or by the decider itself, overriding a system-engineer's or a
@@ -227,8 +227,8 @@ func TestCanTarget(t *testing.T) {
 	}
 }
 
-// TestCanTag (DESIGN §4): internal is admin-only; a relation tag, no one by
-// hand (approval writes it, DESIGN §6); any other tag, whoever may write.
+// TestCanTag (SPEC §4): internal is admin-only; a relation tag, no one by
+// hand (approval writes it, SPEC §6); any other tag, whoever may write.
 func TestCanTag(t *testing.T) {
 	type want struct{ viewer, tech, admin, unknown bool }
 	accs := []models.Account{{GlobalRole: models.RoleViewer}, {GlobalRole: models.RoleTech}, {GlobalRole: models.RoleAdmin}, {GlobalRole: "root"}}
@@ -319,7 +319,7 @@ func TestCanPlan(t *testing.T) {
 	}
 }
 
-// TestReports is DESIGN §12's matrix: a global report is the admins' alone; a
+// TestReports is SPEC §12's matrix: a global report is the admins' alone; a
 // project-report anyone's with a role on that project, plus the admins; a
 // viewer none; scheduling takes a system-engineer or project-manager of the
 // project, or an admin, who alone schedules the global scope.

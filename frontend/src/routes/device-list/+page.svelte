@@ -1,5 +1,5 @@
 <script lang="ts">
-	// device-list (DESIGN §10): one row per object in scope, sortable on any column. A row
+	// device-list (SPEC §10): one row per object in scope, sortable on any column. A row
 	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
 	// other kind, never the container it sits in. The
 	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
@@ -40,7 +40,7 @@
 			sortCol,
 			desc
 		)}
-		<!-- A row of a project in a milestone window today breathes in its color (DESIGN §10). -->
+		<!-- A row of a project in a milestone window today breathes in its color (SPEC §10). -->
 		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
 		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
 		{#if kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable}

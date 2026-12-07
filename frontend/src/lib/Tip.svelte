@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A tooltip panel that follows the pointer (DESIGN §10): it starts at (`x`, `y`), where
+	// A tooltip panel that follows the pointer (SPEC §10): it starts at (`x`, `y`), where
 	// the hover began (or the focused element, for the keyboard), then tracks every mouse
 	// move, clamped inside the viewport (tipPosition). It never takes the pointer itself.
 	import type { Snippet } from 'svelte';

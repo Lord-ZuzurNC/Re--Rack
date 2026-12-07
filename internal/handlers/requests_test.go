@@ -225,7 +225,7 @@ func TestPendingRequestsRace(t *testing.T) {
 		t.Errorf("%d servers, want only the first approval's", n)
 	}
 
-	// A target deleted after filing takes the request with it (DESIGN §1).
+	// A target deleted after filing takes the request with it (SPEC §1).
 	a.openToA(s)
 	gone := a.asUser(eng, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"half","u_position":1,"rail":"front"}`)).json["id"]
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/racks/%d", s.two), "")
@@ -529,7 +529,7 @@ func TestOverride(t *testing.T) {
 		t.Errorf("override into rejection = %v, %d rack(s) left", r, racksIn(s.rs2))
 	}
 
-	// Its placeholder deleted since: the request went with it (DESIGN §1).
+	// Its placeholder deleted since: the request went with it (SPEC §1).
 	id = decided(spaceReq(s.projA, s.rs2), "approve")
 	item := a.asUser(pm, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json["item_id"]
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/racks/%v", item), "")
@@ -641,7 +641,7 @@ func TestMoveGate(t *testing.T) {
 	a.asUser(se, 403, "PUT", items[0].path, owner(A))  // A's own rack, but B's item
 	a.asUser(seB, 200, "PUT", items[0].path, owner(A)) // B's role on B's item
 
-	// Where it lands (DESIGN §4-5): a rack of the item's own project, or one
+	// Where it lands (SPEC §4-5): a rack of the item's own project, or one
 	// tagged internal carrying "a::srv"; any other container, freely.
 	room := int(a.must(200, "GET", fmt.Sprint("/api/v1/rack-spaces/", s.rs1), "").json["room_id"].(float64))
 	newRack := func(p uint, tags string) int { return a.newRackIn(room, p, tags) }
@@ -715,7 +715,7 @@ func TestMoveGate(t *testing.T) {
 }
 
 // TestRequestLanding: a rack-position request targets its project's own
-// rack, or any internal one, relation or not (DESIGN §5-6): approving it into
+// rack, or any internal one, relation or not (SPEC §5-6): approving it into
 // an internal rack marks the rack "<tag>::srv", into the project's own rack
 // nothing. Re-checked on approval; a rack-space request targets no project's
 // rack and is not concerned.
@@ -891,7 +891,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	// Validation comes first: no project at all is a 422 whoever asks.
 	refused(tech, 422, "POST", "/api/v1/servers", fmt.Sprintf(`{"name":"s","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"half"}`, stock), "a server needs a project_id")
 
-	// Where it is created (DESIGN §4-5): as a move would land it.
+	// Where it is created (SPEC §4-5): as a move would land it.
 	newRack := func(p uint, tags string) int { return a.newRackIn(room, p, tags) }
 	for _, tt := range []struct {
 		name string
@@ -941,7 +941,7 @@ func TestCreateDeleteGate(t *testing.T) {
 	a.asUser(se, 500, "DELETE", x, "")
 }
 
-// TestVMRequest: a vm request (DESIGN §6) targets an internal server and
+// TestVMRequest: a vm request (SPEC §6) targets an internal server and
 // creates no item, its window kept on the request; approving it marks the server "<tag>::vm", overriding the
 // last approval drops it again, and deleting the server forgets its requests.
 func TestVMRequest(t *testing.T) {

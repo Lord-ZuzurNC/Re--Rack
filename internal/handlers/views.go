@@ -15,7 +15,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 )
 
-// Views registers GET /api/v1/views/{view}/export?format=pdf|svg (DESIGN
+// Views registers GET /api/v1/views/{view}/export?format=pdf|svg (SPEC
 // §14): global-visual and rack-view as a standalone SVG or a PDF through the
 // SVG+text pipeline, device-list as a PDF table only. The query carries the
 // view's state as the UI's URL does: the shared filter (render.ReadFilter),

@@ -1,7 +1,7 @@
 import type { Point } from './grid';
 
 /**
- * The corners of a room / table / stock-area shape, 4 or more (DESIGN §6): drawn as a
+ * The corners of a room / table / stock-area shape, 4 or more (SPEC §6): drawn as a
  * rectangle, grown by adding a point on a face (insertCorner). Order matters: corner[i] to
  * corner[(i + 1) % n] is one side, n being the shape's own corner count.
  */

@@ -1,13 +1,13 @@
 # Re::Rack
 
-<img src="docs/wordmark-dark.png" alt="Re::Rack" width="390">
+<img src="docs/assets/wordmark-dark.png" alt="Re::Rack" width="390">
 
 **Plan. Reserve. Deploy.**
 
 Rack Reservation app: reserve and visualize room and rack space before delivery. A single
 Go binary serves the API and the web UI, backed by PostgreSQL.
 
-- [`docs/DESIGN.md`](docs/DESIGN.md): what the app does and why, the source of truth.
+- [`docs/SPEC.md`](docs/SPEC.md): what the app does and why, the source of truth.
 - [`docs/API.md`](docs/API.md): the HTTP API, route by route.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): the milestone plan.
 
@@ -44,7 +44,7 @@ the mail (or, without SMTP, from `docker compose logs re-rack`) and **Log in**. 
 passwords: every login is a single-use token, valid 15 minutes; a session lasts 24 hours.
 
 The admin then creates the other accounts under **Settings** (each gets its first login
-token by mail) and gives them project roles there. DESIGN §5 says what each role may do.
+token by mail) and gives them project roles there. SPEC §5 says what each role may do.
 
 ### Configuration
 
@@ -76,7 +76,7 @@ The left sidebar reaches every page: the inventory (buildings, racks, projects a
 opens its plan editor, a rack its page), the three views (global visual, rack view, device
 list, sharing one filter), reservation requests and the milestone calendar, reports,
 settings (alert preferences per channel; account management for admins), the color
-theme (one of the four Catppuccin flavors) and about (version), then the signed-in account's name and role with Log out. DESIGN.md describes each.
+theme (one of the four Catppuccin flavors) and about (version), then the signed-in account's name and role with Log out. SPEC.md describes each.
 
 ## Development
 

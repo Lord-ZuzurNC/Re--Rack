@@ -1,4 +1,4 @@
-// The buildings the sidebar links to (DESIGN §13), shared so a page that adds or removes
+// The buildings the sidebar links to (SPEC §13), shared so a page that adds or removes
 // one can refresh it; the layout also reloads it on every navigation.
 import { api } from './api';
 

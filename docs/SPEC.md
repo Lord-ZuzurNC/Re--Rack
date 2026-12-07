@@ -1,0 +1,816 @@
+# Re::Rack — Specification
+
+Rack Reservation app. Web-based, default port `:2463`.
+
+## 1. Context & Scope
+
+The organization operating this system is a systems integrator: equipment is purchased,
+configured, tested, repackaged, then shipped to and set up at the client site. While
+equipment sits in-house before delivery, there is no reliable way to know which room/rack
+space is actually free.
+
+**Re::Rack does not replace existing asset tracking** (kept in separate internal
+documents/files). Its sole purpose: reserve and visualize room/rack space occupancy
+**before delivery**. Consequences of this scope:
+
+- No tracking of the business lifecycle (purchase/configuration/testing/repackaging) — an
+  item exists in the app only while physically present in a tracked building.
+- No delivery history: once an item permanently leaves, it is deleted. No `archived` state.
+- No audit trail of changes.
+
+## 2. Entities
+
+- **building**: a physical location.
+- **floor**: a floor within a building.
+- **room**: a defined space within a floor.
+- **rack-space**: a slot that can hold *one* rack. May stay empty.
+- **rack**: physical cabinet. Height 6U-48U. Shape `2-posts` (front rails only) or
+  `4-posts` (front + rear rails).
+- **table**: a surface within a room holding `non-rack-equipment`. No capacity limit
+  enforced by the app (intentional human fact-check).
+- **stock-area**: a receiving zone for any item not mounted in a rack/table (unopened box,
+  rack not yet placed in a rack-space...), within a room or directly on a floor, outside
+  any room (a hallway full of boxes waiting to be sorted).
+- **equipment**: generic rack-mounted equipment (neither server nor power supply — network,
+  RF...). Depth `full` or `half` (§7).
+- **server**: a compute machine. Size 1U-5U. Depth `full` or `half` (§7).
+- **non-rack-equipment**: workstation, monitor, etc. — never rack-mounted, placed on a
+  `table` or in a `stock-area`.
+- **power-socket**: a power source within a room. Type: `IEC 60320 C13`, `IEC 60320 C19`,
+  `CEE 7/5 Type E+F`, `IEC 60309 32/30 3+E`, `IEC 60309 32/30 4+E`.
+- **power-supply**: a PDU/UPS connected to one or more power-socket(s), feeding equipment.
+  Carries an outlet count + socket type (to track fill level).
+- **project**: the owning entity. Carries a `project_code` (internal alpha-numeric code,
+  free manual entry), a `project_name` and a `color` (§10). Automatically generates a tag
+  (lowercase name, spaces → `_`), shown live as the name is typed and overridable there;
+  an override follows the same rule.
+
+## 3. Item Genealogy
+
+**Ownership lives only on the five "object" kinds** — `rack`, `server`, `equipment`,
+`non-rack-equipment`, `power-supply`. `building`, `floor`, `room`, `rack-space`, `table`,
+`stock-area`, `power-socket` are pure spatial containers and never carry a `project_id`,
+explicit or otherwise.
+
+- **Every object belongs to exactly one of: a project, or `internal`** (§4: that tag
+  means "belongs to no project" by construction). Any of the five object kinds may be
+  `internal` — an IT department supplying its own PDU, or a server for its internal
+  operations, is as common as a shared rack. An object with neither is refused.
+- An object left without an explicit `project_id` at creation **inherits its mounting
+  rack's** project, if any — the only inheritance link in the whole model, and it only
+  ever runs rack → the object mounted in it. A `rack` has nothing above it to inherit
+  from (rack-space never owns anything), so a rack always needs its own explicit
+  `project_id`, or the `internal` tag. `non-rack-equipment` sits on a `table`/
+  `stock-area`, neither of which owns anything either, so it always needs its own
+  explicit `project_id` or `internal` too — there is nothing to inherit there. An
+  `internal` rack has no project to hand down either.
+- An update never inherits: a `PUT` that leaves `project_id` out keeps the stored one.
+  An explicit `"project_id": null`, or leaving it out while moving the item to another
+  container, clears it — refused unless the object is tagged `internal` in the same
+  write.
+
+**Containers (never own anything):**
+
+```text
+building → floor → room
+floor → stock-area              (outside any room)
+room → rack-space | table | stock-area | power-socket
+rack-space → rack
+```
+
+**Objects (own a project, inherit one from the rack, or are `internal`):**
+
+```text
+server/equipment in rack:      rack → depth (full | half → rail: front | rear) → U position → height (U)
+power-supply in rack:          rack → position (rear | 0U) → (if not 0U) → height (U)
+power-supply out of rack:      power-socket (own project or internal, no inheritance)
+non-rack-equipment on table:   table (own project or internal, no inheritance)
+any item in stock:             stock-area (own project or internal, no inheritance)
+```
+
+## 4. Projects, Tags & Relations
+
+- Each project has its own auto-generated tag (from `project_name`).
+- **`internal`**: a special tag valid on any of the five object kinds (`rack`, `server`,
+  `equipment`, `non-rack-equipment`, `power-supply`) — never on a container, never on a
+  project. Only `admin` may set or clear it. An object tagged `internal` belongs to **no
+  project** (the organization's own infrastructure): `project_id` and the `internal` tag
+  are mutually exclusive on that item.
+- **Relation tags**, expressed as `<project_tag>::srv` or `<project_tag>::vm`, mark a piece
+  of `internal`-tagged shared infrastructure as used by a project without being owned by
+  it:
+  - `<project_tag>::srv` on an `internal`-tagged **rack**: that project's physical hardware
+    (server/equipment/power-supply) may be placed there.
+  - `<project_tag>::vm` on an `internal`-tagged **server**: purely declarative — that
+    shared server hosts VMs belonging to that project. No VM entity exists; nothing is
+    physically placed through this relation.
+  - A relation tag only ever sits on material tagged `internal` — it cannot be used to
+    improvise a landing zone on ordinary, project-owned infrastructure.
+  - **Relation tags are written by the system, never by hand**: approving a request adds
+    them (§5, request workflow). No one, `admin` included, adds or removes one through an
+    ordinary tag edit; an edit must keep the item's relation tags as they are. One
+    exception: a server's *VM hosting* zone (§10) drops one `<project tag>::vm` from it, by
+    an `admin` or a `system engineer`/`project manager` of that project, who could override
+    the approval that wrote it anyway; dropping only, never adding. Renaming a
+    project renames the relation tags naming it; deleting a project drops them.
+  - A rack/server may carry relation tags from more than one project at once.
+- An item/container can carry multiple tags (its owning project + any shared tags), except
+  `internal`, which excludes an owning project by definition.
+- A tag never contains whitespace: a space separates two tags. A tag field turns each
+  typed word into its own tag; the server refuses a tag with a space in it.
+
+## 5. Accounts & Permissions
+
+**Global roles** (app-wide permissions):
+- `viewer`, `tech`, `admin`.
+
+**Project roles** (scope: only items tagged with that project):
+- `engineer`: can file requests against their own project.
+- `system engineer`: can file and approve requests against their own project, and move an
+  item of their own project.
+- `project manager`: can file and approve requests against their own project, and move an
+  item of their own project. May approve their **own** request (no conflict-of-interest
+  restriction, unlike `system engineer` — see below). May **bypass** a `system engineer`'s
+  prior decision on the same project: redo an approval, a rejection, or a move that a
+  `system engineer` made. There is no bypass of another `project manager`'s decision.
+- A `system engineer` may **not** approve a request they themselves filed — someone else
+  (another `system engineer`, or a `project manager`) must decide it.
+- A viewer can never hold a project role and never interacts with anything — no requests,
+  no moves, view only.
+- **Filing scope:** a request may only be filed against the filer's **own** project — no
+  cross-project filing of any kind, no exception.
+- **Approval scope:** only a `system engineer` or `project manager` **of the targeted
+  project** may approve or reject — never a member of a different project, `admin`
+  included.
+- **Move scope:** moving an item (a new container, a new U position, rail or mount mode,
+  or a new explicit project) takes a `system engineer` or `project manager` of the item's
+  effective project where it is now. Into a new container, the container must belong to
+  that same project, or be an `internal`-tagged **rack** carrying the relation
+  `<item's project tag>::srv` (gained by a first approved request into it); no other
+  container kind has such a relation. Changing only
+  the mount or the project lands nowhere new: no destination check. An `admin` may move
+  anything anywhere. An item no project owns, up its whole chain, may be moved anywhere by
+  any `tech`. Editing an item's other fields is no move: any `tech` may.
+- **Create & delete scope:** creating an object takes the same role on the project it is
+  created with (set, or inherited from its rack), and lands under the same rule, as if
+  moved into its container. Deleting one takes that role on its project where it is now;
+  emptying a rack (moving its contents out or deleting them with it) is judged per item.
+  An `internal` object is created by an `admin` only (the tag) and deleted by any
+  `tech`, as is a `power-socket`. A `building`, `floor`, `room`, `rack-space`,
+  `table` or `stock-area` is deleted by an `admin` only, and only once empty (no cascade:
+  the refusal names what it still contains; §7's cascade choice is the rack's alone).
+
+**Request workflow (tech):**
+- Request a specific set of U positions on an existing rack: a rack of the filer's own
+  project, or any `internal` rack (no relation needed to ask — the approval grants it).
+- Request a rack-space of their choice, same scope rule.
+- Request **VM hosting** on an `internal` server: the project's workload runs as VMs on
+  it. Nothing is placed, no item is created; it is its own request type, since nothing
+  about a physical mount says "VM workload". It takes the same reservation window as the
+  other requests (§9).
+- Request a **reservation window on an existing object** of the filer's own project (an
+  `internal` object, which has no project, is not one): nothing is placed or created;
+  approving it sets the request's window on that object, refused if the object already
+  carries one (at filing and again at approval). It is filed from the object's own page,
+  which names the object, not picked in the request modal. A `project manager`
+  overriding its approval clears the window again, unless it was changed since; a
+  rejection leaves the object as it was. It relates nothing.
+- **Approval writes the relation tag** (§4), when the target is `internal` and does not
+  carry it yet: an approved rack-position request into an `internal` rack adds
+  `<project tag>::srv` to that rack (into the project's own rack, nothing); an approved
+  VM-hosting request adds `<project tag>::vm` to the server. A rack-space request relates
+  nothing. A `project manager` overriding an approval into a rejection drops the tag again,
+  unless another approved request of the same project still targets that rack or server;
+  deleting a request undoes nothing, its relation included.
+- A request names who filed it (**requester**) and who approved or rejected it
+  (**approver**). These are part of the request record itself, not a change history (§1).
+
+**Account management:**
+- Only `admin` creates/manages accounts.
+- Each account may set its own optional **display name** (Settings): the app names the
+  account by it, by its email when unset.
+- Creating an account takes a 6-digit code mailed to its address, which the new user gives
+  the admin to confirm: nothing is created before. The initial MagicLink is then sent at
+  account creation. Afterwards, the user
+  generates their own MagicLink/OTP at each login. No password.
+
+
+## 6. Placement & Spatial Model
+
+- Background grid: **1 cell = 100×100 mm**, drawn as a dot on each grid point.
+- **building**: footprint defined by walls drawn along the grid, connecting grid points;
+  angled/diagonal walls are allowed as long as the line still runs point-to-point.
+- **floor**: one plan per floor, navigated as a sub-tab of the building.
+- **room, table, stock-area**: deformable polygon, drawn as a rectangle (4 corners) —
+  - dragging one corner deforms freely (loses ratio);
+  - dragging all its corners together, or holding `Ctrl` while dragging a corner, resizes
+    while keeping the ratio: the shape is scaled around an anchor corner that stays put.
+    With 4 corners the anchor is the diagonally opposite one. With 5 or more there is no
+    opposite corner, so it is the corner farthest from the dragged one (the first in order
+    on a tie): the far side stays put and the shape grows toward the pointer, the same
+    gesture as on 4 corners (on a rectangle the farthest corner is the opposite one).
+    Scaling around the centroid was turned down, as it would move every side at once;
+  - holding `Shift` while dragging a corner moves a single face: of the two faces through
+    that corner, the one the drag pushes most squarely (largest move along its normal).
+    Both corners of that face move together by the same vector, perpendicular to the face;
+    every other corner stays fixed. Shift turns a corner handle into a handle on its faces;
+  - **adding a corner**: a smaller hollow handle sits mid-way along each side. Dragging it
+    adds a corner on that side and drags it freely for the rest of the gesture, growing the
+    shape to 5, 6, … corners (the usual vector-editor gesture). A refused drop (No overlap)
+    takes the new corner back out. Corners are not removed (not yet asked for). A
+    rack-space is not a polygon: it keeps its fixed 600×1000 mm outline.
+- **rack-space**: positioned (x/y + orientation) within a room, able to hold a rack. Can
+  stay empty indefinitely.
+- **power-socket**: placed by drawing a line within a room in one gesture: press at its
+  start, drag (a dashed line previews it), release at its end; `n` sockets distributed
+  evenly along that line (a still press-release places a single one; more need a length). Each one can then be dragged on its own, like a rack-space (snapped,
+  kept in its room). A mount point for a plug, not floor space: it never blocks anything
+  and nothing blocks it (see No overlap). Drawn as a black disc with a yellow lightning
+  bolt, unlike any shape's handle; a shared one (§8) gets a red ring and a red "Y".
+- **Coordinate frames**: walls, room corners and the corners of a stock-area on a floor
+  outside any room are on the building plan. Everything inside a room (table/stock-area
+  corners, rack-space and power-socket x/y) is stored relative to the room's origin, its
+  first corner, so moving a room carries its contents unchanged.
+- **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
+  corner after a corner, face or body drag, a rack-space or power-socket while dragged and
+  where it lands, and each power-socket of a line (even spacing then holds to within half a cell). Whatever
+  sits in a room snaps to the grid of the room's frame.
+- **Containment**: a shape is kept inside its parent's footprint by clamping, never by
+  refusing the drag: a `room`, and a `stock-area` on a floor outside any room, stay within
+  the building's walls; a `table`, `stock-area`, `rack-space` or `power-socket` within its
+  room. The clamp runs right after the grid snap,
+  on creation and on every drag (live, so where it lands is where it was shown). A body
+  drag slides the whole shape back in unchanged (a shape larger than its parent is aligned
+  on the parent's top-left edges, then trimmed); a corner or face drag clamps each corner
+  on its own. Approximations: the parent's footprint is its bounding box, exact for the
+  rectangular buildings and rooms drawn so far; a rack-space is clamped by its position
+  (its center), not its drawn outline; a `stock-area` in a room is kept in its room, which
+  keeps it in the building too, except by a body drag: the one shape that may leave its
+  room (§3), a stock-area dragged by its body is kept in the building only, and on the drop
+  it moves to the room its centre lands in (the average of its corners, and only a room it
+  overlaps: an L wrapped around a room has its centre there without covering it), or out on the floor outside any room (from a
+  room as from the floor), its corners re-expressed in that parent's frame and clamped
+  into it. Corner and face drags keep it in its parent. Resizing or moving a parent does not re-clamp what is already in it;
+  instead a room's corner, face or side drag cannot shrink it past its contents: each axis
+  of the drag stops where the room's side meets the box of everything placed in it (a
+  rack-space by its drawn outline; power-sockets do not count). Dragging the first corner carries the contents (they
+  are relative to it), so they stop it at the far sides. A side with nothing in the way
+  shrinks freely, and contents already out of the room never hold it back.
+  Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
+  a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
+  whatever is parked in a `stock-area` has no position at all.
+- **Drawing walls**: after the first point, a dashed segment previews where the next
+  click lands (snapped). From 3 points on, the first point is ringed; a click on it (within
+  2 cells) closes the loop and ends drawing until a point is undone.
+- **Drawing a room, table or stock-area**: one gesture, like a socket line: press at one
+  corner, drag (a dashed outline previews it), release at the opposite corner. Both
+  corners are snapped and clamped in the shape's frame (the walls for a room or a floor
+  stock-area, the room the press landed in for the rest), then the rectangle is checked
+  like any created shape (No overlap). A press-release that spans no area (a still click,
+  or a drag along one axis) places the default size instead, its first corner there: a
+  room 3×2 m, a table 1.6×0.8 m, a stock-area 2×1 m. With the room tool, or the stock-area
+  one set to the floor, a press on empty plan draws rather than scrolls (the wheel still
+  scrolls). Resizing afterwards is Move / deform's corner drag, as for any shape. A
+  rack-space stays a click: its outline is the fixed 600×1000 mm footprint a rack needs,
+  not a size to draw, so it is placed by its centre.
+- **Placing in a room**: a table, stock-area, rack-space or socket line goes in the room
+  the press or click lands in (its footprint box), whichever room the panel shows; a
+  click outside every room is refused. A drawn shape or socket line ends in the room its
+  press started in; released off the plan, it is dropped.
+- **No overlap**: shapes sharing a container may touch but not overlap — on a floor, its
+  rooms and the stock-areas outside any room; in a room, its tables, stock-areas and
+  rack-spaces (a rack-space's 600×1000 mm outline, turned by its orientation). A
+  power-socket is never checked, either way: it may sit on or under anything, another
+  socket included. A rack-space also keeps a 20 mm margin (2 px at the editor's 100% zoom) all
+  round, so it stays at least 40 mm from another one and from a table, never touching; the margin is measured along the shapes' sides, square at
+  corners. Rooms and stock-areas keep none: wall to wall is fine. Checked on creation, on
+  the drop of a corner, face or body drag, of a rack-space, and on a rotation (not while
+  dragging); a refusal names the shape in the way ("Overlaps …" or "Too close to …"), and
+  a dropped shape goes back where the drag started. Client-side only: the server does not check geometry. A
+  free-deformed non-convex shape counts as its convex hull.
+- **Editor layout**: the plan is the page. Its canvas fills the viewport beside the
+  sidebar (§13) and follows the window's size; everything else floats over it. A ribbon
+  along the top holds the building's name, tags and deletion, **Save as template** (§15),
+  the floor tabs and the tool picker, and beside it the stock-area tool's toggle for
+  placing one outside any room, on the floor. It is two bands, a hairline apart: the
+  building's (name, tags, template) over a toolbar of segmented groups one control high,
+  in app.css's tab-row look: the floors (the current one raised) with the zoom at the far
+  right, then the tools on their own row, each with its icon, the current one filled in
+  the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options and the shared
+  power-socket warning sit at the bottom left; any refusal shows at the top centre, as on
+  every page, and clears itself after 5 s. A details panel on the
+  right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
+  and the current room (tags, its tables and stock-areas): it opens
+  when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
+  folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
+  the panel is a sheet along the bottom instead. Zoom: 100% is 10 px per grid cell, from
+  50% (a cell still 5 px, its dots apart; a whole floor fits a window) to 400% (a cell
+  40 px, a rack-space 240 x 400 px). Ctrl+wheel (a trackpad pinch too) zooms around the
+  pointer, the plan point under it staying put; the ribbon's −/+ buttons zoom around the
+  plan's middle, by 1.25 a click, and the percentage between them resets to 100%. Handles,
+  grid dots and labels keep their size on screen; everything placed or dragged is still
+  in mm, so it lands where it would at 100%. The
+  plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for
+  sideways) every way, back past its start too (up and left), with no bound, which is how
+  to reach what a small window cuts off or a panel covers. Dragging empty plan (no room,
+  table, stock-area, rack-space, power-socket or handle under the press) scrolls it the
+  same way (except while drawing a room or a floor stock-area, see above); a press that
+  travels 3 px or less stays a click (a wall point, a placement).
+  global-visual (§10) keeps its fixed-size plan.
+
+## 7. Mounting Equipment
+
+- **rack**: `2-posts` (front rails only) or `4-posts` (front + rear rails). A
+  `full`-depth item is **forbidden** in a `2-posts` rack (requires a `4-posts`). A
+  `half`-depth item is allowed in a `4-posts` rack without restriction, on either rail;
+  in a `2-posts` rack only on the front one.
+- **depth**: a server or equipment is `full` or `half`. `full` occupies the whole rack
+  depth, both rails: only a U position is picked, there is no rail choice. `half`
+  occupies one rail's depth: picking `half` then asks which rail, `front` or `rear`, and
+  the other rail stays free at the same U.
+- **U position**: from bottom (U1) to top (Un), **half-U** granularity (`Un.5`), minimum
+  U1. A 1+U item occupies multiple U. `full` occupies both front and rear.
+- **power-supply**: two mounting modes —
+  - like any equipment, at a U position on the rear rail;
+  - or **0U**, placed directly on the rack's own frame (rendered over the frame shape
+    rather than in a U slot) — the only item with this alternate mount.
+- **non-rack-equipment**: always on a `table`, never rack-mounted.
+- **Supported moves**: rack → another rack-space; server/equipment/power-supply → another
+  rack; power-supply → another power-socket; any item → stock-area.
+- **Cascading deletion**: deleting a non-empty container offers to move its contents to a
+  `stock-area` (default behavior) or delete everything.
+
+## 8. Power
+
+- `power-socket` is typed (see §2). `power-supply` (PDU/UPS) has an outlet count + socket
+  type, to track its fill level.
+- **Power input mode `single` or `redundant`** (toggled when placing the item, also applies
+  to server/equipment) — `redundant` allows 1 to 2 cables.
+- Multiple `power-supply` units may connect to the **same** `power-socket` (real-world Y
+  cable case) — allowed, triggers a visual warning only, no hard block.
+- **Optional overload calculation**: if a `power-supply` has a defined `maximum draw`
+  (`W`/`V`/`A`/`kVA`/`kW`) and connected items have a declared `power-usage`, the app
+  computes the load and can raise a `power-alert`.
+
+**Model.**
+
+- A **power cable** links a consumer to a provider:
+  - `server`/`equipment`/`non-rack-equipment` → `power-supply` **or** `power-socket`
+    directly (a workstation on a table plugged straight into a room's wall socket is as
+    valid as one plugged into a rack's PDU — the user's call, the app doesn't force a
+    PDU in between).
+  - `power-supply` → `power-socket` (the PDU/UPS drawing from the wall).
+  - Any other pairing is refused, as is a second cable between the same two ends. A
+    cable has no update: it is unplugged and replaced. It is deleted with either end, and
+    stays when either end moves. Placing a `power-supply` *at* a `power-socket` (§3) is
+    where it sits, not a cable: only cables count for power.
+- **`outlet_count`** caps a `power-supply`'s cables **from objects** (`server`/
+  `equipment`/`non-rack-equipment`): at most `outlet_count` such cables at once. Its own
+  upstream cable to a `power-socket` is governed by its `power_mode`, not by
+  `outlet_count` — the two caps are independent. Lowering `outlet_count` below the number
+  of object cables already plugged in is refused, same as switching `power_mode` to
+  `single` while 2 are plugged — unplug first. `power-socket` has no count field, so
+  nothing caps how many cables (from objects and/or power-supplies, any mix) land on one;
+  that's the shared-socket case below, a warning only.
+- **`power_mode`** (`single` | `redundant`, `single` when left out) is on every consumer:
+  `server`, `equipment`, `non-rack-equipment`, `power-supply`. A consumer takes at most 1
+  cable when `single`, 2 when `redundant` — counting ALL its cables regardless of which
+  kind of provider they land on; a third cable, or turning `single` while 2 are plugged,
+  is refused.
+- **`power_usage`** (`server`/`equipment`/`non-rack-equipment`) and **`maximum_draw`**
+  (`power-supply`) are optional: a positive value and a unit, `W`, `kW`, `VA`, `kVA`, `A`
+  or `V`.
+
+**The two warnings** are computed on every read, never stored, and never refuse a write:
+
+- **Shared socket**: a `power-socket` with 2+ cables on it, **of any kind** (object and/or
+  power-supply, any mix) — `shared_socket`.
+- **Power alert**: a `power-supply`'s load is the sum of the `power_usage` of every
+  `server`/`equipment`/`non-rack-equipment` cabled to it, in watts. `power_alert` is set
+  when the load is **strictly** over its `maximum_draw` in watts; exactly at the maximum is
+  no alert. A `redundant` item counts in full on each of its power-supplies: either may
+  have to carry it alone. An object cabled directly to a `power-socket` contributes to no
+  alert — sockets have no `maximum_draw` to check against.
+
+**Unit conversion**, to watts, with fixed assumptions — constants of the model, not
+settings:
+
+- **Mains is always 230 V, single-phase.** `A` → `× 230` W. There is no per-site or
+  per-socket voltage.
+- `kW`/`kVA` → `× 1000`. **`VA` counts as `W`** (apparent power taken as real power,
+  power factor 1): an overestimate of the load, the safe side for an overload check.
+- **`V` does not convert**: a voltage with no current is no power. A `power_usage` in `V`
+  is left out of the sum and listed as incomparable; a `maximum_draw` in `V` means no
+  alert is computed for that power-supply at all, and the response says so.
+- A connected item with no `power_usage` adds nothing (missing data is no overload).
+- Values are summed and compared in whole milliwatts, so decimal inputs add up exactly.
+
+**On the plan.** A rack-space whose rack holds a `power-supply` (0U or rack-u) that is itself
+cabled to a `power-socket` gets a yellow **power line**, on the building editor, on
+global-visual and in their SVG/PDF exports: from the midpoint of the rack-space's side
+facing the socket (top, bottom, left or right of its footprint's bounding box, whichever
+the socket lies further off, each axis measured in the box's half-sizes) to the socket,
+over the rack-spaces and under the socket's disc, dimmed with its rack-space. Only the
+whole rack-space → rack → power-supply → power-socket chain draws one; an object plugged
+straight into a wall socket draws none. The yellow is the flavor's (`--power-line`):
+Catppuccin's own yellow on the dark flavors, a darker `#a17c00` on Latte, which is also
+the exports' color on paper (3:1 or more on the page, where Latte's own yellow is 2.3:1).
+
+**Plugging.** A consumer not yet at its cable cap shows a plug icon (a plug on its cord)
+beside its Cables line; clicking it opens a picker under that line, every provider it may
+take as one button (power-supplies with their load once this one is on them, sockets
+with how many cables they already carry), disabled where the server would refuse it. One
+click plugs; Escape or the icon again closes it. No permanently visible dropdown.
+
+## 9. Reservations & Dates
+
+- `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if
+  `from` is set**).
+- Applies to rack, server, equipment, non-rack-equipment, and power-supply.
+- A request carries the window of what it asks for. A rack-space or rack-position request
+  hands it to the placeholder item it creates. A **VM-hosting** request creates no item, so
+  its window stays on the request: it is the time during which the project's
+  `<project tag>::vm` hosting on that server is meant to be in use. Once the request is
+  approved, its window raises the same reservation alerts as an item's (§11), on the
+  request itself. As for an item, the end of the window removes nothing: the `::vm` tag
+  stays until a `project manager` overrides the approval or the request is deleted.
+- An **item-reservation** request asks for a window on an existing object (§5):
+  approving it sets that window on the object itself.
+- Requests are filed from one *Make a reservation* modal above the request tables: its
+  first step picks the type (rack space, server position, VM hosting), then that type's
+  fields follow. An object (server, equipment, power-supply, non-rack-equipment) whose
+  reservation is `none` links to it from its own page, opened on an item-reservation
+  request for that very object: no type picker, the object named, its project
+  pre-picked, only the window left to fill (the release date required). That type is not
+  in the picker: choosing the object from a list there would be worse than starting from
+  its own page.
+- Every date shown as text, in the UI, alert and notification messages and PDF reports,
+  reads European **DD/MM/YYYY** (a time, where one is shown, follows as HH:MM, UTC); date
+  inputs keep the browser's own format. One helper per side renders it:
+  `frontend/src/lib/dates.ts` `formatDate`, and `models.DateLayout` in Go.
+
+## 10. Views
+
+A project's name, wherever it is shown as text (device-list, an object's ownership and
+summary, the requests, reports, Projects, Tags and account-role lists), follows a swatch of
+its color, grey for none; a select's options and tooltips stay plain text.
+
+Filtering shared across all 3 views: **project, tag, name, free-U, power-usage, reservation
+status**.
+
+**Filter semantics.** Each dimension is judged per object (the five kinds of §3); the set
+dimensions combine with AND. The filter is carried in the URL, so it follows the user from
+one view to the next.
+
+- **project**: the object is owned by it, or carries its relation tag
+  (`<tag>::srv`/`::vm`, §4).
+- **tag**: on the object, or the tag (or one of the tags) of its owning project.
+- **name**: case-insensitive substring.
+- **free-U** (at least `n`): the object's rack has at least `n` free U. For a rack, that is
+  itself; for a mounted item, the rack it is in. Nothing outside a rack passes. A free U
+  is a half-U slot with no item on **any** rail: a rear-only item takes the slot. The count
+  is the total, not one contiguous block.
+- **power-usage** (at least `n` W): the declared `power_usage` in watts (§8 conversion), and
+  for a `power-supply` its computed load. A rack has none, so it never passes on its own;
+  nor does a value in `V`.
+- **reservation status**: `none` (no window), `upcoming` (before `from`), `active`, or
+  `expired` (after `to`), with both ends counted as whole days.
+
+**In scope**, the same on all three views: an object that passes, or a rack holding one.
+global-visual lights the rack-spaces, tables and stock-areas holding something in scope
+(and dims the rest). Its building tabs count the racks in scope, and it lists what is in
+scope on the floor; rack contents show in the hover preview. rack-view draws the racks in
+scope, dims their contents that are out of scope, and lists the in-scope objects outside
+any rack. device-list has one row per object in scope. Its *rack height* column is a
+rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
+object's own page (below). Its URL may also carry `kind`, a
+comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
+for holding one), in its export too.
+
+**Object pages.** Every object has a page of its own: the rack page for a `rack`, and one
+shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power-supply`
+or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
+power cables, its reservation window, and where it physically is, as a link to that rack
+or to the building plan on its room. Top-right beside its title (the rack page's too), *Move*
+(its form, opened under the title, moves it to another container; §5 move scope applies)
+and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
+becomes of its contents, §7), and under them, for an `internal` rack or server only, a
+*Server position reservation* or *VM hosting reservation* button to the request form with
+that rack or server picked. A server carrying `<project tag>::vm` relations (§4) says so under
+its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
+and name, and a × that drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
+with those projects' swatches, and an edge in the badge's color. Its *Edit* button turns the attributes into a form with the fields a new
+object is given (name, size, depth, rail, U position, a power-supply's outlets, socket and
+mount, power input and declared power), saved where the object already is: no destination
+to pick. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
+link above its title, to the page it hangs off: the list of its kind for an object (Racks,
+Rackable or Not-Rackable), All buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
+face, the rack page's own contents, the views' lists) links to the object's page, never
+straight to the container it sits in.
+
+**Creating objects.** The **Racks**, **Rackable** and **Not-Rackable** lists (§13) each
+have a *New* button opening a modal form: pick the kind (`server`, `equipment` or
+`power-supply` on Rackable; Racks only creates a `rack`, Not-Rackable only
+`non-rack-equipment`), then fill just the fields that kind has (a rack: its height and
+shape). Where the object goes is part of the same form, since an object always
+sits in a container (§3): a rack (then its depth, rail and U position, §7), a stock-area,
+a table, or a power-socket for a power-supply; for a rack, an empty rack-space or a
+stock-area; the mount fields only show once a rack is
+picked. A refusal (§5, §7) shows in the modal; once created, the object's own page opens.
+These lists are the only place an object is created: the rack page only shows and moves
+what its rack holds, and the building editor draws the containers (an empty rack-space
+points to Racks) without creating or listing what sits on its tables.
+
+**Creation modals.** Everywhere else a page creates something, the same pattern holds: a
+button above the list or table it creates into opens a modal holding the form, the refusal
+shows inside it, success closes it (All buildings, Projects, Templates, Make a reservation,
+the calendar's milestone-events, the Reports page's project report and schedule).
+
+**After a delete.** Deleting the object a page is about (a rack, a building) returns to the
+page it was opened from (the Racks list, a building's editor, Templates...), not to a fixed
+page; opened directly, it returns to that page's Back link target.
+
+**Hover details.** Hovering a rack-space on global-visual previews its rack; hovering (or
+focusing) an object on rack-view shows its details. Both are tooltips that follow the
+pointer, flipping to its other side near a screen edge so they never leave the screen.
+
+**Project color.** Every project has a `color`, required at creation and editable
+afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
+casing included, is invalid), drawn in these values:
+
+| name | hex | name | hex |
+|---|---|---|---|
+| `red` | `#e53935` | `light-green` | `#7cb342` |
+| `yellow` | `#fbc02d` | `dark-green` | `#2e7d32` |
+| `orange` | `#fb8c00` | `purple` | `#8e24aa` |
+| `light-blue` | `#29b6f6` | `pink` | `#ec407a` |
+| `dark-blue` | `#1565c0` | `brown` | `#8d5524` |
+
+Black, white and grey are not project colors: they stay for neutral UI states. An object
+with no project (`internal` or unowned) is drawn grey (`#9e9e9e`). The views draw an object
+in its owning project's color — on the global-visual plan (and its export), a rack is the
+thick front edge of its rack-space, in its project's color; an empty rack-space's edge is
+neutral.
+
+- **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
+  showing room, rack-space, power-socket, over a faint grid (its dots at 40% opacity,
+  there to align by, secondary to the building; the building editor's stays solid).
+  Hovering a rack expands a quick preview (rack-view).
+- **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
+  racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
+  drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
+  is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
+  centered in bold at a size that follows its drawn height; the text is black on `red`,
+  `yellow`, `orange`, `light-blue`, `light-green`, `pink` and the grey, white on
+  `dark-blue`, `dark-green`, `purple` and `brown`. The SVG and PDF exports draw it the same.
+  Hovering an item shows name, project, color, extra dedicated info.
+- **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
+  room, building, project; the project name follows a swatch of its color (grey for none).
+  The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
+  Racks has no rack (a rack's own name) nor kind; Rackable has no rack-space (rack already
+  says where it sits); Not-Rackable, whose items never sit in a rack, trades rack, rack
+  height and rack-space for **location**, the stock-area or table it sits on, and has no
+  kind. Any other kind filter keeps every column.
+  Clicking a row opens the item's detail page.
+- **Milestone**: in the calendar view, the event is highlighted. The calendar's month is
+  headed by its name ("December 2026"). Each day shows its milestones, filled in their
+  project's color with that color's text color (as on rack-view), then its reservations
+  (an object's window, or an approved VM-hosting request's), outlined in their project's
+  color over the page's own background and text. Past 3 on a day, a "+n events" row opens
+  a bubble listing all of that day's on hover or focus. Below the grid, the milestones'
+  table (name, project with its swatch, date) colors a date within 7 days (or under way)
+  in the warning hue and a past one in the danger hue: the status hues of a request, apart
+  from the project `orange` and `red`. In the visual views
+  (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
+  project's color during the milestone window: a rack and its items with a soft glow growing
+  and fading around them, a device-list or global-visual list row with its background
+  swinging between transparent and a light tint, and the calendar's chip of an event on
+  today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
+  reduced motion it holds still at its peak. The building plan's canvas fades its outline of
+  the places holding them on the same 2.4 s cycle.
+
+## 11. Alerts & Notifications
+
+- **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
+  Push/VAPID, no external push service. The bell sits at the top right of Inventory, the
+  views, Calendar, Reports, Requests and Templates: the bell icon alone with a bare count
+  of the unread ones. Its list is a popover that Escape or a click outside closes, headed by
+  **Mark all read** and **Delete all read**; each notification has a × that deletes it.
+  Every notification has a single recipient, so marking or deleting only ever touches the
+  account's own list; a deleted alert is not re-sent (the alert log, not the notification,
+  remembers it was sent).
+- **account**: creation, OTP, report, alert — by mail.
+- **reservation-alert**: near-expiration, expired — by push, mail; on an item's
+  window, and on an approved VM-hosting request's (§9). "Near-
+  expiration" is a fixed lead time before `reservation_to` (a named constant in code,
+  not a per-reservation setting) — a tunable per-user/global setting would belong on the
+  M11 Settings page, not built here.
+- **power-alert**: computed power overload (see §8) — same channels, optional.
+- **milestone-event**: a project-level entity — `project_id`, `from`, `to`, a name, and
+  an `advance_days` (how many days before `from` the advance alert fires, a field on the
+  event itself, not a global constant — each milestone may want its own lead time).
+  Advance alert fires once, `advance_days` before `from`, by push/mail like the
+  other alert types.
+- An alert fires once per account per trigger, not on every poll — a scheduler tick that
+  finds the same still-true condition it already alerted on does not re-send. A trigger
+  that stops and later becomes true again (e.g. a reservation extended past expiry, then
+  left to expire again) does alert again.
+- **Recipients**: every account holding a project role (any of `engineer`/`system
+  engineer`/`project manager`) on the affected project, plus every `admin`. A reservation/
+  power/milestone alert has no other audience — this is simpler than the M10 scheduled-
+  report recipient rule (§12), which is a separate, explicitly configured list.
+- **Channels, minimally**: mail uses the account's existing email. Push (in-app) has no
+  configuration, every account has it. The per-channel opt-outs (mail, in-app) are
+  self-service: they only silence a channel. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
+  don't build one here, just the plumbing each channel needs to fire at all.
+
+## 12. Reports
+
+Reports are generated as **PDF**, viewable and exportable from within the app. The reports
+list view carries a **Created by** column. The PDF opens on when and by whom it was
+generated, naming the account as the app does everywhere: its display name, else its email
+(a scheduled one names who scheduled it). A report may be deleted by its creator, an
+`admin`, or (a project-report) a `system engineer` or `project manager` of its project:
+viewing one is not enough.
+
+- **global-report**: only an `admin` can generate one, and only admins can view it.
+  - Number of projects currently in use (items placed) vs. in inventory only.
+  - Any ongoing alerts, with their description and the project concerned.
+  - One chapter per project: a brief (non-detailed) list of items in use, every milestone
+    (past/ongoing/future), and a screenshot of the building view filtered to that project's
+    rooms/equipment only — including racks carrying `::vm`/`::srv` relations to it.
+- **project-report**: same structure as `global-report`, scoped to a single project.
+  Generatable by anyone with a role on that project (not `admin`-only); a `viewer` cannot
+  generate one (view-only). Visible to admins and to accounts with a role on that project.
+- **scheduled**: a report scheduled on a daily/weekly/monthly cadence, bundling other
+  reports plus the last `n` alerts or alerts within a `from`-`to` range. Can be scheduled by
+  an `admin` (targets anything) or by an account holding the `system engineer`/
+  `project manager` role on a project (targets only that project's items). Recipients: a
+  list of accounts that have logged in at least once.
+
+**Rules settled for the reports.**
+
+- **Scope.** A project's chapter shows exactly what the views show with the project filter
+  set (§10): its own objects, the objects carrying its `::srv`/`::vm` relation, and the racks
+  holding any of those. The building view is the plan of every floor holding something in
+  that scope (lit; the rest dimmed, as in global-visual), plus the front/rear elevation of
+  every rack in scope (out-of-scope contents dimmed, as in rack-view), in project colors.
+  The items list is name, kind, rack and owning project.
+- **In use vs. inventory only.** A project is in use when one of its own objects, or the
+  rack that object is mounted in, sits anywhere but a `stock-area`; otherwise (nothing, or
+  only stock) it is inventory only. A relation tag alone does not put a project in use.
+- **Ongoing alerts** are the §11 triggers true at generation time (all of them, or the
+  project's), with each one's message and project.
+- **Alert history.** Every time a §11 trigger becomes true, it is recorded once (trigger,
+  object, project, message, time), whoever it reached. A scheduled report bundles the last
+  `n` of these, or those fired from the `from` day to the `to` day (whole UTC days), of its
+  scope: all for the global scope, the project's otherwise.
+- **Presentation.** Every PDF (reports and view exports alike) follows the visual identity in
+  Catppuccin Latte: the first page opens on the symbol and the `Re::Rack` wordmark over a
+  Mauve rule, then the title, its project code in a monospace face, and the generation lines;
+  each section heading has a Mauve rule; tables have a Mauve-tinted header row, banded body
+  rows with hairlines, and right-aligned numeric columns; every page ends on a footer naming
+  the document and its page number. The faces are the PDF built-ins (Helvetica, and Courier
+  for the wordmark and project codes), so nothing is embedded.
+- **A schedule** has one scope (global, or one project) and bundles that scope's report
+  (`global-report` or `project-report`) with its alert window. Cadences run at midnight UTC:
+  `daily` every day, `weekly` on Sunday, `monthly` on the 1st. Each run stores a
+  `scheduled` report, created by whoever scheduled it, and mails each recipient where to
+  fetch it. A schedule is removed under the rule that created it.
+- **Recipients** are computed, never picked: the accounts allowed to view that scope's
+  report (every `admin`; for a project, every holder of a role on it) that have **logged
+  in at least once**: a completed MagicLink/OTP login, not a link sent.
+- **Visibility.** Any report, scheduled ones included, and any schedule is visible to whoever
+  may generate that scope's report: `admin`s for global, `admin`s and the project's role
+  holders for a project.
+
+## 13. Navigation
+
+Collapsible left sidebar; collapsed, each link stays as its icon alone. It slides open and
+closed (a short width transition): closing, each label slides away behind its icon as the
+icons glide to the rail and the group headings fold; opening, the labels slide back out from
+behind them. It snaps instead under reduced motion. Report, Settings,
+Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
+the groups above them however short those are:
+- **Buildings**: the home page, a table of the buildings (name linking into its editor,
+  floors, rooms, stock-areas wherever they sit, and racks as placed/rack-spaces, e.g. `2/4`)
+  under a *New building* button opening a modal form (name only), with a pointer to
+  Templates; then one link per existing
+  building straight into its editor (§6).
+- **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
+  included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
+  those kinds.
+- **Projects**: its own page (`/projects/`): a *New project* button opening a modal form on top, then one card per
+  project: its color as the card's top edge, code and name, tags, and the count of items
+  device-list shows under that project's filter ("12 items"), linking there. Then **Tags**:
+  every project's own tag, even one nothing carries yet (`0`/`0`), and every tag word on a
+  server or a rack (§4), one row per word, with how many servers carry `<word>::vm`, how
+  many racks `<word>::srv`, and the project whose tag the word is (name and color), a dash
+  for a plain tag like `noc`.
+- **Templates**: **Building**, the building templates page (§15). One kind of template so
+  far; other kinds may join it in this group later.
+- **Planning**: requests (§5/§6) and the calendar (§11).
+- **Views**: the 3 views (§10).
+- **Report**: list of available reports (§12).
+- **Settings**: account and alert settings.
+- **Theme** (below Settings, no heading): a button showing the current color theme's emoji
+  and name (the emoji alone when collapsed); it opens a menu of the four
+  [Catppuccin](https://catppuccin.com/palette/) flavors, 🌻 Latte (light), 🪴 Frappé,
+  🌺 Macchiato (the default) and 🌿 Mocha. Escape or a click outside closes it. The choice belongs to the browser (kept in its local storage,
+  like the sidebar's collapsed state), applies at once and before the first paint of every
+  later page. Rack faces stay drawn on white in every flavor: they are the drawings the
+  view exports reproduce. The floor plan's neutral colors follow the flavor (background,
+  grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
+  meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
+- **About** (a single link below the theme, no heading): tool name, link to the GitHub repo, and the running version. Version string
+  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
+  its `v`, then `commit <hash>` smaller and muted, the short hash of the commit built, e.g.
+  `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
+  `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
+  `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
+  itself). A build with no git at all shows `0.0.0-dev` and no commit. The page is
+  centered; below the version comes a **Changelog**, one entry per tagged release (version,
+  date, summary), newest first. Its one source is `frontend/src/lib/changelog.ts`: append new
+  releases to the TOP of that array when tagging.
+- **Account** (last): the signed-in account's name (its display name, else its email) and
+  global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
+  red, its name kept as its accessible name and tooltip.
+
+**Icon buttons.** A button whose whole label is one standard action word shows an icon
+instead of the word: a trash can for **Delete** / **Remove**, a floppy disk for **Save**,
+a `+` for **Add**. The word stays as the button's accessible name and tooltip. The icon is
+drawn in the action's color (red for a deletion) with no button frame. A button with a
+longer label (`Add project`, `Save preferences`...) keeps its text. Icons are the
+sidebar's: inline SVG paths, no icon font, nothing fetched.
+
+## 14. Technology Stack
+
+- **Backend**: Go. ORM: GORM. Database: PostgreSQL.
+- **Frontend**: SvelteKit, built as a static SPA served directly by the backend binary (no
+  separate web server container).
+- **Spatial views**: Konva.js (via `svelte-konva`) renders the interactive canvas described
+  in §6-§7 — deformable rectangles, drag/resize with ratio-lock and single-face modes, rack
+  front/rear views.
+- **Diagram export**: building and rack-view diagrams are rendered server-side as SVG — a
+  single source reused for (a) standalone SVG export and (b) the visual chapters of PDF
+  reports (§12), embedded as true vector graphics (PDF Form XObject) via `gpdf`. Text labels
+  (room/rack/item names) are drawn as a separate native PDF text pass at matching coordinates
+  rather than relying on SVG-embedded text, keeping labels selectable and searchable in the
+  exported PDF.
+- **PDF export**: available for all 3 views (§10) — `global-visual` and `rack-view` through
+  the SVG+text pipeline above, `device-list` as a native PDF table; `global-visual` and
+  `rack-view` also as standalone SVG. An export renders the view as it stands (filter,
+  floor, sort) and shows nothing the view does not, so any account that sees the view may
+  export it, a `viewer` included.
+- **Scheduling**: drives scheduled reports (§12) and reservation/milestone alerts (§11).
+- **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
+- **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
+  build (frontend build stage, then Go build stage) produces a single application image.
+
+## 15. Building Templates
+
+A **building-template** is a named, reusable building layout. Two entry points:
+
+- **Use template** (the Templates page, §13; a *New building from a template* button above
+  the table, or a row's Use, opens a modal): pick a template, name the new building, and
+  it is created with its whole layout in one transaction — all of it or nothing.
+- **Save as template** (building editor): name the building's current layout (its walls
+  as saved) and store it as a new template. Template names are unique.
+
+**What a template captures**, in the coordinate frames of §6 (walls and room corners on the
+plan, everything in a room relative to the room's origin): the walls, the floors with their
+stock-areas outside any room, the rooms with their corners, their stock-areas and tables
+with their corners, their rack-spaces (position and orientation), the rack in each rack-space (name, height, shape) and the
+power-supplies mounted in that rack (mount mode, U position, outlet count, socket type,
+power mode; §7). Nothing else: no owner or tag, no `power-socket` (a room fixture, not the
+rack-mounted power-supply), no server or equipment, nothing in a stock-area, no cable.
+
+**Ownership on apply** (§3-4):
+
+- Every rack and every power-supply a template creates is tagged `internal`: it belongs to
+  no project, so applying asks for no project at all. That tag is an admin's (§4), so only
+  an `admin` can apply a template that has racks. Handing one to a project afterwards is
+  an ordinary edit of its owner.
+- Every created entity goes through the same checks as if created one by one (§5), so
+  applying is never a way around them; the first refusal is named and undoes the apply.
+
+Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
+deleting one leaves the buildings made from it as they are. The Templates page lists them,
+deletes one (not the default), and moves one between installs as a file:
+
+- **Export**: a template downloads as `<name>.rrtmp`, its `{name, layout}` as JSON (no id,
+  no `seeded` flag), from what the page already loaded, no server round-trip.
+- **Import**: a `.rrtmp` file picked there is read, checked to be a JSON object with a
+  `name` and a `layout`, and created as a new template through the ordinary create
+  (`POST /building-templates`). The server checks it as any other: a taken name or a
+  malformed layout is refused and shown as the page's alert.
+
+**Default template**: seeded at startup, named `Default test building`, and flagged
+`seeded`: that one can be renamed but **never deleted** (refused), so there is always a
+template to fall back to; templates saved afterwards stay deletable. The flag is the
+server's, never set nor cleared by a client. It is seeded whenever no template carries the
+flag (a fresh install); an install from before the flag has its default, found by name
+that one time, flagged instead, or a new one seeded if it deleted it. The layout: a
+rectangular building (11 × 6 m), 2 floors, on the first one room holding 1 stock-area, 2
+tables and 4 rack-spaces in a line, each with a 42U `4-posts` rack carrying one 0U
+power-supply. It is listed with the saved ones.

@@ -1,4 +1,4 @@
-// Milestone-events (DESIGN §10-11): the calendar's month grid, and which projects
+// Milestone-events (SPEC §10-11): the calendar's month grid, and which projects
 // "breathe" in the visual views because one of their milestone windows is on today.
 // Dates are UTC days (YYYY-MM-DD), both ends of a window counted whole.
 import type { Request } from './requests';
@@ -54,7 +54,7 @@ export function addMonths(ym: string, n: number): string {
 
 /**
  * What the calendar draws on a day, in its project's color: a milestone (filled) or a
- * reservation (outlined), the window of an object or of an approved vm request (DESIGN §9).
+ * reservation (outlined), the window of an object or of an approved vm request (SPEC §9).
  */
 export interface CalEvent {
 	key: string;

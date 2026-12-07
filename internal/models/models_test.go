@@ -478,7 +478,7 @@ func TestDeleteAndNew(t *testing.T) {
 	}
 }
 
-// TestMigrateStockAreas: a stock-area table from before DESIGN §3 let one sit
+// TestMigrateStockAreas: a stock-area table from before SPEC §3 let one sit
 // on a floor keeps its rows, now in their room by parent_type/parent_id; a
 // second run, or a fresh database, changes nothing.
 func TestMigrateStockAreas(t *testing.T) {

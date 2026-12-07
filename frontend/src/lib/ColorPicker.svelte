@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A project's color (DESIGN §10): one swatch, the current color. Clicking it opens a 3×3
+	// A project's color (SPEC §10): one swatch, the current color. Clicking it opens a 3×3
 	// grid of the 9 others; picking one sets it and closes the grid. The grid is a native
 	// popover (Escape and a click outside close it), placed under the swatch when it opens.
 	import { PROJECT_COLORS, type ProjectColor } from '#lib/ownership';

@@ -11,7 +11,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// A Drawing is an SVG with no text in it (gpdf drops SVG text, DESIGN §14) and
+// A Drawing is an SVG with no text in it (gpdf drops SVG text, SPEC §14) and
 // the labels to draw over it as native text. Its viewBox is "0 0 W H" and it
 // has no width/height, so its intrinsic size is the viewBox: a label at user
 // units (u, v) lands at x0 + u·k, y0 + v·k on a page where it is drawn
@@ -94,7 +94,7 @@ func Standalone(d Drawing) []byte {
 // clamp(9px, 45cqh, 22px) at its 12px a U: 0.75 U at 1U, 45% of the box, at most 22/12 U.
 func ItemFont(h float64) float64 { return min(max(0.75*U, 0.45*h), 22.0/12*U) }
 
-// Plan is what one floor's plan draws (global-visual, DESIGN §6, §10), in
+// Plan is what one floor's plan draws (global-visual, SPEC §6, §10), in
 // millimetres: room corners on the floor plan, anything in a room relative to
 // the room's first corner. A stock-area on Floor itself is on the floor plan.
 type Plan struct {
@@ -111,7 +111,7 @@ type Plan struct {
 	// RackIn names the rack in a rack-space, by rack-space id: its label.
 	RackIn map[uint]string
 	// RackColor is the project color (ColorOf) of the rack in a rack-space, by
-	// rack-space id: the rack-space's front edge is drawn in it (DESIGN §10),
+	// rack-space id: the rack-space's front edge is drawn in it (SPEC §10),
 	// in neutral grey when the rack-space is empty.
 	RackColor map[uint]string
 	// Power are the rack-spaces whose rack's power-supply is cabled to a
@@ -120,7 +120,7 @@ type Plan struct {
 }
 
 // PowerLink is one complete rack-space -> rack -> power-supply -> power-socket
-// chain (DESIGN §8), as frontend/src/lib/power.ts powerLinks.
+// chain (SPEC §8), as frontend/src/lib/power.ts powerLinks.
 type PowerLink struct{ RackSpace, Socket uint }
 
 // PowerLinks are the chains of objs and cables, once per pair: a power-supply
@@ -396,7 +396,7 @@ const (
 // RackW is a rack elevation's width: two faces and the gap.
 const RackW = 2*FaceW + Gap
 
-// Rack draws rack's front and rear faces (rack-view, DESIGN §7, §10): every
+// Rack draws rack's front and rear faces (rack-view, SPEC §7, §10): every
 // content at its U position on the rails it takes, filled with its project's
 // color (NoProject with none), dimmed when out of scope s; 0U contents in a
 // strip below. Labels: the header, the face titles, every content's name in

@@ -334,7 +334,7 @@ func TestCheckCablesMode(t *testing.T) {
 }
 
 // TestSharedSocketAnyCable: every cable on a socket counts towards shared,
-// from an object or a power-supply (DESIGN §8).
+// from an object or a power-supply (SPEC §8).
 func TestSharedSocketAnyCable(t *testing.T) {
 	tx := powerDB(t)
 	shared := func() (s [2]bool) {

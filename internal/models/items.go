@@ -12,9 +12,9 @@ const (
 )
 
 var (
-	// Depths are the server/equipment mounting depths (DESIGN §2).
+	// Depths are the server/equipment mounting depths (SPEC §2).
 	Depths = []string{"half", "full"}
-	// Shapes are the rack shapes (DESIGN §2).
+	// Shapes are the rack shapes (SPEC §2).
 	Shapes = []string{"2-posts", "4-posts"}
 )
 
@@ -86,7 +86,7 @@ func (e *Equipment) Validate() error {
 }
 
 // NonRackEquipment's reservation window is a plain field: no request type
-// creates one (DESIGN §5 requests rack room only).
+// creates one (SPEC §5 requests rack room only).
 type NonRackEquipment struct {
 	Base
 	Owned

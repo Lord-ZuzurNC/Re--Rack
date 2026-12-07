@@ -1,4 +1,4 @@
-// Reports (DESIGN §12) as the API returns them, and the scheduled-report form's body.
+// Reports (SPEC §12) as the API returns them, and the scheduled-report form's body.
 // Who may generate, see or schedule what is the server's (GET reports/allowed); this
 // only names and shapes.
 import type { Project } from './ownership';

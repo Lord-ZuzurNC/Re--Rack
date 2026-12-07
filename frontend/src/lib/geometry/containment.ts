@@ -1,7 +1,7 @@
 import type { Point } from './grid';
 
 /**
- * An axis-aligned box, the footprint a shape is kept inside (DESIGN §6, Containment).
+ * An axis-aligned box, the footprint a shape is kept inside (SPEC §6, Containment).
  * ponytail: the parent is approximated by its bounding box, exact for the rectangular
  * buildings and rooms drawn so far; clip against the real polygon if a non-rectangular
  * one ever lets a child poke out through a corner.

@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Power model (DESIGN §8). A PowerCable plugs a consumer into a provider: an
+// Power model (SPEC §8). A PowerCable plugs a consumer into a provider: an
 // object (server, equipment, non-rack-equipment) into a power-supply's outlet
 // or straight into a power-socket, or a power-supply into a power-socket. A
 // consumer's PowerMode caps its cables, whatever they land on: 1 when single,
@@ -68,7 +68,7 @@ func (p *Power) milliwatts() (mw int64, ok bool) {
 	return int64(math.Round(p.Value * f * 1000)), ok
 }
 
-// Watts is p in W (DESIGN §8 conversion); ok is false in V.
+// Watts is p in W (SPEC §8 conversion); ok is false in V.
 func (p *Power) Watts() (w float64, ok bool) {
 	mw, ok := p.milliwatts()
 	return float64(mw) / 1000, ok

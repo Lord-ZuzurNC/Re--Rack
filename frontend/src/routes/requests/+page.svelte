@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Reservation requests (DESIGN §5, §9): the tables, and "Make a reservation" above them, a
+	// Reservation requests (SPEC §5, §9): the tables, and "Make a reservation" above them, a
 	// modal whose first step picks the type (rack-space, rack position, VM hosting) and then
 	// shows that type's fields. `?type=` opens it on a type (`&rack=`/`&server=` picking that
 	// rack-position's rack or vm's server: slotReserveHref). An object's "Make a reservation"

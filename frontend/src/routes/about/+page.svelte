@@ -1,5 +1,5 @@
 <script lang="ts">
-	// About (DESIGN §13): the tool's name, its repository and the running version, then the
+	// About (SPEC §13): the tool's name, its repository and the running version, then the
 	// changelog, newest release first.
 	import { APP_NAME, COMMIT, REPO_URL, VERSION } from '#lib/about';
 	import { CHANGELOG } from '#lib/changelog';

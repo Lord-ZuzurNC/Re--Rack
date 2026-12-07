@@ -157,7 +157,7 @@ func TestGlobalVisual(t *testing.T) {
 			t.Errorf("%s: %d rack-space(s) lit, want %d", tt.what, n, tt.lit)
 		}
 	}
-	// A rack-space's front edge is its rack's project color (DESIGN §10), as in
+	// A rack-space's front edge is its rack's project color (SPEC §10), as in
 	// every other view: A's ra red, the internal ri grey; an empty one neutral.
 	_, dr := export(t, w.db, GlobalVisual, ViewQuery{})
 	for _, edge := range []string{render.Colors["red"], render.NoProject} {

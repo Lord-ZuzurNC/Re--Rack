@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Reports (DESIGN §12): generate a global-report (admins) or a project-report (a role on
+	// Reports (SPEC §12): generate a global-report (admins) or a project-report (a role on
 	// the project, or admin), list every report one may view with who created it, open its
 	// PDF; schedule one (admin any scope, system-engineer/project-manager their project).
 	// What is offered comes from the server (reports/allowed), which also enforces it.

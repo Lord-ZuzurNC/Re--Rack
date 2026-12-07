@@ -8,7 +8,7 @@ const nav = navGroups([
 const at = (path: string) => current(new URL(path, 'http://x'), [...nav, ...BOTTOM]);
 
 describe('navGroups', () => {
-	it('has buildings, objects, projects and templates, then the DESIGN §13 groups', () => {
+	it('has buildings, objects, projects and templates, then the SPEC §13 groups', () => {
 		expect(nav.map((g) => g.title)).toEqual(['Buildings', 'Objects', 'Projects', 'Templates', 'Views', 'Planning']);
 	});
 	it('keeps Report then Settings for the foot of the sidebar, not in the groups above', () => {

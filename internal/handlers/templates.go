@@ -10,7 +10,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// Templates registers the building-template routes (DESIGN §15): the generic
+// Templates registers the building-template routes (SPEC §15): the generic
 // CRUD under /api/v1/building-templates, a new one stamped with the email of
 // the account creating it, and POST .../{id}/apply, which creates a new
 // building from the template and returns it.
@@ -44,7 +44,7 @@ func Templates(mux *http.ServeMux, db *gorm.DB) {
 
 // apply creates, for a, the building b named name and its whole subtree from
 // l. Every entity goes through insert, so the rules of a plain POST hold: the
-// racks and power-supplies are tagged internal (an admin's tag, DESIGN §4).
+// racks and power-supplies are tagged internal (an admin's tag, SPEC §4).
 func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, b *models.Building) error {
 	base := func(name string) models.Base { return models.Base{Name: name} }
 	put := func(what string, m models.Model) error {

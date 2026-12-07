@@ -21,7 +21,7 @@ var (
 // Kind names an entity type. It is the value stored in parent_type.
 type Kind string
 
-// Entity kinds, as listed in DESIGN §2.
+// Entity kinds, as listed in SPEC §2.
 const (
 	KindBuilding    Kind = "building"
 	KindFloor       Kind = "floor"
@@ -64,7 +64,7 @@ var All = []any{
 }
 
 // Base holds the fields shared by every named entity, container or object.
-// Only an object also embeds Owned (DESIGN §3).
+// Only an object also embeds Owned (SPEC §3).
 type Base struct {
 	ID   uint   `gorm:"primaryKey" json:"id"`
 	Name string `gorm:"not null" json:"name"`
@@ -77,7 +77,7 @@ func (b *Base) SetID(id uint) { b.ID = id }
 // Validate requires a non-blank name.
 func (b *Base) Validate() error { return required("name", b.Name) }
 
-// SocketTypes are the power-socket and power-supply socket types (DESIGN §2).
+// SocketTypes are the power-socket and power-supply socket types (SPEC §2).
 var SocketTypes = []string{
 	"IEC 60320 C13",
 	"IEC 60320 C19",
@@ -86,7 +86,7 @@ var SocketTypes = []string{
 	"IEC 60309 32/30 4+E",
 }
 
-// GridMM is the side of one plan grid cell in millimetres (DESIGN §6).
+// GridMM is the side of one plan grid cell in millimetres (SPEC §6).
 const GridMM = 100
 
 // Point is a plan position in millimetres.
@@ -206,7 +206,7 @@ type Table struct {
 func (*Table) Kind() Kind        { return KindTable }
 func (t *Table) Validate() error { return errors.Join(t.Base.Validate(), t.validateCorners()) }
 
-// StockArea sits in a room, or directly on a floor outside any room (DESIGN §3).
+// StockArea sits in a room, or directly on a floor outside any room (SPEC §3).
 type StockArea struct {
 	Base
 	Parent
@@ -241,7 +241,7 @@ func (*StockArea) Kind() Kind        { return KindStockArea }
 func (s *StockArea) Validate() error { return errors.Join(s.Base.Validate(), s.validateCorners()) }
 
 // PowerSocket.SharedSocket is read-only: 2+ cables of any kind are on it
-// (DESIGN §8), a warning that never blocks a cable.
+// (SPEC §8), a warning that never blocks a cable.
 type PowerSocket struct {
 	Base
 	InRoom

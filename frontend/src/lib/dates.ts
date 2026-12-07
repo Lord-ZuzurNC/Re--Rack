@@ -1,4 +1,4 @@
-// The one way a date is shown as text: European DD/MM/YYYY (docs/DESIGN.md), never the
+// The one way a date is shown as text: European DD/MM/YYYY (docs/SPEC.md), never the
 // API's ISO order. Date inputs keep the browser's own format; this is for everything else.
 
 /**

@@ -181,7 +181,7 @@ func TestRackTwoPosts(t *testing.T) {
 	wantSVG(t, string(d.SVG), `<rect x="190" y="50" width="160" height="120" fill="#f4f4f4"`, `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
 }
 
-// A room and a table grown past 4 corners (DESIGN §6) are drawn with every point,
+// A room and a table grown past 4 corners (SPEC §6) are drawn with every point,
 // the table's offset by its room's first corner.
 func TestFloorPlanPolygons(t *testing.T) {
 	pent := []models.Point{{X: 0, Y: 0}, {X: 2000, Y: 0}, {X: 3000, Y: 1000}, {X: 2000, Y: 2000}, {X: 0, Y: 2000}}

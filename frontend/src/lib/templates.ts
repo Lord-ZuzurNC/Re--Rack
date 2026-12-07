@@ -1,4 +1,4 @@
-// Building templates (DESIGN §15): what a template captures, as the API stores it.
+// Building templates (SPEC §15): what a template captures, as the API stores it.
 import type { Point } from './geometry/grid';
 import { stockIn, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 

@@ -1,8 +1,8 @@
-// Package render is the server-side half of the views (DESIGN §10, §14): the
+// Package render is the server-side half of the views (SPEC §10, §14): the
 // shared filter and its in-scope set, ported from frontend/src/lib/scope.ts so
 // a report agrees with the live views on what is in scope, and the SVG
 // drawings of a floor plan and a rack elevation. It reads plain values and
-// touches no database. If DESIGN §10's filter changes, change scope.ts and
+// touches no database. If SPEC §10's filter changes, change scope.ts and
 // this file together.
 package render
 
@@ -17,7 +17,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// Obj is one object (DESIGN §3: rack, server, equipment, non-rack-equipment,
+// Obj is one object (SPEC §3: rack, server, equipment, non-rack-equipment,
 // power-supply) as the views see it.
 type Obj struct {
 	Kind       models.Kind
@@ -74,7 +74,7 @@ func WattsOf(k models.Kind, load float64, usage *models.Power) *float64 {
 	return nil
 }
 
-// Reservation statuses (DESIGN §10).
+// Reservation statuses (SPEC §10).
 const (
 	ResNone     = "none"
 	ResUpcoming = "upcoming"
@@ -278,7 +278,7 @@ func (s Scope) Lit(objs []Obj) map[string]bool {
 	return lit
 }
 
-// Colors are the hex of each project color name (DESIGN §10).
+// Colors are the hex of each project color name (SPEC §10).
 var Colors = map[string]string{
 	"red": "#e53935", "yellow": "#fbc02d", "orange": "#fb8c00", "light-blue": "#29b6f6", "dark-blue": "#1565c0",
 	"light-green": "#7cb342", "dark-green": "#2e7d32", "purple": "#8e24aa", "pink": "#ec407a", "brown": "#8d5524",
@@ -288,7 +288,7 @@ var Colors = map[string]string{
 const NoProject = "#9e9e9e"
 
 // Ink is the text color on each project color's fill, and on NoProject's
-// (DESIGN §10). It duplicates the frontend's INK_ON (frontend/src/lib/scope.ts),
+// (SPEC §10). It duplicates the frontend's INK_ON (frontend/src/lib/scope.ts),
 // literally rather than by luminance; TestInkMatchesFrontend keeps the two equal.
 var Ink = map[string]string{
 	"red": "#000", "yellow": "#000", "orange": "#000", "light-blue": "#000", "dark-blue": "#fff",

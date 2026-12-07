@@ -7,13 +7,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// Kinds of the alert layer (DESIGN §11).
+// Kinds of the alert layer (SPEC §11).
 const (
 	KindMilestoneEvent Kind = "milestone-event"
 	KindNotification   Kind = "notification"
 )
 
-// MilestoneEvent is a project-level event (DESIGN §11): a window From..To, both
+// MilestoneEvent is a project-level event (SPEC §11): a window From..To, both
 // ends counted as whole days, and an advance alert AdvanceDays before From.
 type MilestoneEvent struct {
 	ID          uint      `gorm:"primaryKey" json:"id"`
@@ -52,7 +52,7 @@ func (e *MilestoneEvent) Check(tx *gorm.DB) error {
 	return err
 }
 
-// Notification is one in-app ("push", DESIGN §11) alert for one account.
+// Notification is one in-app ("push", SPEC §11) alert for one account.
 type Notification struct {
 	ID         uint      `gorm:"primaryKey" json:"id"`
 	AccountID  uint      `gorm:"not null;index" json:"account_id"`

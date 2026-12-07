@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One icon of lib/icons.ts as an inline SVG in the text color (DESIGN §13). Decorative:
+	// One icon of lib/icons.ts as an inline SVG in the text color (SPEC §13). Decorative:
 	// whatever carries it (a link's label, a button's aria-label) names it.
 	import { ICONS, type IconName } from '#lib/icons';
 

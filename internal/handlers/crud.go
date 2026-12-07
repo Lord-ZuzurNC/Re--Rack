@@ -43,7 +43,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.PowerCable](mux, db, "power-cables")
 	Resource[models.MilestoneEvent](mux, db, "milestone-events")
 	Templates(mux, db)
-	// No plain POST: an account is created by confirming a mailed code (DESIGN §5).
+	// No plain POST: an account is created by confirming a mailed code (SPEC §5).
 	resource[models.Account](mux, db, "accounts", false)
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
 	Requests(mux, db)
@@ -223,7 +223,7 @@ func insert(tx *gorm.DB, a models.Account, m models.Model) error {
 	return models.WriteTags(tx, m)
 }
 
-// emptyRack applies a rack DELETE's choice for its contents (DESIGN §7):
+// emptyRack applies a rack DELETE's choice for its contents (SPEC §7):
 // ?to_stock_area=<id> moves them to that stock-area, unmounted; ?cascade=true
 // deletes them. With neither, they stay and the delete is refused as for any
 // non-empty container.
@@ -275,7 +275,7 @@ func mayEmpty(tx *gorm.DB, a models.Account, id uint) error {
 
 // checkTags refuses adding or removing a tag on m that a may not
 // (authz.CanTag): internal unless an admin, and a relation tag ever, approving
-// a request writes those (DESIGN §6). Tags m keeps as they are pass, whoever
+// a request writes those (SPEC §6). Tags m keeps as they are pass, whoever
 // saves it.
 func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 	changed, err := models.ChangedTags(tx, m)
@@ -302,7 +302,7 @@ func checkTags(tx *gorm.DB, a models.Account, m models.Model) error {
 
 // mayDropVM reports whether a may drop, by hand, the changed relation tag tag
 // from m: the one exception to relation tags being written by approval alone,
-// ending a server's hosting of one project's VMs (DESIGN §4). Only dropping
+// ending a server's hosting of one project's VMs (SPEC §4). Only dropping
 // (m stores tag), only "<p>::vm" on a server, only by an admin or a
 // system-engineer or project-manager of p, who could override the approval
 // that wrote it anyway.
@@ -453,7 +453,7 @@ func find(tx *gorm.DB, v any, id uint) error {
 }
 
 // decode reads the JSON body into v, refusing unknown fields. A project_id
-// sent to an entity without one is a container told to own something (DESIGN
+// sent to an entity without one is a container told to own something (SPEC
 // §3): invalid, not just malformed.
 func decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))

@@ -9,7 +9,7 @@ import (
 )
 
 // TestMilestoneEvents: a milestone-event of a project is written only by an
-// admin or a system-engineer/project-manager of that project (DESIGN §11, the
+// admin or a system-engineer/project-manager of that project (SPEC §11, the
 // rule of every project-owned write), on create, update (both the project it
 // had and the one it gets) and delete; anyone reads them.
 func TestMilestoneEvents(t *testing.T) {

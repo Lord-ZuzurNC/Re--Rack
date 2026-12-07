@@ -16,7 +16,7 @@ func day(d int) *time.Time {
 	return &t
 }
 
-// TestReservationRule is DESIGN §9 on each of the five kinds that carry it.
+// TestReservationRule is SPEC §9 on each of the five kinds that carry it.
 func TestReservationRule(t *testing.T) {
 	windows := []struct {
 		name     string

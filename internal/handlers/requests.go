@@ -15,7 +15,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
-// Requests registers the reservation request workflow (DESIGN §5) under
+// Requests registers the reservation request workflow (SPEC §5) under
 // /api/v1/requests, plus GET /api/v1/me and GET /api/v1/me/projects. API registers it; it must sit
 // behind RequireSession.
 //
@@ -200,7 +200,7 @@ func tagsOf(tx *gorm.DB, k models.Kind, id uint) ([]string, error) {
 }
 
 // mayLand refuses a rack-position request into a rack its project may not
-// target (authz.CanTarget, DESIGN §5-6): only the project's own rack, or an
+// target (authz.CanTarget, SPEC §5-6): only the project's own rack, or an
 // internal one, which approving marks "<its tag>::srv". Checked at filing and
 // again at approval, the rack may have changed in between.
 func mayLand(tx *gorm.DB, req *models.Request) error {
@@ -379,7 +379,7 @@ func approve(tx *gorm.DB, req *models.Request) error {
 }
 
 // relate adds (add) or drops the relation tag of req's project on its target
-// when that target is internal (DESIGN §4, §6): "<tag>::srv" on a rack for a
+// when that target is internal (SPEC §4, §6): "<tag>::srv" on a rack for a
 // rack-position request, "<tag>::vm" on a server for a vm one; a rack-space
 // request relates nothing, nor does a request into the project's own rack.
 // Approving adds it, if not there yet; overriding an approval drops it unless

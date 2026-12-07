@@ -1,10 +1,10 @@
 import { api } from './api';
 
-// Ownership and tags as the API returns them (DESIGN §3-4): an object's one project, kept
+// Ownership and tags as the API returns them (SPEC §3-4): an object's one project, kept
 // apart from the shared and relation tags. Only an object has a project; a container
 // only has tags.
 
-/** The colors a project picks from, as the server names them (DESIGN §10). */
+/** The colors a project picks from, as the server names them (SPEC §10). */
 export const PROJECT_COLORS = ['red', 'yellow', 'orange', 'light-blue', 'dark-blue', 'light-green', 'dark-green', 'purple', 'pink', 'brown'] as const;
 export type ProjectColor = (typeof PROJECT_COLORS)[number];
 
@@ -51,12 +51,12 @@ export function splitTags(tags: string[]): { shared: string[]; relations: string
 	return { shared: tags.filter((t) => !t.includes('::')), relations: tags.filter((t) => t.includes('::')) };
 }
 
-/** The projects a server hosts VMs for (DESIGN §4): those whose `<tag>::vm` is among `tags`, in `projects`' order. */
+/** The projects a server hosts VMs for (SPEC §4): those whose `<tag>::vm` is among `tags`, in `projects`' order. */
 export const vmHosts = (tags: string[], projects: Project[]): Project[] => projects.filter((p) => tags.includes(`${p.tag}::vm`));
 
 /**
  * Stops `server` hosting `project`'s VMs: a PUT of it as it is, minus that one `<tag>::vm`
- * (DESIGN §4, the one relation tag dropped by hand, by that project's leads or an admin).
+ * (SPEC §4, the one relation tag dropped by hand, by that project's leads or an admin).
  */
 export const dropVmHost = (server: Owned, project: Project): Promise<unknown> =>
 	api('PUT', `servers/${server.id}`, { ...server, tags: server.tags.filter((t) => t !== `${project.tag}::vm`) });
@@ -72,7 +72,7 @@ export interface TagRow {
 /**
  * Every project's own tag, even unused, and every tag word on `servers` and `racks`, by
  * word: a relation counts where its kind lives (`::vm` on a server, `::srv` on a rack,
- * DESIGN §4), a plain tag only lists the word. `project` is the one whose own tag is the
+ * SPEC §4), a plain tag only lists the word. `project` is the one whose own tag is the
  * word, none for a plain tag like `noc`.
  */
 export function tagRows(servers: { tags: string[] }[], racks: { tags: string[] }[], projects: Project[]): TagRow[] {
@@ -100,7 +100,7 @@ export function tagRows(servers: { tags: string[] }[], racks: { tags: string[] }
 
 /**
  * A tag field's text cut into whole tags and the word still being typed (`rest`): a space
- * (or a comma) ends a tag, never sits inside one (DESIGN §4).
+ * (or a comma) ends a tag, never sits inside one (SPEC §4).
  */
 export function takeTags(input: string): { tags: string[]; rest: string } {
 	const parts = input.split(/[\s,]/);
@@ -108,7 +108,7 @@ export function takeTags(input: string): { tags: string[]; rest: string } {
 	return { tags: parts.filter((t) => t !== ''), rest };
 }
 
-/** A project tag from a name (DESIGN §2), as the server derives it: lowercase, each whitespace → `_`. */
+/** A project tag from a name (SPEC §2), as the server derives it: lowercase, each whitespace → `_`. */
 export const tagOf = (name: string): string => name.trim().toLowerCase().replace(/\s/g, '_');
 
 /** The color a new project starts on: the first no project has yet, else the first. */
@@ -118,7 +118,7 @@ export const freeColor = (projects: { color: string }[]): ProjectColor =>
 /**
  * Why an account of `globalRole` may not save `tags` and own project `projectId` on an
  * item of API resource `path` that carried `had`, '' when it may. Mirrors what the server
- * can tell from these alone (DESIGN §3-4): `internal` only on an object, added or
+ * can tell from these alone (SPEC §3-4): `internal` only on an object, added or
  * removed by an admin only, and on an object exactly one of a project or `internal`.
  * Relation tags (`<project>::srv`/`::vm`) are written by approving a request, never by
  * hand: adding or removing one is refused to everyone.

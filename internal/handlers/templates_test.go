@@ -68,7 +68,7 @@ func TestSeedTemplatesBackfill(t *testing.T) {
 
 // TestApplyDefaultTemplate: the default template builds its whole subtree in
 // one go, racks and power-supplies internal, with no project to pick
-// (DESIGN §15); a refusal anywhere creates nothing.
+// (SPEC §15); a refusal anywhere creates nothing.
 func TestApplyDefaultTemplate(t *testing.T) {
 	a := newAPI(t)
 	if _, err := models.SeedTemplates(a.gdb); err != nil {

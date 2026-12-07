@@ -1,4 +1,4 @@
-// Append new releases to the TOP of this array when tagging — see docs/DESIGN.md
+// Append new releases to the TOP of this array when tagging — see docs/SPEC.md
 // One entry per git tag, newest first: the tag without its "v", its date, and its message.
 export type Release = { version: string; date: string; summary: string };
 

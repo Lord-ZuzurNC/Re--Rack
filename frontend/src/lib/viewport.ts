@@ -1,4 +1,4 @@
-// What a plan canvas shows (DESIGN §6): the stage is `w` x `h` px, the plan's origin sits at
+// What a plan canvas shows (SPEC §6): the stage is `w` x `h` px, the plan's origin sits at
 // `pan` px from its top-left corner, and one px is 1 / `scale` mm.
 import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
 
@@ -30,7 +30,7 @@ export function gridPoints(view: View, step = GRID_SIZE_MM): Point[] {
 
 /**
  * `scroll` (px, how far the plan is scrolled from its start) moved by a wheel delta, either
- * way on each axis, past the start too: the plan pans freely (DESIGN §6).
+ * way on each axis, past the start too: the plan pans freely (SPEC §6).
  * ponytail: unbounded, a lost view is one wheel back; bound it to the content if that bites.
  */
 export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({ x: scroll.x + dx, y: scroll.y + dy });

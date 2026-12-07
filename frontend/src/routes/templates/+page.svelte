@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Building templates (DESIGN §15): a table of the saved ones, each exported as a .rrtmp
+	// Building templates (SPEC §15): a table of the saved ones, each exported as a .rrtmp
 	// file, picked to apply or deleted (never the seeded default); a file imported as a new
 	// template; a template applied to create a building. Saving one is the building editor's.
 	import { onMount } from 'svelte';

@@ -1,4 +1,4 @@
-// Power model of DESIGN §8 as the rack and building pages need it: the server computes
+// Power model of SPEC §8 as the rack and building pages need it: the server computes
 // every stored warning; this converts units the same way to preview a cable before it is
 // plugged, and says up front which providers a consumer may still be plugged into.
 

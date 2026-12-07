@@ -1,4 +1,4 @@
-// Package report generates the reports of DESIGN §12 from the database: the
+// Package report generates the reports of SPEC §12 from the database: the
 // global-report, a project-report, and the scheduled ones bundling either with
 // the alert history, on a daily/weekly/monthly cadence.
 package report
@@ -144,7 +144,7 @@ func load(tx *gorm.DB) (inventory, error) {
 	return inv, nil
 }
 
-// placed reports whether o is in use (DESIGN §12): it, or the rack it is
+// placed reports whether o is in use (SPEC §12): it, or the rack it is
 // mounted in, sits anywhere but a stock-area.
 func placed(o render.Obj, objs []render.Obj) bool {
 	at := o.ParentType

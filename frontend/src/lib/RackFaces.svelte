@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A rack's front and rear views (DESIGN §7, §10), shared by rack-view and the
+	// A rack's front and rear views (SPEC §7, §10), shared by rack-view and the
 	// global-visual hover preview: what columns() puts on each rail, at its U position, filled
 	// with its project's color (the neutral grey with none), its name centered in bold sized to
 	// its height. Objects out of scope (`lit` given) are dimmed.

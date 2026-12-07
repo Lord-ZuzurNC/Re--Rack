@@ -11,7 +11,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/placement"
 )
 
-// Rack mounting (DESIGN §7). An item's mount fields only mean something while
+// Rack mounting (SPEC §7). An item's mount fields only mean something while
 // its parent is a rack: Validate clears them anywhere else, so a stock item, or
 // a power-supply on a power-socket, is never mounted anywhere. The occupancy
 // rules themselves live in package placement.
@@ -55,7 +55,7 @@ func (m *Mount) normalize(p Parent, depth string) error {
 	return checkUPosition(m.UPosition)
 }
 
-// MigrateDepths renames the depth values stored before DESIGN §7 called them
+// MigrateDepths renames the depth values stored before SPEC §7 called them
 // half and full (front, front-to-rear), on servers, equipment and the item a
 // request still carries. It runs after AutoMigrate; a second run finds nothing.
 func MigrateDepths(tx *gorm.DB) error {
@@ -304,7 +304,7 @@ func (r *Rack) shape() placement.Shape {
 
 func (r *Rack) halfUHeight() placement.HalfU { return placement.HalfU(r.Height) * placement.U }
 
-// EmptyRack clears rack id before its deletion (DESIGN §7). With a stock-area
+// EmptyRack clears rack id before its deletion (SPEC §7). With a stock-area
 // it moves every item in the rack there and unmounts it; without one it
 // deletes every item in the rack, and their tags and power cables. A rack only holds servers, equipment and
 // power-supplies, none of which contain anything.

@@ -102,7 +102,7 @@ func (a *api) as(token, method, path, body string) response {
 }
 
 // relate writes relation tag on (k, id) as approving a request does: the only
-// writer there is (DESIGN §6).
+// writer there is (SPEC §6).
 func (a *api) relate(k models.Kind, id int, tag string) {
 	a.t.Helper()
 	if err := models.AddRelation(a.gdb, k, uint(id), tag); err != nil {
@@ -208,7 +208,7 @@ func TestContainerChain(t *testing.T) {
 	for _, p := range []string{"rack-spaces", "tables"} {
 		a.create(p, fmt.Sprintf(`{"name":"x","room_id":%d}`, room))
 	}
-	// A stock-area sits in a room, or directly on a floor (DESIGN §3), nowhere else.
+	// A stock-area sits in a room, or directly on a floor (SPEC §3), nowhere else.
 	a.create("stock-areas", fmt.Sprintf(`{"name":"x","parent_type":"room","parent_id":%d}`, room))
 	hall := a.create("stock-areas", fmt.Sprintf(`{"name":"hallway","parent_type":"floor","parent_id":%d}`, f))
 	a.create("power-sockets", fmt.Sprintf(`{"name":"S1","room_id":%d,"type":"IEC 60320 C13"}`, room))
@@ -297,7 +297,7 @@ func TestFullChain(t *testing.T) {
 		t.Errorf("chain = %s", got)
 	}
 
-	// The other genealogies of DESIGN §3.
+	// The other genealogies of SPEC §3.
 	table := a.create("tables", fmt.Sprintf(`{"name":"bench","room_id":%d}`, room))
 	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"dock","parent_type":"room","parent_id":%d}`, room))
 	sock := a.create("power-sockets", fmt.Sprintf(`{"name":"wall-1","room_id":%d,"type":"IEC 60309 32/30 3+E"}`, room))
@@ -380,7 +380,7 @@ func TestProjectTag(t *testing.T) {
 	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","color":"red","tags":[]}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
-	// A tag sent is kept (DESIGN §2: the user may override the derived one), normalized.
+	// A tag sent is kept (SPEC §2: the user may override the derived one), normalized.
 	if r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-002","project_name":"Other","color":"red","tag":"My Own"}`); r.json["tag"] != "my_own" {
 		t.Errorf("override = %s", r.body)
 	}
@@ -550,7 +550,7 @@ func TestSpatialRoundTrip(t *testing.T) {
 }
 
 // TestRackMounting is the M4 flow over HTTP: placement rules on create and
-// update, the DESIGN §7 moves as plain PUTs, and the rack DELETE modes.
+// update, the SPEC §7 moves as plain PUTs, and the rack DELETE modes.
 func TestRackMounting(t *testing.T) {
 	a := newAPI(t)
 	b := a.create("buildings", `{"name":"HQ"}`)
@@ -657,7 +657,7 @@ func TestRackMounting(t *testing.T) {
 	a.must(409, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d?cascade=true", stock), "")
 }
 
-// TestOwnershipAndTags (DESIGN §3-4): a project only on an object, mandatory
+// TestOwnershipAndTags (SPEC §3-4): a project only on an object, mandatory
 // but for an internal one; a server mounted with none gets its
 // rack's, once, on write.
 func TestOwnershipAndTags(t *testing.T) {
@@ -814,7 +814,7 @@ func TestContainersHaveNoProject(t *testing.T) {
 	a.must(400, "POST", "/api/v1/requests", `{"project":1}`)
 }
 
-// TestInternalAndRelationTags (DESIGN §4): only an admin sets or clears
+// TestInternalAndRelationTags (SPEC §4): only an admin sets or clears
 // internal, on an object only; a relation tag goes on internal material
 // only, written by approving a request, never by hand, save dropping a
 // server's "<p>::vm" (p's leads or an admin); other tags stay open to a tech.
@@ -993,7 +993,7 @@ func TestPutKeepsProject(t *testing.T) {
 	a.must(400, "PUT", path, body("big", `,"tags":["`+strings.Repeat("x", 1<<20)+`"]`))
 }
 
-// The object page's Edit form (DESIGN §10): a PUT with the same parent changes
+// The object page's Edit form (SPEC §10): a PUT with the same parent changes
 // the create-time fields in place, power_usage included, with no move.
 func TestPutEditsInPlace(t *testing.T) {
 	a := newAPI(t)

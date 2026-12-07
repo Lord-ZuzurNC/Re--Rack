@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestDefaultTemplate: the seeded layout is the one DESIGN §15 describes, down
+// TestDefaultTemplate: the seeded layout is the one SPEC §15 describes, down
 // to a shape's corners and the numbering of its rack-spaces.
 func TestDefaultTemplate(t *testing.T) {
 	d := DefaultTemplate()

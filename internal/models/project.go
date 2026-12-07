@@ -11,11 +11,11 @@ import (
 
 const KindProject Kind = "project"
 
-// Colors are the colors a project may pick (DESIGN §10), exact lowercase names. Black,
+// Colors are the colors a project may pick (SPEC §10), exact lowercase names. Black,
 // white and grey are not among them: grey marks an object with no project.
 var Colors = []string{"red", "yellow", "orange", "light-blue", "dark-blue", "light-green", "dark-green", "purple", "pink", "brown"}
 
-// Project is the owning entity (DESIGN §2). Its Tag is the client's when it sends
+// Project is the owning entity (SPEC §2). Its Tag is the client's when it sends
 // one, else derived from ProjectName, on every save: either way normalized by TagOf, so a
 // project tag never holds whitespace.
 type Project struct {

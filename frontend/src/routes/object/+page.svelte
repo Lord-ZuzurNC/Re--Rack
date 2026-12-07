@@ -1,5 +1,5 @@
 <script lang="ts">
-	// An object's own page, /object/?kind=<kind>&id=<id> (DESIGN §10): a server, equipment,
+	// An object's own page, /object/?kind=<kind>&id=<id> (SPEC §10): a server, equipment,
 	// power-supply or non-rack-equipment with its attributes (and an Edit form for the ones a
 	// new object is given, changed where it is: name, size, depth, rail, U position, power),
 	// where it physically is (a link to that rack or plan), its project and tags, its power
@@ -52,7 +52,7 @@
 
 	const entry = $derived(item && ({ kind, item } as Entry));
 	const loc = $derived(entry ? locate(entry, [...racks.map((r): Entry => ({ kind: 'rack', item: r })), entry], places) : {});
-	const hosts = $derived(item ? vmHosts(item.tags, projects) : []); // a server's `<project>::vm`, DESIGN §4
+	const hosts = $derived(item ? vmHosts(item.tags, projects) : []); // a server's `<project>::vm`, SPEC §4
 	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 

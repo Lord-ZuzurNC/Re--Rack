@@ -1,6 +1,6 @@
 # Re::Rack — Development Roadmap
 
-Milestone-based plan derived from `docs/DESIGN.md`. Each milestone is sequential unless
+Milestone-based plan derived from `docs/SPEC.md`. Each milestone is sequential unless
 noted otherwise, and each should end in a state that can be exercised end-to-end (API calls
 or UI), not just "code written".
 
@@ -20,11 +20,11 @@ Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 backed by a live Postgres connection.
 
 ## M1 — Core Data Model & Entity CRUD `[x]`
-**Goal:** every entity from DESIGN §2 exists and is reachable via API, genealogy enforced.
+**Goal:** every entity from SPEC §2 exists and is reachable via API, genealogy enforced.
 - GORM models: building, floor, room, rack-space, rack, table, stock-area, equipment,
   server, non-rack-equipment, power-socket, power-supply, project.
 - REST CRUD for all of them.
-- Parent-chain validation per DESIGN §3 (an item can't be created under an invalid
+- Parent-chain validation per SPEC §3 (an item can't be created under an invalid
   container — e.g. a server directly under a building).
 - No auth, no spatial coordinates, no UI polish yet — testable via API client.
 
@@ -33,7 +33,7 @@ backed by a live Postgres connection.
 position) can be built and queried through the API, and invalid chains are rejected.
 
 ## M2 — Accounts, Auth & Permissions `[x]`
-**Goal:** MagicLink/OTP login and the full role model from DESIGN §5.
+**Goal:** MagicLink/OTP login and the full role model from SPEC §5.
 - Account model, MagicLink/OTP flow (admin sends the first link, users self-serve after).
 - Global roles: `viewer`, `tech`, `admin`.
 - Project roles: `engineer`, `system engineer`, `project manager`, scoped to that
@@ -51,7 +51,7 @@ exists yet — that's M6; no project-tagged item exists yet — that's M5). M6 w
 `Request` onto this same engine unchanged once it lands.
 
 ## M3 — Spatial Canvas (Building → Room level) `[x]`
-**Goal:** the visual editor for everything down to room contents, per DESIGN §6.
+**Goal:** the visual editor for everything down to room contents, per SPEC §6.
 - SvelteKit app shell + routing, Konva.js (`svelte-konva`) canvas.
 - Building plan: walls on the 100×100mm grid, angled walls allowed.
 - Floor plan as a sub-tab of building.
@@ -65,7 +65,7 @@ exists yet — that's M6; no project-tagged item exists yet — that's M5). M6 w
 and reloading the page restores the exact layout.
 
 ## M4 — Rack Mounting & Placement Logic `[x]`
-**Goal:** DESIGN §7 — getting equipment physically into racks.
+**Goal:** SPEC §7 — getting equipment physically into racks.
 - U-position placement, half-U granularity, bottom-up numbering.
 - `2-posts` vs `4-posts` constraint: reject `full`-depth items on `2-posts` racks.
 - power-supply dual mount mode: rear U position, or `0U` on the frame.
@@ -78,7 +78,7 @@ and reloading the page restores the exact layout.
 rejected client- and server-side, and every supported move works through the UI.
 
 ## M5 — Projects, Tags & Relations `[x]`
-**Goal:** DESIGN §4 — ownership and the non-owning relation tags.
+**Goal:** SPEC §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
 - `internal` tag: admin-only, restricted to `rack`/`server`, mutually exclusive with
   `project_id`.
@@ -93,7 +93,7 @@ once M1 is done, since it touches data model + a settings-style UI, not the canv
 tags, and relation tags are distinguishable from ownership in the UI.
 
 ## M6 — Reservations & Approval Workflow `[x]`
-**Goal:** DESIGN §5 (request workflow) + §9.
+**Goal:** SPEC §5 (request workflow) + §9.
 - `reservation date` (optional, future) / `release date` (mandatory once `from` is set) on
   rack, server, equipment, non-rack-equipment, power-supply.
 - Request flow: pick specific U positions on an existing rack, or a rack-space of choice.
@@ -106,7 +106,7 @@ is what resolves approval scope — without it M2's engine has nothing to check 
 respecting the per-project approval scope from M2.
 
 ## M7 — Power Model & Alerts `[x]`
-**Goal:** DESIGN §8.
+**Goal:** SPEC §8.
 - `single`/`redundant` power input mode on server/equipment/power-supply (redundant = 1-2
   cables).
 - Multiple power-supplies on one power-socket: allowed, visual warning only.
@@ -118,7 +118,7 @@ calculation itself can land here; wiring it to push/mail waits on M9).
 shown, and the Y-cable case produces a non-blocking warning.
 
 ## M8 — Views & Filtering `[x]`
-**Goal:** DESIGN §10 — the three consumption views.
+**Goal:** SPEC §10 — the three consumption views.
 - `global-visual`: building tabs, floor sub-tabs, hover-to-preview a rack.
 - `rack-view`: all racks side by side (horizontal scroll), front + rear per rack, hover
   info.
@@ -130,7 +130,7 @@ on).
 **Done when:** the same filter state produces consistent results across all three views.
 
 ## M9 — Milestones, Alerts & Notifications `[x]`
-**Goal:** DESIGN §11 — the event layer wired to delivery channels.
+**Goal:** SPEC §11 — the event layer wired to delivery channels.
 - `milestone-event` entity (project-level `from`/`to`), advance alert before `from`.
 - Calendar view with milestone highlighting; "breathing" project-color effect on visual
   views during the milestone window.
@@ -143,7 +143,7 @@ on).
 real channel (mail at minimum); the breathing effect is visible on a live milestone.
 
 ## M10 — Reports, PDF Pipeline & Scheduling `[x]`
-**Goal:** DESIGN §12 end to end.
+**Goal:** SPEC §12 end to end.
 - Server-side SVG renderer for building/rack-view (single source for both standalone SVG
   export and PDF embedding).
 - PDF pipeline: `gpdf` vector SVG embed (`c.Image()`) + separate native text pass
@@ -159,19 +159,19 @@ real channel (mail at minimum); the breathing effect is visible on a live milest
 **Done when:** a `project-report` PDF renders with selectable text over a crisp vector
 plan, and a scheduled report fires on its cadence and reaches its recipient list.
 
-**View export:** the 3 views (DESIGN §14) export standalone: `global-visual` and `rack-view` as SVG or
+**View export:** the 3 views (SPEC §14) export standalone: `global-visual` and `rack-view` as SVG or
 PDF through the same renderer, `device-list` as a native PDF table, each under the view's
 current filter (and floor / sort), available to every role that sees the view.
 
 ## M11 — Navigation, Settings, Hardening & Release `[x]`
 **Goal:** tie the app together and make it deployable as-is.
-- Collapsible sidebar (Views / Report / Settings) per DESIGN §13.
+- Collapsible sidebar (Views / Report / Settings) per SPEC §13.
 - Settings page: account management, alert preferences.
 - End-to-end pass on the permission matrix (M2) and the no-audit-trail/no-archive scope
-  decisions (DESIGN §1) — confirm deletions are truly final, nothing silently retained.
+  decisions (SPEC §1) — confirm deletions are truly final, nothing silently retained.
 - `docker-compose` production pass: env config, restart policy, image size check
   (distroless).
-- README pass (usage, deployment) — keep DESIGN.md as the source of truth, README stays a
+- README pass (usage, deployment) — keep SPEC.md as the source of truth, README stays a
   short pointer.
 
 **Depends on:** all prior milestones.

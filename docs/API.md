@@ -1,6 +1,6 @@
 # Re::Rack — API reference
 
-The JSON API under `/api/v1`, as implemented. [`DESIGN.md`](DESIGN.md) is the source of
+The JSON API under `/api/v1`, as implemented. [`SPEC.md`](SPEC.md) is the source of
 truth for the rules; this file says how to call them. Deployment and configuration are in
 the [README](../README.md).
 
@@ -52,14 +52,14 @@ An account carries its own alert settings too, see [Settings](#settings-and-dele
 Project roles gate the decision on reservation requests, see
 [Reservation requests](#reservation-requests), and creating, moving or deleting an object
 (rack, server, equipment, non-rack-equipment, power-supply): a `system-engineer` or
-`project-manager` of its project, or an `admin`, else `403` (DESIGN §5). A create runs
+`project-manager` of its project, or an `admin`, else `403` (SPEC §5). A create runs
 the usual validation first (`422`), then this check on the project it ends up with, set
 or inherited, and the move's landing rule into a rack. An `internal` one needs an
 `admin` to create; deleting it, or any container, stays any `tech`'s.
 
 ## API
 
-Every entity of DESIGN §2 has the same JSON CRUD routes under `/api/v1/<resource>`:
+Every entity of SPEC §2 has the same JSON CRUD routes under `/api/v1/<resource>`:
 `POST` (create), `GET` (list), `GET /{id}`, `PUT /{id}` (full replace), `DELETE /{id}`.
 
 Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas`,
@@ -79,7 +79,7 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/buildings -d '{"name":"HQ"}'
 curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_id":1}'
 ```
 
-Plan fields (DESIGN §6) are in millimetres on one floor-plan coordinate system and are
+Plan fields (SPEC §6) are in millimetres on one floor-plan coordinate system and are
 `null` until the thing is drawn: a building's `walls` (ordered `[{"x","y"}, ...]`, at least
 2 points, all on the 100 mm grid, no point repeating the previous one), the `corners` of a
 room, table or stock-area (4 points or more, in order around the shape; a stock-area's on the floor plan when it sits
@@ -87,7 +87,7 @@ on a floor, relative to its room's first corner when in a room, as a table's), a
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.
 
-### Rack mounting (DESIGN §7)
+### Rack mounting (SPEC §7)
 
 A `server` has a `size` (1-5 U); `equipment` and `power-supply` have a `size_u` (at least
 1). In a rack they also carry:
@@ -138,7 +138,7 @@ A rack-space holding a rack is emptied by moving or deleting that rack first. Ev
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
 refuses deletion while it holds anything, and ignores these parameters.
 
-### Power (DESIGN §8)
+### Power (SPEC §8)
 
 `server`, `equipment`, `non-rack-equipment` and `power-supply` carry `power_mode`,
 `single` (the default when left out) or `redundant`. The three objects may declare
@@ -167,14 +167,14 @@ Read-only, computed on every read, never refusing a write:
   `power_usage` is in `V`, left out of `load_watts`).
 
 Conversion assumes **230 V single-phase mains, always** (`A` × 230), `VA` = `W`, and treats
-`V` as not convertible: see DESIGN §8.
+`V` as not convertible: see SPEC §8.
 
 ```sh
 curl -H "$AUTH" -X POST localhost:2463/api/v1/power-cables \
   -d '{"consumer_kind":"server","consumer_id":4,"provider_kind":"power-supply","provider_id":2}'
 ```
 
-### Projects, ownership and tags (DESIGN §3-4)
+### Projects, ownership and tags (SPEC §3-4)
 
 Every resource but `projects` carries `tags`, a sorted, deduplicated list of free-form
 tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equipment`,
@@ -237,7 +237,7 @@ required once `from` is set and cannot precede it (`422`). On a non-rack-equipme
 are plain fields: no request type creates one, though an `item-reservation` request may set
 its window.
 
-A request asks for rack room for a project (DESIGN §5). Once approved it creates a
+A request asks for rack room for a project (SPEC §5). Once approved it creates a
 placeholder item for hardware still to arrive, owned by that project and carrying the
 request's window (`item-reservation` instead puts the window on an existing item):
 
@@ -297,7 +297,7 @@ approving a rejected one creates it as a first approval would. Any other decisio
 request that is not pending is a `409`, a project-manager's decision being final. Moving
 the resulting item is the ordinary move of any item.
 
-### Milestones and alerts (DESIGN §11)
+### Milestones and alerts (SPEC §11)
 
 `milestone-events` (`{"project_id", "name", "from", "to", "advance_days"}`, RFC 3339 dates,
 both ends counted as whole UTC days, `to` not before `from`, `advance_days` at least 0)
@@ -312,7 +312,7 @@ A scheduler in the app checks every `ALERT_INTERVAL` (a Go duration, `5m` by def
 | ------- | ---------- |
 | `reservation-near-expiration` | `reservation_to` is today or within the next 7 days (`scheduler.NearExpirationDays`) |
 | `reservation-expired` | `reservation_to`'s day is past |
-| `power-alert` | a power-supply's `power_alert` (DESIGN §8) is set |
+| `power-alert` | a power-supply's `power_alert` (SPEC §8) is set |
 | `milestone-advance` | from `advance_days` before a milestone's `from` to the end of its `to` |
 
 The two reservation triggers watch every object with a `reservation_to`, and every
@@ -334,7 +334,7 @@ nothing. A failed mail is logged, not retried.
 | `DELETE /api/v1/notifications/{id}` | the same: deletes one of its own from its list (`204`; `404` for anyone else's). Each notification has a single recipient, so no one else's list changes |
 | `DELETE /api/v1/notifications/read` | the same: deletes all its own read ones (`204`) |
 
-### Reports (DESIGN §12)
+### Reports (SPEC §12)
 
 A report is a PDF: a summary (projects in use vs. inventory only, ongoing alerts), then a
 chapter per project in scope with its items, its milestones, a plan of each floor holding
@@ -370,7 +370,7 @@ Nothing else of the account goes through it (`400` for any other field, from an 
 too). A `viewer` gets `403`: no alert ever reaches one. An admin also sees and writes the
 opt-outs on `accounts`.
 
-Deleting is final (DESIGN §1): no soft delete, no archive, no change history.
+Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 
 - An object, a rack with its contents (`?cascade=true`), a container or a milestone-event
   takes along its tags, its power cables, its in-app notifications and alert history,
@@ -383,7 +383,7 @@ Deleting is final (DESIGN §1): no soft delete, no archive, no change history.
   created (the PDF prints its email), shows `(deleted account)` as the creator of its
   schedules, and clears it as `decided_by` of the requests it decided.
 
-### View export (DESIGN §14)
+### View export (SPEC §14)
 
 `GET /api/v1/views/{view}/export?format=...` exports a view as the account sees it, so
 every role may call it, a `viewer` included. The query carries the view's state as its

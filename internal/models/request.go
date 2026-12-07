@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Reservation is the reservation window of DESIGN §9, on rack, server,
+// Reservation is the reservation window of SPEC §9, on rack, server,
 // equipment, non-rack-equipment and power-supply. From (reservation date) is
 // optional; To (release date) is required once From is set and cannot precede
 // it. To alone is allowed: an item in place now, leaving at To.
@@ -38,10 +38,10 @@ func (r *Reservation) validateReservation() error {
 }
 
 // KindRequest is the object kind of a vm request's reservation alerts
-// (DESIGN §9): it has a window but no item to carry it.
+// (SPEC §9): it has a window but no item to carry it.
 const KindRequest Kind = "request"
 
-// Request types (DESIGN §5) and statuses.
+// Request types (SPEC §5) and statuses.
 const (
 	RequestRackPosition = "rack-position"
 	RequestRackSpace    = "rack-space"
@@ -71,14 +71,14 @@ var requestKinds = map[string][]Kind{
 // item-reservation request targets its item itself (ItemKind, ItemID).
 var requestTargets = map[string]Kind{RequestRackSpace: KindRackSpace, RequestRackPosition: KindRack, RequestVM: KindServer}
 
-// Request asks for rack room on behalf of project ProjectID (DESIGN §5). Once
+// Request asks for rack room on behalf of project ProjectID (SPEC §5). Once
 // approved it creates a placeholder item for the hardware still to arrive:
 // an ItemKind built from Item's own fields (name, size, depth, rail,
 // u_position...), placed in the target (RackSpaceID for a rack-space request,
 // RackID for a rack-position one), owned by ProjectID and carrying the
 // request's reservation window. ItemID is that item once created. A vm
 // request (ServerID) creates no item: approving it marks the internal server
-// as hosting the project's VMs, "<project tag>::vm" (DESIGN §6), as approving
+// as hosting the project's VMs, "<project tag>::vm" (SPEC §6), as approving
 // a rack-position request into an internal rack marks it "<project tag>::srv".
 // Its window stays on the request: the time that hosting is meant for, alerted
 // on as an item's reservation is (KindRequest) once approved. Its end removes
@@ -121,7 +121,7 @@ type Request struct {
 
 // Validate checks the request's own fields, as filed at now: a known type, an
 // item kind that type may create, exactly the target that type needs, and a
-// reservation window that does not start in the past (DESIGN §9: "future").
+// reservation window that does not start in the past (SPEC §9: "future").
 // The placeholder itself is checked against the database by the caller.
 func (r *Request) Validate(now time.Time) error {
 	kinds, ok := requestKinds[r.Type]

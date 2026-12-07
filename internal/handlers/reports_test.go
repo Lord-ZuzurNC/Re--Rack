@@ -59,7 +59,7 @@ func eq(t *testing.T, what string, got, want []string) {
 	}
 }
 
-// TestReportAuthz is DESIGN §12's matrix through the API: a global-report is
+// TestReportAuthz is SPEC §12's matrix through the API: a global-report is
 // generated and seen by admins only; a project-report by its project's role
 // holders and admins; a viewer generates nothing.
 func TestReportAuthz(t *testing.T) {

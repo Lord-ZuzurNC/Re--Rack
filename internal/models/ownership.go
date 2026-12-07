@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Ownership and tags (DESIGN §3-4). Only an object (rack, server, equipment,
+// Ownership and tags (SPEC §3-4). Only an object (rack, server, equipment,
 // non-rack-equipment, power-supply) embeds Owned: its project, mandatory except
 // on an object tagged TagInternal, and the only inheritance there is,
 // set once at creation: an object created in a rack, left without a project
@@ -93,7 +93,7 @@ func RelationTag(k Kind, project string) string {
 }
 
 // AddRelation tags (k, id) with tag unless it already carries it. It is the
-// only writer of a relation tag (DESIGN §6: approving a request); the item is
+// only writer of a relation tag (SPEC §6: approving a request); the item is
 // internal, which the caller has checked.
 func AddRelation(tx *gorm.DB, k Kind, id uint, tag string) error {
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&Tag{k, id, tag}).Error
@@ -175,7 +175,7 @@ func checkTag(k Kind, tag string, internal bool, isProject func(string) (bool, e
 // ValidateRefs checks m's references to projects. Its tag list is sorted and
 // deduped in place; left out on an object, the stored tags stand in for it.
 // A new object mounted in a rack with no project and not internal gets the
-// rack's first (DESIGN §3), then its project must exist and its tags pass
+// rack's first (SPEC §3), then its project must exist and its tags pass
 // CheckTags.
 func ValidateRefs(tx *gorm.DB, m Model) error {
 	t, ok := m.(tagged)
@@ -325,7 +325,7 @@ func loadTags(tx *gorm.DB, ms []Model) error {
 
 // BeforeUpdate renames the relation tags naming p when its tag (resolved by
 // BeforeSave, which runs first) changed: they are written by the system, never by
-// hand (DESIGN §4), so nothing else would keep them pointing at it.
+// hand (SPEC §4), so nothing else would keep them pointing at it.
 func (p *Project) BeforeUpdate(tx *gorm.DB) error {
 	var old Project
 	if err := tx.Select("tag").First(&old, p.ID).Error; err != nil {
@@ -372,7 +372,7 @@ func (p *Project) BeforeDelete(tx *gorm.DB) error {
 }
 
 // AfterDelete drops the alert history still naming the project, alerts of an
-// object or event since moved to another project (DESIGN §1), and the
+// object or event since moved to another project (SPEC §1), and the
 // relation tags naming it.
 func (p *Project) AfterDelete(tx *gorm.DB) error {
 	return errors.Join(tx.Where("project_id = ?", p.ID).Delete(&FiredAlert{}).Error,

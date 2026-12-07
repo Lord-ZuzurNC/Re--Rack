@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_NAME, COMMIT, REPO_URL, VERSION } from './about';
 
 describe('about', () => {
-	it('names the tool and its repository (DESIGN §13)', () => {
+	it('names the tool and its repository (SPEC §13)', () => {
 		expect(APP_NAME).toBe('Re::Rack');
 		expect(REPO_URL).toBe('https://github.com/Lord-ZuzurNC/Re--Rack');
 	});

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// rack-view (DESIGN §10): every rack in scope side by side, front and rear, scrolling
+	// rack-view (SPEC §10): every rack in scope side by side, front and rear, scrolling
 	// horizontally. Hovering (or focusing) an object shows its details in a tooltip that
 	// follows the pointer. A left-button press on a rack that moves past isPan drags the row
 	// of racks sideways (drag right, view moves left), as the building plan pans (G3); the

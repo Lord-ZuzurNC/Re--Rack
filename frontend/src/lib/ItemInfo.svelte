@@ -1,5 +1,5 @@
 <script lang="ts">
-	// An object's summary (DESIGN §10), shown when hovering it and on its own page: name,
+	// An object's summary (SPEC §10), shown when hovering it and on its own page: name,
 	// kind, project (with its color swatch), size, mount, power (declared usage, or a power-supply's load
 	// and alert) and its reservation window. `reserve` (its own page, not a hover) offers an
 	// object with no window a "Make a reservation" link: an item-reservation request for it (reserveHref);

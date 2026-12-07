@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A free-form tag field (DESIGN §4): each tag is a chip. A space (or comma, Enter,
+	// A free-form tag field (SPEC §4): each tag is a chip. A space (or comma, Enter,
 	// leaving the field) ends the word being typed and makes it a chip, so no tag ever holds
 	// a space; Backspace on an empty field takes the last chip back for editing.
 	import { takeTags } from '#lib/ownership';

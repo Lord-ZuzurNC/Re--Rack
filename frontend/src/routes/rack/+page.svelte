@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Rack detail, /rack/?id=<rack>: its contents per rail, moving an item or the rack
-	// itself, and deleting the rack (DESIGN §7). New items are created from Objects →
+	// itself, and deleting the rack (SPEC §7). New items are created from Objects →
 	// Rackable (CreateObject), never here. The server holds the placement rules: the move
 	// form only keeps to what the inputs can say (U range, no rear rail or full depth on
 	// 2-posts) and shows the API's rejection as-is.
@@ -38,7 +38,7 @@
 	interface Socket extends InRoom {
 		shared_socket: boolean;
 	}
-	// In a room, or on a floor outside any room (DESIGN §3).
+	// In a room, or on a floor outside any room (SPEC §3).
 	interface StockArea extends Entity {
 		parent_type: string;
 		parent_id: number;
@@ -329,7 +329,7 @@
 		background: var(--surface);
 		box-shadow: var(--shadow-sm);
 	}
-	/* A VM host (DESIGN §4): its edge in the VM badge's hue, findable down the column. */
+	/* A VM host (SPEC §4): its edge in the VM badge's hue, findable down the column. */
 	.entry.vm {
 		border-left-color: var(--info);
 	}

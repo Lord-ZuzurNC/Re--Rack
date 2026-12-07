@@ -225,7 +225,7 @@ func TestGlobalRoles(t *testing.T) {
 		{tech, "POST", "/api/v1/project-memberships", `{"account_id":3,"project_id":1,"role":"project-manager"}`, 403},
 		{tech, "PUT", one, `{"name":"Head office"}`, 200},
 		{tech, "POST", "/api/v1/buildings", `{"name":"Annex"}`, 201},
-		{tech, "DELETE", "/api/v1/buildings/2", "", 403}, // a spatial container: admin only (DESIGN §5)
+		{tech, "DELETE", "/api/v1/buildings/2", "", 403}, // a spatial container: admin only (SPEC §5)
 	} {
 		if r := a.as(tt.token, tt.method, tt.path, tt.body); r.code != tt.code {
 			t.Errorf("%s %s %s = %d %s, want %d", tt.token[:6], tt.method, tt.path, r.code, r.body, tt.code)

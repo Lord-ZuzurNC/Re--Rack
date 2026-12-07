@@ -9,7 +9,7 @@ import (
 
 const KindScheduledReport Kind = "scheduled-report"
 
-// Report types (DESIGN §12).
+// Report types (SPEC §12).
 const (
 	ReportGlobal    = "global-report"
 	ReportProject   = "project-report"
@@ -87,7 +87,7 @@ func (s *ScheduledReport) Check(tx *gorm.DB) error {
 	return err
 }
 
-// FiredAlert is the history of the alerts (DESIGN §11): one row each time a
+// FiredAlert is the history of the alerts (SPEC §11): one row each time a
 // trigger becomes true, whoever it reached. A scheduled report bundles them.
 type FiredAlert struct {
 	ID         uint      `gorm:"primaryKey" json:"id"`

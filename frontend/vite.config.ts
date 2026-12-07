@@ -3,7 +3,7 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
-// The released version and commit (About, DESIGN §13): the Docker build passes the last git
+// The released version and commit (About, SPEC §13): the Docker build passes the last git
 // tag and the short commit hash in, a local build asks git, and with neither (no .git, no tag)
 // it is a dev build with no commit.
 const git = (cmd: string) => {

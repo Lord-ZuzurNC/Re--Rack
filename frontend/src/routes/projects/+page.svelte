@@ -67,7 +67,7 @@
 	const typedTag = (e: Event) => (e.currentTarget as HTMLInputElement).value.toLowerCase().replace(/\s/g, '_');
 	const retag = (e: Event) => (project.tag = typedTag(e));
 
-	// Editing a project's code, name and tag (DESIGN §4): the server renames the relation tags
+	// Editing a project's code, name and tag (SPEC §4): the server renames the relation tags
 	// naming its old tag in the same save. A tag left as it was keeps following the name if it
 	// did; a cleared one goes back to the name's.
 	let dialog: HTMLDialogElement;

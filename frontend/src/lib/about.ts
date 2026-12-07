@@ -1,4 +1,4 @@
-// What the About page shows (DESIGN §13). VERSION is MAJOR.MINOR.PATCH plus a stage suffix
+// What the About page shows (SPEC §13). VERSION is MAJOR.MINOR.PATCH plus a stage suffix
 // ("b" for beta), the last git tag without its "v"; COMMIT the short hash of the commit built.
 // vite.config.ts injects both at build time from RERACK_VERSION/RERACK_COMMIT (the Docker
 // build) or git itself: "0.0.0-dev" and no commit with neither.

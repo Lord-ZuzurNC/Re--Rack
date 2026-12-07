@@ -1,8 +1,8 @@
 <script lang="ts">
-	// An entity's tags and, on an object, its project (DESIGN §3-4), shown apart: one
+	// An entity's tags and, on an object, its project (SPEC §3-4), shown apart: one
 	// project line, then shared-tag and relation-tag chips. "Edit" replaces the shared tags
 	// and an object's project, through a PUT of the whole entity; relation tags are written
-	// by approving a request (DESIGN §6), so they are not in the field and are sent back as
+	// by approving a request (SPEC §6), so they are not in the field and are sent back as
 	// they are. The server checks both, and the form says up front what it would refuse for
 	// the reader's role and the chosen project (tagRefusal). A container has no project:
 	// neither line nor field.

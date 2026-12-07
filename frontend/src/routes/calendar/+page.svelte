@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Calendar (DESIGN §10-11): one month of milestone-events (filled in their project's
+	// Calendar (SPEC §10-11): one month of milestone-events (filled in their project's
 	// color) and reservations (outlined in it), each over its window; past 3 on a day, a
 	// "+n events" row whose bubble lists the whole day. A system-engineer or project-manager of a project,
 	// or an admin, adds or deletes its events; the server refuses anyone else.

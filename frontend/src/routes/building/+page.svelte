@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Building plan editor, /building/?id=<building>&floor=<floor>.
-	// The plan fills the page; everything else floats over it (DESIGN §6, Editor layout): a
+	// The plan fills the page; everything else floats over it (SPEC §6, Editor layout): a
 	// ribbon on top (title, template, floors, tools), the tool's hints at the bottom left, any
 	// error at the top centre (app.css, as on every page), and on the right the details of the
 	// room and of the selected rack-space, a panel that opens on a selection and folds down to
@@ -99,7 +99,7 @@
 	let error = $state('');
 	autoDismiss(() => error, () => (error = ''));
 	let templateName = $state('');
-	let admin = $state(false); // only an admin deletes a container (DESIGN §5)
+	let admin = $state(false); // only an admin deletes a container (SPEC §5)
 	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
 	let plan: Plan | undefined = $state();
 	let zoom = $state(SCALE); // the plan's, px per mm: 100% is SCALE
@@ -238,7 +238,7 @@
 	}
 	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
 
-	// The box an item is kept inside, snapped first then clamped (DESIGN §6, Containment): a
+	// The box an item is kept inside, snapped first then clamped (SPEC §6, Containment): a
 	// room, or a stock-area on the floor outside any room, in the building's walls; a table,
 	// stock-area, rack-space or socket in its room, in the room's frame. No box (walls or room
 	// not drawn yet) keeps nothing in.
@@ -261,7 +261,7 @@
 		return { minX: b.minX - o.x, minY: b.minY - o.y, maxX: b.maxX - o.x, maxY: b.maxY - o.y };
 	}
 
-	// What a shape must keep clear of (DESIGN §6): on a floor, its rooms and the stock-areas
+	// What a shape must keep clear of (SPEC §6): on a floor, its rooms and the stock-areas
 	// outside them (plan coordinates); in a room, its tables, stock-areas and rack-spaces (the
 	// room's frame). `kind` picks the clearance. Never a power-socket: a mount point for a
 	// plug, it blocks nothing and nothing blocks it, nor holds a room's resize.
@@ -288,7 +288,7 @@
 		return overlaps(hit.quad, quad) ? `Overlaps ${hit.name}.` : `Too close to ${hit.name}.`;
 	}
 
-	// Saves this building's layout as a reusable template (DESIGN §15), its walls as saved.
+	// Saves this building's layout as a reusable template (SPEC §15), its walls as saved.
 	const saveTemplate = (e: SubmitEvent) => {
 		e.preventDefault();
 		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
@@ -415,7 +415,7 @@
 	// Every corner of the result is snapped to the grid, live, so the saved shape is too.
 	let dragStart: Polygon | null = null;
 	let bodyDrag = false; // the drag in progress is a body drag (onBodyMove)
-	// `to`, a reshape of `from`, held so a room cannot shrink past what sits in it (DESIGN §6):
+	// `to`, a reshape of `from`, held so a room cannot shrink past what sits in it (SPEC §6):
 	// the box of its contents, in its frame, which rides its corner 0. Tables and stock-areas
 	// hold nothing with a position, so nothing holds them.
 	const held = (item: object, from: Polygon, to: Polygon): Polygon =>
@@ -426,7 +426,7 @@
 		e.target.position(item.corners[i]);
 	}
 	// Dragging a side's midpoint handle adds a corner on that side and drags it, freely
-	// (DESIGN §6). dragStart keeps the shape without it, so a refused drop takes it back out.
+	// (SPEC §6). dragStart keeps the shape without it, so a refused drop takes it back out.
 	// The handle stays on the middle of the new side, the new corner's own handle follows the pointer.
 	function onSideMove(item: { corners: Polygon | null }, side: number, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
@@ -438,7 +438,7 @@
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
 	// A stock-area dragged by its body first moves to the room its centre landed in, or out
 	// on the floor, its corners re-expressed in that frame and kept in it; a corner or side
-	// drag keeps it in its parent (DESIGN §6).
+	// drag keeps it in its parent (SPEC §6).
 	function onCornerEnd(path: string, item: Entity) {
 		const start = dragStart;
 		dragStart = null;

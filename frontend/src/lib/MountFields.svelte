@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The fields of a server, equipment or power-supply that depend on its kind (DESIGN §7),
+	// The fields of a server, equipment or power-supply that depend on its kind (SPEC §7),
 	// shared by every form that creates or moves one. Depth is `full` (the whole rack depth,
 	// both rails: only a U position to pick) or `half` (one rail's depth: then which rail).
 	// `mounted` is whether it goes in a rack, `rack` that rack when known (its limits);

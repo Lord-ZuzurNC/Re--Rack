@@ -41,7 +41,7 @@ export const roomOrigin = (corners: Polygon): Point => corners[0];
 /** A floor-plan point in the frame of the room whose origin is `origin`. */
 export const toRoom = (p: Point, origin: Point): Point => ({ x: p.x - origin.x, y: p.y - origin.y });
 
-/** A room's footprint in its own frame, the box its contents are kept in (DESIGN §6). */
+/** A room's footprint in its own frame, the box its contents are kept in (SPEC §6). */
 export const roomBox = (corners: Polygon): Box | null => bbox(corners.map((c) => toRoom(c, roomOrigin(corners))));
 
 // Plan entities as the API returns them (coordinates in mm, see roomOrigin).
@@ -67,7 +67,7 @@ export interface StockArea extends Named {
 }
 /**
  * Where a stock-area dropped with `corners` (in its current parent's frame) belongs, the one
- * kind that may leave its room (DESIGN §3, §6): the room of `rooms` holding its centre and
+ * kind that may leave its room (SPEC §3, §6): the room of `rooms` holding its centre and
  * overlapping it, else the floor `floorId`, outside any room; with its corners re-expressed
  * in that parent's frame. The overlap matters for a concave shape: an L wrapped around a room
  * has its centre (the corners' average) inside that room without covering any of it.
@@ -100,7 +100,7 @@ export interface Socket extends InRoom {
 	x: number | null;
 	y: number | null;
 	type: string;
-	shared_socket: boolean; // 2+ cables on it, any kind (DESIGN §8)
+	shared_socket: boolean; // 2+ cables on it, any kind (SPEC §8)
 }
 
 /**
@@ -170,7 +170,7 @@ export function powerLines(
 
 /**
  * How far apart two shapes sharing a container are kept, in mm, by kind ('room', 'table',
- * 'stock-area', 'rack-space'; DESIGN §6, No overlap): a rack-space keeps its margin from
+ * 'stock-area', 'rack-space'; SPEC §6, No overlap): a rack-space keeps its margin from
  * another one and from a table, twice MARGIN_MM between them. Anything else only must not
  * overlap, touching is fine (rooms wall to wall). A power-socket is never checked at all.
  */

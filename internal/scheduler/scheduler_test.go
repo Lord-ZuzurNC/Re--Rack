@@ -278,7 +278,7 @@ func same(a, b map[uint][]string) bool {
 
 func ptime(t time.Time) *time.Time { return &t }
 
-// TestTick is the whole DESIGN §11 loop on reservations: who gets what, by
+// TestTick is the whole SPEC §11 loop on reservations: who gets what, by
 // which channel, once, and again after the condition clears and comes back.
 func TestTick(t *testing.T) {
 	w := newWorld(t)

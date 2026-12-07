@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestPowerCables is the M7 flow over HTTP (DESIGN §8): cables refused by
+// TestPowerCables is the M7 flow over HTTP (SPEC §8): cables refused by
 // kind or by power_mode, the two warnings computed on read, never blocking.
 func TestPowerCables(t *testing.T) {
 	a := newAPI(t)

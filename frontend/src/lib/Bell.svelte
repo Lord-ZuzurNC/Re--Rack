@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The in-app ("push", DESIGN §11) alerts of the logged-in account: the bell and a bare
+	// The in-app ("push", SPEC §11) alerts of the logged-in account: the bell and a bare
 	// count of the unread ones, opening the list. Each is markable as read and deletable (×);
 	// the list's head marks all read or deletes all read. Only ever this account's own.
 	import { onMount } from 'svelte';

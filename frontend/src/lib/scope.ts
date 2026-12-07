@@ -1,4 +1,4 @@
-// The shared filter of DESIGN §10 and what it puts in scope. global-visual, rack-view
+// The shared filter of SPEC §10 and what it puts in scope. global-visual, rack-view
 // and device-list all read their in-scope set from scope() here, so one filter selection
 // means the same racks and items on every view. Placement and power stay the server's:
 // this only reads what the API returns (u_position, load_watts...).
@@ -7,20 +7,20 @@ import type { Owned, Project, ProjectColor } from './ownership';
 import { watts, type Cable } from './power';
 import { OBJECT_KINDS } from './nav';
 
-/** The five object kinds (DESIGN §3), the rows of device-list. */
+/** The five object kinds (SPEC §3), the rows of device-list. */
 export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
 export const OBJ_PATHS: Record<ObjKind, string> = { rack: 'racks', ...PATHS, 'non-rack-equipment': 'non-rack-equipment' };
 
-/** The container kinds each kind but a rack may sit in (DESIGN §3), as the server's `parents`. */
+/** The container kinds each kind but a rack may sit in (SPEC §3), as the server's `parents`. */
 export const HOLDERS: Record<Exclude<ObjKind, 'rack'>, string[]> = {
 	server: ['rack', 'stock-area'],
 	equipment: ['rack', 'stock-area'],
 	'power-supply': ['rack', 'stock-area', 'power-socket'],
 	'non-rack-equipment': ['table', 'stock-area']
 };
-/** A rack's container kinds (DESIGN §3): a rack-space holding no other rack, or a stock-area. */
+/** A rack's container kinds (SPEC §3): a rack-space holding no other rack, or a stock-area. */
 export const RACK_HOLDERS = ['rack-space', 'stock-area'];
-/** The rack shapes, as models.Shapes on the server (DESIGN §2). */
+/** The rack shapes, as models.Shapes on the server (SPEC §2). */
 export const SHAPES = ['2-posts', '4-posts'];
 
 /** Any object as the API returns it; a rack adds height and shape, no U position. */
@@ -105,7 +105,7 @@ export function withFilter(q: URLSearchParams, f: Filter): URLSearchParams {
 /**
  * An item's reservation window against `today` (YYYY-MM-DD), both ends inclusive days:
  * `none` without one, `upcoming` before its reservation date, `expired` after its
- * release date, `active` in between. A window always has a release date (DESIGN §9).
+ * release date, `active` in between. A window always has a release date (SPEC §9).
  */
 export function reservationStatus(o: Obj, today: string): ReservationStatus {
 	if (!o.reservation_to) return 'none';
@@ -294,7 +294,7 @@ export function sortRows(rows: Row[], col: Column, desc: boolean): Row[] {
 	return desc ? up.reverse() : up;
 }
 
-/** The hex each project color name (DESIGN §10) is drawn in. */
+/** The hex each project color name (SPEC §10) is drawn in. */
 export const COLORS: Record<ProjectColor, string> = {
 	red: '#e53935',
 	yellow: '#fbc02d',
@@ -307,13 +307,13 @@ export const COLORS: Record<ProjectColor, string> = {
 	pink: '#ec407a',
 	brown: '#8d5524'
 };
-/** An object with no project (internal or unowned) is drawn in this grey, its text black on it (DESIGN §10). */
+/** An object with no project (internal or unowned) is drawn in this grey, its text black on it (SPEC §10). */
 export const NEUTRAL = { fill: '#9e9e9e', ink: '#000' } as const;
 /** An object's display color: its project's, grey for no project (internal). */
 export const projectColor = (id: number | null | undefined, projects: Project[]): string =>
 	COLORS[projects.find((p) => p.id === id)?.color as ProjectColor] ?? NEUTRAL.fill;
 
-/** The text color on each project color's fill (DESIGN §10): black on the light ones, white on the dark.
+/** The text color on each project color's fill (SPEC §10): black on the light ones, white on the dark.
  *  Mirrored by internal/render's Ink, which a Go test checks against this table. */
 export const INK_ON: Record<ProjectColor, '#000' | '#fff'> = {
 	red: '#000',
@@ -333,7 +333,7 @@ export function projectFill(id: number | null | undefined, projects: Project[]):
 	return color ? { fill: COLORS[color], ink: INK_ON[color] } : NEUTRAL;
 }
 
-/** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (DESIGN §10). */
+/** The project color of the rack in each rack-space, by rack-space id: its front edge on a plan (SPEC §10). */
 export const rackSpaceColors = (entries: Entry[], projects: Project[]): Map<number, string> =>
 	rackColors(entries.filter((e) => e.kind === 'rack').map((e) => e.item), projects);
 

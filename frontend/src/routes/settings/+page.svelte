@@ -1,7 +1,7 @@
 <script lang="ts">
-	// Settings (DESIGN §13), as tabs: You, the logged-in account's alert preferences (DESIGN
+	// Settings (SPEC §13), as tabs: You, the logged-in account's alert preferences (SPEC
 	// §11: which channels reach it); for an admin also Accounts and Permissions (project
-	// roles; DESIGN §5: only an admin manages accounts). A non-admin sees "You" alone and
+	// roles; SPEC §5: only an admin manages accounts). A non-admin sees "You" alone and
 	// never loads the admin data.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';

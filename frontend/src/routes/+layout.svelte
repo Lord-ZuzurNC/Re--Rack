@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The app shell (DESIGN §13): a collapsible left sidebar on every page but the login
+	// The app shell (SPEC §13): a collapsible left sidebar on every page but the login
 	// one. Collapsed, it keeps each link as its icon alone. Whether it is collapsed is
 	// remembered in this browser. Its building links reload on every navigation. Pinned to its
 	// foot, with no gap below: Report, Settings, the theme picker, About, then the account
@@ -39,7 +39,7 @@
 		localStorage.setItem(KEY, open ? 'open' : 'collapsed');
 	};
 
-	// The Catppuccin flavor (DESIGN §13), this browser's choice: app.html applies it before
+	// The Catppuccin flavor (SPEC §13), this browser's choice: app.html applies it before
 	// first paint, picking one here applies it at once. The menu is a native popover (Escape
 	// and a click outside close it), opened beside its button, growing upwards from its foot.
 	const THEMES = [
@@ -175,7 +175,7 @@
 	aside:not(.collapsed) .inner {
 		width: calc(15rem - 1px); /* the aside's, its border off */
 	}
-	/* Collapsed: an icon rail, each link its icon alone (DESIGN §13). A fixed width, so the
+	/* Collapsed: an icon rail, each link its icon alone (SPEC §13). A fixed width, so the
 	   slide has an end: an icon, a link's whole-pixel sides, .inner's sides, the border. */
 	aside.collapsed {
 		width: calc(18px + 2 * 7px + 2 * var(--space-2) + 1px);

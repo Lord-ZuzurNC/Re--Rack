@@ -1,5 +1,5 @@
 <script lang="ts">
-	// global-visual (DESIGN §10): one tab per building, one sub-tab per floor, the floor's
+	// global-visual (SPEC §10): one tab per building, one sub-tab per floor, the floor's
 	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
 	// Hovering a rack-space that holds a rack previews that rack, front and rear, in a tooltip
 	// that follows the pointer.

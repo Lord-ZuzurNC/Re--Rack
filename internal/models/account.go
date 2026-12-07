@@ -15,14 +15,14 @@ const (
 	KindProjectMembership Kind = "project-membership"
 )
 
-// Global roles (DESIGN §5).
+// Global roles (SPEC §5).
 const (
 	RoleViewer = "viewer"
 	RoleTech   = "tech"
 	RoleAdmin  = "admin"
 )
 
-// Project roles (DESIGN §5).
+// Project roles (SPEC §5).
 const (
 	RoleEngineer       = "engineer"
 	RoleSystemEngineer = "system-engineer"
@@ -35,7 +35,7 @@ var (
 )
 
 // Account is a login identity. There is no password: login is by a single-use
-// token mailed to Email (DESIGN §5).
+// token mailed to Email (SPEC §5).
 type Account struct {
 	ID         uint   `gorm:"primaryKey" json:"id"`
 	Email      string `gorm:"not null;uniqueIndex" json:"email"`
@@ -43,12 +43,12 @@ type Account struct {
 	// DisplayName is how the app names the account, optional: Label falls back
 	// to the email. The account sets its own, on PUT /me.
 	DisplayName string `gorm:"not null;default:''" json:"display_name"`
-	// The alert channels the account opted out of (DESIGN §13 Settings). An
+	// The alert channels the account opted out of (SPEC §13 Settings). An
 	// alert still counts as sent on a muted channel: unmuting does not replay it.
 	MuteMail  bool `gorm:"not null;default:false" json:"mute_mail"`
 	MuteInApp bool `gorm:"not null;default:false" json:"mute_in_app"`
 	// LastLoginAt is read-only: set by a completed login (auth/verify), never
-	// by a create or an update; null until the first one (DESIGN §12).
+	// by a create or an update; null until the first one (SPEC §12).
 	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
 }
 
@@ -101,7 +101,7 @@ func (a *Account) BeforeSave(*gorm.DB) error {
 func NormalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
 // Check refuses to turn an account holding project roles into a viewer: a
-// viewer can never hold a project role (DESIGN §5).
+// viewer can never hold a project role (SPEC §5).
 func (a *Account) Check(tx *gorm.DB) error {
 	if a.GlobalRole != RoleViewer || a.ID == 0 {
 		return nil
@@ -117,7 +117,7 @@ func (a *Account) Check(tx *gorm.DB) error {
 }
 
 // DeletedAccount replaces the email of a deleted account where a schedule
-// names its creator: no personal data outlives the account (DESIGN §1).
+// names its creator: no personal data outlives the account (SPEC §1).
 const DeletedAccount = "(deleted account)"
 
 // BeforeDelete refuses deleting an account that filed requests still stored:

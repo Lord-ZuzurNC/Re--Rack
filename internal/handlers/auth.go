@@ -118,7 +118,7 @@ func (au auth) verify(r *http.Request) (int, any, error) {
 			return err
 		}
 		// A completed login, not a link sent: what a scheduled report's
-		// recipients need (DESIGN §12). The column is read-only to GORM.
+		// recipients need (SPEC §12). The column is read-only to GORM.
 		return tx.Exec("UPDATE accounts SET last_login_at = ? WHERE id = ?", time.Now(), t.AccountID).Error
 	})
 	body := map[string]any{"token": raw, "expires_at": s.ExpiresAt}
