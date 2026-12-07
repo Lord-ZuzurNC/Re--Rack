@@ -50,6 +50,10 @@ type Account struct {
 	// LastLoginAt is read-only: set by a completed login (auth/verify), never
 	// by a create or an update; null until the first one (SPEC §12).
 	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
+	// Deactivated keeps the account and its history (the requests it filed or
+	// decided, its reports) but closes it: no login link, no session. An admin
+	// sets it on PUT /accounts/{id}, as a role; clearing it reopens the account.
+	Deactivated bool `gorm:"not null;default:false" json:"deactivated"`
 }
 
 // MigrateAccounts drops the columns of the removed webhook channel from an
@@ -100,46 +104,92 @@ func (a *Account) BeforeSave(*gorm.DB) error {
 // NormalizeEmail is the stored form of an email address.
 func NormalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
 
-// Check refuses to turn an account holding project roles into a viewer: a
-// viewer can never hold a project role (SPEC §5).
+// Check refuses to turn an account holding project roles into a viewer (a
+// viewer can never hold a project role, SPEC §5), and to demote or
+// deactivate the last active admin: nobody could then manage accounts.
 func (a *Account) Check(tx *gorm.DB) error {
-	if a.GlobalRole != RoleViewer || a.ID == 0 {
+	if a.ID == 0 {
 		return nil
 	}
-	var n int64
-	if err := tx.Model(&ProjectMembership{}).Where("account_id = ?", a.ID).Count(&n).Error; err != nil {
-		return err
+	if a.GlobalRole == RoleViewer {
+		var n int64
+		if err := tx.Model(&ProjectMembership{}).Where("account_id = ?", a.ID).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return fmt.Errorf("%w: %s holds %s, remove them before making it a viewer", ErrConflict, a.Label(), plural(n, "project role"))
+		}
 	}
-	if n > 0 {
-		return fmt.Errorf("%w: account %d holds %d project role(s), remove them before making it a viewer", ErrConflict, a.ID, n)
+	if a.GlobalRole != RoleAdmin || a.Deactivated {
+		return lastAdmin(tx, a.ID, "demote or deactivate")
 	}
 	return nil
 }
 
-// DeletedAccount replaces the email of a deleted account where a schedule
-// names its creator: no personal data outlives the account (SPEC §1).
-const DeletedAccount = "(deleted account)"
-
-// BeforeDelete refuses deleting an account that filed requests still stored:
-// delete them first, as for its project roles.
-func (a *Account) BeforeDelete(tx *gorm.DB) error {
-	n, err := count(tx.Model(&Request{}).Where("account_id = ?", a.ID))
-	if err == nil && n > 0 {
-		err = fmt.Errorf("%w: account %d filed %d request(s), delete them first", ErrConflict, a.ID, n)
+// lastAdmin refuses what (to demote, deactivate or delete) account id when it
+// is the one active admin left.
+func lastAdmin(tx *gorm.DB, id uint, what string) error {
+	var others, self int64
+	if err := errors.Join(
+		tx.Model(&Account{}).Where("global_role = ? AND deactivated = ? AND id <> ?", RoleAdmin, false, id).Count(&others).Error,
+		tx.Model(&Account{}).Where("global_role = ? AND deactivated = ? AND id = ?", RoleAdmin, false, id).Count(&self).Error,
+	); err != nil {
+		return err
 	}
-	return err
+	if self > 0 && others == 0 {
+		return fmt.Errorf("%w: this is the last active admin: make another account an admin before you %s it", ErrConflict, what)
+	}
+	return nil
 }
 
-// AfterDelete drops what still names the account: the reports it created
-// (the PDF itself prints its email), its email on its schedules, its id on the
-// requests it decided. Its sessions, login tokens, notifications and alert log
-// go by foreign key.
-func (a *Account) AfterDelete(tx *gorm.DB) error {
-	return errors.Join(
-		tx.Where("created_by = ?", a.Email).Delete(&Report{}).Error,
-		tx.Model(&ScheduledReport{}).Where("created_by = ?", a.Email).Update("created_by", DeletedAccount).Error,
-		tx.Model(&Request{}).Where("decided_by = ?", a.ID).Update("decided_by", nil).Error,
-	)
+// plural is "1 thing" or "n things".
+func plural(n int64, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
+}
+
+// DeletedAccount names the decider of a request whose account was deleted
+// before deleting an account with history was refused (see BeforeDelete).
+const DeletedAccount = "(deleted account)"
+
+// BeforeDelete refuses deleting the last active admin, and an account with
+// history: requests it filed or decided, reports, schedules or templates it
+// created. Such an account is deactivated instead, which keeps who did what
+// (SPEC §5). Its sessions, login tokens, notifications and alert log go by
+// foreign key.
+func (a *Account) BeforeDelete(tx *gorm.DB) error {
+	if err := lastAdmin(tx, a.ID, "delete"); err != nil {
+		return err
+	}
+	var email string
+	if err := tx.Model(&Account{}).Select("email").Where("id = ?", a.ID).Scan(&email).Error; err != nil {
+		return err
+	}
+	var history []string
+	for _, h := range []struct {
+		q     *gorm.DB
+		thing string
+	}{
+		{tx.Model(&Request{}).Where("account_id = ?", a.ID), "filed request"},
+		{tx.Model(&Request{}).Where("decided_by = ?", a.ID), "decided request"},
+		{tx.Model(&Report{}).Where("created_by = ?", email), "report"},
+		{tx.Model(&ScheduledReport{}).Where("created_by = ?", email), "scheduled report"},
+		{tx.Model(&BuildingTemplate{}).Where("created_by = ?", email), "template"},
+	} {
+		n, err := count(h.q)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			history = append(history, plural(n, h.thing))
+		}
+	}
+	if len(history) > 0 {
+		return fmt.Errorf("%w: this account has history (%s): deactivate it instead, which keeps who did what", ErrConflict, strings.Join(history, ", "))
+	}
+	return nil
 }
 
 // ProjectMembership gives an account a role on one project.
@@ -169,14 +219,21 @@ func (m *ProjectMembership) Check(tx *gorm.DB) error {
 		return err
 	}
 	if a.GlobalRole == RoleViewer {
-		return invalid("account %d is a viewer and cannot hold a project role", a.ID)
+		return invalid("%s is a viewer and cannot hold a project role", a.Label())
 	}
-	var n int64
-	if err := tx.Model(&Project{}).Where("id = ?", m.ProjectID).Count(&n).Error; err != nil {
+	var p Project
+	if err := tx.Limit(1).Find(&p, m.ProjectID).Error; err != nil {
 		return err
 	}
-	if n == 0 {
+	if p.ID == 0 {
 		return invalid("project %d does not exist", m.ProjectID)
+	}
+	var held ProjectMembership
+	if err := tx.Where("account_id = ? AND project_id = ? AND id <> ?", m.AccountID, m.ProjectID, m.ID).Limit(1).Find(&held).Error; err != nil {
+		return err
+	}
+	if held.ID != 0 {
+		return fmt.Errorf("%w: %s is already %s on %s: change that role instead", ErrConflict, a.Label(), held.Role, p.ProjectName)
 	}
 	return nil
 }

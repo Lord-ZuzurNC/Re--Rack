@@ -16,8 +16,15 @@ curl -X POST localhost:2463/api/v1/auth/verify -d '{"token":"<login token>"}'
 curl -H 'Authorization: Bearer <session token>' localhost:2463/api/v1/buildings
 ```
 
-- `request-link` always answers `200`, whether or not the email has an account. A login
-  token is valid 15 minutes and works once; a session lasts 24 hours, then log in again.
+- `request-link` answers `200` `{"status"}` whether or not the email has an account (plus
+  `"delivery":"log"` when no SMTP relay is set), and `429` with `Retry-After` when the same
+  address asked less than a minute ago. The mail carries a link to
+  `<PUBLIC_URL>/login/?token=…` (when `PUBLIC_URL` is set) and the token. A login token is
+  valid 15 minutes and works once; asking again revokes the earlier one. A session lasts 7
+  days from its last use (each request pushes `expires_at` forward, at most once an hour).
+- `POST /api/v1/auth/logout` with the bearer ends that session (`204`, also when there
+  was none).
+- A deactivated account cannot verify a token (`401`) and its sessions stop working.
 - Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one,
   messages go to the app log (`docker compose logs app`), login token included: anyone
   who can read that log can log in as any account that requests a link.
@@ -38,13 +45,21 @@ token>` (`401` without a valid one). The global role then decides (`403` when re
 
 | Global role | Entities (`GET`) | Entities (`POST`/`PUT`/`DELETE`) | `accounts`, `project-memberships` |
 | ----------- | ---------------- | -------------------------------- | --------------------------------- |
-| `viewer`    | yes              | no                               | no                                |
-| `tech`      | yes              | yes                              | no                                |
+| `viewer`    | yes              | no                               | `GET` only                        |
+| `tech`      | yes              | yes                              | `GET`; memberships as below       |
 | `admin`     | yes              | yes                              | yes                               |
 
-`accounts` (`{"email", "global_role"}`, created as above) and `project-memberships` (`{"account_id",
+`POST /api/v1/buildings` (and applying a template) takes an `admin` (`403` otherwise); a
+building name already taken, case and surrounding spaces aside, is `409`.
+`GET /api/v1/people` lists every account (`id`, `email`, `display_name`, `global_role`,
+`deactivated`) to any logged-in role, for naming people and teams.
+
+`accounts` (`{"email", "global_role", "deactivated"}`, created as above) and `project-memberships` (`{"account_id",
 "project_id", "role"}`, role `engineer` / `system-engineer` / `project-manager`) use the
-same CRUD routes as the entities below. A `viewer` cannot hold a project role, so the API
+same CRUD routes as the entities below. Writing a membership, or a `PUT`/`DELETE` of a
+project, takes an `admin` or a `project-manager` of that project (`403`); a second role
+for the same account on the same project is `409`. Demoting, deactivating or deleting the
+last active `admin` is `409`. A `viewer` cannot hold a project role, so the API
 rejects a membership for a viewer (`422`) and refuses to turn a member into a viewer
 (`409`). An account or project that still has memberships cannot be deleted (`409`).
 An account carries its own alert settings too, see [Settings](#settings-and-deletion).
@@ -225,6 +240,13 @@ never re-judged, whoever saves it. Two kinds of tag are special:
 `GET /api/v1/<resource>?tag=<tag>` lists only the items carrying that tag, e.g.
 `/servers?tag=acme::vm` for the servers hosting the `acme` project's VMs.
 
+`GET /api/v1/tags` lists every stored tag as `[{"tag", "kind", "count"}]`, how many items
+of each kind carry it. `POST /api/v1/tags/rename` `{"from", "to", "apply"}` (an `admin`'s)
+renames a free tag on every item; onto a tag already there it merges (the item keeps one).
+It answers `{"from", "to", "renamed", "merged"}`, and changes nothing unless `apply` is
+`true`: send `false` first to preview. `422` for a blank or spaced name, a `::` tag,
+`internal`, a project's own tag, or a `from` no item carries.
+
 Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
 tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
 the relation tags naming it. Deleting an item deletes its tags.
@@ -378,10 +400,10 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 - A project is refused (`409`) while an object, a membership, a milestone-event, a
   request, a report or a schedule names it, or a relation tag does; deleting it drops the
   alert history still naming it.
-- An account is refused (`409`) while it holds a project role or filed a request still
-  stored. Deleting it ends its sessions, drops its notifications, deletes the reports it
-  created (the PDF prints its email), shows `(deleted account)` as the creator of its
-  schedules, and clears it as `decided_by` of the requests it decided.
+- An account is refused (`409`) while it holds a project role, or once it has history (a
+  request filed or decided, a report, a schedule, a template): `PUT` it with
+  `"deactivated": true` instead, which ends its logins and keeps it named in its history.
+  Deleting a fresh account ends its sessions and drops its notifications.
 
 ### View export (SPEC §14)
 

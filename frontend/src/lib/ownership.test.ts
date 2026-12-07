@@ -87,30 +87,25 @@ describe('dropVmHost', () => {
 
 describe('tagRows', () => {
 	const acme = projects[0];
-	it('counts ::vm on servers and ::srv on racks per word, joined to the project of that tag, by word', () => {
-		const servers = [{ tags: ['acme::vm', 'noc'] }, { tags: ['internal', 'acme::vm', 'b::vm'] }, { tags: [] }];
-		const racks = [{ tags: ['internal', 'acme::srv'] }, { tags: ['noc', 'b::srv', 'acme::srv'] }];
-		expect(tagRows(servers, racks, projects)).toEqual([
-			{ word: 'acme', vm: 2, srv: 2, project: acme },
-			{ word: 'b', vm: 1, srv: 1, project: undefined },
-			{ word: 'internal', vm: 0, srv: 0, project: undefined },
-			{ word: 'internal_it', vm: 0, srv: 0, project: projects[1] },
-			{ word: 'noc', vm: 0, srv: 0, project: undefined }
+	const use = (tag: string, kind: string, count: number) => ({ tag, kind, count });
+	it('counts a plain tag per kind, ::vm on servers and ::srv on racks per word, joined to the project of that tag, by word', () => {
+		const uses = [use('acme::vm', 'server', 2), use('noc', 'server', 1), use('noc', 'rack', 1), use('noc', 'building', 2), use('b::vm', 'server', 1), use('acme::srv', 'rack', 2), use('b::srv', 'rack', 1), use('internal', 'rack', 3)];
+		expect(tagRows(uses, projects)).toEqual([
+			{ word: 'acme', on: {}, vm: 2, srv: 2, project: acme },
+			{ word: 'b', on: {}, vm: 1, srv: 1, project: undefined },
+			{ word: 'internal', on: { rack: 3 }, vm: 0, srv: 0, project: undefined },
+			{ word: 'internal_it', on: {}, vm: 0, srv: 0, project: projects[1] },
+			{ word: 'noc', on: { server: 1, rack: 1, building: 2 }, vm: 0, srv: 0, project: undefined }
 		]);
 	});
 	it('lists a relation on the wrong kind without counting it', () => {
-		expect(tagRows([{ tags: ['acme::srv'] }], [{ tags: ['acme::vm'] }], [acme])).toEqual([{ word: 'acme', vm: 0, srv: 0, project: acme }]);
+		expect(tagRows([use('acme::srv', 'server', 1), use('acme::vm', 'rack', 1)], [acme])).toEqual([{ word: 'acme', on: {}, vm: 0, srv: 0, project: acme }]);
 	});
-	it('lists every project tag at 0/0 though nothing carries it, next to a plain tag in use', () => {
-		// The reported case: two projects, neither tag filed on anything, only `internal` in use.
-		expect(tagRows([{ tags: ['internal'] }], [], projects)).toEqual([
-			{ word: 'acme', vm: 0, srv: 0, project: acme },
-			{ word: 'internal', vm: 0, srv: 0, project: undefined },
-			{ word: 'internal_it', vm: 0, srv: 0, project: projects[1] }
-		]);
+	it('lists every project tag at 0 though nothing carries it', () => {
+		expect(tagRows([], projects).map((r) => r.word)).toEqual(['acme', 'internal_it']);
 	});
 	it('is empty with no tag and no project', () => {
-		expect(tagRows([], [], [])).toEqual([]);
+		expect(tagRows([], [])).toEqual([]);
 	});
 });
 

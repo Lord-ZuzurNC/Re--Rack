@@ -1,32 +1,86 @@
 <script lang="ts">
+	// Logging in (SPEC §5): ask for a login link by email, then open it, or paste its token
+	// here. The link lands on this page as /login/?token=…, used at once and taken out of
+	// the address bar. Once in, back to the page that sent here, else home.
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { login, requestLink } from '#lib/api';
+	import { ApiError, getToken, login, requestLink, takeExpired, takeNext } from '#lib/api';
 	import Logo from '#lib/Logo.svelte';
 
-	let email = $state('');
+	const EMAIL_KEY = 'rerack.email';
+	let email = $state(localStorage.getItem(EMAIL_KEY) ?? '');
 	let token = $state('');
-	let message = $state('');
+	let step = $state<'email' | 'token'>('email');
+	let busy = $state(false);
+	let error = $state('');
+	let notice = $state('');
+	let logOnly = $state(false); // no mail server: the link is in the app log
+	let tokenInput = $state<HTMLInputElement>();
+
+	// The server's refusal, readable: its "kind: " prefix dropped, a bad token explained.
+	function explain(err: unknown): string {
+		if (!(err instanceof ApiError)) return 'Re::Rack could not be reached. Check your connection, then try again.';
+		const text = err.message.replace(/^[a-z ]+: /, '');
+		if (err.status === 401 && !text.includes('deactivated'))
+			return 'That token did not work: it may be mistyped, already used, older than 15 minutes, or replaced by a newer one. Ask for a new one.';
+		if (err.status === 401) return 'This account is deactivated. Ask a Re::Rack admin to reactivate it.';
+		return text.charAt(0).toUpperCase() + text.slice(1);
+	}
+
+	onMount(() => {
+		if (takeExpired()) notice = 'Your session expired. Log in again to continue where you were.';
+		const fromLink = new URLSearchParams(location.search).get('token');
+		if (fromLink) {
+			history.replaceState(history.state, '', '/login/'); // the token is used once: keep it out of history
+			step = 'token';
+			token = fromLink;
+			return void signIn();
+		}
+		if (getToken()) goto(takeNext(), { replaceState: true });
+	});
 
 	async function request(e: SubmitEvent) {
 		e.preventDefault();
+		busy = true;
+		error = '';
 		try {
-			await requestLink(email);
-			message = 'Login token sent. No mail server yet: find it in `docker compose logs re-rack`.';
+			logOnly = (await requestLink(email.trim())).delivery === 'log';
+			localStorage.setItem(EMAIL_KEY, email.trim());
+			step = 'token';
+			await tick();
+			tokenInput?.focus();
 		} catch (err) {
-			message = String(err);
+			error = explain(err);
+		} finally {
+			busy = false;
 		}
 	}
 
-	async function verify(e: SubmitEvent) {
-		e.preventDefault();
+	async function signIn() {
+		busy = true;
+		error = '';
 		try {
 			await login(token.trim());
+			const next = takeNext();
 			// The one animated navigation (app.css): a browser without view transitions just goes.
-			if (document.startViewTransition) await document.startViewTransition(() => goto('/')).updateCallbackDone;
-			else await goto('/');
+			if (document.startViewTransition) await document.startViewTransition(() => goto(next)).updateCallbackDone;
+			else await goto(next);
 		} catch (err) {
-			message = String(err);
+			error = explain(err);
+			busy = false;
 		}
+	}
+
+	const verify = (e: SubmitEvent) => {
+		e.preventDefault();
+		signIn();
+	};
+
+	async function otherAddress() {
+		step = 'email';
+		token = error = '';
+		await tick();
+		document.getElementById('email')?.focus();
 	}
 </script>
 
@@ -39,17 +93,30 @@
 			<span class="mono wordmark">Re<span class="sep">::</span>Rack</span>
 			<span class="tagline">Plan. Reserve. Deploy.</span>
 		</div>
-		<h1>Log in</h1>
-		<p class="hint">Get a one-time login token by mail, then paste it below.</p>
-		<form onsubmit={request}>
-			<label>Email <input type="email" required bind:value={email} /></label>
-			<button>Send login token</button>
-		</form>
-		<form onsubmit={verify}>
-			<label>Login token <input type="password" autocomplete="one-time-code" required bind:value={token} /></label>
-			<button>Log in</button>
-		</form>
-		{#if message}<p role="status">{message}</p>{/if}
+		{#if notice}<p role="status">{notice}</p>{/if}
+		{#if step === 'email'}
+			<h1>Log in with your work email</h1>
+			<form onsubmit={request}>
+				<label>Email <input id="email" type="email" name="email" autocomplete="email" required bind:value={email} /></label>
+				<button class="primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a login link'}</button>
+			</form>
+			<p class="hint">No password: each login uses a link that works once. No account yet? Ask a Re::Rack admin.</p>
+		{:else}
+			<h1>Check your email</h1>
+			{#if logOnly}
+				<p class="hint">This Re::Rack has no mail server yet: the login token is in its log, on the line that reads <q>usable once</q>.</p>
+			{:else}
+				<p class="hint">If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.</p>
+			{/if}
+			<form onsubmit={verify}>
+				<label>Login token
+					<input bind:this={tokenInput} class="mono" name="token" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" required bind:value={token} />
+				</label>
+				<button class="primary" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+			</form>
+			<p class="hint">Nothing after a minute? Check your spam folder, or <button type="button" class="link" onclick={otherAddress}>use another address</button>.</p>
+		{/if}
+		{#if error}<p role="alert">{error}</p>{/if}
 	</div>
 </main>
 
@@ -106,11 +173,34 @@
 		padding-top: var(--space-4);
 		border-top: 1px solid var(--border);
 	}
-	button {
+	form button {
 		justify-content: center;
 	}
+	[role='status'],
+	[role='alert'] {
+		margin: var(--space-4) 0 0;
+		overflow-wrap: anywhere;
+	}
 	[role='status'] {
-		margin-bottom: 0;
+		margin: 0 0 var(--space-4);
+	}
+	.hint {
+		margin: var(--space-3) 0 0;
+		text-wrap: pretty;
+	}
+	/* A button that reads as a link: it changes this page, it opens no other. */
+	button.link {
+		display: inline;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--accent-text);
+		font: inherit;
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+		cursor: pointer;
+	}
+	.hint strong {
 		overflow-wrap: anywhere;
 	}
 </style>

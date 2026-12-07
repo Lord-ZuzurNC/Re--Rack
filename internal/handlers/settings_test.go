@@ -305,41 +305,41 @@ func TestDeleteLeavesNothing(t *testing.T) {
 		t.Errorf("%d alert history rows left naming the deleted project", n)
 	}
 
-	// An account: refused while it filed requests; then its reports go, its
-	// email leaves its schedules, its id the requests it decided.
+	// An account with history is kept: deleting it is refused, naming the
+	// history, and deactivating it closes it instead. One without history goes,
+	// its sessions with it.
 	a.must(201, "POST", "/api/v1/reports", fmt.Sprintf(`{"type":"project-report","project_id":%d}`, A))
 	a.asUser(se, 201, "POST", "/api/v1/reports", fmt.Sprintf(`{"type":"project-report","project_id":%d}`, A))
 	a.asUser(se, 201, "POST", "/api/v1/scheduled-reports", fmt.Sprintf(`{"project_id":%d,"cadence":"weekly","last_alerts":5}`, A))
 	decided := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs2)).json["id"]
 	a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", decided), "")
-	filed := a.asUser(se, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs2)).json["id"]
-	a.alertRows(models.KindRack, 555, se.acc.ID, A)
-	a.must(204, "DELETE", fmt.Sprintf("/api/v1/project-memberships/%d", se.ms[0].ID), "")
-	if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", se.acc.ID), ""); !strings.Contains(r.body, fmt.Sprintf("account %d filed 1 request(s), delete them first", se.acc.ID)) {
+	a.asUser(se, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs2))
+	seURL := fmt.Sprintf("/api/v1/accounts/%d", se.acc.ID)
+	if r := a.must(409, "DELETE", seURL, ""); !strings.Contains(r.body, "has history (1 filed request, 1 decided request, 1 report, 1 scheduled report): deactivate it instead") {
 		t.Errorf("account delete refusal = %s", r.body)
 	}
-	a.must(204, "DELETE", fmt.Sprintf("/api/v1/requests/%v", filed), "")
-	a.must(204, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", se.acc.ID), "")
+	a.must(200, "PUT", seURL, `{"email":"se@example.com","global_role":"tech","deactivated":true}`)
+	if r := a.as(se.token, "GET", "/api/v1/me", ""); r.code != 401 {
+		t.Errorf("deactivated account's session = %d %s, want 401", r.code, r.body)
+	}
+	if n := a.count(&models.Report{}, "created_by = ?", "se@example.com"); n != 1 {
+		t.Errorf("%d report(s) of the deactivated account, want its 1 kept", n)
+	}
+	a.must(200, "PUT", seURL, `{"email":"se@example.com","global_role":"tech","deactivated":false}`)
+	if r := a.as(se.token, "GET", "/api/v1/me", ""); r.code != 200 {
+		t.Errorf("reactivated account's session = %d %s, want 200", r.code, r.body)
+	}
+	fresh := a.user("fresh@example.com", models.RoleTech, nil)
+	a.alertRows(models.KindRack, 555, fresh.acc.ID, A)
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", fresh.acc.ID), "")
 	for what, n := range map[string]int64{
-		"reports by its email":       a.count(&models.Report{}, "created_by = ?", "se@example.com"),
-		"schedules by its email":     a.count(&models.ScheduledReport{}, "created_by = ?", "se@example.com"),
-		"requests decided by its id": a.count(&models.Request{}, "decided_by = ?", se.acc.ID),
-		"its notifications":          a.count(&models.Notification{}, "account_id = ?", se.acc.ID),
-		"its alert log":              a.count(&models.AlertLog{}, "account_id = ?", se.acc.ID),
-		"its sessions":               a.count(&models.Session{}, "account_id = ?", se.acc.ID),
+		"its notifications": a.count(&models.Notification{}, "account_id = ?", fresh.acc.ID),
+		"its alert log":     a.count(&models.AlertLog{}, "account_id = ?", fresh.acc.ID),
+		"its sessions":      a.count(&models.Session{}, "account_id = ?", fresh.acc.ID),
 	} {
 		if n != 0 {
 			t.Errorf("%s: %d row(s) left", what, n)
 		}
-	}
-	if n := a.count(&models.Report{}, "created_by = ?", "admin@example.com"); n != 1 {
-		t.Errorf("%d report(s) of another account, want its 1 kept", n)
-	}
-	if n := a.count(&models.ScheduledReport{}, "created_by = ?", models.DeletedAccount); n != 1 {
-		t.Errorf("%d schedule(s) by %q, want its 1", n, models.DeletedAccount)
-	}
-	if got := a.must(200, "GET", fmt.Sprintf("/api/v1/requests/%v", decided), "").json; got["decided_by"] != nil || got["decided_by_role"] != "system-engineer" || got["status"] != "rejected" {
-		t.Errorf("the request it decided = %v", got)
 	}
 }
 

@@ -1,0 +1,30 @@
+// What moving an object would disturb (SPEC §9-11), said before it moves: its reservation
+// window, the approved request behind it, and its project's milestone windows not over yet.
+// Nothing here refuses a move: the server holds who may move what; this names what is at
+// stake so the confirmation is an informed one.
+import { formatDate } from './dates';
+import type { Milestone } from './milestones';
+import type { Request } from './requests';
+
+interface Movable {
+	id: number;
+	project_id?: number | null;
+	reservation_from?: string | null;
+	reservation_to?: string | null;
+}
+
+/** The lines a move confirmation lists for `item` of `kind`, none when nothing is at stake. */
+export function moveStakes(kind: string, item: Movable, requests: Request[], events: Milestone[], projectName: string, today: string): string[] {
+	const lines: string[] = [];
+	if (item.reservation_to && item.reservation_to.slice(0, 10) >= today) {
+		const req = requests.find((r) => r.status === 'approved' && r.item_kind === kind && r.item_id === item.id);
+		const from = item.reservation_from ? formatDate(item.reservation_from) : 'now';
+		lines.push(`It is reserved from ${from} to ${formatDate(item.reservation_to)}${req ? `, by request #${req.id} filed by ${req.requester}` : ''}.`);
+	}
+	for (const ev of events) {
+		if (ev.project_id !== item.project_id || ev.to.slice(0, 10) < today) continue;
+		const when = ev.from.slice(0, 10) <= today ? `now, until ${formatDate(ev.to)}` : `from ${formatDate(ev.from)} to ${formatDate(ev.to)}`;
+		lines.push(`${projectName}'s milestone “${ev.name}” says not to touch it ${when}.`);
+	}
+	return lines;
+}

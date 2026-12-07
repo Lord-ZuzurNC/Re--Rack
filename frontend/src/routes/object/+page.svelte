@@ -1,7 +1,9 @@
 <script lang="ts">
 	// An object's own page, /object/?kind=<kind>&id=<id> (SPEC §10): a server, equipment,
 	// power-supply or non-rack-equipment with its attributes (and an Edit form for the ones a
-	// new object is given, changed where it is: name, size, depth, rail, U position, power),
+	// new object is given, changed where it is: name, size, depth, power; where it sits, rail
+	// and U position included, changes only by Move, which first names what it would disturb:
+	// its reservation, the request behind it, its project's milestones),
 	// where it physically is (a link to that rack or plan), its project and tags, its power
 	// cables and its reservation window. Move and Delete sit top-right (PageHead), their forms
 	// open under it. A rack's own page is /rack/. The server holds every rule: the forms show
@@ -14,6 +16,9 @@
 	import { slotReserveHref } from '#lib/requests';
 	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
+	import { moveStakes } from '#lib/move';
+	import type { Milestone } from '#lib/milestones';
+	import type { Request } from '#lib/requests';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Ownership from '#lib/Ownership.svelte';
@@ -32,6 +37,8 @@
 	let projects = $state<Project[]>([]);
 	let supplies = $state<PowerItem[]>([]);
 	let cables = $state<Cable[]>([]);
+	let requests = $state<Request[]>([]);
+	let events = $state<Milestone[]>([]);
 	let error = $state('');
 	// The page this one was opened from, where deleting the object returns (nav.ts returnTo).
 	let origin: URL | undefined;
@@ -45,6 +52,10 @@
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"
 	let mv = $state(newMountForm());
+	let moveChecked = $state(false); // the stakes read: move it anyway
+	const stakes = $derived(
+		item ? moveStakes(kind, item as Parameters<typeof moveStakes>[1], requests, events, projects.find((p) => p.id === item!.project_id)?.project_name ?? 'Its project', today) : []
+	);
 
 	// Edit form: the object's own fields, where it already is.
 	let editing = $state(false);
@@ -67,16 +78,19 @@
 	}
 
 	async function load() {
-		const [it, rs, pl, pr, sp, cb] = await Promise.all([
+		const [it, rs, pl, pr, sp, cb, rq, ev] = await Promise.all([
 			api<Obj>('GET', `${OBJ_PATHS[kind]}/${id}`),
 			api<Obj[]>('GET', 'racks'),
 			Promise.all(Object.entries(PLACE_PATHS).map(async ([k, path]) => [k, await api('GET', path)])),
 			api<Project[]>('GET', 'projects'),
 			api<PowerItem[]>('GET', 'power-supplies'),
-			api<Cable[]>('GET', 'power-cables')
+			api<Cable[]>('GET', 'power-cables'),
+			api<Request[]>('GET', 'requests'),
+			api<Milestone[]>('GET', 'milestone-events')
 		]);
-		[item, racks, places, projects, supplies, cables] = [it, rs, Object.fromEntries(pl), pr, sp, cb];
+		[item, racks, places, projects, supplies, cables, requests, events] = [it, rs, Object.fromEntries(pl), pr, sp, cb, rq, ev];
 		moveTo = '';
+		moveChecked = false;
 		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
 		const declared = kind === 'power-supply' ? it.maximum_draw : it.power_usage;
 		mv = { ...mount };
@@ -147,7 +161,14 @@
 					</select>
 				</label>
 				{#if moveRack}<MountFields kind={kind as Kind} bind:form={mv} rack={moveRack as { height: number; shape: string }} placeOnly />{/if}
-				<button>Move</button>
+				{#if stakes.length}
+					<div class="stakes" data-move-stakes>
+						<p>Before you move {item.name}:</p>
+						<ul>{#each stakes as line (line)}<li>{line}</li>{/each}</ul>
+						<label class="check"><input type="checkbox" required bind:checked={moveChecked} /> I have checked with the people concerned: move it anyway</label>
+					</div>
+				{/if}
+				<button class="primary">Move {item.name}</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form>
 		{:else if open === 'delete'}
@@ -163,13 +184,14 @@
 				{#if editing}
 					<form onsubmit={save} aria-label="Edit">
 						<label>Name <input required bind:value={ed.name} /></label>
-						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={!!inRack} />{/if}
+						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={!!inRack} fixedPlace />{/if}
 						<label>Power input <select bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
 						<label>
 							{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
 							<input type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} />
 						</label>
 						<label>Unit <select bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+						<p class="hint">To put it elsewhere, in this rack or another place, use Move at the top.</p>
 						<p class="row">
 							<button class="primary">Save</button>
 							<button type="button" onclick={() => ((editing = false), run(load))}>Cancel</button>
@@ -236,6 +258,27 @@
 	.panel {
 		margin-top: var(--space-3);
 		padding: var(--space-5);
+	}
+	/* Its own row above the buttons: what is at stake is read before choosing. */
+	.stakes {
+		flex-basis: 100%;
+		max-width: 60rem;
+		padding: var(--space-3) var(--space-4);
+		border: 1px solid var(--warning-line);
+		border-radius: var(--radius);
+		background: var(--warning-soft);
+	}
+	.stakes p,
+	.stakes ul {
+		margin: 0 0 var(--space-2);
+	}
+	.stakes ul {
+		padding-left: var(--space-5);
+	}
+	.check {
+		display: flex;
+		gap: var(--space-2);
+		align-items: baseline;
 	}
 	.vm-hosts {
 		list-style: none;

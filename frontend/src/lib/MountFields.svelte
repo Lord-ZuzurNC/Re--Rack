@@ -3,7 +3,8 @@
 	// shared by every form that creates or moves one. Depth is `full` (the whole rack depth,
 	// both rails: only a U position to pick) or `half` (one rail's depth: then which rail).
 	// `mounted` is whether it goes in a rack, `rack` that rack when known (its limits);
-	// `placeOnly` leaves out what a move cannot change (height, depth, outlets).
+	// `placeOnly` leaves out what a move cannot change (height, depth, outlets); `fixedPlace`,
+	// what only a move changes (rail, U position, mount), for editing an object where it is.
 	import { SOCKET_TYPES, type Kind, type MountForm } from '#lib/rack';
 
 	let {
@@ -11,13 +12,15 @@
 		form = $bindable(),
 		rack = null,
 		mounted = true,
-		placeOnly = false
+		placeOnly = false,
+		fixedPlace = false
 	}: {
 		kind: Kind;
 		form: MountForm;
 		rack?: { height: number; shape: string } | null;
 		mounted?: boolean;
 		placeOnly?: boolean;
+		fixedPlace?: boolean;
 	} = $props();
 	const twoPosts = $derived(mounted && rack?.shape === '2-posts');
 </script>
@@ -30,7 +33,7 @@
 		<label>Outlets <input type="number" required min="1" bind:value={form.outlets} /></label>
 		<label>Socket type <select bind:value={form.socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
 	{/if}
-	{#if mounted}
+	{#if mounted && !fixedPlace}
 		<label>Mount <select bind:value={form.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
 	{/if}
 {:else}
@@ -43,10 +46,10 @@
 			</select>
 		</label>
 	{/if}
-	{#if mounted && form.depth === 'half'}
+	{#if mounted && form.depth === 'half' && !fixedPlace}
 		<label>Rail <select bind:value={form.rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
 	{/if}
 {/if}
-{#if mounted && (kind !== 'power-supply' || form.mountMode === 'rack-u')}
+{#if mounted && !fixedPlace && (kind !== 'power-supply' || form.mountMode === 'rack-u')}
 	<label>U position <input type="number" required min="1" max={rack ? rack.height - form.size + 1 : undefined} step="0.5" bind:value={form.uPosition} /></label>
 {/if}

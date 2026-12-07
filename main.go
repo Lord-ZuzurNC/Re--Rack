@@ -6,7 +6,9 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/db"
@@ -72,6 +74,13 @@ func main() {
 	go scheduler.Run(ctx, interval, alerter.Tick)
 	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now}, report.Specs(os.Getenv)); err != nil {
 		log.Fatal(err)
+	}
+
+	if u := strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"); u != "" {
+		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
+			log.Fatalf("PUBLIC_URL must be an http(s) address such as https://rerack.example.com, got %q", u)
+		}
+		handlers.PublicURL = u
 	}
 
 	mux := http.NewServeMux()

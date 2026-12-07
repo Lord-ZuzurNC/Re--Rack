@@ -124,6 +124,17 @@ func (b *Building) Validate() error {
 	return errors.Join(errs...)
 }
 
+// Check refuses a name another building already has, ignoring case and
+// surrounding spaces: two "Paris DC1" links in the sidebar cannot be told apart.
+func (b *Building) Check(tx *gorm.DB) error {
+	var other Building
+	err := tx.Select("id", "name").Where("LOWER(TRIM(name)) = ? AND id <> ?", strings.ToLower(strings.TrimSpace(b.Name)), b.ID).Limit(1).Find(&other).Error
+	if err != nil || other.ID == 0 {
+		return err
+	}
+	return fmt.Errorf("%w: a building named %q already exists", ErrConflict, other.Name)
+}
+
 // Shape holds the corners of a deformable polygon (4 or more: drawn as a rectangle,
 // grown by adding a point on a face), null until placed. A room's corners,
 // and those of a stock-area sitting on a floor, are on the floor plan; a table's or a
@@ -195,6 +206,31 @@ func (r *RackSpace) Validate() error {
 		bad = invalid("orientation must be in [0, 360), got %v", r.Orientation)
 	}
 	return errors.Join(r.Base.Validate(), r.validatePosition(), bad)
+}
+
+// rackSpaceMinGap is the narrow side of a rack-space footprint (600 x 1000 mm,
+// SPEC §6). Two centres closer than it overlap whatever their orientations:
+// each footprint holds a 300 mm circle around its centre.
+const rackSpaceMinGap = 600
+
+// Check refuses a placed rack-space whose centre is closer than rackSpaceMinGap
+// to another one in its room: a certain overlap, such as the twin a
+// double-click used to create. The finer clearance rules stay in the plan
+// editor (frontend/src/lib/plan.ts).
+func (r *RackSpace) Check(tx *gorm.DB) error {
+	if r.X == nil || r.Y == nil {
+		return nil
+	}
+	var others []RackSpace
+	if err := tx.Where("room_id = ? AND id <> ? AND x IS NOT NULL", r.RoomID, r.ID).Find(&others).Error; err != nil {
+		return err
+	}
+	for _, o := range others {
+		if math.Hypot(*o.X-*r.X, *o.Y-*r.Y) < rackSpaceMinGap {
+			return fmt.Errorf("%w: overlaps rack-space %q in the same room", ErrConflict, o.Name)
+		}
+	}
+	return nil
 }
 
 type Table struct {

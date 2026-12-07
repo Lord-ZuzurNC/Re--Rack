@@ -384,3 +384,81 @@ func count(q *gorm.DB) (int64, error) {
 	err := q.Count(&n).Error
 	return n, err
 }
+
+// TagUse is how many items of one kind carry a tag.
+type TagUse struct {
+	Tag   string `json:"tag"`
+	Kind  Kind   `json:"kind"`
+	Count int64  `json:"count"`
+}
+
+// TagUses lists every stored tag, per kind of item carrying it, by tag.
+func TagUses(tx *gorm.DB) ([]TagUse, error) {
+	uses := []TagUse{}
+	return uses, tx.Model(&Tag{}).Select("tag, kind, COUNT(*) AS count").Group("tag, kind").Order("tag, kind").Scan(&uses).Error
+}
+
+// TagRename is what renaming tag From to To does: Renamed items get To in
+// its place, Merged ones already carry To and just lose From.
+type TagRename struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Renamed int64  `json:"renamed"`
+	Merged  int64  `json:"merged"`
+}
+
+// freeTag refuses a tag that is not a free word: blank, holding a space or
+// "::" (a relation, written by approval), TagInternal (an admin's flag), or
+// a project's tag (renamed with its project).
+func freeTag(tx *gorm.DB, field, tag string) error {
+	switch {
+	case strings.TrimSpace(tag) == "":
+		return invalid("%s is required", field)
+	case strings.ContainsFunc(tag, unicode.IsSpace):
+		return invalid("%s %q: a tag holds no space", field, tag)
+	case strings.Contains(tag, "::"):
+		return invalid("%s %q is a relation tag: approving a request writes those", field, tag)
+	case tag == TagInternal:
+		return invalid("%s %q marks items of no project: it is not renamed", field, tag)
+	}
+	p, err := ProjectByTag(tx, tag)
+	if err != nil {
+		return err
+	}
+	if p != 0 {
+		return invalid("%s %q is a project's tag: rename the project instead", field, tag)
+	}
+	return nil
+}
+
+// RenameTag renames the free tag from to to on every item carrying it, or,
+// with apply false, only counts what that would do. An item that already
+// carries to keeps one: renaming onto an existing tag merges the two.
+func RenameTag(tx *gorm.DB, from, to string, apply bool) (TagRename, error) {
+	r := TagRename{From: from, To: to}
+	if err := errors.Join(freeTag(tx, "from", from), freeTag(tx, "to", to)); err != nil {
+		return r, err
+	}
+	if from == to {
+		return r, invalid("from and to are the same tag")
+	}
+	both := "tag = ? AND EXISTS (SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?)"
+	total, err := count(tx.Model(&Tag{}).Where("tag = ?", from))
+	if err == nil {
+		r.Merged, err = count(tx.Model(&Tag{}).Where(both, from, to))
+	}
+	if err != nil {
+		return r, err
+	}
+	if total == 0 {
+		return r, fmt.Errorf("%w: no item carries the tag %q", ErrInvalid, from)
+	}
+	r.Renamed = total - r.Merged
+	if !apply {
+		return r, nil
+	}
+	return r, errors.Join(
+		tx.Where(both, from, to).Delete(&Tag{}).Error,
+		tx.Model(&Tag{}).Where("tag = ?", from).Update("tag", to).Error,
+	)
+}

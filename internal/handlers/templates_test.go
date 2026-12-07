@@ -79,7 +79,7 @@ func TestApplyDefaultTemplate(t *testing.T) {
 
 	a.must(400, "POST", apply, fmt.Sprintf(`{"name":"B1","project_id":%d}`, p)) // no project to pick any more
 	se := a.user("se@example.com", models.RoleTech, map[uint]string{uint(p): models.RoleSystemEngineer})
-	if r := a.asUser(se, 403, "POST", apply, `{"name":"B1"}`); !strings.Contains(r.body, `rack Rack 1: forbidden: only an admin may add or remove the tag \"internal\"`) {
+	if r := a.asUser(se, 403, "POST", apply, `{"name":"B1"}`); !strings.Contains(r.body, `building: forbidden: only an admin may create a building`) {
 		t.Errorf("non-admin = %s", r.body)
 	}
 	if n := a.count(&models.Building{}, "1 = 1"); n != 0 {
@@ -119,8 +119,8 @@ func TestApplyDefaultTemplate(t *testing.T) {
 	a.must(201, "POST", apply, `{"name":"B2"}`) // applies again, a second copy
 }
 
-// TestApplyTemplateChecks: a template with no rack needs no admin; an empty rack-space stays empty; an entity the
-// plain POST would refuse fails the whole apply, named.
+// TestApplyTemplateChecks: applying creates a building, so it takes an admin even with no rack; an empty
+// rack-space stays empty; an entity the plain POST would refuse fails the whole apply, named.
 func TestApplyTemplateChecks(t *testing.T) {
 	a := newAPI(t)
 	tech := a.user("tech@example.com", models.RoleTech, nil)
@@ -128,7 +128,9 @@ func TestApplyTemplateChecks(t *testing.T) {
 		return `{"name":"R","corners":[{"x":0,"y":0},{"x":1000,"y":0},{"x":1000,"y":1000},{"x":0,"y":1000}],"rack_spaces":[` + rackSpaces + `]}`
 	}
 	plain := a.create("building-templates", `{"name":"plain","layout":{"floors":[{"name":"F","stock_areas":[{"name":"hall","corners":null}],"rooms":[`+room(`{"name":"RS","x":100,"y":100,"orientation":90}`)+`]}]}}`)
-	r := a.asUser(tech, 201, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", plain), `{"name":"Annex"}`)
+	a.asUser(tech, 403, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", plain), `{"name":"Annex"}`)
+	r := a.must(201, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", plain), `{"name":"Annex"}`)
+	a.must(409, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", plain), `{"name":" annex "}`) // names are unique
 	var rs models.RackSpace
 	a.gdb.First(&rs)
 	if r.json["walls"] != nil || rs.Orientation != 90 || *rs.X != 100 || a.count(&models.Rack{}, "1 = 1") != 0 {
@@ -195,7 +197,7 @@ func TestTemplateCreator(t *testing.T) {
 	if r := a.must(200, "GET", "/api/v1/building-templates/1", ""); r.json["created_by"] != "" || r.json["created_by_name"] != "" {
 		t.Errorf("seeded creator = %s", r.body)
 	}
-	a.gdb.Where("email = ?", "tech@example.com").Delete(&models.Account{})
+	a.gdb.Exec("DELETE FROM accounts WHERE email = ?", "tech@example.com") // as before an account with history was kept
 	if r := a.must(200, "GET", path, ""); r.json["created_by_name"] != "tech@example.com" {
 		t.Errorf("creator gone: named %v, want the stored email", r.json["created_by_name"])
 	}

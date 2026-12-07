@@ -112,6 +112,20 @@ func CanDeleteContainer(a models.Account, k models.Kind) bool {
 	return a.GlobalRole == models.RoleAdmin || !slices.Contains(adminDeletes, k)
 }
 
+// CanCreate reports whether a may create an entity of kind k as far as its
+// kind goes: a building takes an admin (SPEC §5); any other kind passes here
+// and is judged on its project.
+func CanCreate(a models.Account, k models.Kind) bool {
+	return a.GlobalRole == models.RoleAdmin || k != models.KindBuilding
+}
+
+// CanManageProject reports whether a may rename, recolour or delete project
+// projectID, or grant, change and remove roles on it: an admin, or that
+// project's project-manager (SPEC §5).
+func CanManageProject(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
+	return a.GlobalRole == models.RoleAdmin || ProjectRole(a, memberships, projectID) == models.RoleProjectManager
+}
+
 // leads is true for a system-engineer or project-manager of projectID.
 func leads(a models.Account, memberships []models.ProjectMembership, projectID uint) bool {
 	r := ProjectRole(a, memberships, projectID)
@@ -163,8 +177,9 @@ func ProjectRole(a models.Account, memberships []models.ProjectMembership, proje
 	return ""
 }
 
-// adminOnly are the API paths only an admin may use, reading included.
-var adminOnly = []string{"/api/v1/accounts", "/api/v1/project-memberships"}
+// adminOnly are the API paths only an admin may use, reading included. Roles
+// on a project are judged per project instead (CanManageProject).
+var adminOnly = []string{"/api/v1/accounts", "/api/v1/tags/rename"}
 
 // RouteAllowed reports whether an account with globalRole may call method on
 // the API path (already cleaned). Account management is admin-only; anything

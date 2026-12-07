@@ -321,12 +321,17 @@
 		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
 		const hit = clash(room_id, rackQuad({ ...at, orientation: 0 }), mode);
 		if (hit) return void (error = hit);
+		// A second click before the first rack-space is back (a double-click) would place a
+		// twin where the plan does not show the first yet: it is ignored.
+		if (placing) return;
+		placing = true;
 		run(async () => {
 			const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 			rackSpaces.push(r);
 			[selectedRack, selectedSocket] = [r.id, null];
-		});
+		}).finally(() => (placing = false));
 	}
+	let placing = false;
 
 	// A room, table or stock-area is drawn in one gesture: pressed at one corner, dragged (the
 	// dashed outline follows), released at the opposite one, both snapped to the grid of its

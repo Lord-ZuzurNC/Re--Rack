@@ -21,7 +21,6 @@
 		role: string;
 	}
 	const GLOBAL_ROLES = ['viewer', 'tech', 'admin'];
-	const PROJECT_ROLES = ['engineer', 'system-engineer', 'project-manager'];
 	// The accounts table shows a role as a chip (project swatch, tag, this abbreviation), so
 	// many roles wrap as one dense row; the chip's title spells it out.
 	const ROLE_ABBR: Record<string, string> = { engineer: 'ENG', 'system-engineer': 'SE', 'project-manager': 'PM' };
@@ -38,7 +37,6 @@
 	let pending = $state<{ id: number; email: string } | null>(null);
 	let code = $state('');
 	let newError = $state('');
-	let newRole = $state({ account_id: 0, project_id: 0, role: 'engineer' });
 	let error = $state('');
 	let saved = $state('');
 	autoDismiss(() => error, () => (error = ''));
@@ -131,21 +129,24 @@
 				await loadAdmin();
 			}
 		});
+	// Deactivating closes an account and keeps its history; reactivating reopens it.
+	const setActive = (a: Account, active: boolean) =>
+		run(async () => {
+			await api('PUT', `accounts/${a.id}`, { ...a, deactivated: !active });
+			saved = active ? `${a.email} is active again: they can log in.` : `${a.email} is deactivated: they can no longer log in. Reactivate undoes it.`;
+			await loadAdmin();
+		});
+	// Deleting is for an account with no history (the server says what it holds otherwise),
+	// asked twice: the row's Delete, then its Confirm.
+	let deleting = $state<number | null>(null);
 	const deleteAccount = (a: Account) =>
 		run(async () => {
-			await api('DELETE', `accounts/${a.id}`);
-			await loadAdmin();
-		});
-	const addRole = (e: SubmitEvent) => {
-		e.preventDefault();
-		run(async () => {
-			await api('POST', 'project-memberships', newRole);
-			await loadAdmin();
-		});
-	};
-	const removeRole = (m: Membership) =>
-		run(async () => {
-			await api('DELETE', `project-memberships/${m.id}`);
+			try {
+				await api('DELETE', `accounts/${a.id}`);
+				saved = `${a.email} deleted.`;
+			} finally {
+				deleting = null;
+			}
 			await loadAdmin();
 		});
 </script>
@@ -191,20 +192,32 @@
 					<thead><tr><th>Email</th><th>Global role</th><th>Last login</th><th></th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
-							<tr data-account={a.email}>
-								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
+							<tr data-account={a.email} class:off={a.deactivated}>
+								<td><span class="email">{a.email}</span>{#if a.deactivated} <span class="badge">deactivated</span>{/if}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
 								<td>
 									<select aria-label="Global role of {a.email}" value={a.global_role} disabled={a.id === me.id} onchange={(e) => setRole(a, e.currentTarget)}>
 										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}
 									</select>
 								</td>
 								<td class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
-								<td>{#if a.id !== me.id}<button class="danger icon" onclick={() => deleteAccount(a)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
+								<td class="row-actions">
+									{#if a.id !== me.id}
+										{#if !a.deactivated}
+											<button class="small" onclick={() => setActive(a, false)}>Deactivate</button>
+										{:else if deleting === a.id}
+											<button class="danger small" onclick={() => deleteAccount(a)}>Confirm delete {a.email}</button>
+											<button class="small" onclick={() => (deleting = null)}>Keep</button>
+										{:else}
+											<button class="small" onclick={() => setActive(a, true)}>Reactivate</button>
+											<button class="danger small" onclick={() => (deleting = a.id)}>Delete…</button>
+										{/if}
+									{/if}
+								</td>
 							</tr>
 						{/each}
 					</tbody>
 				</table></div>
-				<p class="hint">An account with project roles cannot be made a viewer or deleted: remove its roles first, in Permissions. Deleting an account also deletes the reports it created.</p>
+				<p class="hint">Deactivating an account stops its logins and keeps what it did (its requests, decisions and reports), so it stays named in them; Reactivate reopens it. Only an account with no history can be deleted. There is always at least one active admin.</p>
 			</section>
 			<dialog bind:this={newDialog} aria-labelledby="new-user-title" onclose={resetNew}>
 				{#if !pending}
@@ -239,28 +252,7 @@
 		{:else if tab === 'permissions'}
 			<section class="card" aria-labelledby="permissions-title">
 				<h2 id="permissions-title">Project roles</h2>
-				<form class="sub" aria-label="New project role" onsubmit={addRole}>
-					<h3>New project role</h3>
-					<label>
-						Account
-						<select required bind:value={newRole.account_id}>
-							<option value={0} disabled>pick an account</option>
-							{#each accounts.filter((a) => a.global_role !== 'viewer') as a (a.id)}<option value={a.id}>{a.email}</option>{/each}
-						</select>
-					</label>
-					<label>
-						Project
-						<select required bind:value={newRole.project_id}>
-							<option value={0} disabled>pick a project</option>
-							{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
-						</select>
-					</label>
-					<label>
-						Role
-						<select bind:value={newRole.role}>{#each PROJECT_ROLES as r (r)}<option>{r}</option>{/each}</select>
-					</label>
-					<button>Add role</button>
-				</form>
+				<p class="hint">Who holds which role, everywhere. Roles are granted and changed on each project, by an admin or that project's project-manager: see <a href="/projects/">Projects</a>.</p>
 				<div class="table-wrap"><table>
 					<thead><tr><th>Email</th><th>Project roles</th></tr></thead>
 					<tbody>
@@ -271,7 +263,7 @@
 									<ul class="roles">
 										{#each memberships.filter((m) => m.account_id === a.id) as m (m.id)}
 											{@const full = `${m.role} of ${projectName(m.project_id)}`}
-											<li class="badge" title={full}><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> <abbr title={m.role}>{ROLE_ABBR[m.role] ?? m.role}</abbr><button class="danger" onclick={() => removeRole(m)} aria-label="Remove {full}" title="Remove {full}">×</button></li>
+											<li class="badge" title={full}><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> <abbr title={m.role}>{ROLE_ABBR[m.role] ?? m.role}</abbr></li>
 										{:else}
 											<li class="muted">none</li>
 										{/each}
@@ -281,7 +273,7 @@
 						{/each}
 					</tbody>
 				</table></div>
-				<p class="hint">A viewer holds no project role.</p>
+
 			</section>
 		{/if}
 	{/if}
@@ -316,16 +308,15 @@
 	.roles abbr {
 		text-decoration: none;
 	}
-	.roles button {
-		padding: 0 0.2em;
-		border: none;
-		background: none;
-		box-shadow: none;
-		color: var(--muted);
-		line-height: 1;
+	.row-actions {
+		white-space: nowrap;
 	}
-	.roles button:hover {
-		color: var(--danger);
+	.row-actions button + button {
+		margin-left: var(--space-1);
+	}
+	/* A deactivated account reads as set aside, its badge saying so in words. */
+	tr.off .email {
+		color: var(--muted);
 	}
 	.head {
 		display: flex;
@@ -341,16 +332,5 @@
 		width: 8ch;
 		font-size: 1.25rem;
 		letter-spacing: 0.2em;
-	}
-	.sub {
-		margin: 0 0 var(--space-4);
-		padding: var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface-2);
-		align-content: flex-start;
-	}
-	.sub h3 {
-		margin: 0;
 	}
 </style>

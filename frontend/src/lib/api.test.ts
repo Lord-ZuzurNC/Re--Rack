@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, clearToken, getToken, login, requestLink } from './api';
+import { api, ApiError, clearToken, getToken, login, rememberNext, requestLink, takeExpired, takeNext } from './api';
 
 const KEY = 'rerack.session';
 let store: Map<string, string>;
+let tab: Map<string, string>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const reply = (status: number, body?: unknown, statusText = '') =>
@@ -14,6 +15,12 @@ beforeEach(() => {
 		getItem: (k: string) => store.get(k) ?? null,
 		setItem: (k: string, v: string) => store.set(k, v),
 		removeItem: (k: string) => store.delete(k)
+	});
+	tab = new Map();
+	vi.stubGlobal('sessionStorage', {
+		getItem: (k: string) => tab.get(k) ?? null,
+		setItem: (k: string, v: string) => tab.set(k, v),
+		removeItem: (k: string) => tab.delete(k)
 	});
 	fetchMock = vi.fn();
 	vi.stubGlobal('fetch', fetchMock);
@@ -101,5 +108,28 @@ describe('login flow', () => {
 		fetchMock.mockResolvedValue(reply(401, { error: 'invalid or expired token' }));
 		await expect(login('bad')).rejects.toThrow('invalid or expired token');
 		expect(store.has(KEY)).toBe(false);
+	});
+});
+
+describe('back after login', () => {
+	it('notes an expired session once, only when a session was sent', async () => {
+		fetchMock.mockResolvedValue(reply(401, { error: 'unauthorized' }));
+		await api('GET', 'me').catch(() => {});
+		expect(takeExpired()).toBe(false); // logged out already: nothing expired
+		store.set(KEY, 'sess');
+		await api('GET', 'me').catch(() => {});
+		expect(getToken()).toBeNull();
+		expect(takeExpired()).toBe(true);
+		expect(takeExpired()).toBe(false);
+	});
+
+	it('returns to the remembered page of this app, once, else home', () => {
+		rememberNext('/rack/?id=4');
+		expect(takeNext()).toBe('/rack/?id=4');
+		expect(takeNext()).toBe('/');
+		for (const away of ['//evil.example/x', '/\\evil.example', 'https://evil.example/', 'rack/', '/login/?next=/x']) {
+			rememberNext(away);
+			expect(takeNext()).toBe('/');
+		}
 	});
 });
