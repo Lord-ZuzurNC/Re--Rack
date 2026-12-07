@@ -303,8 +303,9 @@ body {
 	font-size: 0.9em;
 }
 
-/* Buttons: neutral by default, a form's submit button is the primary action. */
-:where(button) {
+/* Buttons: neutral by default, a form's submit button is the primary action. A link that
+   goes where an action is done (a.button) wears the same face. */
+:where(button, a.button) {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--space-2);
@@ -324,8 +325,9 @@ body {
 		border-color 0.12s,
 		box-shadow 0.12s;
 }
-:where(button:hover:not(:disabled)) {
+:where(button:hover:not(:disabled), a.button:hover) {
 	background: var(--surface-2);
+	text-decoration: none;
 }
 :where(button:disabled) {
 	opacity: 0.5;
@@ -349,7 +351,7 @@ body {
 :where(button).danger:hover:not(:disabled) {
 	background: var(--danger-soft);
 }
-:where(button).small {
+:where(button, a.button).small {
 	padding: 0.25rem 0.6rem;
 	font-size: 0.85em;
 }
