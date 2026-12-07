@@ -64,37 +64,39 @@ export const dropVmHost = (server: Owned, project: Project): Promise<unknown> =>
 /** One line of the Tags page: a tag word, how many servers carry `<word>::vm`, racks `<word>::srv`. */
 export interface TagRow {
 	word: string;
+	/** How many items of each kind carry the word itself, by kind ("server": 3). */
+	on: Record<string, number>;
 	vm: number;
 	srv: number;
 	project?: Project;
 }
 
+/** One stored tag, how many items of one kind carry it: GET /tags. */
+export interface TagUse {
+	tag: string;
+	kind: string;
+	count: number;
+}
+
 /**
- * Every project's own tag, even unused, and every tag word on `servers` and `racks`, by
- * word: a relation counts where its kind lives (`::vm` on a server, `::srv` on a rack,
- * SPEC §4), a plain tag only lists the word. `project` is the one whose own tag is the
- * word, none for a plain tag like `noc`.
+ * Every project's own tag, even unused, and every stored tag, by word: a plain tag counts
+ * the items carrying it per kind; a relation counts where its kind lives (`::vm` on a
+ * server, `::srv` on a rack, SPEC §4). `project` is the one whose own tag is the word, none
+ * for a plain tag like `noc`.
  */
-export function tagRows(servers: { tags: string[] }[], racks: { tags: string[] }[], projects: Project[]): TagRow[] {
+export function tagRows(uses: TagUse[], projects: Project[]): TagRow[] {
 	const rows = new Map<string, TagRow>();
 	const row = (word: string): TagRow => {
-		if (!rows.has(word)) rows.set(word, { word, vm: 0, srv: 0, project: projects.find((p) => p.tag === word) });
+		if (!rows.has(word)) rows.set(word, { word, on: {}, vm: 0, srv: 0, project: projects.find((p) => p.tag === word) });
 		return rows.get(word)!;
 	};
-	const count = (items: { tags: string[] }[], kind: 'vm' | 'srv') => {
-		for (const { tags } of items) {
-			const { shared, relations } = splitTags(tags);
-			shared.forEach(row);
-			for (const r of relations) {
-				const [word, rel] = r.split('::');
-				const x = row(word);
-				if (rel === kind) x[kind]++;
-			}
-		}
-	};
 	projects.forEach((p) => row(p.tag));
-	count(servers, 'vm');
-	count(racks, 'srv');
+	for (const { tag, kind, count } of uses) {
+		const [word, rel] = tag.split('::');
+		const r = row(word);
+		if (rel === undefined) r.on[kind] = (r.on[kind] ?? 0) + count;
+		else if ((rel === 'vm' && kind === 'server') || (rel === 'srv' && kind === 'rack')) r[rel] += count;
+	}
 	return [...rows.values()].sort((a, b) => a.word.localeCompare(b.word));
 }
 
