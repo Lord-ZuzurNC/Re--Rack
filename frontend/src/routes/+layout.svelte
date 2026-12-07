@@ -5,9 +5,9 @@
 	// foot, with no gap below: Report, Settings, the theme picker, About, then the account
 	// (its name and role) and Log out.
 	import type { Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, clearToken, getToken } from '#lib/api';
+	import { api, getToken, logout as endSession, rememberNext } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import Logo from '#lib/Logo.svelte';
@@ -20,6 +20,19 @@
 	let open = $state(localStorage.getItem(KEY) !== 'collapsed');
 	const nav = $derived(navGroups(sidebar.buildings));
 	const here = $derived(current(page.url, [...nav, ...BOTTOM]));
+
+	// Every page but the login one takes a session (About included): without one, log in,
+	// then come back. A page sending the browser to log in (its call answered 401) is
+	// remembered the same way; logging out is not, it starts over from home.
+	let loggingOut = false;
+	beforeNavigate(({ from, to }) => {
+		if (to?.url.pathname === '/login/' && from && from.url.pathname !== '/login/' && !loggingOut)
+			rememberNext(from.url.pathname + from.url.search);
+		loggingOut = false;
+	});
+	$effect(() => {
+		if (page.url.pathname !== '/login/' && !getToken()) goto('/login/');
+	});
 
 	$effect(() => {
 		// A failure (401 included) is the page's to report: the sidebar keeps what it had.
@@ -64,8 +77,9 @@
 		localStorage.setItem('rerack.theme', t);
 		themeMenu?.hidePopover();
 	};
-	const logout = () => {
-		clearToken();
+	const logout = async () => {
+		loggingOut = true;
+		await endSession();
 		me = undefined;
 		goto('/login/');
 	};
