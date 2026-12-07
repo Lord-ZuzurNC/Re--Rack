@@ -1,4 +1,7 @@
 <script lang="ts">
+	// Projects (SPEC §4-5): one card each, with its team. Renaming, recolouring and deleting a
+	// project, and granting, changing or removing roles on it, take an admin or that
+	// project's project-manager: everyone else reads.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -11,6 +14,24 @@
 	import { COLORS, inScope, OBJ_PATHS, readFilter, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
 
 	let projects = $state<(Project & { project_code: string; tags: string[] })[]>([]);
+	interface Person { id: number; email: string; display_name: string; global_role: string; deactivated: boolean }
+	interface Membership { id: number; account_id: number; project_id: number; role: string }
+	const ROLES = ['engineer', 'system-engineer', 'project-manager'];
+	let me = $state<{ id: number; global_role: string } | null>(null);
+	let people = $state<Person[]>([]);
+	let memberships = $state<Membership[]>([]);
+	const canManage = (projectId: number) =>
+		me?.global_role === 'admin' || memberships.some((m) => m.account_id === me?.id && m.project_id === projectId && m.role === 'project-manager');
+	const label = (id: number) => {
+		const p = people.find((x) => x.id === id);
+		return p ? p.display_name || p.email : `account ${id}`;
+	};
+	const team = (projectId: number) => memberships.filter((m) => m.project_id === projectId);
+	// Who may join: an active, non-viewer account with no role on it yet.
+	const joinable = (projectId: number) =>
+		people.filter((x) => !x.deactivated && x.global_role !== 'viewer' && !team(projectId).some((m) => m.account_id === x.id));
+	let joining = $state<Record<number, { account_id: number; role: string }>>({});
+	let deleting = $state<number | null>(null);
 	// tag and color: '' until the user picks one; meanwhile the tag is the name's, the color the first unused.
 	let project = $state({ code: '', name: '', tag: '', tags: [] as string[], color: '' as ProjectColor | '' });
 	const projectTag = $derived(project.tag || tagOf(project.name));
@@ -40,11 +61,15 @@
 		run(async () => {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			let objs: Entry[][];
-			[projects, objs] = await Promise.all([
+			[projects, objs, me, people, memberships] = await Promise.all([
 				api('GET', 'projects'),
-				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item })))))
+				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
+				api<{ id: number; global_role: string }>('GET', 'me'),
+				api<Person[]>('GET', 'people'),
+				api<Membership[]>('GET', 'project-memberships')
 			]);
 			entries = objs.flat();
+			joining = Object.fromEntries(projects.map((p) => [p.id, { account_id: 0, role: 'engineer' }]));
 		});
 	});
 
@@ -56,7 +81,9 @@
 		const body = { project_code: project.code, project_name: project.name, tag: project.tag || undefined, color: projectColor, tags: project.tags };
 		run(
 			async () => {
-				projects.push(await api('POST', 'projects', body));
+				const created = await api<(typeof projects)[number]>('POST', 'projects', body);
+				projects.push(created);
+				joining[created.id] = { account_id: 0, role: 'engineer' };
 				project = { code: '', name: '', tag: '', tags: [], color: '' };
 				newDialog.close();
 			},
@@ -96,10 +123,41 @@
 			Object.assign(p, await api('PUT', `projects/${p.id}`, { ...p, color }));
 		});
 
+	// Deleting asks twice: the card's Delete, then its Confirm.
 	const deleteProject = (id: number) =>
 		run(async () => {
-			await api('DELETE', `projects/${id}`);
-			projects = projects.filter((p) => p.id !== id);
+			try {
+				await api('DELETE', `projects/${id}`);
+				projects = projects.filter((p) => p.id !== id);
+			} finally {
+				deleting = null;
+			}
+		});
+
+	// A project's team: who holds which role on it.
+	const reloadTeam = async () => (memberships = await api<Membership[]>('GET', 'project-memberships'));
+	const addMember = (e: SubmitEvent, projectId: number) => {
+		e.preventDefault();
+		const j = joining[projectId];
+		run(async () => {
+			await api('POST', 'project-memberships', { account_id: j.account_id, project_id: projectId, role: j.role });
+			joining[projectId] = { account_id: 0, role: 'engineer' };
+			await reloadTeam();
+		});
+	};
+	const changeRole = (m: Membership, select: HTMLSelectElement) =>
+		run(async () => {
+			try {
+				await api('PUT', `project-memberships/${m.id}`, { ...m, role: select.value });
+			} finally {
+				select.value = m.role; // a refused change puts it back; the reload shows a kept one
+				await reloadTeam();
+			}
+		});
+	const removeMember = (m: Membership) =>
+		run(async () => {
+			await api('DELETE', `project-memberships/${m.id}`);
+			await reloadTeam();
 		});
 </script>
 
@@ -112,18 +170,58 @@
 	<ul class="grid cards" aria-label="Projects">
 		{#each projects as p (p.id)}
 			{@const n = count(p.id)}
+			{@const members = team(p.id)}
 			<li class="card" style="border-top-color: {COLORS[p.color]}">
 				<div class="head">
 					<h3><span class="code">{p.project_code}</span> <span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</h3>
-					<span class="row">
-						<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
-						<button class="danger icon" onclick={() => deleteProject(p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
-					</span>
+					{#if canManage(p.id)}
+						<span class="row">
+							<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
+							<button class="danger icon" onclick={() => (deleting = p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
+						</span>
+					{/if}
 				</div>
+				{#if deleting === p.id}
+					<p class="row confirm">
+						<button class="danger small" onclick={() => deleteProject(p.id)}>Confirm delete {p.project_name}</button>
+						<button class="small" onclick={() => (deleting = null)}>Keep</button>
+					</p>
+				{/if}
 				<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
+				<details class="team">
+					<summary>Team <span class="muted tabular">· {members.length} {members.length === 1 ? 'person' : 'people'}</span></summary>
+					<ul>
+						{#each members as m (m.id)}
+							<li>
+								<span class="who">{label(m.account_id)}</span>
+								{#if canManage(p.id)}
+									<select aria-label="Role of {label(m.account_id)} on {p.project_name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget)}>
+										{#each ROLES as r (r)}<option>{r}</option>{/each}
+									</select>
+									<button class="danger icon" onclick={() => removeMember(m)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
+								{:else}
+									<span class="muted">{m.role}</span>
+								{/if}
+							</li>
+						{:else}
+							<li class="muted">Nobody holds a role on it yet.</li>
+						{/each}
+					</ul>
+					{#if canManage(p.id) && joinable(p.id).length && joining[p.id]}
+						{@const j = joining[p.id]}
+						<form class="join" aria-label="Add to the team of {p.project_name}" onsubmit={(e) => addMember(e, p.id)}>
+							<select required aria-label="Person" bind:value={j.account_id}>
+								<option value={0} disabled>add a person</option>
+								{#each joinable(p.id) as x (x.id)}<option value={x.id}>{x.display_name || x.email}</option>{/each}
+							</select>
+							<select aria-label="Role" bind:value={j.role}>{#each ROLES as r (r)}<option>{r}</option>{/each}</select>
+							<button>Add</button>
+						</form>
+					{/if}
+				</details>
 				<div class="foot">
 					<a class="tabular" href="/device-list/?project={p.id}">{n} {n === 1 ? 'item' : 'items'}</a>
-					<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />
+					{#if canManage(p.id)}<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />{/if}
 				</div>
 			</li>
 		{:else}
@@ -176,7 +274,7 @@
 		list-style: none;
 		padding: 0;
 		margin: 0 0 var(--space-5);
-		grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
 		gap: var(--space-4);
 	}
 	/* The project's color as the card's header strip. */
@@ -192,6 +290,9 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: var(--space-2);
+	}
+	.head .row {
+		flex-wrap: nowrap; /* Edit and Delete stay side by side however long the name */
 	}
 	.head h3 {
 		margin: 0;
@@ -209,6 +310,43 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-1);
+	}
+	.confirm {
+		margin: 0;
+	}
+	.team summary {
+		cursor: pointer;
+		font-weight: 550;
+	}
+	.team ul {
+		list-style: none;
+		margin: var(--space-2) 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-1);
+	}
+	/* A member: the person's name over their role, the role select taking the width. */
+	.team li {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		align-items: center;
+		gap: var(--space-1) var(--space-2);
+	}
+	.team .who {
+		grid-column: 1 / -1;
+		overflow-wrap: anywhere;
+	}
+	.team li > .muted:only-child {
+		grid-column: 1 / -1;
+	}
+	.join {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
+	}
+	.join select:first-child {
+		grid-column: 1 / -1;
 	}
 	.foot {
 		display: flex;

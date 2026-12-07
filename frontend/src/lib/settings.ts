@@ -8,6 +8,7 @@ export interface Account {
 	mute_mail: boolean;
 	mute_in_app: boolean;
 	last_login_at: string | null;
+	deactivated: boolean; // kept with its history, but no login (SPEC §5)
 }
 
 export interface Prefs {
