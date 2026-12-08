@@ -1007,6 +1007,29 @@
 		margin-top: var(--space-5);
 	}
 
+	/* A phone, upright or on its side: the tools first, the building band scrolled to under
+	   them, so drawing needs no scroll and the plan keeps most of the height. */
+	@media (max-width: 720px), (max-height: 30rem) {
+		.ribbon {
+			max-height: 40dvh;
+		}
+		.toolbar {
+			order: -1;
+			border-top: none;
+			border-bottom: 1px solid var(--border);
+		}
+		/* Within it the drawing tools lead, in one row that scrolls sideways. */
+		.toolbar > .bar:last-child {
+			order: -1;
+		}
+		.tools {
+			display: flex;
+			flex-wrap: nowrap;
+			max-width: 100%;
+			overflow-x: auto;
+		}
+	}
+
 	/* Narrow: the panel is a sheet along the bottom, under the hints. */
 	@media (max-width: 720px) {
 		main {
