@@ -56,6 +56,8 @@
 		});
 	});
 
+	// A phone's day cell fits a project code (OR), not a name cut to its first letter.
+	const code = (id: number | null) => projects.find((p) => p.id === id)?.project_code ?? '·';
 	const name = (id: number | null) => (id === null ? 'no project' : (projects.find((p) => p.id === id)?.project_name ?? `project ${id}`));
 	const create = (e: SubmitEvent) => {
 		e.preventDefault();
@@ -84,7 +86,8 @@
 		data-event={ev.label}
 		data-kind={ev.kind}
 		style="--breathe: {c.fill}; {ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : `border-color: ${c.fill}`}"
-		title="{ev.label}, {name(ev.project_id)}{ev.kind === 'reservation' ? ', reservation' : ''}">{ev.label}</span
+		title="{ev.label}, {name(ev.project_id)}{ev.kind === 'reservation' ? ', reservation' : ''}"
+		><span class="full">{ev.label}</span><span class="code mono" aria-hidden="true">{code(ev.project_id)}</span></span
 	>
 {/snippet}
 
@@ -233,6 +236,27 @@
 	}
 	.today .num {
 		color: var(--accent-text);
+	}
+	.event .code {
+		display: none;
+	}
+	/* The phone: each chip shows its project's code; the label stays for screen readers and in the title. */
+	@media (max-width: 45rem) {
+		.month td > .event {
+			padding-inline: 2px;
+			text-align: center;
+			text-overflow: clip;
+		}
+		.month td > .event .full {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		.month td > .event .code {
+			display: inline;
+		}
 	}
 	.event {
 		display: block;
