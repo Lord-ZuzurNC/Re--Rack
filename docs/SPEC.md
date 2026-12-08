@@ -368,6 +368,12 @@ most one role per project.
   rack; power-supply → another power-socket; any item → stock-area.
 - **Cascading deletion**: deleting a non-empty container offers to move its contents to a
   `stock-area` (default behavior) or delete everything.
+- **Rack page** (`/rack/?id=`): the rack's front and rear faces as rack-view draws them
+  (free U in their caption, a milestone on today named, half-depth ghosts), its pending
+  rack-position requests outlined dashed on their rails ("#12 name"), and each item's card
+  saying "reserved until <date>" when it is. A click on an empty U offers **Mount here**:
+  the Rackable list's creation dialog, opened on this rack at that U
+  (`/device-list/?kind=…&new=rack:<id>&u=<U>`).
 
 ## 8. Power
 

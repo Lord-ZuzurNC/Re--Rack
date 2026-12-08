@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clash, conflicts, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -237,5 +237,16 @@ describe('pickedId', () => {
 		['', 'rack', 0]
 	])('%s, %s -> %d', (q, param, want) => {
 		expect(pickedId(new URLSearchParams(q), param, list)).toBe(want);
+	});
+});
+
+describe('pendingSlots', () => {
+	const r = (o: Partial<Request>): Request => ({ id: 1, status: 'pending', type: 'rack-position', rack_id: 5, item_kind: 'server', item: { name: 'a', size: 2, depth: 'half', rail: 'rear', u_position: 30 }, ...o }) as Request;
+	it("outlines a rack's pending rack-position requests on their rails", () => {
+		expect(pendingSlots([r({ id: 7 })], 5)).toEqual([{ u: 30, size: 2, rails: ['rear'], label: '#7 a' }]);
+		expect(pendingSlots([r({ item_kind: 'equipment', item: { name: 'b', size_u: 3, depth: 'full', u_position: 1 } })], 5)).toEqual([{ u: 1, size: 3, rails: ['front', 'rear'], label: '#1 b' }]);
+	});
+	it('skips another rack, a decided or other request, and a 0U one', () => {
+		expect(pendingSlots([r({ rack_id: 6 }), r({ status: 'approved' }), r({ type: 'vm' }), r({ item: { name: 'c', size_u: 1, u_position: null } }), r({ item: null })], 5)).toEqual([]);
 	});
 });

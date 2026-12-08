@@ -340,7 +340,7 @@
 				{@render dates()}
 				{#if rack}
 					<div class="preview" data-rack-preview>
-						<RackFaces rack={rack as unknown as Obj} {contents} {projects} {proposed} ongap={(u) => (m.uPosition = u)} />
+						<RackFaces rack={rack as unknown as Obj} {contents} {projects} proposed={proposed ? [proposed] : []} ongap={(u) => (m.uPosition = u)} />
 						<p class="hint">The dashed slot is the one asked for. Click an empty U to put it there.</p>
 					</div>
 				{/if}
