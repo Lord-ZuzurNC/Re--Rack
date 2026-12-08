@@ -11,6 +11,7 @@ export type ProjectColor = (typeof PROJECT_COLORS)[number];
 export interface Project {
 	id: number;
 	project_name: string;
+	project_code?: string;
 	tag: string;
 	color: ProjectColor;
 	tags?: string[];

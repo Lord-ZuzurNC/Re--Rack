@@ -137,7 +137,7 @@
 <style>
 	/* The phone: the filters two to a row (project and reservation, the long ones, alone),
 	   so the results start half a screen sooner. */
-	@media (max-width: 45rem) {
+	@media (max-width: 45rem), (max-height: 30rem) {
 		.filters form {
 			display: grid;
 			grid-template-columns: 1fr 1fr;
