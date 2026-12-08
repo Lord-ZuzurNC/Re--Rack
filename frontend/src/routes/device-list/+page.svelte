@@ -5,6 +5,7 @@
 	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
 	// only rows of those kinds; the export gets it too. The Racks, Rackable and Not-Rackable
 	// lists also create an object of their kinds (CreateObject), the only place one is created.
+	import { slotFromQuery } from '#lib/rack';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Views from '#lib/Views.svelte';
@@ -45,7 +46,7 @@
 	// "Mount here" from a rack's free U: /device-list/?kind=…&new=rack:<id>&u=<U> opens the creation on it.
 	const preset = $derived.by(() => {
 		const q = page.url.searchParams;
-		return q.get('new')?.startsWith('rack:') ? { where: q.get('new')!, u: Number(q.get('u')) || 1 } : null;
+		return q.get('new')?.startsWith('rack:') ? { where: q.get('new')!, ...slotFromQuery(q) } : null;
 	});
 	const sort = (c: Column) => {
 		desc = sortCol === c && !desc;

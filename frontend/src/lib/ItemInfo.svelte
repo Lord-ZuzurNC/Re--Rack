@@ -1,19 +1,16 @@
 <script lang="ts">
 	// An object's summary (SPEC §10), shown when hovering it and on its own page: name,
 	// kind, project (with its color swatch), size, mount, power (declared usage, or a power-supply's load
-	// and alert) and its reservation window. `reserve` (its own page, not a hover) offers an
-	// object with no window a "Make a reservation" link: an item-reservation request for it (reserveHref);
-	// not an internal server, whose VM hosting reservation is its page's head button (PageHead, slotReserveHref).
+	// and alert), its reservation window and an optional link to file a reservation.
 	import { heightU, type Placed } from '#lib/rack';
 	import { ownerLabel, splitTags, type Project } from '#lib/ownership';
 	import { label } from '#lib/power';
-	import { reserveHref, slotReserveHref } from '#lib/requests';
 	import { formatDate } from '#lib/dates';
 	import { projectColor, reservationStatus, type Entry } from '#lib/scope';
 	import type { Milestone } from '#lib/milestones';
 
 	// `milestones`: today's milestone windows; the item's project's are listed.
-	let { entry, projects, today, reserve = false, milestones = [] }: { entry: Entry; projects: Project[]; today: string; reserve?: boolean; milestones?: Milestone[] } = $props();
+	let { entry, projects, today, reserve = null, milestones = [] }: { entry: Entry; projects: Project[]; today: string; reserve?: string | null; milestones?: Milestone[] } = $props();
 	const { kind, item } = $derived(entry);
 	const tags = $derived(splitTags(item.tags));
 </script>
@@ -52,7 +49,7 @@
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
 		{reservationStatus(item, today)}{#if item.reservation_to}: {formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
-		{#if reserve && !slotReserveHref(kind, item) && reservationStatus(item, today) === 'none' && reserveHref(kind, item.id)}<a href={reserveHref(kind, item.id)} data-reserve>Make a reservation</a>{/if}
+		{#if reserve}<a href={reserve} data-reserve>Make a reservation</a>{/if}
 	</dd>
 	{#each milestones.filter((m) => m.project_id === item.project_id) as m (m.id)}
 		<dt>Milestone</dt>

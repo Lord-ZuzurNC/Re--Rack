@@ -13,7 +13,7 @@
 	import MountFields from '#lib/MountFields.svelte';
 	import { ownerFields, ownerLabel, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Unit } from '#lib/power';
-	import { mountFields, newMountForm, type Kind } from '#lib/rack';
+	import { mountFields, newMountForm, type Kind, type RackSlot } from '#lib/rack';
 	import { HOLDERS, OBJ_PATHS, objectHref, RACK_HOLDERS, SHAPES, type ObjKind, type Obj, type Places } from '#lib/scope';
 	import { errorText } from './text';
 	import Callout from './Callout.svelte';
@@ -34,7 +34,7 @@
 		racks: Obj[];
 		places: Places;
 		projects: Project[];
-		preset?: { where: string; u: number } | null; // "Mount here" on a rack's free U (SPEC §7): opens on it
+		preset?: ({ where: string } & RackSlot) | null; // "Mount here" on a rack's free U (SPEC §7): opens on it
 	} = $props();
 
 	let dialog: HTMLDialogElement;
@@ -54,7 +54,7 @@
 
 	onMount(() => {
 		if (!preset) return;
-		[where, m.uPosition] = [preset.where, preset.u];
+		[where, m.uPosition, m.rail] = [preset.where, preset.u, preset.rail];
 		dialog.showModal();
 	});
 
