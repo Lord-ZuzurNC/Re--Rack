@@ -9,11 +9,12 @@
 	import type { Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, getToken, logout as endSession, rememberNext } from '#lib/api';
+	import { api, ApiError, getToken, logout as endSession, rememberNext } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import Logo from '#lib/Logo.svelte';
 	import Confirm from '#lib/Confirm.svelte';
+	import Callout from '#lib/Callout.svelte';
 	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { notice } from '#lib/notice.svelte';
 	import { BOTTOM, current, navGroups } from '#lib/nav';
@@ -38,20 +39,45 @@
 		loggingOut = false;
 	});
 	$effect(() => {
-		if (page.url.pathname !== '/login/' && !getToken()) goto('/login/');
+		if (page.url.pathname !== '/login/' && page.url.pathname !== '/about/' && !getToken()) goto('/login/');
 	});
 
 	$effect(() => {
 		// A failure (401 included) is the page's to report: the sidebar keeps what it had.
-		if (page.url.pathname !== '/login/' && getToken()) loadBuildings().catch(() => {});
+		if (page.url.pathname !== '/login/' && (page.url.pathname !== '/about/' || aboutReady) && getToken()) loadBuildings().catch(() => {});
 	});
 
 	// The signed-in account, fetched once per login (GET me, as Settings does); the account
 	// line stays empty until it answers, and keeps empty on a failure (the page reports it).
 	let me = $state<Account>();
 	$effect(() => {
-		if (page.url.pathname !== '/login/' && getToken() && !me)
+		if (page.url.pathname !== '/login/' && page.url.pathname !== '/about/' && getToken() && !me)
 			api<Account>('GET', 'me').then((a) => (me = a), () => {});
+	});
+
+	// About and the shell only render there after a fresh server session check.
+	let aboutChecked = $state<URL>();
+	let error = $state('');
+	const aboutReady = $derived(aboutChecked === page.url);
+	$effect(() => {
+		const url = page.url;
+		aboutChecked = undefined;
+		error = '';
+		if (url.pathname !== '/about/') return;
+		const loginHere = () => goto('/login/?next=/about/', { replaceState: true });
+		const token = getToken();
+		if (!token) return void loginHere();
+		let current = true;
+		api<Account>('GET', 'me').then((account) => {
+			if (!current || getToken() !== token) return;
+			me = account;
+			aboutChecked = url;
+		}, (err) => {
+			if (!current) return;
+			if (err instanceof ApiError && err.status === 401) void loginHere();
+			else error = 'Could not verify your session. Reload the page to try again.';
+		});
+		return () => { current = false; };
 	});
 
 	const PHONE = matchMedia('(max-width: 45rem), (max-height: 30rem)');
@@ -108,6 +134,11 @@
 
 {#if page.url.pathname === '/login/'}
 	{@render children()}
+{:else if page.url.pathname === '/about/' && !aboutReady}
+	<main>
+		{#if !error}<p role="status">Checking your session…</p>{/if}
+		<Callout bind:text={error} />
+	</main>
 {:else}
 	<a class="skip" href="#content">Skip to content</a>
 	<div class="shell" class:phone>

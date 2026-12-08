@@ -151,3 +151,21 @@ describe('back after login', () => {
 		}
 	});
 });
+
+it.each([
+	['/about/', '/about/'],
+	['/rack/?id=4#faces', '/rack/?id=4#faces'],
+	['', '/'],
+	['//evil.example/', '/'],
+	['/\\evil.example/', '/'],
+	['/\t/evil.example/', '/'],
+	['/\n\\evil.example/', '/'],
+	[' /about/', '/'],
+	['/about/ ', '/'],
+	['https://evil.example/', '/'],
+	['/login/', '/']
+])('uses explicit next %j with priority over the remembered path', (next, want) => {
+	rememberNext('/devices/');
+	expect(takeNext(next)).toBe(want);
+	expect(takeNext(null)).toBe('/');
+});

@@ -4,7 +4,7 @@
 	// the address bar. Once in, back to the page that sent here, else home.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ApiError, getToken, login, requestLink, takeExpired, takeNext } from '#lib/api';
+	import { ApiError, getToken, login, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
 	import Logo from '#lib/Logo.svelte';
 
 	const EMAIL_KEY = 'rerack.email';
@@ -17,6 +17,7 @@
 	let logOnly = $state(false); // no mail server: the link is in the app log
 	let viaLink = $state(false); // reached from a login link, not this page's email form
 	let tokenInput = $state<HTMLInputElement>();
+	let nextPath: string | null = null;
 
 	// The server's refusal, readable: its "kind: " prefix dropped, a bad token explained.
 	function explain(err: unknown): string {
@@ -30,13 +31,16 @@
 
 	onMount(() => {
 		if (takeExpired()) notice = 'Your session expired. Log in again to continue where you were.';
-		const fromLink = new URLSearchParams(location.search).get('token');
+		const params = new URLSearchParams(location.search);
+		nextPath = params.get('next');
+		if (nextPath !== null) rememberNext(nextPath); // a mailed link opened in this tab can return here
+		const fromLink = params.get('token');
 		if (fromLink) {
 			history.replaceState(history.state, '', '/login/'); // the token is used once: keep it out of history
 			[step, token, viaLink] = ['token', fromLink, true];
 			return void signIn();
 		}
-		if (getToken()) goto(takeNext(), { replaceState: true });
+		if (getToken()) goto(takeNext(nextPath), { replaceState: true });
 	});
 
 	async function request(e: SubmitEvent) {
@@ -61,7 +65,7 @@
 		error = '';
 		try {
 			await login(token.trim());
-			const next = takeNext();
+			const next = takeNext(nextPath);
 			// The one animated navigation (app.css): a browser without view transitions just goes.
 			if (document.startViewTransition) await document.startViewTransition(() => goto(next)).updateCallbackDone;
 			else await goto(next);

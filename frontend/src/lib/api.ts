@@ -23,14 +23,12 @@ const NEXT_KEY = 'rerack.next';
 /** Remembers `path` (path + query) as where to go back after logging in. */
 export const rememberNext = (path: string): void => sessionStorage.setItem(NEXT_KEY, path);
 
-/**
- * Where to go once logged in, forgotten as it is read: the remembered page, else `/`. Only a
- * path of this app: never `//host` or a full URL, so no link can send a login elsewhere.
- */
-export function takeNext(): string {
-	const next = sessionStorage.getItem(NEXT_KEY);
+/** The explicit next path, or the remembered path when absent. Both stay on this app. */
+export function takeNext(explicit: string | null = null): string {
+	const next = explicit ?? sessionStorage.getItem(NEXT_KEY);
 	sessionStorage.removeItem(NEXT_KEY);
-	return next?.startsWith('/') && !/^\/[/\\]/.test(next) && !next.startsWith('/login/') ? next : '/';
+	// URL parsers also strip tabs and newlines, so reject those before checking the prefix.
+	return next?.startsWith('/') && next === next.trim() && !/^\/[/\\]|[\t\n\r]/.test(next) && !next.startsWith('/login/') ? next : '/';
 }
 
 /** Whether a session just ran out (a call answered 401), forgotten as it is read. */
