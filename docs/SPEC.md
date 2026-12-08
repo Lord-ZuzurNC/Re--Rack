@@ -618,11 +618,17 @@ neutral.
   stock-area or table it sits on, and has no kind. Any other kind filter keeps every column.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. The calendar's month is
-  headed by its name ("December 2026"). Each day shows its milestones, filled in their
-  project's color with that color's text color (as on rack-view), then its reservations
-  (an object's window, or an approved VM-hosting request's), outlined in their project's
-  color over the page's own background and text. Past 3 on a day, a "+n events" row opens
-  a bubble listing all of that day's on hover or focus. Below the grid, the milestones'
+  headed by its name ("December 2026"). Each day shows its reservations first (an object's
+  window, or an approved VM-hosting request's), outlined in their project's color over the
+  page's own background and text, each naming its rack and U ("orion-db-1 · R01 U10") and
+  linking to its object; then its milestones, filled in their project's color with that
+  color's text color (as on rack-view). Reservations are never folded away: past 3 events on
+  a day, only milestones fold into a "+n milestones" row that opens a bubble listing all of
+  that day's on hover or focus. A window with no reservation date runs from today to its
+  release (its release day alone once past). A *Pending requests* toggle adds pending
+  requests' windows, dashed and muted. Beside the month, **Frozen now / soon** lists the
+  reservations under way or starting within 7 days, soonest first: object, project, rack
+  and U, "now" or its start, and its end. Below the grid, the milestones'
   table (name, project with its swatch, date) colors a date within 7 days (or under way)
   in the warning hue and a past one in the danger hue: the status hues of a request, apart
   from the project `orange` and `red`. In the visual views

@@ -1,8 +1,8 @@
 // Milestone-events (SPEC §10-11): the calendar's month grid, and which projects
 // "breathe" in the visual views because one of their milestone windows is on today.
 // Dates are UTC days (YYYY-MM-DD), both ends of a window counted whole.
-import type { Request } from './requests';
-import type { Entry } from './scope';
+import { targetOf, type Request } from './requests';
+import { objectHref, type Entry } from './scope';
 
 export interface Milestone {
 	id: number;
@@ -53,46 +53,65 @@ export function addMonths(ym: string, n: number): string {
 }
 
 /**
- * What the calendar draws on a day, in its project's color: a milestone (filled) or a
- * reservation (outlined), the window of an object or of an approved vm request (SPEC §9).
+ * What the calendar draws on a day, in its project's color: a milestone (filled), a
+ * reservation (outlined), or a pending request's window (dashed, SPEC §9). `where` is its
+ * rack and U, or its request's target; `href` its object's page, or the requests page.
  */
 export interface CalEvent {
 	key: string;
-	kind: 'milestone' | 'reservation';
+	kind: 'milestone' | 'reservation' | 'pending';
 	project_id: number | null;
 	label: string;
 	from: string;
 	to: string;
+	where: string;
+	href: string;
 }
 
 /**
- * Every milestone, then every reservation: each object's window, and each approved vm
- * request's (it creates no item to carry one). A window without a reservation date is
- * drawn on its release day alone.
+ * Every milestone, every object's reservation window, every approved vm request's (it
+ * creates no item to carry one), then every pending request's window. A window with no
+ * reservation date is drawn from `today` (YYYY-MM-DD) to its release, or on its release day
+ * alone once that has passed.
  */
-export const calendarEvents = (events: Milestone[], entries: Entry[], requests: Request[]): CalEvent[] => [
-	...events.map((ev): CalEvent => ({ key: `milestone:${ev.id}`, kind: 'milestone', project_id: ev.project_id, label: ev.name, from: ev.from, to: ev.to })),
-	...entries
-		.filter((e) => e.item.reservation_to)
-		.map(({ kind, item }): CalEvent => ({
-			key: `${kind}:${item.id}`,
-			kind: 'reservation',
-			project_id: item.project_id ?? null,
-			label: item.name,
-			from: item.reservation_from ?? item.reservation_to!,
-			to: item.reservation_to!
-		})),
-	...requests
-		.filter((r) => r.type === 'vm' && r.status === 'approved' && r.reservation_to)
-		.map((r): CalEvent => ({
-			key: `vm:${r.id}`,
-			kind: 'reservation',
-			project_id: r.project_id,
-			label: r.item?.name || `VMs on server ${r.server_id}`,
-			from: r.reservation_from ?? r.reservation_to!,
-			to: r.reservation_to!
-		}))
-];
+export function calendarEvents(events: Milestone[], entries: Entry[], requests: Request[], today: string): CalEvent[] {
+	const since = (from: string | null | undefined, to: string) => from ?? [today, to].sort()[0]; // a bare day sorts before its own timestamps
+	const rackName = (id: number) => entries.find((e) => e.kind === 'rack' && e.item.id === id)?.item.name ?? `rack #${id}`;
+	return [
+		...events.map((ev): CalEvent => ({ key: `milestone:${ev.id}`, kind: 'milestone', project_id: ev.project_id, label: ev.name, from: ev.from, to: ev.to, where: '', href: '' })),
+		...entries
+			.filter((e) => e.item.reservation_to)
+			.map((e): CalEvent => {
+				const { kind, item } = e;
+				const inRack = item.parent_type === 'rack' ? `${rackName(item.parent_id as number)}${item.u_position == null ? '' : ` U${item.u_position}`}` : '';
+				return { key: `${kind}:${item.id}`, kind: 'reservation', project_id: item.project_id ?? null, label: item.name, from: since(item.reservation_from, item.reservation_to!), to: item.reservation_to!, where: inRack, href: objectHref(e) };
+			}),
+		...requests
+			.filter((r) => r.reservation_to && (r.status === 'pending' || (r.type === 'vm' && r.status === 'approved')))
+			.map((r): CalEvent => ({
+				key: `request:${r.id}`,
+				kind: r.status === 'pending' ? 'pending' : 'reservation',
+				project_id: r.project_id,
+				label: r.item?.name || (r.type === 'vm' ? `VMs on server ${r.target_name || r.server_id}` : targetOf(r)),
+				from: since(r.reservation_from, r.reservation_to!),
+				to: r.reservation_to!,
+				where: targetOf(r) + (r.type === 'rack-position' && r.item?.u_position != null ? ` U${r.item.u_position}` : ''),
+				href: '/requests/'
+			}))
+	];
+}
+
+/**
+ * What is frozen in place now or within SOON_DAYS of `today`: the reservation windows
+ * (not milestones, not pending ones) under way or starting by then, soonest first, each
+ * marked `now` when under way.
+ */
+export const frozen = (all: CalEvent[], today: string): (CalEvent & { now: boolean })[] => {
+	return all
+		.filter((ev) => ev.kind === 'reservation' && ev.to >= today && Date.parse(ev.from.slice(0, 10)) - Date.parse(today) <= SOON_DAYS * 86_400_000)
+		.map((ev) => ({ ...ev, now: covers(ev, today) }))
+		.sort((a, b) => a.from.localeCompare(b.from));
+};
 
 /** How many days ahead a milestone counts as approaching. */
 export const SOON_DAYS = 7;

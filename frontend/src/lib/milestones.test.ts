@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, due, monthGrid, type Milestone } from './milestones';
+import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, due, frozen, monthGrid, type CalEvent, type Milestone } from './milestones';
 import type { Request } from './requests';
 import type { Entry } from './scope';
 
@@ -97,37 +97,71 @@ describe('addMonths', () => {
 });
 
 describe('calendarEvents', () => {
-	const obj = (kind: Entry['kind'], id: number, project_id: number | undefined, reservation_from: string | null, reservation_to: string | null): Entry =>
-		({ kind, item: { id, name: `${kind}${id}`, project_id, reservation_from, reservation_to, tags: [] } }) as unknown as Entry;
-	const req = (id: number, type: Request['type'], status: Request['status'], to: string | null, item: Request['item'], from: string | null = '2026-12-01T00:00:00Z'): Request =>
-		({ id, type, status, project_id: 7, server_id: 40 + id, item, reservation_from: from, reservation_to: to }) as unknown as Request;
-	it('milestones first, then object windows, then approved vm windows', () => {
+	const obj = (kind: Entry['kind'], id: number, project_id: number | undefined, reservation_from: string | null, reservation_to: string | null, more = {}): Entry =>
+		({ kind, item: { id, name: `${kind}${id}`, project_id, reservation_from, reservation_to, tags: [], ...more } }) as unknown as Entry;
+	const req = (id: number, type: Request['type'], status: Request['status'], to: string | null, item: Request['item'], from: string | null = '2026-12-01T00:00:00Z', more = {}): Request =>
+		({ id, type, status, project_id: 7, server_id: 40 + id, rack_id: 5, target_name: '', item, reservation_from: from, reservation_to: to, ...more }) as unknown as Request;
+	const today = '2026-12-03';
+	it('milestones, object windows, approved vm windows, then pending windows', () => {
 		const got = calendarEvents(
 			[ev(1, 2, '2026-12-10', '2026-12-12')],
 			[
-				obj('server', 3, 4, '2026-12-02T00:00:00Z', '2026-12-05T00:00:00Z'),
-				obj('rack', 5, undefined, null, '2026-12-09T00:00:00Z'), // no reservation date, no project
-				obj('equipment', 6, 4, null, null) // no window
+				obj('server', 3, 4, '2026-12-02T00:00:00Z', '2026-12-05T00:00:00Z', { parent_type: 'rack', parent_id: 5, u_position: 12 }),
+				obj('rack', 5, undefined, null, '2026-12-09T00:00:00Z'), // no reservation date, no project: from today
+				obj('equipment', 6, 4, null, null), // no window
+				obj('server', 7, 4, null, '2026-12-01T00:00:00Z', { parent_type: 'rack', parent_id: 3, u_position: null }) // released before today: its day alone; server 3 is no rack
 			],
 			[
-				req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: 'ci runners' }),
+				req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: 'ci runners' }, undefined, { target_name: 'host' }),
 				req(2, 'vm', 'approved', '2026-12-21T00:00:00Z', null, null),
-				req(3, 'vm', 'pending', '2026-12-20T00:00:00Z', { name: 'p' }),
+				req(3, 'vm', 'pending', '2026-12-20T00:00:00Z', { name: 'p', u_position: 9 }), // a U on a vm request means nothing
 				req(4, 'vm', 'rejected', '2026-12-20T00:00:00Z', { name: 'r' }),
 				req(5, 'vm', 'approved', null, { name: 'no window' }),
-				req(6, 'rack-space', 'approved', '2026-12-20T00:00:00Z', { name: 'its item carries it' })
-			]
+				req(6, 'rack-space', 'approved', '2026-12-20T00:00:00Z', { name: 'its item carries it' }),
+				req(8, 'rack-position', 'pending', '2026-12-30T00:00:00Z', { name: 'cache', u_position: 30 }, null, { target_name: 'R01' }),
+				req(9, 'item-reservation', 'pending', '2026-12-30T00:00:00Z', null, undefined, { item_kind: 'server', item_id: 3, target_name: 'server3' })
+			],
+			today
 		);
 		expect(got).toEqual([
-			{ key: 'milestone:1', kind: 'milestone', project_id: 2, label: 'm1', from: '2026-12-10T00:00:00Z', to: '2026-12-12T00:00:00Z' },
-			{ key: 'server:3', kind: 'reservation', project_id: 4, label: 'server3', from: '2026-12-02T00:00:00Z', to: '2026-12-05T00:00:00Z' },
-			{ key: 'rack:5', kind: 'reservation', project_id: null, label: 'rack5', from: '2026-12-09T00:00:00Z', to: '2026-12-09T00:00:00Z' },
-			{ key: 'vm:1', kind: 'reservation', project_id: 7, label: 'ci runners', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z' },
-			{ key: 'vm:2', kind: 'reservation', project_id: 7, label: 'VMs on server 42', from: '2026-12-21T00:00:00Z', to: '2026-12-21T00:00:00Z' }
+			{ key: 'milestone:1', kind: 'milestone', project_id: 2, label: 'm1', from: '2026-12-10T00:00:00Z', to: '2026-12-12T00:00:00Z', where: '', href: '' },
+			{ key: 'server:3', kind: 'reservation', project_id: 4, label: 'server3', from: '2026-12-02T00:00:00Z', to: '2026-12-05T00:00:00Z', where: 'rack5 U12', href: '/object/?kind=server&id=3' },
+			{ key: 'rack:5', kind: 'reservation', project_id: null, label: 'rack5', from: '2026-12-03', to: '2026-12-09T00:00:00Z', where: '', href: '/rack/?id=5' },
+			{ key: 'server:7', kind: 'reservation', project_id: 4, label: 'server7', from: '2026-12-01T00:00:00Z', to: '2026-12-01T00:00:00Z', where: 'rack #3', href: '/object/?kind=server&id=7' },
+			{ key: 'request:1', kind: 'reservation', project_id: 7, label: 'ci runners', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z', where: 'server host', href: '/requests/' },
+			{ key: 'request:2', kind: 'reservation', project_id: 7, label: 'VMs on server 42', from: '2026-12-03', to: '2026-12-21T00:00:00Z', where: 'server #42', href: '/requests/' },
+			{ key: 'request:3', kind: 'pending', project_id: 7, label: 'p', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z', where: 'server #43', href: '/requests/' },
+			{ key: 'request:8', kind: 'pending', project_id: 7, label: 'cache', from: '2026-12-03', to: '2026-12-30T00:00:00Z', where: 'rack R01 U30', href: '/requests/' },
+			{ key: 'request:9', kind: 'pending', project_id: 7, label: 'server server3', from: '2026-12-01T00:00:00Z', to: '2026-12-30T00:00:00Z', where: 'server server3', href: '/requests/' }
 		]);
 	});
-	it('a vm request with an empty name falls back to its server', () => {
-		expect(calendarEvents([], [], [req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: '' })])[0].label).toBe('VMs on server 41');
+	it('a vm request with an empty name falls back to its server, by name when known', () => {
+		expect(calendarEvents([], [], [req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: '' })], today)[0].label).toBe('VMs on server 41');
+		expect(calendarEvents([], [], [req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: '' }, undefined, { target_name: 'h' })], today)[0].label).toBe('VMs on server h');
+	});
+	it('a rack-position request at 0U, or with no item, names its rack alone', () => {
+		expect(calendarEvents([], [], [req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', { name: 'x', u_position: null }, undefined, { target_name: 'R1' })], today)[0].where).toBe('rack R1');
+		expect(calendarEvents([], [], [req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', null, undefined, { target_name: 'R1' })], today)[0]).toMatchObject({ where: 'rack R1', label: 'rack R1' });
+	});
+});
+
+describe('frozen', () => {
+	const at = (key: string, kind: CalEvent['kind'], from: string, to: string) => ({ key, kind, project_id: 1, label: key, from, to, where: '', href: '' }) as CalEvent;
+	it('reservations under way or starting within SOON_DAYS, soonest first, under way marked', () => {
+		const all = [
+			at('later', 'reservation', '2026-12-10T12:00:00Z', '2026-12-20T00:00:00Z'), // starts SOON_DAYS ahead, at noon: that day still counts
+			at('now', 'reservation', '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z'), // ends today
+			at('too-late', 'reservation', '2026-12-11T00:00:00Z', '2026-12-20T00:00:00Z'),
+			at('over', 'reservation', '2026-11-01T00:00:00Z', '2026-12-02T00:00:00Z'),
+			at('m', 'milestone', '2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z'),
+			at('p', 'pending', '2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z'),
+			at('bare', 'reservation', '2026-12-02', '2026-12-03') // a bare day ending today: still under way
+		];
+		expect(frozen(all, '2026-12-03').map((e) => [e.key, e.now])).toEqual([
+			['now', true],
+			['bare', true],
+			['later', false]
+		]);
 	});
 });
 
