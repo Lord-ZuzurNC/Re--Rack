@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
+	footprint,
 	varying,
 	COLUMNS,
 	columnsFor,
@@ -494,5 +495,20 @@ describe('exportQuery', () => {
 		for (const bad of ['x', '1x', 'x1', '-1', '1.5', '']) {
 			expect(exportQuery(new URLSearchParams({ building: bad, floor: bad }), { ...f, project: '' }, 'pdf').toString()).toBe('tag=a%3A%3Asrv&free_u=1.5&reservation=active&format=pdf');
 		}
+	});
+});
+
+describe('footprint', () => {
+	it('counts racks, rackable and other items, and those reserved today', () => {
+		const list = [
+			e('rack', obj(1)),
+			e('server', obj(2, { reservation_to: '2026-12-20' })),
+			e('equipment', obj(3, { reservation_from: '2026-12-10', reservation_to: '2026-12-20' })), // upcoming
+			e('power-supply', obj(4)),
+			e('non-rack-equipment', obj(5, { reservation_to: '2026-12-08' })),
+			e('non-rack-equipment', obj(6))
+		];
+		expect(footprint(list, '2026-12-08')).toEqual({ racks: 1, rackable: 3, other: 2, reserved: 2 });
+		expect(footprint([], '2026-12-08')).toEqual({ racks: 0, rackable: 0, other: 0, reserved: 0 });
 	});
 });

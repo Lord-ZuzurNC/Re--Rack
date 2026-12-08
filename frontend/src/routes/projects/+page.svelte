@@ -10,7 +10,9 @@
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
 	import TagInput from '#lib/TagInput.svelte';
-	import { COLORS, inScope, OBJ_PATHS, readFilter, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import { COLORS, footprint, inScope, OBJ_PATHS, readFilter, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import { OBJECT_KINDS } from '#lib/nav';
+	import { plural } from '#lib/text';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -42,10 +44,11 @@
 	let newError = $state(''); // the modal's own, shown inside it
 	let newDialog: HTMLDialogElement;
 	let entries = $state<Entry[]>([]);
-	// A project's count is what its link opens: the device-list rows under its project filter.
-	const count = (id: number) => {
-		const s = scope(entries, projects, readFilter(new URLSearchParams({ project: String(id) })), '');
-		return entries.filter((e) => inScope(e, s)).length;
+	// A project's footprint is what its links open: the device-list rows under its project filter.
+	const today = new Date().toISOString().slice(0, 10);
+	const footprintOf = (id: number) => {
+		const s = scope(entries, projects, readFilter(new URLSearchParams({ project: String(id) })), today);
+		return footprint(entries.filter((e) => inScope(e, s)), today);
 	};
 
 	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
@@ -178,7 +181,8 @@
 	<p class="projects"><button type="button" class="primary" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New project</button></p>
 	<ul class="grid cards" aria-label="Projects">
 		{#each projects as p (p.id)}
-			{@const n = count(p.id)}
+			{@const f = footprintOf(p.id)}
+			{@const list = `/device-list/?project=${p.id}`}
 			{@const members = team(p.id)}
 			<li class="card" style="border-top-color: {COLORS[p.color]}">
 				<div class="head">
@@ -191,26 +195,31 @@
 					{/if}
 				</div>
 				<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
+				<p class="footprint tabular" data-footprint>
+					<a href="{list}&kind={OBJECT_KINDS.rack}">in {plural(f.racks, 'rack')}</a>,
+					<a href="{list}&kind={OBJECT_KINDS.rackable}">{f.rackable} rackable</a>,
+					<a href="{list}&kind={OBJECT_KINDS.notRackable}">{f.other} not rackable</a>,
+					<a href="{list}&reservation=active">{f.reserved} reserved</a>
+				</p>
+				<!-- The team, read at a glance; its management folds under it. -->
+				<p class="people" data-team>
+					{#each members as m (m.id)}<span><span class="who">{label(m.account_id)}</span> <span class="muted">{m.role}</span></span>{:else}<span class="muted">Nobody holds a role on it yet.</span>{/each}
+				</p>
+				{#if canManage(p.id)}
 				<details class="team">
-					<summary>Team <span class="muted tabular">· {members.length} {members.length === 1 ? 'person' : 'people'}</span></summary>
+					<summary>Manage the team</summary>
 					<ul>
 						{#each members as m (m.id)}
 							<li>
 								<span class="who">{label(m.account_id)}</span>
-								{#if canManage(p.id)}
-									<select aria-label="Role of {label(m.account_id)} on {p.project_name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget)}>
-										{#each ROLES as r (r)}<option>{r}</option>{/each}
-									</select>
-									<button class="danger icon" onclick={() => removeMember(m, p)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
-								{:else}
-									<span class="muted">{m.role}</span>
-								{/if}
+								<select aria-label="Role of {label(m.account_id)} on {p.project_name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget)}>
+									{#each ROLES as r (r)}<option>{r}</option>{/each}
+								</select>
+								<button class="danger icon" onclick={() => removeMember(m, p)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
 							</li>
-						{:else}
-							<li class="muted">Nobody holds a role on it yet.</li>
 						{/each}
 					</ul>
-					{#if canManage(p.id) && joinable(p.id).length && joining[p.id]}
+					{#if joinable(p.id).length && joining[p.id]}
 						{@const j = joining[p.id]}
 						<form class="join" aria-label="Add to the team of {p.project_name}" onsubmit={(e) => addMember(e, p.id)}>
 							<select required aria-label="Person" bind:value={j.account_id}>
@@ -222,8 +231,12 @@
 						</form>
 					{/if}
 				</details>
+				{/if}
 				<div class="foot">
-					<a class="tabular" href="/device-list/?project={p.id}">{n} {n === 1 ? 'item' : 'items'}</a>
+					<span class="row views">
+						<a href="/global-visual/?project={p.id}">Global visual</a>
+						<a href="/rack-view/?project={p.id}">Rack view</a>
+					</span>
 					{#if canManage(p.id)}<ColorPicker label="Color of {p.project_name}" value={p.color} pick={(c) => recolor(p, c)} />{/if}
 				</div>
 			</li>
@@ -314,6 +327,22 @@
 		flex-wrap: wrap;
 		gap: var(--space-1);
 	}
+	/* Its counts, each a link to its rows, then who holds a role on it. */
+	.footprint {
+		margin: 0;
+	}
+	.people {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		margin: 0;
+	}
+	.people .who {
+		font-weight: 550;
+	}
+	.views {
+		font-size: 0.9em;
+	}
 	.team summary {
 		cursor: pointer;
 		font-weight: 550;
@@ -335,9 +364,6 @@
 	.team .who {
 		grid-column: 1 / -1;
 		overflow-wrap: anywhere;
-	}
-	.team li > .muted:only-child {
-		grid-column: 1 / -1;
 	}
 	.join {
 		display: grid;

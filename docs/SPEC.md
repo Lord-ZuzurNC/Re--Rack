@@ -780,9 +780,12 @@ the groups above them however short those are:
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
 - **Projects**: its own page (`/projects/`): a *New project* button opening a modal form on top, then one card per
-  project: its color as the card's top edge, code and name, tags, and the count of items
-  device-list shows under that project's filter ("12 items"), linking there, and its
-  **Team** (who holds which role), managed there by whoever manages the project (§5);
+  project: its color as the card's top edge, code and name, tags, and its footprint under
+  that project's filter, each count a link to those device-list rows ("in 1 rack, 2
+  rackable, 0 not rackable, 1 reserved": the racks holding its items, its rack-mounted and
+  other items, those reserved today), then its **Team** read on the card (each person and
+  role), managed under a *Manage the team* fold by whoever manages the project (§5), and
+  links to global-visual and rack-view filtered on it;
   Settings only sums up each account's roles. Then **Tags**: every project's own tag, even
   one nothing carries yet, and every tag on any item (§4), one row per word, with what
   carries the word itself per kind ("3 servers · 1 building"), how many servers carry
