@@ -3,17 +3,27 @@ import { formatDate, formatMonth } from './dates';
 
 describe('formatDate', () => {
 	it.each([
-		['2099-01-31', false, '31/01/2099'],
-		['2099-01-31T00:00:00Z', false, '31/01/2099'],
-		['2026-12-05T09:07:30.123Z', true, '05/12/2026 09:07'],
+		['2099-01-31', false, '31 Jan 2099'],
+		['2099-01-31T00:00:00Z', false, '31 Jan 2099'],
+		['2026-12-05T09:07:30.123Z', true, '5 Dec 2026 09:07'],
 		[null, false, ''],
 		[undefined, true, ''],
-		['', true, '']
+		['', true, ''],
+		['2026-06-09', false, '9 Jun 2026'],
+		['2026-02-10', false, '10 Feb 2026'],
+		['2026-03-01', false, '1 Mar 2026'],
+		['2026-04-01', false, '1 Apr 2026'],
+		['2026-05-01', false, '1 May 2026'],
+		['2026-07-01', false, '1 Jul 2026'],
+		['2026-08-01', false, '1 Aug 2026'],
+		['2026-09-01', false, '1 Sep 2026'],
+		['2026-10-01', false, '1 Oct 2026'],
+		['2026-11-30', false, '30 Nov 2026']
 	])('%j (time %j) -> %j', (iso, time, want) => {
 		expect(formatDate(iso, time)).toBe(want);
 	});
 	it('shows no time unless asked', () => {
-		expect(formatDate('2026-12-05T09:07:30Z')).toBe('05/12/2026');
+		expect(formatDate('2026-12-05T09:07:30Z')).toBe('5 Dec 2026');
 	});
 });
 

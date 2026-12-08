@@ -10,7 +10,6 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { newMountForm, SOCKET_TYPES, type Kind } from '#lib/rack';
@@ -18,6 +17,9 @@
 	import type { IconName } from '#lib/icons';
 	import { formatDate } from '#lib/dates';
 	import { decisions, itemReservationRequest, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 
 	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number; project_id: number | null; tags: string[] };
 
@@ -29,6 +31,7 @@
 	let rackSpaces = $state<{ id: number; name: string }[]>([]);
 	let hosts = $state<{ id: number; name: string }[]>([]); // internal servers, the ones a vm request may target
 	let error = $state('');
+	let loaded = $state(false); // the first load came back: an empty list is truly empty
 
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
 	const split = $derived(splitRequests(requests, me));
@@ -42,7 +45,6 @@
 	let dialog: HTMLDialogElement;
 	let open = $state(false); // the modal is: its refusals show in it, not behind it
 	// Only main's callout clears itself: a refusal in the open modal stays next to its form.
-	autoDismiss(() => !open && error, () => (error = ''));
 	let type = $state<Request['type'] | ''>('');
 
 	// Shared by every type.
@@ -81,7 +83,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			error = errorText(err);
 		}
 	}
 
@@ -95,6 +97,7 @@
 			api<{ id: number; name: string }[]>('GET', 'rack-spaces'),
 			api<{ id: number; name: string }[]>('GET', 'servers?tag=internal')
 		]);
+		loaded = true;
 	}
 
 	// An object's "Make a reservation": that object and its project; without one, no item-reservation.
@@ -133,24 +136,44 @@
 						? itemReservationRequest(filing, target.kind, target.item.id)
 						: rackPositionRequest(filing, rackId, kind, m);
 		run(async () => {
-			await api('POST', 'requests', body);
+			const made = await api<Request>('POST', 'requests', body);
 			[filing.name, type] = ['', ''];
 			dialog.close();
 			await load();
+			say(`Request #${made.id} filed: it waits for a system engineer or project manager of its project.`);
 		});
 	}
 
-	const decide = (r: Request, verb: 'approve' | 'reject') =>
+	// An override undoes the other lead's decision: asked first, naming what follows.
+	async function decide(r: Request, verb: 'approve' | 'reject') {
+		const what = `request #${r.id}`;
+		if (r.status !== 'pending') {
+			const follows =
+				verb === 'approve'
+					? 'The earlier rejection is replaced, and the request is carried out as filed.'
+					: r.type === 'vm'
+						? 'The earlier approval is replaced: the server no longer hosts the project’s VMs.'
+						: r.type === 'item-reservation'
+							? 'The earlier approval is replaced: the reservation window comes off the object.'
+							: `The earlier approval is replaced: the ${r.item_kind}${r.item?.name ? ` ${r.item.name}` : ''} it placed is deleted.`;
+			if (!(await ask(`Override: ${verb} ${what}?`, follows, verb === 'reject' ? 'Override: reject' : 'Override: approve'))) return;
+		}
 		run(async () => {
 			await api('POST', `requests/${r.id}/${verb}`);
 			await load();
+			say(`Request #${r.id} ${verb === 'approve' ? 'approved' : 'rejected'}.`);
 		});
+	}
 	// Deleting a request undoes nothing: an approved one's item stays where it is.
-	const withdraw = (r: Request) =>
+	async function withdraw(r: Request) {
+		const body = r.status === 'approved' ? 'Its item stays where it is, reserved as approved: deleting the request moves nothing.' : r.status === 'pending' ? 'Nobody can approve it any more.' : '';
+		if (!(await ask(`Delete request #${r.id}?`, body))) return;
 		run(async () => {
 			await api('DELETE', `requests/${r.id}`);
 			await load();
+			say(`Request #${r.id} deleted.`);
 		});
+	}
 </script>
 
 <svelte:head><title>Requests · Re::Rack</title></svelte:head>
@@ -164,12 +187,12 @@
 				<tbody>
 					{#each list as r (r.id)}
 						<tr>
-							<td>{r.id}</td>
+							<td class="mono">#{r.id}</td>
 							<td>{r.type}</td>
 							<td><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {projectName(r.project_id)}</td>
 							<td>{targetOf(r)}</td>
 							<td>{#if r.type === 'vm'}VMs{#if r.item?.name}&nbsp;{r.item.name}{/if}, no item{:else if r.type === 'item-reservation'}the existing {r.item_kind}{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
-							<td>{formatDate(r.reservation_from) || '–'} → {formatDate(r.reservation_to) || '–'}</td>
+							<td class="tabular window">{#if r.reservation_from || r.reservation_to}{formatDate(r.reservation_from) || 'now'} → {formatDate(r.reservation_to) || '–'}{:else}<span class="muted">No window</span>{/if}</td>
 							<td><span class="badge" data-status={r.status}>{r.status}</span></td>
 							<td data-requester>{r.requester}</td>
 							<td data-approver>{#if r.approver}{r.approver}{#if r.decided_by_role}&nbsp;<span class="muted">({r.decided_by_role})</span>{/if}{:else}–{/if}</td>
@@ -179,14 +202,14 @@
 										{r.status === 'pending' ? '' : 'Override: '}{verb === 'approve' ? 'Approve' : 'Reject'}
 									</button>
 								{/each}
-								{#if r.can_delete}<button class="danger icon" onclick={() => withdraw(r)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}
+								{#if r.can_delete}<button class="danger icon" onclick={() => withdraw(r)} aria-label="Delete request #{r.id}" title="Delete"><Icon name="trash" /></button>{/if}
 							</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table></div>
 		{:else}
-			<p class="muted">None.</p>
+			<p class="muted">{loaded ? 'None.' : 'Loading…'}</p>
 		{/if}
 	</section>
 {/snippet}
@@ -315,10 +338,13 @@
 		</form>
 	</dialog>
 
-	{#if !open && error}<p role="alert">{error}</p>{/if}
+	{#if !open}<Callout bind:text={error} />{/if}
 </main>
 
 <style>
+	.window {
+		white-space: nowrap;
+	}
 	section h2 {
 		margin-top: 0;
 	}

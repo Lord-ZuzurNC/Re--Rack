@@ -271,9 +271,12 @@ and between cards step 5.
 
 Forms lay their fields out as a wrapping row, each label above its field, aligned to the
 bottom. Card grids use `repeat(auto-fit, minmax(22rem, 1fr))`. Wide tables scroll inside
-`.table-wrap` instead of breaking the layout. Error and confirmation callouts that belong to
-the page are pinned to the top center of the content pane, so a refusal is seen wherever the
-page is scrolled to; they clear after 5 seconds.
+`.table-wrap` instead of breaking the layout; a table inside a card drops its own border and
+shadow, the card is its box. A page's error callout (`Callout.svelte`) is pinned to the top
+center of the content pane, so a refusal is seen wherever the page is scrolled to, and stays
+until dismissed. A save's confirmation (`say`, `notice.svelte.ts`) is an inverted line at the
+bottom center that clears after 5 seconds. Anything destructive asks first in one modal
+(`ask`, `Confirm.svelte`) naming the item and what follows, Cancel focused.
 
 ## Elevation & Depth
 

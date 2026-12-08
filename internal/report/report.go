@@ -210,7 +210,7 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 		}
 		usage.Rows = append(usage.Rows, []string{p.ProjectName, p.ProjectCode, status})
 	}
-	d.Lines = append(d.Lines, fmt.Sprintf("%d project(s) in use (items placed), %d in inventory only.", n, len(projects)-n))
+	d.Lines = append(d.Lines, fmt.Sprintf("%s in use (items placed), %d in inventory only.", models.Plural(int64(n), "project"), len(projects)-n))
 
 	alerts, err := scheduler.Current(tx, now)
 	if err != nil {
@@ -247,7 +247,7 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 	if project != 0 {
 		q = q.Where("project_id = ?", project)
 	}
-	t := pdf.Table{Title: fmt.Sprintf("Last %d alert(s)", w.Last), Header: []string{"Fired", "Alert", "Description", "Project"}, Empty: "No alert."}
+	t := pdf.Table{Title: "Last "+models.Plural(int64(w.Last), "alert"), Header: []string{"Fired", "Alert", "Description", "Project"}, Empty: "No alert."}
 	if w.Last > 0 {
 		q = q.Limit(w.Last)
 	} else {

@@ -6,12 +6,14 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { freeColor, tagOf, type Project, type ProjectColor } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
 	import TagInput from '#lib/TagInput.svelte';
 	import { COLORS, inScope, OBJ_PATHS, readFilter, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 
 	let projects = $state<(Project & { project_code: string; tags: string[] })[]>([]);
 	interface Person { id: number; email: string; display_name: string; global_role: string; deactivated: boolean }
@@ -31,12 +33,12 @@
 	const joinable = (projectId: number) =>
 		people.filter((x) => !x.deactivated && x.global_role !== 'viewer' && !team(projectId).some((m) => m.account_id === x.id));
 	let joining = $state<Record<number, { account_id: number; role: string }>>({});
-	let deleting = $state<number | null>(null);
 	// tag and color: '' until the user picks one; meanwhile the tag is the name's, the color the first unused.
 	let project = $state({ code: '', name: '', tag: '', tags: [] as string[], color: '' as ProjectColor | '' });
 	const projectTag = $derived(project.tag || tagOf(project.name));
 	const projectColor = $derived(project.color || freeColor(projects));
 	let error = $state('');
+	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let newError = $state(''); // the modal's own, shown inside it
 	let newDialog: HTMLDialogElement;
 	let entries = $state<Entry[]>([]);
@@ -52,7 +54,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			fail(String(err));
+			fail(errorText(err));
 		}
 	}
 
@@ -69,6 +71,7 @@
 				api<Membership[]>('GET', 'project-memberships')
 			]);
 			entries = objs.flat();
+			loaded = true;
 			joining = Object.fromEntries(projects.map((p) => [p.id, { account_id: 0, role: 'engineer' }]));
 		});
 	});
@@ -86,6 +89,7 @@
 				joining[created.id] = { account_id: 0, role: 'engineer' };
 				project = { code: '', name: '', tag: '', tags: [], color: '' };
 				newDialog.close();
+				say(`Project ${created.project_name} created.`);
 			},
 			(msg) => (newError = msg)
 		);
@@ -100,7 +104,6 @@
 	let dialog: HTMLDialogElement;
 	let editing = $state<(Project & { project_code: string; tags: string[] }) | null>(null);
 	// Only main's callout clears itself: a refusal in the edit form stays next to it.
-	autoDismiss(() => !editing && error, () => (error = ''));
 	let edit = $state({ code: '', name: '', tag: '' });
 	const openEdit = (p: (typeof projects)[number]) => {
 		editing = p;
@@ -114,6 +117,7 @@
 		run(async () => {
 			Object.assign(p, await api('PUT', `projects/${p.id}`, { ...p, project_code: edit.code, project_name: edit.name, tag: edit.tag }));
 			dialog.close();
+			say(`Project ${p.project_name} saved.`);
 		});
 	};
 
@@ -121,18 +125,18 @@
 	const recolor = (p: Project, color: ProjectColor) =>
 		run(async () => {
 			Object.assign(p, await api('PUT', `projects/${p.id}`, { ...p, color }));
+			say(`${p.project_name}'s colour changed.`);
 		});
 
-	// Deleting asks twice: the card's Delete, then its Confirm.
-	const deleteProject = (id: number) =>
+	// The server refuses while anything still names the project, and says what.
+	async function deleteProject(p: Project) {
+		if (!(await ask(`Delete project ${p.project_name}?`, `Its team, alerts and ${p.tag}::vm / ${p.tag}::srv tags go with it. While an item, request or report still names it, the server refuses and says which.`))) return;
 		run(async () => {
-			try {
-				await api('DELETE', `projects/${id}`);
-				projects = projects.filter((p) => p.id !== id);
-			} finally {
-				deleting = null;
-			}
+			await api('DELETE', `projects/${p.id}`);
+			projects = projects.filter((x) => x.id !== p.id);
+			say(`Project ${p.project_name} deleted.`);
 		});
+	}
 
 	// A project's team: who holds which role on it.
 	const reloadTeam = async () => (memberships = await api<Membership[]>('GET', 'project-memberships'));
@@ -143,22 +147,27 @@
 			await api('POST', 'project-memberships', { account_id: j.account_id, project_id: projectId, role: j.role });
 			joining[projectId] = { account_id: 0, role: 'engineer' };
 			await reloadTeam();
+			say(`${label(j.account_id)} joined as ${j.role}.`);
 		});
 	};
 	const changeRole = (m: Membership, select: HTMLSelectElement) =>
 		run(async () => {
 			try {
 				await api('PUT', `project-memberships/${m.id}`, { ...m, role: select.value });
+				say(`${label(m.account_id)} is now ${select.value}.`);
 			} finally {
 				select.value = m.role; // a refused change puts it back; the reload shows a kept one
 				await reloadTeam();
 			}
 		});
-	const removeMember = (m: Membership) =>
+	async function removeMember(m: Membership, p: Project) {
+		if (!(await ask(`Remove ${label(m.account_id)} from ${p.project_name}?`, `They lose their ${m.role} role on it; their requests and decisions stay.`, 'Remove'))) return;
 		run(async () => {
 			await api('DELETE', `project-memberships/${m.id}`);
 			await reloadTeam();
+			say(`${label(m.account_id)} removed from ${p.project_name}.`);
 		});
+	}
 </script>
 
 <svelte:head><title>Projects · Re::Rack</title></svelte:head>
@@ -177,16 +186,10 @@
 					{#if canManage(p.id)}
 						<span class="row">
 							<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
-							<button class="danger icon" onclick={() => (deleting = p.id)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
+							<button class="danger icon" onclick={() => deleteProject(p)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
 						</span>
 					{/if}
 				</div>
-				{#if deleting === p.id}
-					<p class="row confirm">
-						<button class="danger small" onclick={() => deleteProject(p.id)}>Confirm delete {p.project_name}</button>
-						<button class="small" onclick={() => (deleting = null)}>Keep</button>
-					</p>
-				{/if}
 				<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
 				<details class="team">
 					<summary>Team <span class="muted tabular">· {members.length} {members.length === 1 ? 'person' : 'people'}</span></summary>
@@ -198,7 +201,7 @@
 									<select aria-label="Role of {label(m.account_id)} on {p.project_name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget)}>
 										{#each ROLES as r (r)}<option>{r}</option>{/each}
 									</select>
-									<button class="danger icon" onclick={() => removeMember(m)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
+									<button class="danger icon" onclick={() => removeMember(m, p)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
 								{:else}
 									<span class="muted">{m.role}</span>
 								{/if}
@@ -225,7 +228,7 @@
 				</div>
 			</li>
 		{:else}
-			<li class="muted">No project yet.</li>
+			<li class="muted">{loaded ? 'No project yet.' : 'Loading…'}</li>
 		{/each}
 	</ul>
 	<dialog bind:this={dialog} aria-labelledby="edit-title" onclose={() => (editing = null)}>
@@ -263,7 +266,7 @@
 			</p>
 		</form>
 	</dialog>
-	{#if !editing && error}<p role="alert">{error}</p>{/if}
+	{#if !editing}<Callout bind:text={error} />{/if}
 </main>
 
 <style>
@@ -310,9 +313,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-1);
-	}
-	.confirm {
-		margin: 0;
 	}
 	.team summary {
 		cursor: pointer;

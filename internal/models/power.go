@@ -191,7 +191,7 @@ func (c *PowerCable) Check(tx *gorm.DB) error {
 	}
 	p := consumer.(powered).powered()
 	if len(others) >= p.maxCables() {
-		return fmt.Errorf("%w: %s %d is %s: it takes at most %d power cable(s) and already has %d", ErrConflict, c.ConsumerKind, c.ConsumerID, p.PowerMode, p.maxCables(), len(others))
+		return fmt.Errorf("%w: %s %d is %s: it takes at most %s and already has %d", ErrConflict, c.ConsumerKind, c.ConsumerID, p.PowerMode, Plural(int64(p.maxCables()), "power cable"), len(others))
 	}
 	psu, ok := provider.(*PowerSupply)
 	if !ok {
@@ -202,7 +202,7 @@ func (c *PowerCable) Check(tx *gorm.DB) error {
 	}
 	n, err := count(tx.Model(&PowerCable{}).Where("provider_kind = ? AND provider_id = ? AND id <> ?", KindPowerSupply, psu.ID, c.ID))
 	if err == nil && n >= int64(psu.OutletCount) {
-		err = fmt.Errorf("%w: power-supply %d has %d outlet(s), all taken", ErrConflict, psu.ID, psu.OutletCount)
+		err = fmt.Errorf("%w: power-supply %d has %s, all taken", ErrConflict, psu.ID, Plural(int64(psu.OutletCount), "outlet"))
 	}
 	return err
 }

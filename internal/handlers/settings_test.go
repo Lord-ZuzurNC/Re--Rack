@@ -294,7 +294,7 @@ func TestDeleteLeavesNothing(t *testing.T) {
 		{"report", fmt.Sprintf("/api/v1/reports/%v", rep)},
 		{"scheduled-report", fmt.Sprintf("/api/v1/scheduled-reports/%v", sched)},
 	} {
-		if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/projects/%d", p), ""); !strings.Contains(r.body, fmt.Sprintf("project %d is still set on 1 %s(s)", p, ref.name)) {
+		if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/projects/%d", p), ""); !strings.Contains(r.body, fmt.Sprintf(" is still set on 1 %s", ref.name)) {
 			t.Errorf("project delete refusal = %s, want the %s named", r.body, ref.name)
 		}
 		a.must(204, "DELETE", ref.url, "")

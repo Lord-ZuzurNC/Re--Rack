@@ -7,16 +7,16 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
+	import { say } from '#lib/notice.svelte';
 	import { tagRows, type Project, type TagRow, type TagUse } from '#lib/ownership';
 	import { COLORS, OBJ_PATHS } from '#lib/scope';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
 
 	let rows = $state<TagRow[]>([]);
 	let admin = $state(false);
 	let error = $state('');
-	let saved = $state('');
-	autoDismiss(() => error, () => (error = ''));
-	autoDismiss(() => saved, () => (saved = ''));
+	let loaded = $state(false); // the first load came back: an empty list is truly empty
 
 	const OBJECTS = [...Object.keys(OBJ_PATHS), 'rack'];
 	const PLURAL: Record<string, string> = { equipment: 'equipment', 'non-rack-equipment': 'non-rack equipment', 'power-supply': 'power supplies' };
@@ -33,13 +33,14 @@
 		]);
 		rows = tagRows(uses, projects);
 		admin = me.global_role === 'admin';
+		loaded = true;
 	}
 
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
 		load().catch((err) => {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			error = String(err);
+			error = errorText(err);
 		});
 	});
 
@@ -57,11 +58,11 @@
 		try {
 			const r = await api<{ renamed: number; merged: number }>('POST', 'tags/rename', { from: rename.from, to: rename.to.trim(), apply });
 			if (!apply) return void (preview = r);
-			saved = `“${rename.from}” is now “${rename.to.trim()}” on ${r.renamed + r.merged} ${r.renamed + r.merged === 1 ? 'item' : 'items'}.`;
+			say(`“${rename.from}” is now “${rename.to.trim()}” on ${r.renamed + r.merged} ${r.renamed + r.merged === 1 ? 'item' : 'items'}.`);
 			rename = { from: '', to: '' };
 			await load();
 		} catch (err) {
-			error = err instanceof ApiError ? err.message.replace(/^[a-z ]+: /, '') : String(err);
+			error = errorText(err);
 		} finally {
 			busy = false;
 		}
@@ -90,7 +91,7 @@
 					<td>{#if r.project}<span class="swatch" style="background: {COLORS[r.project.color]}" title={r.project.color}></span> {r.project.project_name}{:else}<span class="muted">–</span>{/if}</td>
 				</tr>
 			{:else}
-				<tr><td colspan="5" class="muted">No project and no tag on anything yet.</td></tr>
+				<tr><td colspan="5" class="muted">{loaded ? 'No project and no tag on anything yet.' : 'Loading…'}</td></tr>
 			{/each}
 		</tbody>
 	</table></div>
@@ -125,8 +126,7 @@
 			{/if}
 		</section>
 	{/if}
-	{#if saved}<p role="status">{saved}</p>{/if}
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

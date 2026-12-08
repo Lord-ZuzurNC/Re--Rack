@@ -44,7 +44,7 @@ func TestPowerCables(t *testing.T) {
 		{"power-supply into a power-supply", cable("power-supply", pdu1, "power-supply", pdu2), 422, `a power-supply draws from ["power-socket"], not "power-supply"`},
 		{"socket as consumer", cable("power-socket", ws, "power-supply", pdu1), 422, "consumer_kind must be one of"},
 		{"single server", cable("server", single, "power-supply", pdu1), 201, ""},
-		{"single server, 2nd cable", cable("server", single, "power-supply", pdu2), 409, "server 1 is single: it takes at most 1 power cable(s) and already has 1"},
+		{"single server, 2nd cable", cable("server", single, "power-supply", pdu2), 409, "server 1 is single: it takes at most 1 power cable and already has 1"},
 		{"redundant server", cable("server", redundant, "power-supply", pdu1), 201, ""},
 		{"redundant server, 2nd", cable("server", redundant, "power-supply", pdu2), 201, ""},
 		{"redundant server, 3rd", cable("server", redundant, "power-supply", pdu1), 409, "already cabled"},
@@ -62,7 +62,7 @@ func TestPowerCables(t *testing.T) {
 		})
 	}
 	third := a.do("POST", "/api/v1/power-cables", cable("server", redundant, "power-supply", psu("pdu3", "")))
-	if third.code != 409 || !strings.Contains(third.body, "server 2 is redundant: it takes at most 2 power cable(s) and already has 2") {
+	if third.code != 409 || !strings.Contains(third.body, "server 2 is redundant: it takes at most 2 power cables and already has 2") {
 		t.Errorf("3rd cable of a redundant server = %d %s, want 409", third.code, third.body)
 	}
 
@@ -143,7 +143,7 @@ func TestPowerCablesObjects(t *testing.T) {
 		msg        string
 	}{
 		{"pc into the strip", cable("non-rack-equipment", pc, "power-supply", strip), 201, ""},
-		{"screen into the full strip", cable("non-rack-equipment", screen, "power-supply", strip), 409, fmt.Sprintf("power-supply %d has 1 outlet(s), all taken", strip)},
+		{"screen into the full strip", cable("non-rack-equipment", screen, "power-supply", strip), 409, fmt.Sprintf("power-supply %d has 1 outlet, all taken", strip)},
 		{"pc into W1 too: single", cable("non-rack-equipment", pc, "power-socket", ws), 409, "non-rack-equipment 1 is single"},
 		{"screen straight into W1", cable("non-rack-equipment", screen, "power-socket", ws), 201, ""},
 		{"the full strip into W1: its own cap", cable("power-supply", strip, "power-socket", ws), 201, ""},

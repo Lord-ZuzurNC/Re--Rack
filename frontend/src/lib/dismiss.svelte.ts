@@ -1,7 +1,6 @@
-// A page's callout (its last-in-main error or status line, app.css: top-centre of the viewport)
-// clears itself 5 s after it appears; a newer message in the meantime starts the 5 s again.
-// Called once in a page's script: autoDismiss(() => error, () => (error = '')).
-// Only the callout goes: `shown` should be the very condition the page renders it under.
+// A passing message (the layout's save confirmation, notice.svelte.ts say) clears itself 5 s
+// after it appears; a newer one in the meantime starts the 5 s again. Errors never use it:
+// they stay until dismissed (Callout.svelte). `shown` is the condition the message renders under.
 export function autoDismiss(shown: () => unknown, clear: () => void, ms = 5000) {
 	$effect(() => {
 		if (!shown()) return;

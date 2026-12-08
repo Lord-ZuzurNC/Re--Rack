@@ -38,7 +38,7 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
   `table` or in a `stock-area`.
 - **power-socket**: a power source within a room. Type: `IEC 60320 C13`, `IEC 60320 C19`,
   `CEE 7/5 Type E+F`, `IEC 60309 32/30 3+E`, `IEC 60309 32/30 4+E`.
-- **power-supply**: a PDU/UPS connected to one or more power-socket(s), feeding equipment.
+- **power-supply**: a PDU/UPS connected to one or more power-sockets, feeding equipment.
   Carries an outlet count + socket type (to track fill level).
 - **project**: the owning entity. Carries a `project_code` (internal alpha-numeric code,
   free manual entry), a `project_name` and a `color` (§10). Automatically generates a tag
@@ -318,7 +318,7 @@ most one role per project.
   right, then the tools on their own row, each with its icon, the current one filled in
   the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options and the shared
   power-socket warning sit at the bottom left; any refusal shows at the top centre, as on
-  every page, and clears itself after 5 s. A details panel on the
+  every page, and stays until dismissed. A details panel on the
   right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
   and the current room (tags, its tables and stock-areas): it opens
   when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
@@ -465,8 +465,9 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   in the picker: choosing the object from a list there would be worse than starting from
   its own page.
 - Every date shown as text, in the UI, alert and notification messages and PDF reports,
-  reads European **DD/MM/YYYY** (a time, where one is shown, follows as HH:MM, UTC); date
-  inputs keep the browser's own format. One helper per side renders it:
+  reads **day, short English month, year** ("6 Dec 2026", never mistaken for another day;
+  a time, where one is shown, follows as HH:MM, UTC); date inputs keep the browser's own
+  format. One helper per side renders it:
   `frontend/src/lib/dates.ts` `formatDate`, and `models.DateLayout` in Go.
 
 ## 10. Views
@@ -769,6 +770,15 @@ a `+` for **Add**. The word stays as the button's accessible name and tooltip. T
 drawn in the action's color (red for a deletion) with no button frame. A button with a
 longer label (`Add project`, `Save preferences`...) keeps its text. Icons are the
 sidebar's: inline SVG paths, no icon font, nothing fetched.
+
+
+Every page but the login one shares the same voices: a *Skip to content* link first in the
+tab order; a page's error as a plain sentence at the top of the content pane, kept until
+dismissed; a short confirmation at the bottom after each save, gone after 5 s; and, before
+anything is deleted, unplugged or overridden, one modal naming it and what follows (Cancel
+focused, Escape cancels). A list shows *Loading…* until its data arrives, never a false
+"none yet". Controls a role cannot use (Move, Delete, New milestone-event) are left out
+rather than refused after the click; the server still decides every write.
 
 ## 14. Technology Stack
 

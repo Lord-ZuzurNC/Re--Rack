@@ -8,11 +8,13 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
 	import { prefsBody, prefsOf, tabOf, tabsFor, type Account, type Prefs, type Tab } from '#lib/settings';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
 
 	interface Membership {
 		id: number;
@@ -38,9 +40,6 @@
 	let code = $state('');
 	let newError = $state('');
 	let error = $state('');
-	let saved = $state('');
-	autoDismiss(() => error, () => (error = ''));
-	autoDismiss(() => saved, () => (saved = ''));
 
 	const admin = $derived(me?.global_role === 'admin');
 	// One tab per concern, picked by ?tab= so a reload or a link keeps it (as global-visual).
@@ -52,11 +51,10 @@
 	async function run(fn: () => Promise<void>) {
 		try {
 			error = '';
-			saved = '';
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			error = String(err instanceof Error ? err.message : err);
+			error = errorText(err);
 		}
 	}
 	const loadAdmin = async () => {
@@ -78,7 +76,7 @@
 			me = await api<Account>('PUT', 'me', { display_name: displayName, ...prefsBody(prefs) });
 			prefs = prefsOf(me);
 			displayName = me.display_name;
-			saved = 'Alert preferences saved.';
+			say('Alert preferences saved.');
 		});
 	};
 	// As run, but the error shows in the modal; a 404 (expired, or out of attempts) goes
@@ -90,7 +88,7 @@
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
 			if (err instanceof ApiError && err.status === 404) pending = null;
-			newError = String(err instanceof Error ? err.message : err);
+			newError = errorText(err);
 		}
 	}
 	const resetNew = () => {
@@ -114,7 +112,7 @@
 			} finally {
 				code = '';
 			}
-			saved = `Account ${pending!.email} created; its first login token was mailed.`;
+			say(`Account ${pending!.email} created; its first login token was mailed.`);
 			newDialog.close();
 			await loadAdmin();
 		});
@@ -123,6 +121,7 @@
 		run(async () => {
 			try {
 				await api('PUT', `accounts/${a.id}`, { ...a, global_role: select.value });
+				say(`${a.email} is now ${select.value === 'admin' ? 'an' : 'a'} ${select.value}.`);
 			} finally {
 				// A refused change puts the select back: reloading the same role would not.
 				select.value = a.global_role;
@@ -133,22 +132,18 @@
 	const setActive = (a: Account, active: boolean) =>
 		run(async () => {
 			await api('PUT', `accounts/${a.id}`, { ...a, deactivated: !active });
-			saved = active ? `${a.email} is active again: they can log in.` : `${a.email} is deactivated: they can no longer log in. Reactivate undoes it.`;
+			say(active ? `${a.email} is active again: they can log in.` : `${a.email} is deactivated: they can no longer log in. Reactivate undoes it.`);
 			await loadAdmin();
 		});
-	// Deleting is for an account with no history (the server says what it holds otherwise),
-	// asked twice: the row's Delete, then its Confirm.
-	let deleting = $state<number | null>(null);
-	const deleteAccount = (a: Account) =>
+	// Deleting is for an account with no history (the server says what it holds otherwise).
+	async function deleteAccount(a: Account) {
+		if (!(await ask(`Delete the account ${a.email}?`, 'It cannot be reactivated afterwards; to keep who did what, the server only deletes an account with no history.'))) return;
 		run(async () => {
-			try {
-				await api('DELETE', `accounts/${a.id}`);
-				saved = `${a.email} deleted.`;
-			} finally {
-				deleting = null;
-			}
+			await api('DELETE', `accounts/${a.id}`);
+			say(`${a.email} deleted.`);
 			await loadAdmin();
 		});
+	}
 </script>
 
 <svelte:head><title>Settings - Re::Rack</title></svelte:head>
@@ -204,12 +199,9 @@
 									{#if a.id !== me.id}
 										{#if !a.deactivated}
 											<button class="small" onclick={() => setActive(a, false)}>Deactivate</button>
-										{:else if deleting === a.id}
-											<button class="danger small" onclick={() => deleteAccount(a)}>Confirm delete {a.email}</button>
-											<button class="small" onclick={() => (deleting = null)}>Keep</button>
 										{:else}
 											<button class="small" onclick={() => setActive(a, true)}>Reactivate</button>
-											<button class="danger small" onclick={() => (deleting = a.id)}>Delete…</button>
+											<button class="danger small" onclick={() => deleteAccount(a)} aria-label="Delete {a.email}">Delete…</button>
 										{/if}
 									{/if}
 								</td>
@@ -277,8 +269,7 @@
 			</section>
 		{/if}
 	{/if}
-	{#if saved}<p role="status">{saved}</p>{/if}
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

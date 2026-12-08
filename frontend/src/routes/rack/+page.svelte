@@ -9,7 +9,6 @@
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, heightU, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
@@ -19,6 +18,11 @@
 	import type { Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
 	import { slotReserveHref } from '#lib/requests';
+	import { errorText, plural } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { say } from '#lib/notice.svelte';
+	import { canMove, type Me, type Membership } from '#lib/roles';
+	import Panel from '#lib/Panel.svelte';
 
 	interface Entity {
 		id: number;
@@ -59,10 +63,13 @@
 	let cables = $state<Cable[]>([]);
 	let projects = $state<Project[]>([]);
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
 
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);
+	// Who reads the page: Move and Delete only for whoever may use them (lib/roles.ts).
+	let me = $state<Me | null>(null);
+	let memberships = $state<Membership[]>([]);
+	const may = (projectId: number | null | undefined) => !!me && canMove(me, memberships, projectId);
 	let moveTo = $state('');
 	let mv = $state(newMountForm());
 	let rackTo = $state('');
@@ -94,7 +101,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			fail(String(err));
+			fail(errorText(err));
 		}
 	}
 
@@ -114,6 +121,7 @@
 			all<Project>('projects'),
 			all<Cable>('power-cables')
 		]);
+		[me, memberships] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships')]);
 		[rack, racks, contents, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...mine('power-supply')(ps)], sp, sa, so, pr];
 		[supplies, cables] = [ps, cb];
 	}
@@ -134,10 +142,12 @@
 		if (!selected) return;
 		const [parent_type, pid] = moveTo.split(':');
 		const mount = placeFields(selected.kind, parent_type === 'rack' ? mv : null);
+		const moved = selected.item.name;
 		run(async () => {
 			await api('PUT', `${PATHS[selected.kind]}/${selected.item.id}`, { ...selected.item, parent_type, parent_id: Number(pid), ...mount });
 			moving = null;
 			await load();
+			say(`${moved} moved.`);
 		});
 	}
 
@@ -148,6 +158,7 @@
 			rack = await api<Rack>('PUT', `racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
 			[rackTo, open] = ['', null];
 			await load();
+			say(`Rack ${rack.name} moved.`);
 		});
 	}
 
@@ -163,6 +174,7 @@
 		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
+			say(`Rack ${rack?.name} deleted${!contents.length ? '' : deleteMode === 'cascade' ? ', with everything in it' : ': its items went to stock'}.`);
 			goto(returnTo(origin, page.url), { replaceState: true });
 		});
 	}
@@ -172,12 +184,12 @@
 
 <main>
 	{#if rack}
-		<PageHead {open} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={startDelete} reserve={slotReserveHref('rack', rack)} reserveLabel="Server position reservation">
+		<PageHead {open} may={may(rack.project_id)} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={startDelete} reserve={slotReserveHref('rack', rack)} reserveLabel="Server position reservation">
 			<h1>Rack <span class="mono">{rack.name}</span></h1>
 			<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
 		</PageHead>
 		{#if open === 'move'}
-			<form class="card panel" onsubmit={moveRackTo} aria-label="Move the rack">
+			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={moveRackTo} aria-label="Move the rack">
 				<h2>Move the rack</h2>
 				<select required bind:value={rackTo}>
 					<option value="" disabled>pick a target</option>
@@ -190,12 +202,12 @@
 				</select>
 				<button>Move rack</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
-			</form>
+			</form></Panel>
 		{:else if open === 'delete'}
-			<form class="card panel" onsubmit={deleteRack} aria-label="Delete the rack">
+			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={deleteRack} aria-label="Delete the rack">
 				<h2>Delete the rack</h2>
 				{#if contents.length}
-					<p>This rack holds {contents.length} item(s).</p>
+					<p>This rack holds {plural(contents.length, 'item')}.</p>
 					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to stock-area</label>
 					<select required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
 						<option value={null} disabled>pick a stock-area</option>
@@ -205,7 +217,7 @@
 				{/if}
 				<button class="danger">Confirm delete</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
-			</form>
+			</form></Panel>
 		{/if}
 		{#snippet owned(path: string, item: unknown)}
 			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
@@ -222,7 +234,7 @@
 						{@const hosts = vmHosts((p.item as unknown as Owned).tags ?? [], projects)}
 						<li class="entry" class:vm={hosts.length}>
 							<div class="head">
-								<a class="name" href={objectHref(p)}>{p.item.name}</a>
+								<a class="name mono" href={objectHref(p)}>{p.item.name}</a>
 								<span class="badge">{p.kind}</span>
 								{#if hosts.length}
 									{@const names = hosts.map((h) => h.project_name).join(', ')}
@@ -230,7 +242,7 @@
 										VM host{#each hosts as h (h.id)}<span class="swatch" role="img" aria-label=" for {h.project_name}" style="background: {COLORS[h.color]}"></span>{/each}
 									</span>
 								{/if}
-								<button class="small move" onclick={() => startMove(p)}>Move</button>
+								{#if may(p.item.project_id)}<button class="small move" onclick={() => startMove(p)}>Move</button>{/if}
 							</div>
 							<div class="meta">
 								{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span>{:else}<span>{p.item.mount_mode === '0u' ? '0U' : 'not placed'}</span>{/if}
@@ -258,7 +270,7 @@
 		</section>
 
 		{#if selected}
-			<form class="card" onsubmit={moveItem} aria-label="Move item">
+			<Panel onclose={() => (moving = null)}><form class="card" onsubmit={moveItem} aria-label="Move item">
 				<h3>Move {selected.kind} {selected.item.name}</h3>
 				<label>
 					To
@@ -280,12 +292,12 @@
 				{#if moveRack}<MountFields kind={selected.kind} bind:form={mv} rack={moveRack} placeOnly />{/if}
 				<button>Move</button>
 				<button type="button" onclick={() => (moving = null)}>Cancel</button>
-			</form>
+			</form></Panel>
 		{/if}
 
 	{/if}
 
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

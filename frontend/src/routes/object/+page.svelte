@@ -14,7 +14,6 @@
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { slotReserveHref } from '#lib/requests';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import { moveStakes } from '#lib/move';
 	import type { Milestone } from '#lib/milestones';
@@ -26,6 +25,11 @@
 	import { dropVmHost, vmHosts, type Owned, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { COLORS, HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { say } from '#lib/notice.svelte';
+	import { canMove, type Me, type Membership } from '#lib/roles';
+	import Panel from '#lib/Panel.svelte';
 
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -40,6 +44,8 @@
 	let requests = $state<Request[]>([]);
 	let events = $state<Milestone[]>([]);
 	let error = $state('');
+	let me = $state<Me | null>(null);
+	let memberships = $state<Membership[]>([]);
 	// The page this one was opened from, where deleting the object returns (nav.ts returnTo).
 	let origin: URL | undefined;
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
@@ -47,7 +53,6 @@
 	// The head's Move or Delete form, open under it.
 	let open = $state<'move' | 'delete' | null>(null);
 	const toggle = (form: 'move' | 'delete') => (open = open === form ? null : form);
-	autoDismiss(() => error, () => (error = ''));
 
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"
@@ -73,7 +78,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			error = errorText(err);
 		}
 	}
 
@@ -88,6 +93,7 @@
 			api<Request[]>('GET', 'requests'),
 			api<Milestone[]>('GET', 'milestone-events')
 		]);
+		[me, memberships] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships')]);
 		[item, racks, places, projects, supplies, cables, requests, events] = [it, rs, Object.fromEntries(pl), pr, sp, cb, rq, ev];
 		moveTo = '';
 		moveChecked = false;
@@ -114,6 +120,7 @@
 			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, name: ed.name, ...mount, ...powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit) });
 			await load();
 			editing = false;
+			say(`${item!.name} saved.`);
 		});
 	}
 
@@ -125,6 +132,7 @@
 			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, parent_type, parent_id: Number(pid), ...mount });
 			await load();
 			open = null;
+			say(`${item!.name} moved.`);
 		});
 	}
 
@@ -132,6 +140,7 @@
 		e.preventDefault();
 		run(async () => {
 			await api('DELETE', `${OBJ_PATHS[kind]}/${id}`);
+			say(`${item!.name} deleted.`);
 			goto(returnTo(origin, page.url), { replaceState: true });
 		});
 	}
@@ -141,11 +150,11 @@
 
 <main>
 	{#if item && entry}
-		<PageHead {open} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item)} reserveLabel="VM hosting reservation">
-			<h1>{item.name}</h1>
+		<PageHead {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item)} reserveLabel="VM hosting reservation">
+			<h1 class="mono">{item.name}</h1>
 		</PageHead>
 		{#if open === 'move'}
-			<form class="card panel" onsubmit={move} aria-label="Move">
+			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={move} aria-label="Move">
 				<h2>Move {kind} {item.name}</h2>
 				<label>
 					Move to
@@ -170,13 +179,13 @@
 				{/if}
 				<button class="primary">Move {item.name}</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
-			</form>
+			</form></Panel>
 		{:else if open === 'delete'}
-			<form class="card panel" onsubmit={remove} aria-label="Delete">
+			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={remove} aria-label="Delete">
 				<h2>Delete {kind} {item.name}</h2>
 				<button class="danger">Confirm delete</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
-			</form>
+			</form></Panel>
 		{/if}
 		<div class="grid">
 			<section class="card" aria-label="Details">
@@ -243,7 +252,7 @@
 		</div>
 	{/if}
 
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

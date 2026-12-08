@@ -154,15 +154,15 @@ func TestGlobal(t *testing.T) {
 	if d.Title != "Global report" {
 		t.Error(d.Title)
 	}
-	want(t, "lines", d.Lines, []string{"Generated 30/11/2026 10:00 UTC by admin@x.io.", "2 project(s) in use (items placed), 2 in inventory only."})
+	want(t, "lines", d.Lines, []string{"Generated 30 Nov 2026 10:00 UTC by admin@x.io.", "2 projects in use (items placed), 2 in inventory only."})
 	if len(d.Tables) != 2 {
 		t.Fatalf("%d tables, want usage and ongoing alerts only", len(d.Tables))
 	}
 	want(t, "usage", rows(d.Tables[0]), []string{"A|PA|in use", "B|PB|in use", "C|PC|inventory only", "D|PD|inventory only"})
 	want(t, "ongoing", rows(d.Tables[1]), []string{
-		`reservation-expired|rack "ri": reservation expired on 28/11/2026|none (internal)`,
-		`reservation-expired|server "a-db": reservation expired on 29/11/2026|A`,
-		`milestone-advance|milestone "install": 30/11/2026 to 30/11/2026, starts in 0 day(s)|A`,
+		`reservation-expired|rack "ri": reservation expired on 28 Nov 2026|none (internal)`,
+		`reservation-expired|server "a-db": reservation expired on 29 Nov 2026|A`,
+		`milestone-advance|milestone "install": 30 Nov 2026 to 30 Nov 2026, under way|A`,
 	})
 	if len(d.Chapters) != 4 {
 		t.Fatalf("%d chapters", len(d.Chapters))
@@ -173,7 +173,7 @@ func TestGlobal(t *testing.T) {
 	}
 	// A's own rack and server, the internal server carrying a::vm, and the rack holding it.
 	want(t, "A items", rows(a.Tables[0]), []string{"ra|rack|ra|A", "ri|rack|ri|none (internal)", "a-db|server|ra|A", "vm-host|server|ri|none (internal)"})
-	want(t, "A milestones", rows(a.Tables[1]), []string{"kickoff|20/11/2026|29/11/2026|past", "install|30/11/2026|30/11/2026|ongoing", "handover|01/12/2026|05/12/2026|future"})
+	want(t, "A milestones", rows(a.Tables[1]), []string{"kickoff|20 Nov 2026|29 Nov 2026|past", "install|30 Nov 2026|30 Nov 2026|ongoing", "handover|1 Dec 2026|5 Dec 2026|future"})
 	var views []string
 	for _, v := range a.Views {
 		views = append(views, fmt.Sprintf("%s (%d)", v.Title, len(v.Drawings)))
@@ -196,7 +196,7 @@ func TestGlobal(t *testing.T) {
 
 	b := d.Chapters[1]
 	want(t, "B items: its server and the rack it uses through b::srv", rows(b.Tables[0]), []string{"ri|rack|ri|none (internal)", "b-app|server|ri|B"})
-	want(t, "B milestones", rows(b.Tables[1]), []string{"b-only|01/12/2026|02/12/2026|future"})
+	want(t, "B milestones", rows(b.Tables[1]), []string{"b-only|1 Dec 2026|2 Dec 2026|future"})
 	c := d.Chapters[2]
 	want(t, "C items, in stock", rows(c.Tables[0]), []string{"rc|rack|rc|C", "c-box|server|rc|C", "c-ws|non-rack-equipment||C"})
 	if len(c.Views) != 2 || c.Views[1].Title != "Racks: rc" {
@@ -219,9 +219,9 @@ func TestProject(t *testing.T) {
 	if d.Title != "Project report: B" || d.Code != "PB" || len(d.Chapters) != 1 || d.Chapters[0].Title != "B" || d.Chapters[0].Code != "PB" {
 		t.Fatal(d.Title, d.Code, len(d.Chapters))
 	}
-	want(t, "lines", d.Lines[1:], []string{"1 project(s) in use (items placed), 0 in inventory only."})
+	want(t, "lines", d.Lines[1:], []string{"1 project in use (items placed), 0 in inventory only."})
 	want(t, "usage", rows(d.Tables[0]), []string{"B|PB|in use"})
-	want(t, "ongoing: B's only", rows(d.Tables[1]), []string{`reservation-expired|server "b-app": reservation expired on 29/11/2026|B`})
+	want(t, "ongoing: B's only", rows(d.Tables[1]), []string{`reservation-expired|server "b-app": reservation expired on 29 Nov 2026|B`})
 
 	if _, err := Build(w.db, now, 99, nil, "x"); !errors.Is(err, models.ErrInvalid) {
 		t.Errorf("unknown project: %v", err)
@@ -265,12 +265,12 @@ func TestHistory(t *testing.T) {
 		title   string
 		rows    []string
 	}{
-		{"last 2, all", 0, Window{Last: 2}, "Last 2 alert(s)", []string{"14/11/2026 00:00|t5|m5|A", "13/11/2026 05:00|t4|m4|A"}},
-		{"last 9 of A", w.a.ID, Window{Last: 9}, "Last 9 alert(s)", []string{"14/11/2026 00:00|t5|m5|A", "13/11/2026 05:00|t4|m4|A", "10/11/2026 00:00|t1|m1|A"}},
-		{"days 11 to 13, whole days, all", 0, Window{From: at(11, 12), To: at(13, 1)}, "Alerts from 11/11/2026 to 13/11/2026",
-			[]string{"13/11/2026 05:00|t4|m4|A", "12/11/2026 00:00|t3|m3|none (internal)", "11/11/2026 23:00|t2|m2|B"}},
-		{"days 10 to 13 of A", w.a.ID, Window{From: at(10, 0), To: at(13, 0)}, "Alerts from 10/11/2026 to 13/11/2026", []string{"13/11/2026 05:00|t4|m4|A", "10/11/2026 00:00|t1|m1|A"}},
-		{"nothing", w.d.ID, Window{Last: 5}, "Last 5 alert(s)", nil},
+		{"last 2, all", 0, Window{Last: 2}, "Last 2 alerts", []string{"14 Nov 2026 00:00|t5|m5|A", "13 Nov 2026 05:00|t4|m4|A"}},
+		{"last 9 of A", w.a.ID, Window{Last: 9}, "Last 9 alerts", []string{"14 Nov 2026 00:00|t5|m5|A", "13 Nov 2026 05:00|t4|m4|A", "10 Nov 2026 00:00|t1|m1|A"}},
+		{"days 11 to 13, whole days, all", 0, Window{From: at(11, 12), To: at(13, 1)}, "Alerts from 11 Nov 2026 to 13 Nov 2026",
+			[]string{"13 Nov 2026 05:00|t4|m4|A", "12 Nov 2026 00:00|t3|m3|none (internal)", "11 Nov 2026 23:00|t2|m2|B"}},
+		{"days 10 to 13 of A", w.a.ID, Window{From: at(10, 0), To: at(13, 0)}, "Alerts from 10 Nov 2026 to 13 Nov 2026", []string{"13 Nov 2026 05:00|t4|m4|A", "10 Nov 2026 00:00|t1|m1|A"}},
+		{"nothing", w.d.ID, Window{Last: 5}, "Last 5 alerts", nil},
 	} {
 		d, err := Build(w.db, now, c.project, &c.w, "x")
 		if err != nil {
@@ -421,7 +421,7 @@ func TestRun(t *testing.T) {
 		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 3) is ready as report 2: GET /api/v1/reports/2/pdf, or the Reports page.",
 	})
 	d, _ := Build(w.db, now, w.a.ID, &Window{Last: 2}, "se-a@x.io (daily schedule 1)")
-	if d.Lines[0] != "Generated 30/11/2026 10:00 UTC by se-a@x.io (daily schedule 1)." || d.Tables[2].Title != "Last 2 alert(s)" {
+	if d.Lines[0] != "Generated 30 Nov 2026 10:00 UTC by se-a@x.io (daily schedule 1)." || d.Tables[2].Title != "Last 2 alerts" {
 		t.Error(d.Lines, d.Tables[2].Title)
 	}
 

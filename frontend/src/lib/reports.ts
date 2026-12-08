@@ -3,6 +3,7 @@
 // only names and shapes.
 import type { Project } from './ownership';
 import { formatDate } from './dates';
+import { plural } from './text';
 
 export interface Report {
 	id: number;
@@ -41,7 +42,7 @@ export const scopeName = (id: number | null, projects: Project[]): string =>
 
 /** A schedule's alert window in words: with no last n, the server always gives both dates. */
 export const windowOf = (s: Pick<Schedule, 'last_alerts' | 'alerts_from' | 'alerts_to'>): string =>
-	s.last_alerts ? `last ${s.last_alerts} alert(s)` : `alerts from ${formatDate(s.alerts_from)} to ${formatDate(s.alerts_to)}`;
+	s.last_alerts ? `last ${plural(s.last_alerts, 'alert')}` : `alerts from ${formatDate(s.alerts_from)} to ${formatDate(s.alerts_to)}`;
 
 export interface ScheduleForm {
 	scope: string; // a project id, '0' for global

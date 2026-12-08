@@ -6,6 +6,8 @@
 	import { api } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
 	import { label, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, type Cable, type PowerItem, type Unit } from '#lib/power';
+	import { ask, say } from './notice.svelte';
+	import { plural } from './text';
 
 	let {
 		kind,
@@ -50,6 +52,7 @@
 			await api('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
 			picking = false;
 			await reload();
+			say(`${item.name} plugged in.`);
 		});
 	}
 	function close(e: KeyboardEvent) {
@@ -66,13 +69,16 @@
 		run(async () => {
 			await api('PUT', `power-supplies/${item.id}`, { ...item, ...powerFields('power-supply', item.power_mode ?? 'single', draw, drawUnit) });
 			await reload();
+			say(`Maximum draw of ${item.name} saved.`);
 		});
 	}
 
-	function unplug(c: Cable) {
+	async function unplug(c: Cable, to: string) {
+		if (!(await ask(`Unplug ${item.name} from ${to}?`, 'The cable goes; plugging it back in is a new cable.', 'Unplug'))) return;
 		run(async () => {
 			await api('DELETE', `power-cables/${c.id}`);
 			await reload();
+			say(`${item.name} unplugged from ${to}.`);
 		});
 	}
 </script>
@@ -126,7 +132,7 @@
 			<span class="head">Power-sockets{#if kind !== 'power-supply'}<span class="note">: straight into the wall, in no power-supply's load</span>{/if}</span>
 			{#each sockets as s (s.id)}
 				<button class="small" disabled={taken.includes(`power-socket:${s.id}`)} onclick={() => plug('power-socket', s.id)}>
-					power-socket {s.name}{onSocket(s.id) ? ` (${onSocket(s.id)} cable(s) on it already: shared, a warning)` : ''}
+					power-socket {s.name}{onSocket(s.id) ? ` (${plural(onSocket(s.id), 'cable')} on it already: shared, a warning)` : ''}
 				</button>
 			{:else}
 				<span>none</span>
@@ -142,7 +148,7 @@
 				to {to}
 				{#if shared}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
 			</span>
-			<button class="small" onclick={() => unplug(c)}>Unplug</button>
+			<button class="small" onclick={() => unplug(c, to)} aria-label="Unplug from {to}">Unplug</button>
 		</span>
 	{/each}
 </span>

@@ -11,6 +11,8 @@
 	import { projectColor } from '#lib/scope';
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 	import TagInput from '#lib/TagInput.svelte';
+	import { say } from './notice.svelte';
+	import Panel from './Panel.svelte';
 
 	let {
 		path,
@@ -53,6 +55,7 @@
 			await api('PUT', `${path}/${item.id}`, body);
 			editing = false;
 			await reload();
+			say(object ? 'Project and tags saved.' : 'Tags saved.');
 		});
 	}
 </script>
@@ -63,7 +66,7 @@
 {#if !editing}
 	<button type="button" class="small" onclick={edit}>{object ? 'Edit project/tags' : 'Edit tags'}</button>
 {:else}
-	<form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership">
+	<Panel onclose={() => (editing = false)}><form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership">
 		{#if object}
 			<label>
 				Project
@@ -77,7 +80,7 @@
 		<button class="icon" disabled={refusal !== ''} aria-label="Save" title="Save"><Icon name="save" /></button>
 		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
-	</form>
+	</form></Panel>
 {/if}
 
 <style>

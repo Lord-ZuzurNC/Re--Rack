@@ -125,3 +125,18 @@ func TestRequestDeleteHook(t *testing.T) {
 		t.Errorf("a bulk delete dropped request %d's alerts", b.ID)
 	}
 }
+
+func TestPlural(t *testing.T) {
+	for _, c := range []struct {
+		n          int64
+		thing, out string
+	}{
+		{1, "day", "1 day"}, {0, "day", "0 days"}, {3, "day", "3 days"},
+		{2, "power-supply", "2 power-supplies"}, {1, "power-supply", "1 power-supply"},
+		{4, "equipment", "4 equipment"}, {2, "non-rack-equipment", "2 non-rack-equipment"},
+	} {
+		if got := Plural(c.n, c.thing); got != c.out {
+			t.Errorf("Plural(%d, %q) = %q, want %q", c.n, c.thing, got, c.out)
+		}
+	}
+}

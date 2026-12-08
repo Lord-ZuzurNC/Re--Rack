@@ -7,12 +7,14 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
 	import { formatDate } from '#lib/dates';
 	import { CADENCES, scheduleBody, scopeName, windowOf, type Allowed, type Report, type Schedule, type ScheduleForm } from '#lib/reports';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 
 	let reports = $state<Report[]>([]);
 	let schedules = $state<Schedule[]>([]);
@@ -22,7 +24,7 @@
 	let form = $state<ScheduleForm>({ scope: '', cadence: 'weekly', mode: 'last', last: 10, from: '', to: '' });
 	let busy = $state(false);
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
+	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	// Each modal shows its own refusal, inside it.
 	let generateError = $state('');
 	let scheduleError = $state('');
@@ -36,7 +38,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			fail(String(err instanceof Error ? err.message : err));
+			fail(errorText(err));
 		} finally {
 			busy = false;
 		}
@@ -48,6 +50,7 @@
 			api<Project[]>('GET', 'projects'),
 			api<Allowed>('GET', 'reports/allowed')
 		]);
+		loaded = true;
 	};
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
@@ -61,6 +64,7 @@
 				await api('POST', 'reports', { type, project_id });
 				reports = await api<Report[]>('GET', 'reports');
 				if (project_id) generateDialog.close();
+				say(`${project_id ? `Report of ${scopeName(project_id, projects)}` : 'Global report'} generated: it is first in the list.`);
 			},
 			project_id ? (msg) => (generateError = msg) : undefined
 		);
@@ -72,26 +76,34 @@
 			window.open(URL.createObjectURL(await res.blob()), '_blank');
 		});
 	// Deleting is narrower than viewing (can_delete): its creator, an admin, or a lead of its project.
-	const remove = (r: Report) =>
+	async function remove(r: Report) {
+		if (!(await ask(`Delete the ${formatDate(r.created_at, true)} report?`, 'Its PDF goes with it.'))) return;
 		run(async () => {
 			await api('DELETE', `reports/${r.id}`);
 			reports = reports.filter((x) => x.id !== r.id);
+			say('Report deleted.');
 		});
+	}
 	const schedule = (e: SubmitEvent) => {
 		e.preventDefault();
 		run(
 			async () => {
-				schedules.push(await api<Schedule>('POST', 'scheduled-reports', scheduleBody(form)));
+				const made = await api<Schedule>('POST', 'scheduled-reports', scheduleBody(form));
+				schedules.push(made);
 				scheduleDialog.close();
+				say(`The ${made.cadence} report of ${scopeName(made.project_id, projects)} is scheduled.`);
 			},
 			(msg) => (scheduleError = msg)
 		);
 	};
-	const unschedule = (s: Schedule) =>
+	async function unschedule(s: Schedule) {
+		if (!(await ask(`Stop the ${s.cadence} report of ${scopeName(s.project_id, projects)}?`, 'No more reports are generated or mailed from it; those already made stay.', 'Stop it'))) return;
 		run(async () => {
 			await api('DELETE', `scheduled-reports/${s.id}`);
 			schedules = schedules.filter((x) => x.id !== s.id);
+			say(`The ${s.cadence} report of ${scopeName(s.project_id, projects)} stopped.`);
 		});
+	}
 	const named = (ids: number[]) => ids.filter((id) => id !== 0);
 </script>
 
@@ -125,10 +137,10 @@
 						<td>{#if r.project_id}<span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {/if}{scopeName(r.project_id, projects)}</td>
 						<td>{r.created_by}</td>
 						<td><button class="small" onclick={() => open(r)}>Open</button></td>
-						<td>{#if r.can_delete}<button class="danger icon" onclick={() => remove(r)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
+						<td>{#if r.can_delete}<button class="danger icon" onclick={() => remove(r)} aria-label="Delete the {formatDate(r.created_at, true)} report" title="Delete"><Icon name="trash" /></button>{/if}</td>
 					</tr>
 				{:else}
-					<tr><td colspan="6">No report you may view.</td></tr>
+					<tr><td colspan="6" class="muted">{loaded ? 'No report you may view.' : 'Loading…'}</td></tr>
 				{/each}
 			</tbody>
 		</table></div>
@@ -149,10 +161,10 @@
 						<td>{windowOf(s)}</td>
 						<td>{s.created_by}</td>
 						<td>{s.recipients.join(', ') || 'nobody yet'}</td>
-						<td>{#if allowed.schedule.includes(s.project_id ?? 0)}<button class="danger icon" onclick={() => unschedule(s)} aria-label="Delete" title="Delete"><Icon name="trash" /></button>{/if}</td>
+						<td>{#if allowed.schedule.includes(s.project_id ?? 0)}<button class="danger icon" onclick={() => unschedule(s)} aria-label="Stop the {s.cadence} report of {scopeName(s.project_id, projects)}" title="Stop"><Icon name="trash" /></button>{/if}</td>
 					</tr>
 				{:else}
-					<tr><td colspan="6">No scheduled report you may view.</td></tr>
+					<tr><td colspan="6" class="muted">{loaded ? 'No scheduled report you may view.' : 'Loading…'}</td></tr>
 				{/each}
 			</tbody>
 		</table></div>
@@ -208,7 +220,7 @@
 			</p>
 		</form>
 	</dialog>
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

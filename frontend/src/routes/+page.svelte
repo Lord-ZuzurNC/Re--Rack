@@ -6,12 +6,14 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
 	import { buildingCounts, type Lists } from '#lib/inventory';
 	import type { BuildingTemplate } from '#lib/templates';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { say } from '#lib/notice.svelte';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
 	let racks = $state<{ id: number; name: string; parent_type: string; parent_id: number }[]>([]);
@@ -25,7 +27,7 @@
 	let busy = $state(false);
 	let nameInput = $state<HTMLInputElement>();
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
+	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let newError = $state(''); // the modal's own, shown inside it
 	let dialog: HTMLDialogElement;
 
@@ -35,7 +37,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			fail(String(err));
+			fail(errorText(err));
 		}
 	}
 
@@ -52,6 +54,7 @@
 				api('GET', 'rack-spaces')
 			]);
 			lists = { floors, rooms, stockAreas, rackSpaces };
+			loaded = true;
 			admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
 			if (!admin) return;
 			templates = await api('GET', 'building-templates');
@@ -81,11 +84,12 @@
 					? await api<{ id: number; name: string }>('POST', `building-templates/${templateId}/apply`, { name: name.trim() })
 					: await api<{ id: number; name: string }>('POST', 'buildings', { name: name.trim() });
 				dialog.close();
+				say(`Building ${b.name} created.`);
 				await loadBuildings(); // the sidebar links it too
 				if (start === 'template') return void (await goto(`/building/?id=${b.id}`));
 				buildings.push(b);
 			},
-			(msg) => (newError = msg.replace(/^Error: [a-z ]+: /, ''))
+			(msg) => (newError = msg)
 		).finally(() => (busy = false));
 	};
 </script>
@@ -116,7 +120,7 @@
 							<td class="num" title="{c.racks} racks placed, {c.spaces} rack-spaces">{c.racks}/{c.spaces}</td>
 						</tr>
 					{:else}
-						<tr><td colspan="5" class="muted">No building yet.</td></tr>
+						<tr><td colspan="5" class="muted">{loaded ? 'No building yet.' : 'Loading…'}</td></tr>
 					{/each}
 				</tbody>
 			</table></div>
@@ -148,7 +152,7 @@
 			</p>
 		</form>
 	</dialog>
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

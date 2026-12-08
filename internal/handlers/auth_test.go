@@ -353,7 +353,7 @@ func TestAccountWrongCode(t *testing.T) {
 
 	for i := 1; i < pendingAttempts; i++ {
 		r := a.must(422, "POST", "/api/v1/accounts/confirm", body(wrong))
-		if want := fmt.Sprintf("%d attempt(s) left", pendingAttempts-i); !strings.Contains(r.body, want) {
+		if want := fmt.Sprintf("%s left", models.Plural(int64(pendingAttempts-i), "attempt")); !strings.Contains(r.body, want) {
 			t.Errorf("wrong code #%d = %s, want %q", i, r.body, want)
 		}
 		if a.exists("new@example.com") {
