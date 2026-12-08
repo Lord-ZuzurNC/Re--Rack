@@ -150,6 +150,15 @@ export function slotOf({ type, item_kind, item }: Pick<Request, 'type' | 'item_k
 const railsOfItem = (kind: string, item: NonNullable<Request['item']>): string[] =>
 	item.u_position == null ? [] : kind === 'power-supply' ? ['rear'] : item.depth === 'full' ? ['front', 'rear'] : [item.rail as string];
 
+/** A slot RackFaces outlines: where an item is asked for, on which rails, and its label. */
+export type Proposal = { u: number; size: number; rails: string[]; label: string };
+
+/** `rackId`'s pending rack-position requests on the U grid, as RackFaces outlines them: "#12 orion-cache". */
+export const pendingSlots = (list: Request[], rackId: number): Proposal[] =>
+	list
+		.filter((r) => r.status === 'pending' && r.type === 'rack-position' && r.rack_id === rackId && r.item?.u_position != null)
+		.map((r) => ({ u: r.item!.u_position!, size: (r.item!.size ?? r.item!.size_u)!, rails: railsOfItem(r.item_kind, r.item!), label: `#${r.id} ${r.item!.name}` }));
+
 type Clashing = Pick<Request, 'type' | 'rack_space_id' | 'rack_id' | 'item_kind' | 'item_id' | 'item' | 'reservation_from' | 'reservation_to'>;
 
 /**

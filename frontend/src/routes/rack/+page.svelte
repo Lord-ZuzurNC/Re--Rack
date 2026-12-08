@@ -12,12 +12,16 @@
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, heightU, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
-	import { COLORS, objectHref } from '#lib/scope';
+	import { COLORS, objectHref, type Obj } from '#lib/scope';
+	import RackFaces from '#lib/RackFaces.svelte';
+	import { breathing, covers, type Milestone } from '#lib/milestones';
+	import { formatDate } from '#lib/dates';
+	import { OBJECT_KINDS } from '#lib/nav';
 	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
 	import type { Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
-	import { slotReserveHref } from '#lib/requests';
+	import { pendingSlots, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { say } from '#lib/notice.svelte';
@@ -62,7 +66,16 @@
 	let supplies = $state<Item[]>([]); // every power-supply, wherever it sits
 	let cables = $state<Cable[]>([]);
 	let projects = $state<Project[]>([]);
+	let requests = $state<Request[]>([]);
+	let events = $state<Milestone[]>([]);
 	let error = $state('');
+	// The faces (SPEC §7, free U in their caption): today's milestones, pending requests dashed, a click on a gap offers to mount there.
+	const today = new Date().toISOString().slice(0, 10);
+	const live = $derived(events.filter((ev) => covers(ev, today)));
+	const on = $derived(breathing(events, today));
+	const pending = $derived(pendingSlots(requests, id));
+	let gapU = $state<number | null>(null);
+	const reservedTo = (p: Placed) => (p.item as unknown as { reservation_to?: string | null }).reservation_to;
 
 	// Move forms: an item (selected by key), the rack.
 	let moving = $state<string | null>(null);
@@ -121,7 +134,7 @@
 			all<Project>('projects'),
 			all<Cable>('power-cables')
 		]);
-		[me, memberships] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships')]);
+		[me, memberships, requests, events] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships'), all<Request>('requests'), all<Milestone>('milestone-events')]);
 		[rack, racks, contents, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...mine('power-supply')(ps)], sp, sa, so, pr];
 		[supplies, cables] = [ps, cb];
 	}
@@ -248,6 +261,7 @@
 								{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span>{:else}<span>{p.item.mount_mode === '0u' ? '0U' : 'not placed'}</span>{/if}
 								<span class="tabular">{heightU(p)}U</span>
 								{#if p.item.depth}<span>{p.item.depth} depth</span>{/if}
+								{#if reservedTo(p)}<span data-window>reserved until {formatDate(reservedTo(p)!)}</span>{/if}
 							</div>
 							<div class="details">
 								<div class="row">{@render owned(PATHS[p.kind], p.item)}</div>
@@ -260,6 +274,23 @@
 				</ul>
 			</section>
 		{/snippet}
+		<section class="card faces" aria-label="Faces">
+			<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} proposed={pending} ongap={(u) => (gapU = u)} />
+			<div class="aside">
+				<h2>Faces</h2>
+				<p class="hint">Click an empty U to mount something there.</p>
+				{#if gapU !== null}
+					<p class="row" data-gap>
+						<span>U{gapU} is free.</span>
+						<a class="button primary" href="/device-list/?kind={OBJECT_KINDS.rackable}&new=rack:{rack.id}&u={gapU}" data-mount>Mount here</a>
+					</p>
+				{/if}
+				{#if pending.length}
+					<p data-pending>Dashed: {plural(pending.length, 'pending request')} for this rack, see <a href="/requests/">Requests</a>.</p>
+				{/if}
+			</div>
+		</section>
+
 		<section class="card">
 		<h2>Contents</h2>
 		<div class="slots">
@@ -303,6 +334,20 @@
 <style>
 	.card > h2,
 	.slot > h3 {
+		margin-top: 0;
+	}
+	/* The faces at their drawn size, what they say beside them; under them on a narrow screen. */
+	.faces {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: var(--space-5);
+	}
+	.faces .aside {
+		flex: 1 1 16rem;
+		min-width: 0;
+	}
+	.faces .aside > :first-child {
 		margin-top: 0;
 	}
 	.slots {

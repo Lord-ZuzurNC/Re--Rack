@@ -42,6 +42,11 @@
 		q.delete('kind');
 		return q.size ? `?${q}` : './';
 	});
+	// "Mount here" from a rack's free U: /device-list/?kind=…&new=rack:<id>&u=<U> opens the creation on it.
+	const preset = $derived.by(() => {
+		const q = page.url.searchParams;
+		return q.get('new')?.startsWith('rack:') ? { where: q.get('new')!, u: Number(q.get('u')) || 1 } : null;
+	});
 	const sort = (c: Column) => {
 		desc = sortCol === c && !desc;
 		sortBy = c;
@@ -66,7 +71,7 @@
 				{#if kind === OBJECT_KINDS.rack}
 					<CreateObject kinds={['rack']} label="rack" {racks} {places} {projects} />
 				{:else if kind === OBJECT_KINDS.rackable}
-					<CreateObject kinds={['server', 'equipment', 'power-supply']} label="rackable object" {racks} {places} {projects} />
+					<CreateObject kinds={['server', 'equipment', 'power-supply']} label="rackable object" {racks} {places} {projects} {preset} />
 				{:else}
 					<CreateObject kinds={['non-rack-equipment']} label="non-rack equipment" {racks} {places} {projects} />
 				{/if}

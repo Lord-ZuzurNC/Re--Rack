@@ -12,7 +12,7 @@ export interface Lists {
 	rooms: { id: number; floor_id: number }[];
 	stockAreas: Placed[];
 	rackSpaces: { id: number; room_id: number }[];
-	racks: Placed[];
+	racks: (Placed & { free?: number })[]; // free: its free U, when known
 }
 export interface Counts {
 	floors: number;
@@ -21,6 +21,8 @@ export interface Counts {
 	/** Racks placed in a rack-space, out of `spaces` rack-spaces. */
 	racks: number;
 	spaces: number;
+	/** The free U of its placed racks, summed. */
+	free: number;
 }
 
 /** The counts of one building, by id, over `d`. */
@@ -43,6 +45,7 @@ export function buildingCounts(d: Lists): (id: number) => Counts {
 	};
 	return (id) => {
 		const n = (list: (number | undefined)[]) => list.filter((b) => b === id).length;
-		return { floors: n(owners.floors), rooms: n(owners.rooms), stock: n(owners.stock), racks: n(owners.racks), spaces: n(owners.spaces) };
+		const free = d.racks.reduce((sum, r, i) => sum + (owners.racks[i] === id ? (r.free ?? 0) : 0), 0);
+		return { floors: n(owners.floors), rooms: n(owners.rooms), stock: n(owners.stock), racks: n(owners.racks), spaces: n(owners.spaces), free };
 	};
 }

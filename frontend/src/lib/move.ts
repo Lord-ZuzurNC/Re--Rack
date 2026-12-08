@@ -20,7 +20,7 @@ export function moveStakes(kind: string, item: Movable, requests: Request[], eve
 	// the bare date, so >= and > (below, < and <=) are the same test.
 	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
 	if (item.reservation_to && item.reservation_to >= today) {
-		const req = requests.find((r) => r.status === 'approved' && r.item_kind === kind && r.item_id === item.id);
+		const req = approvedFor(kind, item, requests);
 		const from = item.reservation_from ? formatDate(item.reservation_from) : 'now';
 		lines.push(`It is reserved from ${from} to ${formatDate(item.reservation_to)}${req ? `, by request #${req.id} filed by ${req.requester}` : ''}.`);
 	}
@@ -31,4 +31,21 @@ export function moveStakes(kind: string, item: Movable, requests: Request[], eve
 		lines.push(`${projectName}'s milestone “${ev.name}” says not to touch it ${when}.`);
 	}
 	return lines;
+}
+
+/** The approved request that reserved `item` of `kind`, if any. */
+const approvedFor = (kind: string, item: Movable, requests: Request[]): Request | undefined =>
+	requests.find((r) => r.status === 'approved' && r.item_kind === kind && r.item_id === item.id);
+
+/**
+ * The strip under an object's title while its reservation is on or ahead (SPEC §10): its
+ * window ("Reserved until 20 Dec 2026", or "from … to …" when it starts later) and the
+ * approved request behind it, if any; null when it is not reserved.
+ */
+export function reservationOf(kind: string, item: Movable, requests: Request[], today: string): { window: string; request: Request | null } | null {
+	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
+	if (!item.reservation_to || item.reservation_to < today) return null;
+	const to = formatDate(item.reservation_to);
+	const window = item.reservation_from && item.reservation_from.slice(0, 10) > today ? `Reserved from ${formatDate(item.reservation_from)} to ${to}` : `Reserved until ${to}`;
+	return { window, request: approvedFor(kind, item, requests) ?? null };
 }

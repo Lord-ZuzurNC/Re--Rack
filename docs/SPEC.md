@@ -322,7 +322,15 @@ most one role per project.
   right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
   and the current room (tags, its tables and stock-areas): it opens
   when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
-  folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
+  folded to its title bar, with a button to open or fold it by hand. At its top, a Select
+  list holds every room, table, stock-area, rack-space and power-socket of the floor
+  (each with its room); picking one selects it and opens the panel. Under it, the selected
+  shape (else the room) is edited by typing: its Name, saved on change; X and Y in mm in its
+  frame (a rack-space's or socket's centre, a shape's top-left), and a rack-space's Angle;
+  a room, table or stock-area drawn as an axis-aligned rectangle also takes its Width and
+  Depth, any other shape shows its overall size. A typed value is snapped, kept in its
+  container and refused on a clash exactly as a drag would be, and the field shows what was
+  kept. Under 720 px wide
   the panel is a sheet along the bottom instead. Zoom: 100% is 10 px per grid cell, from
   50% (a cell still 5 px, its dots apart; a whole floor fits a window) to 400% (a cell
   40 px, a rack-space 240 x 400 px). Ctrl+wheel (a trackpad pinch too) zooms around the
@@ -360,6 +368,12 @@ most one role per project.
   rack; power-supply → another power-socket; any item → stock-area.
 - **Cascading deletion**: deleting a non-empty container offers to move its contents to a
   `stock-area` (default behavior) or delete everything.
+- **Rack page** (`/rack/?id=`): the rack's front and rear faces as rack-view draws them
+  (free U in their caption, a milestone on today named, half-depth ghosts), its pending
+  rack-position requests outlined dashed on their rails ("#12 name"), and each item's card
+  saying "reserved until <date>" when it is. A click on an empty U offers **Mount here**:
+  the Rackable list's creation dialog, opened on this rack at that U
+  (`/device-list/?kind=…&new=rack:<id>&u=<U>`).
 
 ## 8. Power
 
@@ -528,7 +542,11 @@ for holding one), in its export too.
 shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power-supply`
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
-or to the building plan on its room. Top-right beside its title (the rack page's too), *Move*
+or to the building plan on its room; a mounted one also shows its rack's faces, every other
+item dimmed. While its reservation is on or ahead, a strip under its title says "Reserved
+until <date>" (or "from … to …" when it starts later), the approved request behind it with
+who filed and who approved it, and links to the calendar and to rack-view filtered on its
+name. Top-right beside its title (the rack page's too), *Move*
 (its form, opened under the title, moves it to another container; §5 move scope applies)
 and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
 becomes of its contents, §7), and under them, for an `internal` rack or server only, a
@@ -745,8 +763,14 @@ icons glide to the rail and the group headings fold; opening, the labels slide b
 behind them. It snaps instead under reduced motion. Report, Settings,
 Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
 the groups above them however short those are:
-- **Buildings**: the home page, a table of the buildings (name linking into its editor,
-  floors, rooms, stock-areas wherever they sit, and racks as placed/rack-spaces, e.g. `2/4`)
+- **Buildings**: the home page. First a **Today** strip of tiles, each a count linking to
+  where it is dealt with: requests to decide (only for whoever leads a project, or when
+  there are some; to Requests), reservations under way (to device-list filtered on them),
+  those released within 7 days (to the calendar), power alerts (to the power-supplies). A
+  tile with something to act on takes the warning hue; a zero stays plain. Then a table of
+  the buildings (name linking into its editor,
+  floors, rooms, stock-areas wherever they sit, racks as placed/rack-spaces, e.g. `2/4`, and
+  the free U of its placed racks)
   under a *New building* button (an `admin`'s) opening a modal form: start from a template
   (the default, picked when there is only one) or an empty plan, then the name; from a
   template it opens the new building's editor. `/?new=<template id>` opens it with that
@@ -756,9 +780,12 @@ the groups above them however short those are:
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
 - **Projects**: its own page (`/projects/`): a *New project* button opening a modal form on top, then one card per
-  project: its color as the card's top edge, code and name, tags, and the count of items
-  device-list shows under that project's filter ("12 items"), linking there, and its
-  **Team** (who holds which role), managed there by whoever manages the project (§5);
+  project: its color as the card's top edge, code and name, tags, and its footprint under
+  that project's filter, each count a link to those device-list rows ("in 1 rack, 2
+  rackable, 0 not rackable, 1 reserved": the racks holding its items, its rack-mounted and
+  other items, those reserved today), then its **Team** read on the card (each person and
+  role), managed under a *Manage the team* fold by whoever manages the project (§5), and
+  links to global-visual and rack-view filtered on it;
   Settings only sums up each account's roles. Then **Tags**: every project's own tag, even
   one nothing carries yet, and every tag on any item (§4), one row per word, with what
   carries the word itself per kind ("3 servers · 1 building"), how many servers carry

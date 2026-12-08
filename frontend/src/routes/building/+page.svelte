@@ -27,7 +27,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { clearance, drawFrame, inFrame, modifierOf, offset, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { clearance, drawFrame, inFrame, isRect, modifierOf, moveTo, offset, rackQuad, rectQuad, resized, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
@@ -98,6 +98,7 @@
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls, a socket line or a shape
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
+	let selectedShape = $state<{ path: 'tables' | 'stock-areas'; id: number } | null>(null); // picked from the details panel
 	let error = $state('');
 	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
@@ -140,10 +141,58 @@
 	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
 	const floorStock = $derived(admin ? stockIn(stockAreas, 'floor', floorId) : []);
-	// Selecting a rack-space or a power-socket opens the details, deselecting it folds them.
-	$effect(() => {
-		details = selectedRack !== null || selectedSocket !== null;
-	});
+	const shape = $derived(selectedShape && (selectedShape.path === 'tables' ? tables : stockAreas).find((x) => x.id === selectedShape!.id));
+	// Selecting a rack-space, power-socket, table or stock-area opens the details, deselecting folds them.
+	function select(s: { rack?: number; socket?: number; shape?: typeof selectedShape } = {}) {
+		[selectedRack, selectedSocket, selectedShape] = [s.rack ?? null, s.socket ?? null, s.shape ?? null];
+		details = selectedRack !== null || selectedSocket !== null || selectedShape !== null;
+	}
+
+	// What the details panel edits (SPEC §6, Details): the selection, else the room.
+	type Target = { path: string; kind: string; item: Entity };
+	const target = $derived<Target | null>(
+		rack ? { path: 'rack-spaces', kind: 'rack-space', item: rack }
+		: socket ? { path: 'power-sockets', kind: 'power-socket', item: socket }
+		: shape ? { path: selectedShape!.path, kind: selectedShape!.path === 'tables' ? 'table' : 'stock-area', item: shape }
+		: currentRoom ? { path: 'rooms', kind: 'room', item: currentRoom } : null
+	);
+	// Every shape on this floor, for the details panel's picker (B7): "kind:id" values.
+	const roomName = (id: number) => floorRooms.find((r) => r.id === id)?.name;
+	const pickable = $derived([
+		{ label: 'Rooms', kind: 'room', items: floorRooms.map((r) => ({ id: r.id, name: r.name })) },
+		{ label: 'Tables', kind: 'table', items: tables.filter((t) => roomName(t.room_id)).map((t) => ({ id: t.id, name: `${t.name} (${roomName(t.room_id)})` })) },
+		{
+			label: 'Stock-areas',
+			kind: 'stock-area',
+			items: stockAreas
+				.filter((a) => (a.parent_type === 'floor' ? a.parent_id === floorId : roomName(a.parent_id)))
+				.map((a) => ({ id: a.id, name: `${a.name} (${a.parent_type === 'floor' ? 'on the floor' : roomName(a.parent_id)})` }))
+		},
+		{ label: 'Rack-spaces', kind: 'rack-space', items: rackSpaces.filter((r) => roomName(r.room_id)).map((r) => ({ id: r.id, name: `${r.name} (${roomName(r.room_id)})` })) },
+		{ label: 'Power-sockets', kind: 'power-socket', items: sockets.filter((x) => roomName(x.room_id)).map((x) => ({ id: x.id, name: `${x.name} (${roomName(x.room_id)})` })) }
+	]);
+	const picked = $derived(target ? `${target.kind}:${target.item.id}` : '');
+	function pick(v: string) {
+		const [kind, n] = v.split(':');
+		const id = Number(n);
+		if (kind === 'room') {
+			select();
+			[roomId, details] = [id, true];
+		} else if (kind === 'rack-space') {
+			select({ rack: id });
+			roomId = rackSpaces.find((r) => r.id === id)!.room_id;
+		} else if (kind === 'power-socket') {
+			select({ socket: id });
+			roomId = sockets.find((x) => x.id === id)!.room_id;
+		} else {
+			const path = kind === 'table' ? 'tables' : 'stock-areas';
+			select({ shape: { path, id } });
+			const t = tables.find((x) => x.id === id);
+			const a = stockAreas.find((x) => x.id === id);
+			const room = path === 'tables' ? t!.room_id : a!.parent_type === 'room' ? a!.parent_id : null;
+			if (room !== null) roomId = room;
+		}
+	}
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -193,7 +242,7 @@
 		untrack(() => {
 			if (!getToken()) return void goto('/login/');
 			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
-			[roomId, selectedRack, selectedSocket, details, mode] = [null, null, null, false, 'walls'];
+			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName] = [null, null, null, null, false, '', ''];
 			run(async () => {
 				await load();
@@ -315,7 +364,7 @@
 			if (!wallsClosed) walls = closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw);
 			return;
 		}
-		if (mode === 'edit') return void (selectedRack = selectedSocket = null);
+		if (mode === 'edit') return void select();
 		if (mode === 'sockets' || drawsAnywhere) return; // pressed, dragged and released: onLineDown/Up, onRectDown/Up
 		// The room clicked in, not the one picked in the room panel. A table is drawn by
 		// onRectDown/Up: a click lands here only when no pan swallowed it, so outside a room
@@ -337,7 +386,7 @@
 		run(async () => {
 			const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 			rackSpaces.push(r);
-			[selectedRack, selectedSocket] = [r.id, null];
+			select({ rack: r.id });
 		}).finally(() => (placing = false));
 	}
 	let placing = false;
@@ -509,14 +558,45 @@
 		save('power-sockets', s);
 	}
 
-	function rotate(by: number) {
-		if (!rack) return;
-		const orientation = normalizeAngleDeg(rack.orientation + by);
-		const hit = rack.x !== null && rack.y !== null ? clash(rack.room_id, rackQuad({ x: rack.x, y: rack.y, orientation }), 'rack-space', rack) : '';
+	const rotate = (by: number) => rack && placeRack(rack, { x: rack.x, y: rack.y }, rack.orientation + by);
+	// A rack-space at a typed or rotated place: snapped, kept in its room, refused if it clashes.
+	function placeRack(r: RackSpace, at: { x: number | null; y: number | null }, angle: number) {
+		const orientation = normalizeAngleDeg(angle);
+		const p = at.x !== null && at.y !== null ? clampPoint(snapToGrid({ x: at.x, y: at.y }), boxOf(r)) : null;
+		const hit = p ? clash(r.room_id, rackQuad({ ...p, orientation }), 'rack-space', r) : '';
 		if (hit) return void (error = hit);
-		rack.orientation = orientation;
-		save('rack-spaces', rack);
+		if (p) [r.x, r.y] = [p.x, p.y];
+		r.orientation = orientation;
+		save('rack-spaces', r);
 	}
+	function placeSocket(s: Socket, at: Point) {
+		const p = clampPoint(snapToGrid(at), boxOf(s));
+		[s.x, s.y] = [p.x, p.y];
+		save('power-sockets', s);
+	}
+	// A room, table or stock-area moved or resized by typing: snapped, kept in its box, a
+	// room held around what it holds, refused if it clashes (as a drag, onCornerEnd).
+	function reshape(t: Target, to: Polygon, moved: boolean) {
+		const s = t.item as Entity & { corners: Polygon };
+		const kept = moved ? clampMove(snapAll(to), boxOf(s)) : clampCorners(snapAll(to), boxOf(s));
+		const next = held(s, s.corners, kept);
+		const hit = clash(whereOf(s), next, t.kind, s);
+		if (hit) return void (error = hit);
+		s.corners = next;
+		save(t.path, s);
+	}
+	function rename(t: Target, name: string) {
+		name = name.trim();
+		if (!name || name === t.item.name) return;
+		t.item.name = name;
+		save(t.path, t.item);
+	}
+	// A typed number, applied, then the field shows what was kept (snapped, clamped or refused).
+	const typed = (fn: (n: number) => void, shown: () => number | null) => (e: Event & { currentTarget: HTMLInputElement }) => {
+		const n = e.currentTarget.valueAsNumber;
+		if (Number.isFinite(n)) fn(n);
+		e.currentTarget.value = String(shown() ?? '');
+	};
 </script>
 
 <!-- A socket line or a shape released off the plan (over a panel, outside the window) is dropped. -->
@@ -571,8 +651,8 @@
 			onrackend={onRackEnd}
 			onsocketmove={onPointMove}
 			onsocketend={onSocketEnd}
-			onrackclick={mode === 'edit' ? (r) => ([selectedRack, selectedSocket] = [r.id, null]) : undefined}
-			onsocketclick={(s) => ([selectedRack, selectedSocket] = [null, s.id])}
+			onrackclick={mode === 'edit' ? (r) => select({ rack: r.id }) : undefined}
+			onsocketclick={(s) => select({ socket: s.id })}
 		/>
 	</div>
 
@@ -691,18 +771,70 @@
 	{#if rack || socket || currentRoom || floorStock.length}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
-				<h2>{rack ? `Rack-space ${rack.name}` : socket ? `Power-socket ${socket.name}` : currentRoom ? `Room ${currentRoom.name}` : 'This floor'}</h2>
+				<h2>{target ? `${target.kind[0].toUpperCase()}${target.kind.slice(1)} ${target.item.name}` : 'This floor'}</h2>
 				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
 					{details ? 'Hide' : 'Details'}
 				</button>
 			</div>
 			<div id="details" class="body" hidden={!details}>
+				{#if pickable.some((g) => g.items.length)}
+				<section>
+				<form class="fields" onsubmit={(e) => e.preventDefault()} aria-label="Selected shape">
+					<label class="wide">Select
+						<select value={picked} onchange={(e) => pick(e.currentTarget.value)} data-pick>
+							{#if !picked}<option value="" disabled>Pick a shape</option>{/if}
+							{#each pickable as g (g.kind)}
+								{#if g.items.length}
+									<optgroup label={g.label}>
+										{#each g.items as it (it.id)}<option value="{g.kind}:{it.id}">{it.name}</option>{/each}
+									</optgroup>
+								{/if}
+							{/each}
+						</select>
+					</label>
+					{#if target}
+						{@const t = target}
+						{#key picked}
+							<label class="wide">Name
+								<input value={t.item.name} required data-name onchange={(e) => {
+									rename(t, e.currentTarget.value);
+									e.currentTarget.value = t.item.name;
+								}} />
+							</label>
+							{#if rack}
+								{@const r = rack}
+								<label>X (mm) <input type="number" step="100" value={r.x} data-x onchange={typed((n) => placeRack(r, { x: n, y: r.y }, r.orientation), () => r.x)} /></label>
+								<label>Y (mm) <input type="number" step="100" value={r.y} data-y onchange={typed((n) => placeRack(r, { x: r.x, y: n }, r.orientation), () => r.y)} /></label>
+								<label>Angle (&deg;) <input type="number" step="15" value={r.orientation} data-angle onchange={typed((n) => placeRack(r, r, n), () => r.orientation)} /></label>
+							{:else if socket}
+								{@const ps = socket}
+								<label>X (mm) <input type="number" step="100" value={ps.x} data-x onchange={typed((n) => placeSocket(ps, { x: n, y: ps.y ?? 0 }), () => ps.x)} /></label>
+								<label>Y (mm) <input type="number" step="100" value={ps.y} data-y onchange={typed((n) => placeSocket(ps, { x: ps.x ?? 0, y: n }), () => ps.y)} /></label>
+							{:else}
+								{@const c = (t.item as Entity & { corners: Polygon | null }).corners}
+								{#if c}
+									{@const b = extent(c)}
+									<label>X (mm) <input type="number" step="100" value={b.minX} data-x onchange={typed((n) => reshape(t, moveTo(c, { x: n, y: b.minY }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minX)} /></label>
+									<label>Y (mm) <input type="number" step="100" value={b.minY} data-y onchange={typed((n) => reshape(t, moveTo(c, { x: b.minX, y: n }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minY)} /></label>
+									{#if isRect(c)}
+										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; })} /></label>
+										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; })} /></label>
+									{:else}
+										<p class="hint" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall; drag its corners to reshape.</p>
+									{/if}
+								{/if}
+							{/if}
+						{/key}
+					{/if}
+				</form>
+				</section>
+				{/if}
 				{#if socket}
 				{@const ps = socket}
 				<section>
 				<p>Power-socket {ps.name}, {ps.type}. {@render del('power-sockets', 'power-socket', ps, () => {
 					sockets = without(sockets, ps);
-					selectedSocket = null;
+					select();
 				})}</p>
 				</section>
 				{/if}
@@ -711,10 +843,9 @@
 				<section>
 				<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)} {@render del('rack-spaces', 'rack-space', space, () => {
 					rackSpaces = without(rackSpaces, space);
-					if (selectedRack === space.id) selectedRack = null;
+					if (selectedRack === space.id) select();
 				})}</p>
 				<p class="row">
-					{rack.name}: <span class="badge tabular">{rack.orientation}&deg;</span>
 					<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>
 					<button onclick={() => rotate(15)}>Rotate +15&deg;</button>
 					<button onclick={() => rotate(90)}>Rotate +90&deg;</button>
@@ -730,8 +861,7 @@
 				{@const room = currentRoom}
 				<section>
 				<p>
-					<label>Room <select bind:value={roomId}>{#each floorRooms as r (r.id)}<option value={r.id}>{r.name}</option>{/each}</select></label>
-					{@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
+					Room {room.name}: {@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
 				{#if admin}
 					<ul class="list" aria-label="Tables and stock-areas in {currentRoom.name}">
 						{#each roomTables as t (t.id)}
@@ -1024,6 +1154,22 @@
 	}
 	.details h3 {
 		margin-top: var(--space-5);
+	}
+	/* The selected shape's name, position and size, two numbers a row. */
+	.details .fields {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-3);
+	}
+	.details .fields > .wide,
+	.details .fields > p {
+		grid-column: 1 / -1;
+	}
+	.details .fields :where(input, select) {
+		width: 100%;
+	}
+	.details .fields input[type='number'] {
+		font-variant-numeric: tabular-nums;
 	}
 
 	/* A phone, upright or on its side: the tools first, the building band scrolled to under

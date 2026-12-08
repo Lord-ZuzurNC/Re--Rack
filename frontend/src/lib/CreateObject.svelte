@@ -6,6 +6,7 @@
 	// server holds every rule; its rejection shows in the modal. Once created, the object's
 	// own page opens. A rack (the Racks list) goes in an empty rack-space or a stock-area,
 	// with its height and shape instead of the mount and power fields.
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
@@ -25,13 +26,15 @@
 		label,
 		racks,
 		places,
-		projects
+		projects,
+		preset = null
 	}: {
 		kinds: NewKind[]; // what this list creates; one kind needs no picker
 		label: string; // e.g. "rackable object"
 		racks: Obj[];
 		places: Places;
 		projects: Project[];
+		preset?: { where: string; u: number } | null; // "Mount here" on a rack's free U (SPEC §7): opens on it
 	} = $props();
 
 	let dialog: HTMLDialogElement;
@@ -48,6 +51,12 @@
 	let shape = $state('4-posts');
 	let error = $state('');
 	let busy = $state(false);
+
+	onMount(() => {
+		if (!preset) return;
+		[where, m.uPosition] = [preset.where, preset.u];
+		dialog.showModal();
+	});
 
 	const rack = $derived(where.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === where) : undefined);
 	// Only a rack hands its project down to what is created in it.

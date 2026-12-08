@@ -6,6 +6,7 @@
 	// a half-depth item shows as a dashed ghost on the face it leaves free (not on 2-posts, which
 	// have no rear rails). A milestone today: the rack's frame breathes, its project's items carry a
 	// static ring, and the caption names it.
+	import type { Proposal } from '#lib/requests';
 	import { columns, heightU, railsOf, type Placed } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
 	import { freeU, gridRow, keyOf, objectHref, projectColor, projectFill, type Entry, type Obj } from '#lib/scope';
@@ -19,7 +20,7 @@
 		lit = null,
 		breathing = new Set(),
 		milestones = [],
-		proposed = null,
+		proposed = [],
 		ongap,
 		onhover
 	}: {
@@ -29,7 +30,7 @@
 		lit?: Set<string> | null; // keyOf of the objects in scope
 		breathing?: Set<number>; // projects in a milestone window: the rack breathes, their items are ringed
 		milestones?: Milestone[]; // those windows, named in the caption when the rack or an item is theirs
-		proposed?: { u: number; size: number; rails: string[]; label: string } | null; // a slot being asked for: a dashed outline on its rails
+		proposed?: Proposal[]; // slots being asked for: a dashed outline on their rails
 		ongap?: (u: number) => void; // a click on empty face: the U under the pointer
 		onhover?: (e: Entry | null, ev: Event) => void; // ev: where, for a tooltip
 	} = $props();
@@ -102,9 +103,9 @@
 					{#each cols[face] as p (keyOf(p))}
 						{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`)}
 					{/each}
-					{#if proposed?.rails.includes(face) && proposed.u >= 1 && proposed.u + proposed.size - 1 <= height}
-						<span class="proposed" data-proposed style="grid-row: {gridRow(height, proposed.u, proposed.size)}"><span>{proposed.label}</span></span>
-					{/if}
+					{#each proposed.filter((p) => p.rails.includes(face) && p.u >= 1 && p.u + p.size - 1 <= height) as p (p.label)}
+						<span class="proposed" data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
+					{/each}
 				</div>
 			</div>
 		{/each}

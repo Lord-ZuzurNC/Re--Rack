@@ -1,5 +1,7 @@
 <script lang="ts">
-	// Home: every building with its counts. An admin creates one here (SPEC §5): from a
+	// Home: a "Today" strip of what needs a look (requests to decide, for whoever leads a
+	// project; reservations under way and ending soon; power alerts), then every building with
+	// its counts and free U. An admin creates one here (SPEC §5): from a
 	// template by default, or empty. /?new=<template id> opens that form with the template
 	// picked (Templates' Use).
 	import { onMount, tick } from 'svelte';
@@ -12,13 +14,21 @@
 	import { buildingCounts, type Lists } from '#lib/inventory';
 	import type { BuildingTemplate } from '#lib/templates';
 	import { errorText } from '#lib/text';
+	import { OBJ_PATHS, contentsOf, freeU, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import type { Request } from '#lib/requests';
+	import { leadsAny, type Me, type Membership } from '#lib/roles';
+	import { todayCounts } from '#lib/today';
 	import Callout from '#lib/Callout.svelte';
 	import { say } from '#lib/notice.svelte';
 
 	let buildings = $state<{ id: number; name: string }[]>([]);
-	let racks = $state<{ id: number; name: string; parent_type: string; parent_id: number }[]>([]);
+	let entries = $state<Entry[]>([]);
+	let requests = $state<Request[]>([]);
+	let lead = $state(false); // leads a project: decides its requests
+	const racks = $derived(entries.filter((e) => e.kind === 'rack').map(({ item }) => ({ parent_type: item.parent_type, parent_id: item.parent_id as number, free: freeU(item.height as number, contentsOf(entries, item.id)) })));
 	let lists = $state<Omit<Lists, 'racks'>>({ floors: [], rooms: [], stockAreas: [], rackSpaces: [] });
 	const counts = $derived(buildingCounts({ ...lists, racks }));
+	const t = $derived(todayCounts(requests, entries, new Date().toISOString().slice(0, 10)));
 	let name = $state('');
 	let admin = $state(false);
 	let templates = $state<BuildingTemplate[]>([]);
@@ -44,18 +54,24 @@
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
 		run(async () => {
-			let floors, rooms, stockAreas, rackSpaces;
-			[buildings, racks, floors, rooms, stockAreas, rackSpaces] = await Promise.all([
+			let floors, rooms, stockAreas, rackSpaces, objs: Entry[][], me: Me, ms: Membership[];
+			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
+			[buildings, floors, rooms, stockAreas, rackSpaces, objs, requests, me, ms] = await Promise.all([
 				api('GET', 'buildings'),
-				api('GET', 'racks'),
 				api('GET', 'floors'),
 				api('GET', 'rooms'),
 				api('GET', 'stock-areas'),
-				api('GET', 'rack-spaces')
+				api('GET', 'rack-spaces'),
+				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
+				api<Request[]>('GET', 'requests'),
+				api<Me>('GET', 'me'),
+				api<Membership[]>('GET', 'project-memberships')
 			]);
 			lists = { floors, rooms, stockAreas, rackSpaces };
+			entries = objs.flat();
+			lead = leadsAny(me, ms);
 			loaded = true;
-			admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
+			admin = me.global_role === 'admin';
 			if (!admin) return;
 			templates = await api('GET', 'building-templates');
 			const asked = Number(page.url.searchParams.get('new'));
@@ -99,6 +115,16 @@
 <main>
 	<h1>Inventory</h1>
 	<Bell />
+	<!-- Today: what needs a look now, each a link to where it is dealt with. -->
+	<section class="today" aria-label="Today">
+		{#snippet tile(n: number, label: string, href: string, key: string, hot: boolean)}
+			<a class="tile card" class:hot={hot && n > 0} {href} data-tile={key}><strong class="tabular">{loaded ? n : '…'}</strong><span>{label}</span></a>
+		{/snippet}
+		{#if lead || t.approve}{@render tile(t.approve, (t.approve === 1 ? 'request' : 'requests') + ' to decide', '/requests/', 'approve', true)}{/if}
+		{@render tile(t.frozen, 'reserved now', '/device-list/?reservation=active', 'frozen', false)}
+		{@render tile(t.expiring, 'released within 7 days', '/calendar/', 'expiring', true)}
+		{@render tile(t.power, t.power === 1 ? 'power alert' : 'power alerts', '/device-list/?kind=power-supply', 'power', true)}
+	</section>
 	<div class="grid">
 		<section class="card" aria-label="Buildings">
 			<h2>Buildings</h2>
@@ -108,7 +134,7 @@
 				</p>
 			{/if}
 			<div class="table-wrap"><table>
-				<thead><tr><th>Name</th><th class="num">Floors</th><th class="num">Rooms</th><th class="num">Stock</th><th class="num">Racks</th></tr></thead>
+				<thead><tr><th>Name</th><th class="num">Floors</th><th class="num">Rooms</th><th class="num">Stock</th><th class="num">Racks</th><th class="num">Free U</th></tr></thead>
 				<tbody>
 					{#each buildings as b (b.id)}
 						{@const c = counts(b.id)}
@@ -118,9 +144,10 @@
 							<td class="num">{c.rooms}</td>
 							<td class="num">{c.stock}</td>
 							<td class="num" title="{c.racks} racks placed, {c.spaces} rack-spaces">{c.racks}/{c.spaces}</td>
+							<td class="num" data-free>{c.free}</td>
 						</tr>
 					{:else}
-						<tr><td colspan="5" class="muted">{loaded ? 'No building yet.' : 'Loading…'}</td></tr>
+						<tr><td colspan="6" class="muted">{loaded ? 'No building yet.' : 'Loading…'}</td></tr>
 					{/each}
 				</tbody>
 			</table></div>
@@ -158,6 +185,38 @@
 <style>
 	.grid {
 		margin-bottom: var(--space-5);
+	}
+	/* The Today strip: one row of equal tiles, two per row on a phone; a big count over its label.
+	   A tile with something to act on takes the warning hue; a zero stays quiet. */
+	.today {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+		gap: var(--space-4);
+		margin-bottom: var(--space-5);
+	}
+	.tile {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		margin: 0;
+		padding: var(--space-4);
+		color: var(--muted);
+		text-decoration: none;
+	}
+	.tile strong {
+		font-size: 1.8em;
+		line-height: 1;
+		color: var(--text);
+	}
+	.tile:hover {
+		background: var(--surface-2);
+	}
+	.tile.hot {
+		border-color: var(--warning-line);
+		background: var(--warning-soft);
+	}
+	.tile.hot strong {
+		color: var(--warning);
 	}
 	.start {
 		display: flex;

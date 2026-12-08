@@ -194,6 +194,17 @@ export function scope(entries: Entry[], projects: Project[], f: Filter, today: s
  */
 export const inScope = (e: Entry, s: Scope): boolean => (e.kind === 'rack' ? s.racks.has(e.item.id) : s.items.has(keyOf(e)));
 
+/** A project's footprint on its card (SPEC §4), each a device-list link: its racks, what goes in a rack, what does not, and how many are reserved today. */
+export function footprint(entries: Entry[], today: string): { racks: number; rackable: number; other: number; reserved: number } {
+	const n = (f: (e: Entry) => boolean) => entries.filter(f).length;
+	return {
+		racks: n((e) => e.kind === 'rack'),
+		rackable: n((e) => e.kind !== 'rack' && e.kind !== 'non-rack-equipment'),
+		other: n((e) => e.kind === 'non-rack-equipment'),
+		reserved: n((e) => reservationStatus(e.item, today) === 'active')
+	};
+}
+
 /** "<parent_type>:<parent_id>" of everything in scope: the rack-spaces, tables and stock-areas to light on a plan. */
 export const litPlaces = (entries: Entry[], s: Scope): Set<string> =>
 	new Set(entries.filter((e) => inScope(e, s)).map((e) => `${e.item.parent_type}:${e.item.parent_id}`));
