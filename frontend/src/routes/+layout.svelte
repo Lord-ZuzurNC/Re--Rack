@@ -3,9 +3,11 @@
 	// one. Collapsed, it keeps each link as its icon alone. Whether it is collapsed is
 	// remembered in this browser. Its building links reload on every navigation. Pinned to its
 	// foot, with no gap below: Report, Settings, the theme picker, About, then the account
-	// (its name and role) and Log out.
+	// (its name and role) and Log out. On a phone (narrower than 45rem, as the building
+	// editor's own narrow layout) it is a drawer instead, under a top bar's menu button,
+	// closed again by any navigation, Escape or a tap beside it.
 	import type { Snippet } from 'svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, getToken, logout as endSession, rememberNext } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
@@ -47,9 +49,21 @@
 			api<Account>('GET', 'me').then((a) => (me = a), () => {});
 	});
 
+	const PHONE = matchMedia('(max-width: 45rem)');
+	let phone = $state(PHONE.matches);
+	PHONE.addEventListener('change', (e) => (phone = e.matches));
+	let drawer = $state(false); // the phone's drawer, open
+	afterNavigate(() => (drawer = false));
 	const toggle = () => {
+		if (phone) return void (drawer = false);
 		open = !open;
 		localStorage.setItem(KEY, open ? 'open' : 'collapsed');
+	};
+	let menuButton = $state<HTMLElement>();
+	const onkeydown = (e: KeyboardEvent) => {
+		if (e.key !== 'Escape' || !drawer) return;
+		drawer = false;
+		menuButton?.focus();
 	};
 
 	// The Catppuccin flavor (SPEC §13), this browser's choice: app.html applies it before
@@ -85,17 +99,30 @@
 	};
 </script>
 
+<svelte:window {onkeydown} />
+
 {#if page.url.pathname === '/login/'}
 	{@render children()}
 {:else}
-	<div class="shell">
-		<aside class:collapsed={!open}>
+	<div class="shell" class:phone>
+		<header class="phonebar">
+			<button type="button" class="menu" bind:this={menuButton} aria-expanded={drawer} aria-controls="sidebar" onclick={() => (drawer = true)}>
+				<Icon name="menu" /><span class="sr-only">Menu</span>
+			</button>
+			<a class="phonebrand" href="/"><span class="logo"><Logo /></span><span class="mono">Re<span class="sep">::</span>Rack</span></a>
+		</header>
+		{#if phone && drawer}<button type="button" class="scrim" tabindex="-1" aria-label="Close menu" onclick={() => (drawer = false)}></button>{/if}
+		<aside class:collapsed={!open && !phone} class:drawer-open={drawer} inert={phone && !drawer}>
 			<div class="inner">
 			<div class="top">
 				<div class="brand"><span class="logo"><Logo /></span><span class="slide"><span class="mono">Re<span class="sep">::</span>Rack</span></span></div>
-				<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
-					{open ? '«' : '»'}
-				</button>
+				{#if phone}
+					<button type="button" class="toggle" aria-label="Close menu" title="Close menu" onclick={toggle}>«</button>
+				{:else}
+					<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
+						{open ? '«' : '»'}
+					</button>
+				{/if}
 			</div>
 			{#snippet groups(list: typeof nav)}
 				{#each list as g (g.title)}
@@ -441,6 +468,89 @@
 	.content {
 		flex: 1;
 		min-width: 0;
+	}
+
+	/* The phone: a top bar over the page, the sidebar an overlay drawer sliding in from the
+	   left at its open width, the page taking the whole width. */
+	.phonebar,
+	.scrim {
+		display: none;
+	}
+	.phone {
+		flex-direction: column;
+		align-items: stretch;
+		--aside-w: 0px;
+		--bar-h: 3.25rem;
+	}
+	.phone .phonebar {
+		position: sticky;
+		top: 0;
+		z-index: 30;
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		height: var(--bar-h);
+		padding: 0 var(--space-3);
+		border-bottom: 1px solid var(--border);
+		background: var(--surface);
+	}
+	.phonebar .menu {
+		width: auto;
+		padding: var(--space-2);
+		border: none;
+		background: none;
+		box-shadow: none;
+		color: var(--text);
+	}
+	.phonebrand {
+		width: auto;
+		gap: var(--space-2);
+		padding: var(--space-2);
+		font-size: 1.05rem;
+		font-weight: 500;
+	}
+	.phonebrand:hover {
+		background: none;
+	}
+	.phone .scrim {
+		display: block;
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+		padding: 0;
+		border: none;
+		border-radius: 0;
+		background: rgb(0 0 0 / 0.5);
+		box-shadow: none;
+	}
+	.phone aside {
+		position: fixed;
+		inset: 0 auto 0 0;
+		z-index: 50;
+		width: min(15rem, 85vw);
+		--room: calc(min(15rem, 85vw) - 1px - 4 * var(--space-3) - 18px);
+		box-shadow: var(--shadow-lg);
+		translate: -100%;
+		visibility: hidden;
+		transition:
+			translate var(--slide),
+			visibility 0s var(--slide);
+	}
+	.phone aside.drawer-open {
+		translate: 0;
+		visibility: visible;
+		transition: translate var(--slide);
+	}
+	.phone aside .inner {
+		width: auto;
+		height: 100dvh;
+	}
+	/* Each link a full thumb's height on a touch screen. */
+	@media (pointer: coarse) {
+		.phone aside :is(a, .theme, .logout),
+		.phonebar :is(.menu, .phonebrand) {
+			min-height: 44px;
+		}
 	}
 	.sr-only {
 		position: absolute;
