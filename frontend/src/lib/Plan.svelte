@@ -4,9 +4,9 @@
 	// rack-space hover). Every coordinate is in millimetres; whatever sits in a room is drawn
 	// in a Group placed at the room's origin, so it moves with the room.
 	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
-	import type { KonvaEventObject } from 'konva/lib/Node';
+	import type { KonvaEventObject, Node } from 'konva/lib/Node';
 	import type { Point } from '#lib/geometry/grid';
-	import { SCALE, clampScale, gridPoints, isPan, scrollBy, viewOf, zoomAt } from '#lib/viewport';
+	import { SCALE, clampScale, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
 	import { flat, powerLines, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { CLOSE_RADIUS_MM } from '#lib/geometry/wall';
@@ -90,9 +90,8 @@
 	} = $props();
 
 	// ponytail: without `inset` a fixed plan size (12 x 7 m) at a fixed zoom. With it the
-	// stage is its parent's size, the wheel or a drag on empty plan scrolls it every way,
-	// before the origin too, and Ctrl+wheel or zoomTo zooms it. Add touch panning and pinch
-	// when a real building asks for them.
+	// stage is its parent's size, the wheel or a drag on empty plan (a finger's too) scrolls
+	// it every way, before the origin too, and Ctrl+wheel, two fingers or zoomTo zoom it.
 	const WIDTH = 1200;
 	const HEIGHT = 700;
 	// Handles, dots and labels keep their size on screen at any zoom: px over the scale.
@@ -120,6 +119,7 @@
 		scale = next;
 	}
 	const grid = $derived(gridPoints(view));
+	// Mouse and finger alike go through pointer events (a finger's button is 0 too).
 	// A press on empty plan (the stage itself: the background layer does not listen), with
 	// `inset` and not `drawing`: past isPan it drags the plan, `scroll` staying the one position the wheel moves
 	// too, and the click Konva still fires on release is swallowed. Under it, a plain click.
@@ -127,8 +127,8 @@
 	const press = (e: Ev) => {
 		if (inset && !drawing && e.evt.button === 0 && e.target === e.target.getStage()) grab = { x: e.evt.clientX, y: e.evt.clientY, scroll, panning: false };
 	};
-	const drag = (e: MouseEvent) => {
-		if (!grab) return;
+	const drag = (e: PointerEvent) => {
+		if (!grab || !e.isPrimary || fingers) return;
 		const dx = e.clientX - grab.x;
 		const dy = e.clientY - grab.y;
 		if (grab.panning || isPan(dx, dy)) {
@@ -136,6 +136,40 @@
 			scroll = scrollBy(grab.scroll, -dx, -dy);
 		}
 	};
+
+	// Two fingers zoom and pan the plan together (pinch). From the second finger down until
+	// the last one lifts, nothing else happens: no pan, no click, no shape drawn. A drag the
+	// first finger readied on a shape is called off; one already moving is dropped where it is.
+	type Ts = Ev<TouchEvent>;
+	let fingers: { from: [Point, Point]; pan: Point; scale: number } | null = null;
+	const two = (e: Ts): [Point, Point] => {
+		const [a, b] = e.target.getStage()!.getPointersPositions();
+		return [a, b];
+	};
+	const touchStart = (e: Ts) => {
+		if (!inset || e.evt.touches.length !== 2) return;
+		fingers = { from: two(e), pan, scale };
+		for (const n of e.target.getStage()!.find((n: Node) => n.draggable())) {
+			if (n.isDragging()) n.stopDrag();
+			else {
+				// Off and on again forgets a drag not started yet.
+				n.draggable(false);
+				n.draggable(true);
+			}
+		}
+	};
+	const touchMove = (e: Ts) => {
+		if (!fingers || e.evt.touches.length < 2) return;
+		const r = pinch(fingers.pan, fingers.scale, fingers.from, two(e));
+		scroll = { x: inset!.x - r.pan.x, y: inset!.y - r.pan.y };
+		scale = r.scale;
+	};
+	// After the pointerup (and click) of the last finger: pointer events come first.
+	const touchEnd = (e: Ts) => {
+		if (!e.evt.touches.length) fingers = null;
+	};
+	// A stage event, from the primary pointer and outside a pinch only.
+	const solo = (e: Ev<PointerEvent>) => e.evt.isPrimary && !fingers;
 
 	// The plan's neutral colors, from the Catppuccin flavor's tokens (app.css), read again
 	// whenever Settings switches flavor (data-theme on <html>). Colors that mean something
@@ -176,7 +210,7 @@
 </script>
 
 <!-- Released anywhere, after Konva's own handlers on its canvas (the click among them). -->
-<svelte:window onmousemove={drag} onmouseup={() => (grab = null)} />
+<svelte:window onpointermove={drag} onpointerup={() => (grab = null)} />
 
 <div
 	class="plan"
@@ -197,14 +231,22 @@
 		y={pan.y}
 		scaleX={scale}
 		scaleY={scale}
-		onclick={(e) => !grab?.panning && onstageclick?.(e)}
-		onmousedown={(e) => {
+		onpointerclick={(e) => {
+			if (!solo(e) || grab?.panning) return;
+			if (e.evt.pointerType === 'touch' && e.target === e.target.getStage()) onrackhover?.(null, e); // a finger's tap beside a rack-space hides its preview
+			onstageclick?.(e);
+		}}
+		onpointerdown={(e) => {
+			if (!solo(e)) return;
 			press(e);
 			onstagedown?.(e);
 		}}
-		onmouseup={onstageup}
-		onmousemove={onstagemove}
-		onmouseleave={() => onstagemove?.(null)}
+		onpointerup={(e) => solo(e) && onstageup?.(e)}
+		onpointermove={(e) => solo(e) && onstagemove?.(e)}
+		onpointerleave={() => onstagemove?.(null)}
+		ontouchstart={touchStart}
+		ontouchmove={touchMove}
+		ontouchend={touchEnd}
 		onwheel={(e) => {
 			if (!inset) return;
 			e.evt.preventDefault();
@@ -306,7 +348,13 @@
 							staticConfig
 							ondragmove={(e) => onrackmove?.(r, e)}
 							ondragend={(e) => onrackend?.(r, e)}
-							onclick={(e) => {
+							onpointerclick={(e) => {
+								// A finger cannot hover: its tap shows what hovering would.
+								if (e.evt.pointerType === 'touch' && !editable && onrackhover) {
+									e.cancelBubble = true;
+									onrackhover(r, e);
+									return;
+								}
 								if (!editable || !onrackclick) return;
 								e.cancelBubble = true;
 								onrackclick(r);
@@ -343,7 +391,7 @@
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
 							ondragend={(e) => onsocketend?.(s, e)}
-							onclick={(e) => {
+							onpointerclick={(e) => {
 								if (!editable || !onsocketclick) return;
 								e.cancelBubble = true;
 								onsocketclick(s);
@@ -364,6 +412,8 @@
 
 <style>
 	.plan {
+		max-width: 100%; /* the fixed-size plan scrolls in its frame, not the page */
+		overflow: auto;
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
@@ -377,5 +427,6 @@
 		border-radius: 0;
 		box-shadow: none;
 		overflow: hidden;
+		touch-action: none; /* fingers pan and zoom the plan, not the page */
 	}
 </style>

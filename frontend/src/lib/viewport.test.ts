@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, gridPoints, isPan, scrollBy, viewOf, zoomAt } from './viewport';
+import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -101,5 +101,36 @@ describe('zoomAt', () => {
 	});
 	it('zooming out pulls the origin toward the pointer, on each axis', () => {
 		expect(zoomAt({ x: 0, y: 100 }, 0.2, 0.1, { x: 200, y: 0 })).toEqual({ x: 100, y: 50 });
+	});
+});
+
+describe('pinch', () => {
+	const pan = { x: 16, y: 120 };
+	const p = (x: number, y: number) => ({ x, y });
+	it('spreading the fingers twice as far zooms twice, around their midpoint', () => {
+		const r = pinch(pan, 0.1, [p(100, 300), p(200, 300)], [p(50, 300), p(250, 300)]);
+		expect(r.scale).toBeCloseTo(0.2);
+		expect(r.pan).toEqual(zoomAt(pan, 0.1, r.scale, p(150, 300)));
+	});
+	it('measures the spread on both axes', () => {
+		expect(pinch(pan, 0.1, [p(0, 0), p(30, 40)], [p(0, 0), p(60, 80)]).scale).toBeCloseTo(0.2);
+		expect(pinch(pan, 0.1, [p(0, 0), p(30, 40)], [p(0, 0), p(30, 40)]).scale).toBe(0.1);
+		expect(pinch(pan, 0.1, [p(10, 20), p(40, 60)], [p(0, 0), p(60, 80)]).scale).toBeCloseTo(0.2);
+	});
+	it('both fingers moving together pans by their travel, zoom unchanged', () => {
+		expect(pinch(pan, 0.1, [p(100, 300), p(200, 340)], [p(130, 280), p(230, 320)])).toEqual({ pan: { x: 46, y: 100 }, scale: 0.1 });
+	});
+	it('the midpoint is the mean of both fingers, on each axis', () => {
+		const r = pinch(pan, 0.1, [p(100, 200), p(300, 600)], [p(0, 0), p(600, 1200)]);
+		expect(r.scale).toBeCloseTo(0.3);
+		expect(r.pan.x).toBeCloseTo(zoomAt(pan, 0.1, 0.3, p(200, 400)).x + 100);
+		expect(r.pan.y).toBeCloseTo(zoomAt(pan, 0.1, 0.3, p(200, 400)).y + 200);
+	});
+	it('the zoom stays within its bounds', () => {
+		expect(pinch(pan, 0.1, [p(0, 0), p(10, 0)], [p(0, 0), p(1000, 0)]).scale).toBe(MAX_SCALE);
+		expect(pinch(pan, 0.1, [p(0, 0), p(1000, 0)], [p(0, 0), p(10, 0)]).scale).toBe(MIN_SCALE);
+	});
+	it('fingers starting on one spot leave the zoom alone', () => {
+		expect(pinch(pan, 0.1, [p(50, 50), p(50, 50)], [p(0, 0), p(100, 100)])).toEqual({ pan, scale: 0.1 });
 	});
 });
