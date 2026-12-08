@@ -23,6 +23,7 @@ describe('changelog', () => {
 		for (const r of CHANGELOG.slice(0, from + 1)) {
 			const lists = Object.values(r.changes ?? {});
 			expect(lists.length, r.version).toBeGreaterThan(0);
+			for (const l of lists) expect(l.length, r.version).toBeGreaterThan(0); // a kind given has something under it
 			for (const line of lists.flat()) expect(line, r.version).toMatch(/^[A-Z"].*[.)]$/);
 		}
 	});

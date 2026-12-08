@@ -7,6 +7,22 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.7b',
+		date: '2026-12-08',
+		summary: 'Reports, templates and About say more before you act.',
+		changes: {
+			new: [
+				'A report\'s first page sums up its racks\' free U and its reservations, then lists what starts or ends in the next 14 days, the reservations under way or ahead, and each rack\'s free capacity.',
+				'Templates show a small plan of each one and what it creates ("2 floors, 1 room, 4 rack-spaces (4 racks)…").',
+				'New building from a template previews it and takes a rack name prefix ("PAR-" makes "PAR-Rack 1").',
+				'After a building is created from a template, its editor says what was made, until you dismiss it.',
+				'About offers Copy version and Report a problem (the version filled in), and links the commit and each release\'s notes.'
+			],
+			changed: ['The changelog lists each release\'s changes under New, Changed and Fixed, in plain words.'],
+			fixed: ['Opened from a login link, the login page no longer reads "If  has an account"; it says it is logging in with your link.']
+		}
+	},
+	{
 		version: '0.9.6b',
 		date: '2026-12-08',
 		summary: 'Each page now answers its first question.',
