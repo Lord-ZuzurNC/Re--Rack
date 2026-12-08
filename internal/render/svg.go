@@ -399,8 +399,11 @@ const RackW = 2*FaceW + Gap
 // Rack draws rack's front and rear faces (rack-view, SPEC §7, §10): every
 // content at its U position on the rails it takes, filled with its project's
 // color (NoProject with none), dimmed when out of scope s; 0U contents in a
-// strip below. Labels: the header, the face titles, every content's name in
-// bold in its box, in its fill's Ink, the 2-posts note on the rear face.
+// strip below. A half-depth item also shows on the face it does not take, as a
+// dashed grey ghost naming its rail: that slot is not free there either. The U
+// numbers run down the gap between the faces. Labels: the header, the face
+// titles, the U numbers, every content's name in bold in its box, in its fill's
+// Ink, each ghost's "name · rail", the 2-posts note on the rear face.
 func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	top := Header + Titles
 	faceH := float64(rack.Height) * U
@@ -443,11 +446,25 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 			d.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#ddd" stroke-width="0.5"/>`, x, y, x+FaceW, y)
 		}
 		for _, c := range contents {
-			if has(c.Rails, face) {
-				y := top + (float64(rack.Height)+1-*c.UPosition-float64(c.SizeU))*U
-				item(c, x, y, FaceW, float64(c.SizeU)*U)
+			if len(c.Rails) == 0 {
+				continue
 			}
+			y := top + (float64(rack.Height)+1-*c.UPosition-float64(c.SizeU))*U
+			ih := float64(c.SizeU) * U
+			if has(c.Rails, face) {
+				item(c, x, y, FaceW, ih)
+				continue
+			}
+			if rack.Shape == "2-posts" {
+				continue // no rear rails: nothing to keep free there
+			}
+			d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`, x+1, y+1, FaceW-2, ih-2)
+			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U) * 0.8, ""})
 		}
+	}
+	for u := 1; u <= rack.Height; u++ {
+		y := top + float64(rack.Height-u)*U
+		labels = append(labels, Label{fmt.Sprint(u), FaceW, y + U*0.15, Gap, U * 0.7, ""})
 	}
 	for i, c := range off {
 		w := RackW / float64(len(off))

@@ -268,7 +268,7 @@ func TestBuildRendered(t *testing.T) {
 			checked++
 		}
 	}
-	if checked != 8+2+4+1+2 { // +2: delta's label and fill
+	if checked != 8+2+4+1+2+54 { // +2: delta's label and fill; +54: the U rulers' numbers
 		t.Errorf("checked %d", checked)
 	}
 }

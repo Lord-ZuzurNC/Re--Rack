@@ -10,8 +10,10 @@
 	import { reserveHref, slotReserveHref } from '#lib/requests';
 	import { formatDate } from '#lib/dates';
 	import { projectColor, reservationStatus, type Entry } from '#lib/scope';
+	import type { Milestone } from '#lib/milestones';
 
-	let { entry, projects, today, reserve = false }: { entry: Entry; projects: Project[]; today: string; reserve?: boolean } = $props();
+	// `milestones`: today's milestone windows; the item's project's are listed.
+	let { entry, projects, today, reserve = false, milestones = [] }: { entry: Entry; projects: Project[]; today: string; reserve?: boolean; milestones?: Milestone[] } = $props();
 	const { kind, item } = $derived(entry);
 	const tags = $derived(splitTags(item.tags));
 </script>
@@ -52,6 +54,10 @@
 		{reservationStatus(item, today)}{#if item.reservation_to}: {formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
 		{#if reserve && !slotReserveHref(kind, item) && reservationStatus(item, today) === 'none' && reserveHref(kind, item.id)}<a href={reserveHref(kind, item.id)} data-reserve>Make a reservation</a>{/if}
 	</dd>
+	{#each milestones.filter((m) => m.project_id === item.project_id) as m (m.id)}
+		<dt>Milestone</dt>
+		<dd data-info-milestone>{m.name}, until {formatDate(m.to)}</dd>
+	{/each}
 	{#if item.tags.length}
 		<dt>Tags</dt>
 		<dd>{[...tags.shared, ...tags.relations].join(', ')}</dd>

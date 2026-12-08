@@ -216,7 +216,7 @@ func TestRackView(t *testing.T) {
 	}
 	// a-db's rack: its header, a-db lit, nothing else in it.
 	_, dr := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Name: "a-db"}})
-	want(t, "ra labels", labels(dr), []string{"ra: 12U, 4-posts, 11 U free", "Front", "Rear", "a-db", "a-db"})
+	want(t, "ra labels", labels(dr), append([]string{"ra: 12U, 4-posts, 11 U free", "Front", "Rear", "a-db", "a-db"}, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"))
 	d, dr := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Name: "zzz"}})
 	if len(d.Views) != 0 || d.Lines[2] != "0 racks in scope." || dr.W != render.RackW || dr.H != render.Header ||
 		len(dr.Labels) != 1 || dr.Labels[0] != (render.Label{Text: "No rack in scope.", W: render.RackW, H: render.Header}) {

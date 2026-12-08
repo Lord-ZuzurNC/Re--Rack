@@ -27,7 +27,7 @@
 </script>
 
 <Views view="global-visual">
-	{#snippet children({ entries, places, projects, cables, scope, breathing })}
+	{#snippet children({ entries, places, projects, cables, scope, breathing, milestones })}
 		{@const shown = entries.filter((e) => inScope(e, scope))}
 		{@const where = (e: Entry) => locate(e, entries, places)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
@@ -82,7 +82,7 @@
 		{/if}
 		{#if preview}
 			<Tip x={preview.x} y={preview.y} data-preview={preview.rack.item.name}>
-				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} />
+				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} {milestones} />
 			</Tip>
 		{/if}
 	{/snippet}

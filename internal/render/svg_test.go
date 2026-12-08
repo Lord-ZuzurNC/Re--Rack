@@ -148,8 +148,11 @@ func TestRack(t *testing.T) {
 		{"Front", 0, 30, 160, 20, ""},
 		{"Rear", 190, 30, 160, 20, ""},
 		{"a", 0, 50, 160, 40, "#000"},
+		{"b · rear", 0, 150, 160, 16, ""}, // the front face's ghost of b
 		{"a", 190, 50, 160, 40, "#000"},
 		{"b", 190, 150, 160, 20, "#000"},
+		{"1", 160, 153, 30, 14, ""}, {"2", 160, 133, 30, 14, ""}, {"3", 160, 113, 30, 14, ""},
+		{"4", 160, 93, 30, 14, ""}, {"5", 160, 73, 30, 14, ""}, {"6", 160, 53, 30, 14, ""},
 		{"c", 0, 180, 175, 30, "#000"},
 		{"e", 175, 180, 175, 30, "#000"},
 	}
@@ -157,6 +160,7 @@ func TestRack(t *testing.T) {
 		t.Fatalf("labels\n%v\nwant\n%v", d.Labels, want)
 	}
 	svg := string(d.SVG)
+	wantSVG(t, svg, `<rect x="1" y="151" width="158" height="18" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`)
 	wantSVG(t, svg,
 		`viewBox="0 0 350 220"><rect width="350" height="220" fill="#fff"/>`,
 		`<rect x="0" y="50" width="160" height="120" fill="#fff" stroke="#555" stroke-width="2"/>`,
@@ -175,7 +179,7 @@ func TestRack(t *testing.T) {
 
 func TestRackTwoPosts(t *testing.T) {
 	d := Rack(Obj{Name: "two", Height: 6, Shape: "2-posts"}, nil, Scope{}, nil)
-	if d.H != 180 || len(d.Labels) != 4 || d.Labels[3] != (Label{"2-posts: no rear rails", 190, 98, 160, 20, ""}) {
+	if d.H != 180 || len(d.Labels) != 4+6 || d.Labels[3] != (Label{"2-posts: no rear rails", 190, 98, 160, 20, ""}) {
 		t.Fatal(d.H, d.Labels)
 	}
 	wantSVG(t, string(d.SVG), `<rect x="190" y="50" width="160" height="120" fill="#f4f4f4"`, `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
