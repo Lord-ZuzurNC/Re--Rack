@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
@@ -222,5 +224,50 @@ func TestLogout(t *testing.T) {
 	a.asUser(u, 401, "GET", "/api/v1/me", "")
 	if r := a.as("", "POST", "/api/v1/auth/logout", ""); r.code != 204 {
 		t.Errorf("logout without a session = %d", r.code)
+	}
+}
+
+// Simulate the name being taken after the preflight query, so the response has
+// to use the database constraint path on create, rename and template apply.
+func TestBuildingNameWriteConflict(t *testing.T) {
+	a := newAPI(t)
+	id := a.create("buildings", `{"name":"HQ"}`)
+	template := a.create("building-templates", `{"name":"Lab","layout":{}}`)
+	takeName := func(tx *gorm.DB) {
+		b, ok := tx.Statement.Dest.(*models.Building)
+		if ok && b.Name == "Annex" {
+			q := tx.Session(&gorm.Session{NewDB: true})
+			tx.AddError(q.Exec("INSERT INTO buildings (name) VALUES (?)", " annex ").Error)
+		}
+	}
+	if err := a.gdb.Callback().Create().Before("gorm:create").Register("test:take_name", takeName); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.gdb.Callback().Update().Before("gorm:update").Register("test:take_name", takeName); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []struct{ method, path string }{
+		{"POST", "/api/v1/buildings"},
+		{"PUT", fmt.Sprintf("/api/v1/buildings/%d", id)},
+		{"POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", template)},
+	} {
+		r := a.must(409, req.method, req.path, `{"name":"Annex"}`)
+		if msg := r.json["error"].(string); !strings.Contains(msg, `a building named "Annex" already exists`) {
+			t.Errorf("%s %s: %s", req.method, req.path, msg)
+		}
+	}
+}
+
+func TestLastAdminAfterDeactivation(t *testing.T) {
+	a := newAPI(t)
+	other := a.user("another@example.com", models.RoleAdmin, nil)
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/accounts/%d", other.acc.ID), `{"email":"another@example.com","global_role":"admin","deactivated":true}`)
+	var admin models.Account
+	if err := a.gdb.Where("email = ?", "admin@example.com").First(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", admin.ID), "")
+	if !strings.Contains(r.body, "last active admin") {
+		t.Errorf("last admin delete = %s", r.body)
 	}
 }

@@ -210,9 +210,11 @@ most one role per project.
   earlier one, and an address may ask once a minute. The answer never says whether the
   address has an account. Following the link logs in at once; the token can be pasted
   instead. A session lasts 7 days from its last use (sliding); an expired one sends back to
-  the login page, which says so, then returns to the page left. Logging out ends the
-  session on the server.
-- Every page, About included, needs a login.
+  the login page, which says so, then returns to the page left. An explicit `?next=`
+  takes priority and must start with a single slash on this origin. An invalid destination
+  goes to Home. Logging out ends the session on the server.
+- Every page, About included, needs a login. About checks the session with the server before
+  showing the sidebar or version information. An expired session redirects to `/login/?next=/about/`.
 
 
 ## 6. Placement & Spatial Model
@@ -364,16 +366,19 @@ most one role per project.
   - or **0U**, placed directly on the rack's own frame (rendered over the frame shape
     rather than in a U slot) — the only item with this alternate mount.
 - **non-rack-equipment**: always on a `table`, never rack-mounted.
-- **Supported moves**: rack → another rack-space; server/equipment/power-supply → another
-  rack; power-supply → another power-socket; any item → stock-area.
+- **Supported moves**: rack → another rack-space; server/equipment/power-supply → a different
+  slot in the same rack or another rack; power-supply → another power-socket; any item → stock-area.
+  An item move into a rack shows the destination faces and lets the user pick a free slot.
 - **Cascading deletion**: deleting a non-empty container offers to move its contents to a
   `stock-area` (default behavior) or delete everything.
 - **Rack page** (`/rack/?id=`): the rack's front and rear faces as rack-view draws them
   (free U in their caption, a milestone on today named, half-depth ghosts), its pending
   rack-position requests outlined dashed on their rails ("#12 name"), and each item's card
-  saying "reserved until <date>" when it is. A click on an empty U offers **Mount here**:
-  the Rackable list's creation dialog, opened on this rack at that U
-  (`/device-list/?kind=…&new=rack:<id>&u=<U>`).
+  saying "reserved until <date>" when it is. A click on an empty U offers **Mount here**,
+  the Rackable list's creation dialog with the rack, U and rail preselected
+  (`/device-list/?kind=…&new=rack:<id>&u=<U>&rail=<face>`). **Reserve this slot** carries
+  the same U and rail into the request form when the reader can file for the rack's project,
+  or for any of the reader's projects if the rack is internal.
 
 ## 8. Power
 
@@ -549,9 +554,11 @@ who filed and who approved it, and links to the calendar and to rack-view filter
 name. Top-right beside its title (the rack page's too), *Move*
 (its form, opened under the title, moves it to another container; §5 move scope applies)
 and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
-becomes of its contents, §7), and under them, for an `internal` rack or server only, a
-*Server position reservation* or *VM hosting reservation* button to the request form with
-that rack or server picked. A server carrying `<project tag>::vm` relations (§4) says so under
+becomes of its contents, §7). *Server position reservation* takes the reader to the request
+form with an eligible rack picked (§7). *VM hosting reservation* is available on an
+`internal` server when the reader holds a project role. On an object with no reservation
+window, *Make a reservation* is available to readers with a role on that object's project
+and preselects that project. A server carrying `<project tag>::vm` relations (§4) says so under
 its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
 and name, and a × that drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
 with those projects' swatches, and an edge in the badge's color. Its *Edit* button turns the attributes into a form with the fields a new
@@ -909,18 +916,19 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
 - Every created entity goes through the same checks as if created one by one (§5), so
   applying is never a way around them; the first refusal is named and undoes the apply.
 
-Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
-deleting one leaves the buildings made from it as they are. The Templates page, a library, lists them
+Templates can be listed and exported by any signed-in role. Creating, editing and deleting
+them takes a `tech` or `admin`. Deleting a template leaves the buildings made from it in place. The Templates page, a library, lists them
 (each with its plan thumbnail: its first floor's walls, rooms and rack-spaces, a rack-space
 holding a rack filled; and its contents, as above),
 deletes one (not the default), and moves one between installs as a file:
 
-- **Export**: a template downloads as `<name>.rrtmp`, its `{name, layout}` as JSON (no id,
-  no `seeded` flag), from what the page already loaded, no server round-trip.
-- **Import**: a `.rrtmp` file picked there is read, checked to be a JSON object with a
-  `name` and a `layout`, and created as a new template through the ordinary create
-  (`POST /building-templates`). The server checks it as any other: a taken name or a
-  malformed layout is refused and shown as the page's alert.
+- **Export**: a template downloads as `<name>.rrtmp`, a JSON object with `name`, `layout`,
+  `format_version` (currently `1`) and `origin` containing `app_version` and an ISO 8601 UTC
+  `exported_at`. The library exports the loaded layout without its server record.
+- **Import**: a `.rrtmp` file must supply `name` and `layout`. Export metadata is optional
+  and informational. The server validates the entire layout using the same checks as Apply
+  before saving it through `POST /building-templates`. The first refusal names the offending
+  entity and appears in the page's alert.
 
 **Default template**: seeded at startup, named `Default test building`, and flagged
 `seeded`: that one can be renamed but **never deleted** (refused), so there is always a

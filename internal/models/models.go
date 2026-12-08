@@ -128,7 +128,7 @@ func (b *Building) Validate() error {
 // surrounding spaces: two "Paris DC1" links in the sidebar cannot be told apart.
 func (b *Building) Check(tx *gorm.DB) error {
 	var other Building
-	err := tx.Select("id", "name").Where("LOWER(TRIM(name)) = ? AND id <> ?", strings.ToLower(strings.TrimSpace(b.Name)), b.ID).Limit(1).Find(&other).Error
+	err := tx.Select("id", "name").Where("lower(trim(name)) = lower(trim(?)) AND id <> ?", b.Name, b.ID).Limit(1).Find(&other).Error
 	if err != nil || other.ID == 0 {
 		return err
 	}

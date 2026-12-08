@@ -13,12 +13,14 @@
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
+	import { canWriteTemplates, type Me } from '#lib/roles';
 
 	let templates = $state<BuildingTemplate[]>([]);
-	let admin = $state(false); // only an admin creates a building (SPEC §5)
+	let me = $state<Me>();
+	const writable = $derived(me && canWriteTemplates(me.global_role));
 	let error = $state('');
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
-	let fileInput: HTMLInputElement;
+	let fileInput = $state<HTMLInputElement>();
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -33,9 +35,9 @@
 	onMount(() => {
 		if (!getToken()) return void goto('/login/');
 		run(async () => {
-			[templates, admin] = await Promise.all([
+			[templates, me] = await Promise.all([
 				api<BuildingTemplate[]>('GET', 'building-templates'),
-				api<{ global_role: string }>('GET', 'me').then((m) => m.global_role === 'admin')
+				api<Me>('GET', 'me')
 			]);
 			loaded = true;
 		});
@@ -82,10 +84,10 @@
 	<div class="grid">
 		<section class="card wide" aria-label="Templates">
 			<h2>Templates</h2>
-			<p class="row">
-				<button type="button" onclick={() => fileInput.click()}><Icon name="upload" size={16} /> Import a template file…</button>
+			{#if writable}<p class="row">
+				<button type="button" onclick={() => fileInput?.click()}><Icon name="upload" size={16} /> Import a template file…</button>
 				<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
-			</p>
+			</p>{/if}
 			<div class="table-wrap"><table>
 				<thead><tr><th>Plan</th><th>Name</th><th>Contents</th><th>Created</th><th>Created by</th><th></th></tr></thead>
 				<tbody>
@@ -98,8 +100,8 @@
 							<td>{#if t.seeded}<span class="badge">default</span>{:else}{t.created_by_name || '—'}{/if}</td>
 							<td class="actions">
 								<button class="icon" onclick={() => exportTemplate(t)} aria-label="Export {t.name}" title="Export"><Icon name="download" /></button>
-								{#if admin}<a class="button small" href="/?new={t.id}" aria-label="New building from {t.name}">Use</a>{/if}
-								{#if !t.seeded}<button class="danger icon" onclick={() => deleteTemplate(t)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
+								{#if me?.global_role === 'admin'}<a class="button small" href="/?new={t.id}" aria-label="New building from {t.name}">Use</a>{/if}
+								{#if writable && !t.seeded}<button class="danger icon" onclick={() => deleteTemplate(t)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
 							</td>
 						</tr>
 					{:else}

@@ -25,3 +25,6 @@ export const canPlan = (me: Me, ms: Membership[], projectId: number): boolean =>
 /** May move or delete an item of `projectId`, null for none (authz.CanMove): a viewer never. */
 export const canMove = (me: Me, ms: Membership[], projectId: number | null | undefined): boolean =>
 	me.global_role === 'admin' || (me.global_role !== 'viewer' && (projectId == null || leads(me, ms, projectId)));
+
+/** Template writes follow the generic write policy (authz.RouteAllowed). */
+export const canWriteTemplates = (role: string): boolean => role === 'admin' || role === 'tech';

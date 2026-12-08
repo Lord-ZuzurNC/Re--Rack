@@ -50,9 +50,15 @@ token>` (`401` without a valid one). The global role then decides (`403` when re
 | `admin`     | yes              | yes                              | yes                               |
 
 `POST /api/v1/buildings` (and applying a template) takes an `admin` (`403` otherwise); a
-building name already taken, case and surrounding spaces aside, is `409`.
+building name already taken, case and surrounding spaces aside, is `409` and the error
+names the building. This also applies to renames and concurrent writes. On upgrade, existing
+duplicates keep their IDs. The lowest ID keeps its name and later copies receive available
+suffixes such as ` (2)` and ` (3)`.
 `POST /api/v1/building-templates/{id}/apply` takes `{"name", "rack_prefix"}`: the new
 building's name, and an optional prefix put before each created rack's name.
+A template's `POST` and `PUT` validate the complete `layout` with the Apply checks before
+saving, with a named error for the first rejected entity. The library imports only `name`
+and `layout` from the portable file. Export metadata belongs to the file envelope (SPEC §15).
 `GET /api/v1/people` lists every account (`id`, `email`, `display_name`, `global_role`,
 `deactivated`) to any logged-in role, for naming people and teams.
 
@@ -406,7 +412,8 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 - An account is refused (`409`) while it holds a project role, or once it has history (a
   request filed or decided, a report, a schedule, a template): `PUT` it with
   `"deactivated": true` instead, which ends its logins and keeps it named in its history.
-  Deleting a fresh account ends its sessions and drops its notifications.
+  Deleting a fresh account ends its sessions and drops its notifications. Demoting,
+  deactivating or deleting the last active admin returns `409`, including concurrent attempts.
 
 ### View export (SPEC §14)
 
