@@ -336,7 +336,8 @@ most one role per project.
   table, stock-area, rack-space, power-socket or handle under the press) scrolls it the
   same way (except while drawing a room or a floor stock-area, see above); a press that
   travels 3 px or less stays a click (a wall point, a placement).
-  global-visual (§10) keeps its fixed-size plan.
+  global-visual (§10) draws the same plan the same way, in a frame of its own: the wheel,
+  a drag on empty plan or a finger scroll it, Ctrl+wheel or two fingers zoom it.
 
 ## 7. Mounting Equipment
 
@@ -464,6 +465,17 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   pre-picked, only the window left to fill (the release date required). That type is not
   in the picker: choosing the object from a list there would be worse than starting from
   its own page.
+  A server-position request draws the picked rack, front and rear, with the slot asked
+  for as a dashed outline over what is there; clicking an empty U there sets the
+  position. An empty rack-space's click on global-visual opens a rack-space request on it.
+- The request tables name each target (rack, rack-space, server, reserved object; its id
+  once deleted) and, for a rack-position or rack-space request, where its item goes ("U30,
+  2U, front rail") or the rack it makes ("42U, 4-posts").
+- **Overlapping requests** may both stay pending: two rack-position requests sharing a
+  half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
+  object, whose windows meet (no start: from now; no end: for good). Filing one asks first,
+  naming the pending ones it overlaps; both rows then read "Conflicts with #n" until one is
+  decided. VM hosting never conflicts: a server hosts many projects' VMs.
 - Every date shown as text, in the UI, alert and notification messages and PDF reports,
   reads **day, short English month, year** ("6 Dec 2026", never mistaken for another day;
   a time, where one is shown, follows as HH:MM, UTC); date inputs keep the browser's own
@@ -499,11 +511,15 @@ one view to the next.
 
 **In scope**, the same on all three views: an object that passes, or a rack holding one.
 global-visual lights the rack-spaces, tables and stock-areas holding something in scope
-(and dims the rest). Its building tabs count the racks in scope, and it lists what is in
+(and dims the rest), a lit rack-space filled a neutral grey (`#c4c9cf`; yellow is the power
+cables'). An empty rack-space is free space: a dashed outline, never dimmed, whatever the
+scope. A rack-space holding a rack reads its rack's free U under its name. Its building tabs count the racks in scope, and it lists what is in
 scope on the floor; rack contents show in the hover preview. rack-view draws the racks in
 scope, dims their contents that are out of scope, and lists the in-scope objects outside
-any rack. device-list has one row per object in scope. Its *rack height* column is a
-rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
+any rack. device-list has one row per object in scope. Its *size* is a rack's own height
+or a mounted item's U count, its *position* a mounted item's U (`0U` on the frame), its
+*free U* a rack's, its *reservation* the window's end ("until 11 Dec 2026", sorting by date),
+its *power* the watts (a power-supply's load, anyone else's declared usage). A row opens the
 object's own page (below). Its URL may also carry `kind`, a
 comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
 for holding one), in its export too.
@@ -576,35 +592,51 @@ neutral.
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
   showing room, rack-space, power-socket, over a faint grid (its dots at 40% opacity,
   there to align by, secondary to the building; the building editor's stays solid).
-  Hovering a rack expands a quick preview (rack-view).
+  Hovering a rack expands a quick preview (rack-view); clicking it opens the rack's page,
+  clicking an empty rack-space opens a rack-space request for it. A legend under the plan
+  names each mark.
 - **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
   drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
   is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
   centered in bold at a size that follows its drawn height; the text is black on `red`,
   `yellow`, `orange`, `light-blue`, `light-green`, `pink` and the grey, white on
-  `dark-blue`, `dark-green`, `purple` and `brown`. The SVG and PDF exports draw it the same.
+  `dark-blue`, `dark-green`, `purple` and `brown`. The U numbers run between the two faces,
+  1 at the bottom. A half-depth item leaves the other face free: that face draws it as a
+  dashed grey ghost reading "name · rail" (not on a 2-posts rack, which has no rear rails).
+  The SVG and PDF exports draw it the same. A legend under the racks names each mark.
   Hovering an item shows name, project, color, extra dedicated info.
-- **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
-  room, building, project; the project name follows a swatch of its color (grey for none).
+- **device-list**: table, one row per item. Columns: name, kind, rack, position, size,
+  free U, rack-space, room, building, reservation, power, project; the project name follows
+  a swatch of its color (grey for none); counts and positions are right-aligned. When every
+  row (2 or more) shares its room or building, that column goes and a line above the table
+  says it once ("All in Server room A, Paris DC1."); the export does the same.
   The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
-  Racks has no rack (a rack's own name) nor kind; Rackable has no rack-space (rack already
-  says where it sits); Not-Rackable, whose items never sit in a rack, trades rack, rack
-  height and rack-space for **location**, the stock-area or table it sits on, and has no
-  kind. Any other kind filter keeps every column.
+  Racks has no rack (a rack's own name), kind, position nor power; Rackable has no
+  rack-space (rack already says where it sits) nor free U; Not-Rackable, whose items never
+  sit in a rack, trades rack, position, size, free U and rack-space for **location**, the
+  stock-area or table it sits on, and has no kind. Any other kind filter keeps every column.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. The calendar's month is
-  headed by its name ("December 2026"). Each day shows its milestones, filled in their
-  project's color with that color's text color (as on rack-view), then its reservations
-  (an object's window, or an approved VM-hosting request's), outlined in their project's
-  color over the page's own background and text. Past 3 on a day, a "+n events" row opens
-  a bubble listing all of that day's on hover or focus. Below the grid, the milestones'
+  headed by its name ("December 2026"). Each day shows its reservations first (an object's
+  window, or an approved VM-hosting request's), outlined in their project's color over the
+  page's own background and text, each naming its rack and U ("orion-db-1 · R01 U10") and
+  linking to its object; then its milestones, filled in their project's color with that
+  color's text color (as on rack-view). Reservations are never folded away: past 3 events on
+  a day, only milestones fold into a "+n milestones" row that opens a bubble listing all of
+  that day's on hover or focus. A window with no reservation date runs from today to its
+  release (its release day alone once past). A *Pending requests* toggle adds pending
+  requests' windows, dashed and muted. Beside the month, **Frozen now / soon** lists the
+  reservations under way or starting within 7 days, soonest first: object, project, rack
+  and U, "now" or its start, and its end. Below the grid, the milestones'
   table (name, project with its swatch, date) colors a date within 7 days (or under way)
   in the warning hue and a past one in the danger hue: the status hues of a request, apart
   from the project `orange` and `red`. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
-  project's color during the milestone window: a rack and its items with a soft glow growing
-  and fading around them, a device-list or global-visual list row with its background
+  project's color during the milestone window: on rack-view a rack's frame with a soft glow
+  growing and fading around it, its items in that project held still with a ring in their text
+  color, and the rack's caption naming the milestone and its end ("Milestone: Orion go-live ·
+  until 11 Dec 2026"), as an item's tooltip does, a device-list or global-visual list row with its background
   swinging between transparent and a light tint, and the calendar's chip of an event on
   today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
   reduced motion it holds still at its peak. The building plan's canvas fades its outline of

@@ -1,7 +1,10 @@
 <script lang="ts">
-	// Calendar (SPEC §10-11): one month of milestone-events (filled in their project's
-	// color) and reservations (outlined in it), each over its window; past 3 on a day, a
-	// "+n events" row whose bubble lists the whole day. A system-engineer or project-manager of a project,
+	// Calendar (SPEC §10-11): one month of reservations (outlined in their project's color,
+	// each linked to its object, naming its rack and U) and milestone-events (filled in it),
+	// each over its window. Reservations come first and are never folded away: past 3 on a
+	// day, only milestones fold into a "+n" row whose bubble lists the whole day. Pending
+	// requests' windows show, dashed, behind a toggle. Beside the month, what is frozen now
+	// or within SOON_DAYS days. A system-engineer or project-manager of a project,
 	// or an admin, adds or deletes its events; the server refuses anyone else.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
@@ -10,7 +13,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
-	import { addMonths, calendarEvents, covers, due, monthGrid, SOON_DAYS, type CalEvent, type Milestone } from '#lib/milestones';
+	import { addMonths, calendarEvents, covers, due, frozen, monthGrid, SOON_DAYS, type CalEvent, type Milestone } from '#lib/milestones';
 	import { OBJ_PATHS, projectColor, projectFill, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
 	import { formatDate, formatMonth } from '#lib/dates';
@@ -28,8 +31,10 @@
 	let projects = $state<Project[]>([]);
 	let entries = $state<Entry[]>([]);
 	let requests = $state<Request[]>([]);
-	const all = $derived(calendarEvents(events, entries, requests));
-	const MAX = 3; // events drawn in a day cell before "+n events"
+	const all = $derived(calendarEvents(events, entries, requests, today));
+	const soon = $derived(frozen(all, today));
+	let pending = $state(false); // pending requests' windows drawn too
+	const MAX = 3; // events drawn in a day cell before milestones fold into "+n"
 	let form = $state({ project_id: '', name: '', from: '', to: '', advance_days: 3 });
 	let error = $state('');
 	// Who reads the page: New and Delete only for a project they may plan (lib/roles.ts).
@@ -95,14 +100,16 @@
 
 {#snippet chip(ev: CalEvent, today: boolean = false)}
 	{@const c = projectFill(ev.project_id, projects)}
-	<span
+	<svelte:element
+		this={ev.href ? 'a' : 'span'}
+		href={ev.href || undefined}
 		class="event {ev.kind}"
 		class:breathing={today}
 		data-event={ev.label}
 		data-kind={ev.kind}
 		style="--breathe: {c.fill}; {ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : `border-color: ${c.fill}`}"
-		title="{ev.label}, {name(ev.project_id)}{ev.kind === 'reservation' ? ', reservation' : ''}"
-		><span class="full">{ev.label}</span><span class="code mono" aria-hidden="true">{code(ev.project_id)}</span></span
+		title="{ev.label}, {name(ev.project_id)}{ev.where ? `, ${ev.where}` : ''}{ev.kind === 'milestone' ? '' : `, ${ev.kind === 'pending' ? 'requested ' : ''}until ${formatDate(ev.to)}`}"
+		><span class="full">{ev.label}{#if ev.where}<span class="where"> · {ev.where}</span>{/if}</span><span class="code mono" aria-hidden="true">{code(ev.project_id)}</span></svelte:element
 	>
 {/snippet}
 
@@ -111,12 +118,14 @@
 <main>
 	<Bell />
 	<h1>Calendar</h1>
+	<div class="layout">
 	<section class="card">
 	<nav aria-label="Month" class="row month-nav">
 		<a href="?month={addMonths(month, -1)}" class="button">‹ Previous</a>
 		<strong data-month>{formatMonth(month)}</strong>
 		<a href="?month={addMonths(month, 1)}" class="button">Next ›</a>
 		{#if !loaded && !error}<span class="muted" role="status">Loading…</span>{/if}
+		<label class="toggle"><input type="checkbox" bind:checked={pending} data-pending-toggle /> Pending requests</label>
 	</nav>
 	<table class="month">
 		<thead><tr>{#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as d (d)}<th scope="col">{d}</th>{/each}</tr></thead>
@@ -126,12 +135,16 @@
 					{#each week as day, i (i)}
 						<td data-day={day || undefined} class:today={day === today}>
 							{#if day}
-								{@const list = all.filter((ev) => covers(ev, day))}
+								{@const list = all.filter((ev) => covers(ev, day) && (pending || ev.kind !== 'pending'))}
+								{@const fixed = list.filter((ev) => ev.kind !== 'milestone')}
+								{@const ms = list.filter((ev) => ev.kind === 'milestone')}
+								{@const fit = Math.max(0, MAX - fixed.length)}
 								<span class="num">{Number(day.slice(8))}</span>
-								{#each list.slice(0, MAX) as ev (ev.key)}{@render chip(ev, day === today)}{/each}
-								{#if list.length > MAX}
+								{#each fixed as ev (ev.key)}{@render chip(ev, day === today)}{/each}
+								{#each ms.slice(0, fit) as ev (ev.key)}{@render chip(ev, day === today)}{/each}
+								{#if ms.length > fit}
 									<span class="more" data-more tabindex="0">
-										+{list.length - MAX} event{list.length - MAX > 1 ? 's' : ''}
+										+{plural(ms.length - fit, 'milestone')}
 										<span class="bubble" role="tooltip">
 											<strong>{formatDate(day)}</strong>
 											{#each list as ev (ev.key)}{@render chip(ev, day === today)}{/each}
@@ -146,6 +159,25 @@
 		</tbody>
 	</table>
 	</section>
+	<!-- What may not move now, or soon: the reservations under way or starting within SOON_DAYS days. -->
+	<section class="card frozen" aria-labelledby="frozen-title">
+		<h2 id="frozen-title">Frozen now / soon</h2>
+		{#if soon.length}
+			<ul class="list">
+				{#each soon as ev (ev.key)}
+					<li data-frozen={ev.label}>
+						<span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span>
+						<a href={ev.href}>{ev.label}</a>
+						<span class="muted">{name(ev.project_id)}{ev.where ? ` · ${ev.where}` : ''}</span>
+						<span class="when" class:now={ev.now}>{ev.now ? 'now' : `from ${formatDate(ev.from)}`}, until {formatDate(ev.to)}</span>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="muted">{loaded ? `Nothing reserved now or in the next ${SOON_DAYS} days.` : 'Loading…'}</p>
+		{/if}
+	</section>
+	</div>
 
 	<section class="card">
 	<h2>Milestone-events</h2>
@@ -199,6 +231,50 @@
 <style>
 	.month-nav {
 		margin-bottom: var(--space-4);
+	}
+	.toggle {
+		margin-left: auto;
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-2);
+		font-weight: 550;
+	}
+	/* The month, the frozen list beside it; under it on a narrow screen. */
+	.layout {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 18rem;
+		gap: var(--space-5);
+		align-items: start;
+	}
+	@media (max-width: 70rem) {
+		.layout {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	.layout > .card {
+		margin: 0;
+	}
+	.frozen h2 {
+		margin-top: 0;
+	}
+	.frozen li {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		column-gap: var(--space-2);
+	}
+	.frozen li > :not(.swatch) {
+		grid-column: 2;
+	}
+	.frozen li .swatch {
+		margin-top: 0.35em;
+	}
+	.frozen .when {
+		font-size: 0.85em;
+		font-variant-numeric: tabular-nums;
+	}
+	.frozen .when.now {
+		color: var(--warning);
+		font-weight: 600;
 	}
 	.month-nav strong {
 		min-width: 6em;
@@ -286,11 +362,25 @@
 		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
-	/* A reservation: outlined in its project's color, in the page's own text color. */
-	.event.reservation {
+	/* A reservation: outlined in its project's color, in the page's own text color; a
+	   pending request's window the same, dashed and faded: asked for, not granted. */
+	.event.reservation,
+	.event.pending {
 		background: transparent;
 		color: var(--text);
 		border-style: solid;
+		text-decoration: none;
+	}
+	.event.pending {
+		border-style: dashed;
+		color: var(--muted);
+	}
+	a.event:hover {
+		background: var(--surface-2);
+	}
+	.event .where {
+		font-weight: 450;
+		color: var(--muted);
 	}
 	.more {
 		position: relative;

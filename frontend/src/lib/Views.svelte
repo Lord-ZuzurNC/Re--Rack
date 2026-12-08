@@ -8,7 +8,7 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
-	import { breathing, type Milestone } from '#lib/milestones';
+	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
 	import { exportQuery, inScope, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText, plural } from './text';
@@ -22,7 +22,7 @@
 		extra = {}
 	}: {
 		view: string;
-		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number> }]>;
+		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[] }]>;
 		formats?: ('svg' | 'pdf')[];
 		extra?: Record<string, string>;
 	} = $props();
@@ -31,8 +31,10 @@
 	const today = new Date().toISOString().slice(0, 10);
 
 	let inv = $state<Inventory | null>(null);
-	// Projects in a milestone window today: their objects breathe on global-visual and rack-view.
-	let on = $state(new Set<number>());
+	// The milestones whose window is on today; their projects' objects breathe on global-visual and rack-view.
+	let events = $state<Milestone[]>([]);
+	const live = $derived(events.filter((ev) => covers(ev, today)));
+	const on = $derived(breathing(events, today));
 	let error = $state('');
 	const filter = $derived(readFilter(page.url.searchParams));
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
@@ -44,14 +46,14 @@
 		if (!getToken()) return void goto('/login/');
 		try {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
-			const [objs, places, projects, events, cables] = await Promise.all([
+			const [objs, places, projects, evs, cables] = await Promise.all([
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
 				Promise.all(Object.entries(PLACE_PATHS).map(async ([k, path]) => [k, await api('GET', path)])),
 				api<Project[]>('GET', 'projects'),
 				api<Milestone[]>('GET', 'milestone-events'),
 				api<Cable[]>('GET', 'power-cables')
 			]);
-			on = breathing(events, today);
+			events = evs;
 			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects, cables };
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
@@ -129,7 +131,7 @@
 				</p>
 			</div>
 		</div>
-		{@render children({ ...inv, scope: s, filter, today, breathing: on })}
+		{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live })}
 	{:else if !error}
 		<p class="muted loading" role="status">Loading the inventory…</p>
 	{/if}

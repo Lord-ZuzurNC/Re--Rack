@@ -49,7 +49,7 @@
 <svelte:window onmousemove={drag} onmouseup={release} />
 
 <Views view="rack-view">
-	{#snippet children({ entries, projects, scope, today, breathing })}
+	{#snippet children({ entries, projects, scope, today, breathing, milestones })}
 		<div
 			class="racks card"
 			class:panning={grab?.panning}
@@ -62,7 +62,7 @@
 			role="presentation"
 		>
 			{#each entries.filter((e) => e.kind === 'rack' && inScope(e, scope)) as r (r.item.id)}
-				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} onhover={hover} />
+				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} {milestones} onhover={hover} />
 			{:else}
 				<p>No rack in scope.</p>
 			{/each}
@@ -78,9 +78,12 @@
 				{/each}
 			</ul>
 		</section>
-		<p class="hint">Hover an object for its details.</p>
+		<p class="hint" data-legend>
+			Hover an object for its details. <span class="key ghost"></span> dashed: the free side of a half-depth item ·
+			<span class="key ringed"></span> ringed: its project has a milestone today (the rack breathes) · faded: out of scope.
+		</p>
 		{#if hovered}
-			<Tip x={hovered.x} y={hovered.y} aria-label="Hovered object" data-hover><ItemInfo entry={hovered.entry} {projects} {today} /></Tip>
+			<Tip x={hovered.x} y={hovered.y} aria-label="Hovered object" data-hover><ItemInfo entry={hovered.entry} {projects} {today} {milestones} /></Tip>
 		{/if}
 	{/snippet}
 </Views>
@@ -96,5 +99,19 @@
 	}
 	h2 {
 		margin-top: 0;
+	}
+	.key {
+		display: inline-block;
+		width: 1.6em;
+		height: 0.9em;
+		vertical-align: -0.1em;
+	}
+	.key.ghost {
+		border: 1px dashed #888;
+		background: #ececec;
+	}
+	.key.ringed {
+		background: var(--accent);
+		box-shadow: inset 0 0 0 2px var(--text);
 	}
 </style>

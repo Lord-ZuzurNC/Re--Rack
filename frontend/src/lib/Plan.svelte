@@ -33,6 +33,8 @@
 		gridOpacity = 1,
 		breathing = new Map(),
 		rackColors,
+		free = null,
+		notes = new Map(),
 		powerLinks = [],
 		scale = $bindable(SCALE),
 		onstageclick,
@@ -70,6 +72,8 @@
 		gridOpacity?: number; // the grid dots' opacity, below 1 where the plan matters more than aligning on it
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
+		free?: Set<number> | null; // empty rack-spaces (global-visual): a dashed outline, free to hold a rack
+		notes?: Map<number, string>; // rack-space id -> a line under its name (its rack's free U)
 		powerLinks?: PowerLink[]; // rack-spaces whose rack's power-supply is cabled to a socket: a yellow line each (power.ts)
 		scale?: number; // px per mm; with `inset`, Ctrl+wheel and zoomTo change it, between MIN_SCALE and MAX_SCALE
 		onstageclick?: (e: Ev) => void;
@@ -195,7 +199,8 @@
 		...stockIn(stockAreas, 'room', r.id).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: STOCK_COLOR }))
 	];
 	const lines = $derived(powerLines(powerLinks, rackSpaces, sockets, placedRooms));
-	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) ? 0.25 : 1);
+	// An empty rack-space is free space, in every scope: never dimmed.
+	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) && !(kind === 'rack-space' && free?.has(id)) ? 0.25 : 1);
 
 	// The "breathing" level (a place's outline opacity, a rack's glow), cycled while anything breathes; still with reduced motion.
 	let pulse = $state(1);
@@ -355,7 +360,7 @@
 									onrackhover(r, e);
 									return;
 								}
-								if (!editable || !onrackclick) return;
+								if (!onrackclick) return;
 								e.cancelBubble = true;
 								onrackclick(r);
 							}}
@@ -369,10 +374,10 @@
 								{@const glow = breathing.get(`rack-space:${r.id}`)}
 								<Rect x={-300} y={-500} width={600} height={1000} fill={glow} shadowColor={glow} shadowBlur={(28 * pulse) / scale} shadowOpacity={pulse} listening={false} />
 							{/if}
-							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#ffe08a' : ink.shape} stroke={r.id === selected ? '#c00' : ink.edge} strokeWidth={2} strokeScaleEnabled={false} />
+							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#c4c9cf' : ink.shape} stroke={r.id === selected ? '#c00' : ink.edge} strokeWidth={2} strokeScaleEnabled={false} dash={free?.has(r.id) ? [6, 4] : undefined} />
 							<!-- Thick edge = front of the rack-space. -->
 							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} />
-							<Text x={-250} y={-420} text={r.name} fontSize={12 / scale} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
+							<Text x={-250} y={-420} text={r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : '')} width={500} wrap="none" ellipsis fontSize={12 / scale} lineHeight={1.3} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
 						</Group>
 					{/each}
 				</Group>

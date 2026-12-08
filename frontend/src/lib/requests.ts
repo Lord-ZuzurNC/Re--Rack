@@ -14,7 +14,8 @@ export interface Request {
 	rack_id: number | null;
 	server_id: number | null;
 	item_kind: string; // '' for a vm request, which creates no item; the reserved item's for item-reservation
-	item: { name?: string } | null;
+	// What a rack-space or rack-position request will create: its name and place (mountFields, rackSpaceRequest).
+	item: { name?: string; size?: number; size_u?: number; depth?: string; rail?: string | null; u_position?: number | null; height?: number; shape?: string } | null;
 	item_id: number | null; // the item created on approval, or the one an item-reservation request reserves
 	decided_by: number | null;
 	decided_by_role: '' | 'system-engineer' | 'project-manager';
@@ -24,6 +25,7 @@ export interface Request {
 	can_delete: boolean;
 	requester: string; // who filed it, by display name (else email)
 	approver: string; // who approved or rejected it, the same way; '' while pending
+	target_name: string; // its target's name (targetOf), '' once gone
 }
 
 /** What the filing forms hold: the project it is for, the item's name (none for vm), the window. */
@@ -128,15 +130,55 @@ export const pickedId = (q: URLSearchParams, param: string, list: { id: number }
 	return list.some((o) => o.id === id) ? id : 0;
 };
 
-/** What `r` targets, for a list. */
-export const targetOf = (r: Request): string =>
-	r.type === 'rack-space'
-		? `rack-space ${r.rack_space_id}`
-		: r.type === 'vm'
-			? `server ${r.server_id}`
-			: r.type === 'item-reservation'
-				? `${r.item_kind} ${r.item_id}`
-				: `rack ${r.rack_id}`;
+/** What `r` targets, for a list: by name, by id once it is gone. */
+export const targetOf = (r: Request): string => {
+	const [kind, id] =
+		r.type === 'rack-space' ? ['rack-space', r.rack_space_id] : r.type === 'vm' ? ['server', r.server_id] : r.type === 'item-reservation' ? [r.item_kind, r.item_id] : ['rack', r.rack_id];
+	return `${kind} ${r.target_name || `#${id}`}`;
+};
+
+/** Where a rack-position request's item goes ("U30, 2U, front rail"), or the rack a rack-space one makes ("42U, 4-posts"); '' otherwise. */
+export function slotOf({ type, item_kind, item }: Pick<Request, 'type' | 'item_kind' | 'item'>): string {
+	if (type === 'rack-space') return `${item!.height}U, ${item!.shape}`;
+	if (type !== 'rack-position' || !item) return '';
+	if (item.u_position == null) return '0U, on the frame';
+	const rails = railsOfItem(item_kind, item);
+	return `U${item.u_position}, ${item.size ?? item.size_u}U, ${rails.length === 2 ? 'both rails' : `${rails[0]} rail`}`;
+}
+
+/** The rails a request's item would take: a power-supply the rear, a full-depth one both, else its rail; none at 0U. */
+const railsOfItem = (kind: string, item: NonNullable<Request['item']>): string[] =>
+	item.u_position == null ? [] : kind === 'power-supply' ? ['rear'] : item.depth === 'full' ? ['front', 'rear'] : [item.rail as string];
+
+type Clashing = Pick<Request, 'type' | 'rack_space_id' | 'rack_id' | 'item_kind' | 'item_id' | 'item' | 'reservation_from' | 'reservation_to'>;
+
+/**
+ * Whether two requests want the same thing at the same time (SPEC §5): the same rack-space,
+ * the same object reserved, or rack positions sharing a half-U on a rail, with windows that
+ * meet (no start: from now; no end: for good). VM hosting never clashes: a server hosts many.
+ */
+export function clash(a: Clashing, b: Clashing): boolean {
+	const meet = (a.reservation_from ?? '') <= (b.reservation_to ?? '~') && (b.reservation_from ?? '') <= (a.reservation_to ?? '~');
+	if (a.type !== b.type || !meet) return false;
+	if (a.type === 'rack-space') return a.rack_space_id === b.rack_space_id;
+	if (a.type === 'item-reservation') return a.item_kind === b.item_kind && a.item_id === b.item_id;
+	if (a.type !== 'rack-position' || a.rack_id !== b.rack_id || !a.item || !b.item) return false;
+	const span = (i: NonNullable<Request['item']>) => [i.u_position as number, (i.u_position as number) + ((i.size ?? i.size_u) as number)];
+	const [a0, a1] = span(a.item);
+	const [b0, b1] = span(b.item);
+	return a0 < b1 && b0 < a1 && railsOfItem(a.item_kind, a.item).some((x) => railsOfItem(b.item_kind, b.item!).includes(x));
+}
+
+/** Each pending request's clashing pending requests' ids (clash), only for those with any. */
+export function conflicts(list: Request[]): Map<number, number[]> {
+	const pending = list.filter((r) => r.status === 'pending');
+	const out = new Map<number, number[]>();
+	for (const r of pending) {
+		const with_ = pending.filter((o) => o.id !== r.id && clash(r, o)).map((o) => o.id);
+		if (with_.length) out.set(r.id, with_);
+	}
+	return out;
+}
 
 /** The requests `me` filed, and those it may decide now. */
 export const splitRequests = (list: Request[], me: number) => ({

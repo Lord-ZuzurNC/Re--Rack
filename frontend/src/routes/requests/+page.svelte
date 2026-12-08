@@ -12,11 +12,12 @@
 	import { api, ApiError, getToken } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
-	import { newMountForm, SOCKET_TYPES, type Kind } from '#lib/rack';
+	import { newMountForm, railsOf, SOCKET_TYPES, type Kind, type Placed } from '#lib/rack';
 	import { OBJ_PATHS, projectColor, type Obj, type ObjKind } from '#lib/scope';
+	import RackFaces from '#lib/RackFaces.svelte';
 	import type { IconName } from '#lib/icons';
 	import { formatDate } from '#lib/dates';
-	import { decisions, itemReservationRequest, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { clash, conflicts, decisions, itemReservationRequest, slotOf, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -35,6 +36,7 @@
 
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
 	const split = $derived(splitRequests(requests, me));
+	const clashes = $derived(conflicts(requests));
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
 
 	const PICKER: Record<(typeof TYPES)[number], { icon: IconName; label: string }> = {
@@ -59,12 +61,27 @@
 	let m = $state(newMountForm());
 	const rack = $derived(racks.find((r) => r.id === rackId));
 	const twoPosts = $derived(rack?.shape === '2-posts');
-	// Picking a rack picks its project too, when it has one the filer may file for (not internal).
+	// Picking a rack picks its project too, when it has one the filer may file for (not internal),
+	// and loads what it holds, to draw it with the slot asked for.
+	let contents = $state<Placed[]>([]);
 	function pickRack(id: number) {
 		rackId = id;
 		const owner = rack ? rackProject(rack, fileable) : 0;
 		if (owner) filing.projectId = owner;
+		contents = [];
+		run(async () => {
+			const kinds = ['server', 'equipment', 'power-supply'] as const;
+			const lists = await Promise.all(kinds.map((k) => api<Obj[]>('GET', OBJ_PATHS[k]).then((l) => l.map((item) => ({ kind: k, item }) as Placed))));
+			if (rackId === id) contents = lists.flat().filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id);
+		});
 	}
+	// The slot the form asks for, as RackFaces draws it.
+	const proposed = $derived.by(() => {
+		const u = kind === 'power-supply' && m.mountMode === '0u' ? null : m.uPosition;
+		if (u == null) return null;
+		const item = { kind, item: { u_position: u, depth: m.depth, rail: m.rail } } as unknown as Placed;
+		return { u, size: m.size, rails: railsOf(item), label: filing.name || 'new' };
+	});
 	// vm form
 	let serverId = $state(0);
 	// item-reservation: the object it reserves, set from the query only
@@ -105,6 +122,7 @@
 	async function prefill(q: URLSearchParams) {
 		if (type === 'rack-position') pickRack(pickedId(q, 'rack', racks));
 		if (type === 'vm') serverId = pickedId(q, 'server', hosts);
+		if (type === 'rack-space') rackSpaceId = pickedId(q, 'rack_space', freeRackSpaces);
 		const k = q.get('kind') ?? '';
 		if (type !== 'item-reservation') return;
 		if (!Object.hasOwn(OBJ_PATHS, k)) return void (type = '');
@@ -125,7 +143,7 @@
 		});
 	});
 
-	function file(e: SubmitEvent) {
+	async function file(e: SubmitEvent) {
 		e.preventDefault();
 		const body =
 			type === 'rack-space'
@@ -135,6 +153,9 @@
 					: type === 'item-reservation' && target
 						? itemReservationRequest(filing, target.kind, target.item.id)
 						: rackPositionRequest(filing, rackId, kind, m);
+		// Overlapping pending requests may both be filed (SPEC §5): the filer is told, and both rows say so.
+		const over = requests.filter((r) => r.status === 'pending' && clash(body as unknown as Request, r)).map((r) => `#${r.id}`);
+		if (over.length && !(await ask(`This overlaps pending request ${over.join(', ')}`, 'Both stay pending, each marked as conflicting: whoever decides picks one. File it anyway?', 'File anyway'))) return;
 		run(async () => {
 			const made = await api<Request>('POST', 'requests', body);
 			[filing.name, type] = ['', ''];
@@ -187,13 +208,19 @@
 				<tbody>
 					{#each list as r (r.id)}
 						<tr>
-							<td class="mono">#{r.id}</td>
-							<td>{r.type}</td>
+							<td class="mono nowrap">#{r.id}</td>
+							<td class="nowrap">{r.type}</td>
 							<td><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {projectName(r.project_id)}</td>
-							<td>{targetOf(r)}</td>
-							<td>{#if r.type === 'vm'}VMs{#if r.item?.name}&nbsp;{r.item.name}{/if}, no item{:else if r.type === 'item-reservation'}the existing {r.item_kind}{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}</td>
+							<td data-target>{targetOf(r)}</td>
+							<td data-item>
+								{#if r.type === 'vm'}VMs{#if r.item?.name}&nbsp;{r.item.name}{/if}, no item{:else if r.type === 'item-reservation'}the existing {r.item_kind}{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}
+								{#if slotOf(r)}<br /><span class="muted tabular" data-slot>{slotOf(r)}</span>{/if}
+							</td>
 							<td class="tabular window">{#if r.reservation_from || r.reservation_to}{formatDate(r.reservation_from) || 'now'} → {formatDate(r.reservation_to) || '–'}{:else}<span class="muted">No window</span>{/if}</td>
-							<td><span class="badge" data-status={r.status}>{r.status}</span></td>
+							<td>
+								<span class="badge" data-status={r.status}>{r.status}</span>
+								{#if clashes.has(r.id)}<br /><span class="clash" data-conflicts>Conflicts with {clashes.get(r.id)!.map((n) => `#${n}`).join(', ')}</span>{/if}
+							</td>
 							<td data-requester>{r.requester}</td>
 							<td data-approver>{#if r.approver}{r.approver}{#if r.decided_by_role}&nbsp;<span class="muted">({r.decided_by_role})</span>{/if}{:else}–{/if}</td>
 							<td class="actions">
@@ -311,6 +338,12 @@
 					{/if}
 				</div>
 				{@render dates()}
+				{#if rack}
+					<div class="preview" data-rack-preview>
+						<RackFaces rack={rack as unknown as Obj} {contents} {projects} {proposed} ongap={(u) => (m.uPosition = u)} />
+						<p class="hint">The dashed slot is the one asked for. Click an empty U to put it there.</p>
+					</div>
+				{/if}
 			{:else if type === 'vm'}
 				{@render named('VM name')}
 				<div class="fields">
@@ -344,6 +377,20 @@
 <style>
 	.window {
 		white-space: nowrap;
+	}
+	.nowrap {
+		white-space: nowrap;
+	}
+	.clash {
+		color: var(--warning);
+		font-weight: 600;
+		font-size: 0.85em;
+		white-space: nowrap;
+	}
+	.preview {
+		flex-basis: 100%;
+		max-height: 24rem;
+		overflow: auto;
 	}
 	section h2 {
 		margin-top: 0;

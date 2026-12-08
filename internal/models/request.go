@@ -117,6 +117,9 @@ type Request struct {
 	// and of DecidedBy (who approved or rejected it), "" while pending.
 	Requester string `gorm:"-" json:"requester"`
 	Approver  string `gorm:"-" json:"approver"`
+	// TargetName is read-only: the name of what it targets (Target), "" once
+	// that is gone.
+	TargetName string `gorm:"-" json:"target_name"`
 }
 
 // Validate checks the request's own fields, as filed at now: a known type, an

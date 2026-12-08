@@ -312,10 +312,14 @@ func FloorPlan(p Plan) Drawing {
 		key := fmt.Sprintf("rack-space:%d", r.ID)
 		fill := "#eee"
 		if p.Lit[key] {
-			fill = "#ffe08a"
+			fill = "#c4c9cf" // neutral: yellow is the power lines'
 		}
-		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, opacity(key))
-		s.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="20"/>`, -rsW/2, -rsH/2, rsW, rsH, fill)
+		dash, op := "", opacity(key)
+		if _, ok := p.RackIn[r.ID]; !ok { // empty, free to hold a rack: dashed, never dimmed (free space is in every scope)
+			dash, op = ` stroke-dasharray="60 40"`, 1
+		}
+		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, op)
+		s.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="20"%s/>`, -rsW/2, -rsH/2, rsW, rsH, fill, dash)
 		edge, ok := p.RackColor[r.ID]
 		if !ok {
 			edge = "#555"
@@ -399,8 +403,11 @@ const RackW = 2*FaceW + Gap
 // Rack draws rack's front and rear faces (rack-view, SPEC §7, §10): every
 // content at its U position on the rails it takes, filled with its project's
 // color (NoProject with none), dimmed when out of scope s; 0U contents in a
-// strip below. Labels: the header, the face titles, every content's name in
-// bold in its box, in its fill's Ink, the 2-posts note on the rear face.
+// strip below. A half-depth item also shows on the face it does not take, as a
+// dashed grey ghost naming its rail: that slot is not free there either. The U
+// numbers run down the gap between the faces. Labels: the header, the face
+// titles, the U numbers, every content's name in bold in its box, in its fill's
+// Ink, each ghost's "name · rail", the 2-posts note on the rear face.
 func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	top := Header + Titles
 	faceH := float64(rack.Height) * U
@@ -443,11 +450,25 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 			d.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#ddd" stroke-width="0.5"/>`, x, y, x+FaceW, y)
 		}
 		for _, c := range contents {
-			if has(c.Rails, face) {
-				y := top + (float64(rack.Height)+1-*c.UPosition-float64(c.SizeU))*U
-				item(c, x, y, FaceW, float64(c.SizeU)*U)
+			if len(c.Rails) == 0 {
+				continue
 			}
+			y := top + (float64(rack.Height)+1-*c.UPosition-float64(c.SizeU))*U
+			ih := float64(c.SizeU) * U
+			if has(c.Rails, face) {
+				item(c, x, y, FaceW, ih)
+				continue
+			}
+			if rack.Shape == "2-posts" {
+				continue // no rear rails: nothing to keep free there
+			}
+			d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`, x+1, y+1, FaceW-2, ih-2)
+			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U) * 0.8, ""})
 		}
+	}
+	for u := 1; u <= rack.Height; u++ {
+		y := top + float64(rack.Height-u)*U
+		labels = append(labels, Label{fmt.Sprint(u), FaceW, y + U*0.15, Gap, U * 0.7, ""})
 	}
 	for i, c := range off {
 		w := RackW / float64(len(off))

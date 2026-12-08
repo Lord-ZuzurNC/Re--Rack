@@ -6,6 +6,7 @@ import { heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './ra
 import type { Owned, Project, ProjectColor } from './ownership';
 import { watts, type Cable } from './power';
 import { OBJECT_KINDS } from './nav';
+import { formatDate } from './dates';
 
 /** The five object kinds (SPEC §3), the rows of device-list. */
 export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
@@ -243,14 +244,14 @@ export function placeHref(l: Location): string {
 	return `/building/?id=${l.building.id}&floor=${l.floor!.id}` + (l.room ? `&room=${l.room.id}` : '');
 }
 
-export const COLUMNS = ['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
-/** The Racks list's: every row is a rack, its own Rack is its Name, so no Rack nor Kind. */
-export const RACK_COLUMNS = ['name', 'height', 'rackSpace', 'room', 'building', 'project'] as const;
-/** The Rackable list's: Rack already names where each sits, so no Rack-space. */
-export const RACKABLE_COLUMNS = ['name', 'kind', 'rack', 'height', 'room', 'building', 'project'] as const;
+export const COLUMNS = ['name', 'kind', 'rack', 'position', 'size', 'free', 'rackSpace', 'room', 'building', 'reservation', 'power', 'project'] as const;
+/** The Racks list's: every row is a rack, its own Rack is its Name, so no Rack, Kind, Position nor Power (a rack has none). */
+export const RACK_COLUMNS = ['name', 'size', 'free', 'rackSpace', 'room', 'building', 'reservation', 'project'] as const;
+/** The Rackable list's: Rack already names where each sits, so no Rack-space; no rack, so no Free U. */
+export const RACKABLE_COLUMNS = ['name', 'kind', 'rack', 'position', 'size', 'room', 'building', 'reservation', 'power', 'project'] as const;
 /** The Not-Rackable list's: its objects sit on a stock-area or a table, never in a rack, so
  *  Location (that holder) replaces the always-empty rack columns; every row is one kind, so no Kind. */
-export const NOT_RACKABLE_COLUMNS = ['name', 'location', 'room', 'building', 'project'] as const;
+export const NOT_RACKABLE_COLUMNS = ['name', 'location', 'room', 'building', 'reservation', 'power', 'project'] as const;
 export type Column = (typeof COLUMNS)[number] | (typeof NOT_RACKABLE_COLUMNS)[number];
 // A Map, not an object literal: `kind` comes from the URL (?kind=constructor).
 const KIND_COLUMNS = new Map<string, readonly Column[]>([
@@ -261,36 +262,50 @@ const KIND_COLUMNS = new Map<string, readonly Column[]>([
 /** device-list's columns for its URL `kind`: the sidebar's three lists drop what is redundant
  *  there, any other kind (or none) shows them all (internal/report's columnsFor mirrors it). */
 export const columnsFor = (kind: string): readonly Column[] => KIND_COLUMNS.get(kind) ?? COLUMNS;
-/** `color` is the project's swatch, outside the columns so sortRows never sorts on a hex. */
-export type Row = Record<Column, string> & { key: string; href: string; color: string };
+/** The columns shown of `cols`: Room and Building go when every row (2 or more) shares one; `same` names them. */
+export function varying(rows: Row[], cols: readonly Column[]): { cols: Column[]; same: string[] } {
+	const fixed = (c: Column) => (c === 'room' || c === 'building') && rows.length > 1 && rows.every((r) => r[c] === rows[0][c]) && rows[0][c] !== '';
+	return { cols: cols.filter((c) => !fixed(c)), same: cols.filter(fixed).map((c) => rows[0][c]) };
+}
+
+/** `color` is the project's swatch, outside the columns so sortRows never sorts on a hex; `order`
+ *  the value a column sorts on when not its text (a reservation's ISO end). */
+export type Row = Record<Column, string> & { key: string; href: string; color: string; order: Partial<Record<Column, string>> };
 
 /**
- * One device-list row. Rack height: a rack's own height, a mounted object's U position
- * (`0U` on the frame), empty for anything outside a rack.
+ * One device-list row. Size: a rack's height, a mounted object's U count. Position: its U
+ * (`0U` on the frame), empty outside a rack. Free U: a rack's (freeU over `entries`).
+ * Reservation: its end. Power: wattsOf, in W.
  */
-export function rowOf(e: Entry, l: Location, projects: Project[]): Row {
+export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry[]): Row {
 	const { kind, item } = e;
 	const p = projects.find((p) => p.id === item.project_id);
-	const height = kind === 'rack' ? `${item.height}U` : l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '';
+	const w = wattsOf(e);
 	return {
 		key: keyOf(e),
 		href: objectHref(e),
 		name: item.name,
 		kind,
 		rack: l.rack?.name ?? '',
-		height,
+		position: kind !== 'rack' && l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '',
+		size: kind === 'rack' ? `${item.height}U` : l.rack ? `${heightU(e as Placed)}U` : '',
+		free: kind === 'rack' ? String(freeU(item.height as number, contentsOf(entries, item.id))) : '',
+		reservation: item.reservation_to ? `until ${formatDate(item.reservation_to)}` : '',
+		power: w === null ? '' : `${w} W`,
 		rackSpace: l.rackSpace?.name ?? '',
 		location: l.holder?.name ?? '',
 		room: l.room?.name ?? '',
 		building: l.building?.name ?? '',
 		project: p ? p.project_name : 'none (internal)',
-		color: projectColor(item.project_id, projects)
+		color: projectColor(item.project_id, projects),
+		order: { reservation: item.reservation_to ?? '' }
 	};
 }
 
 /** Rows sorted on `col`, numbers inside text in numeric order (U9 before U10). */
 export function sortRows(rows: Row[], col: Column, desc: boolean): Row[] {
-	const up = [...rows].sort((a, b) => a[col].localeCompare(b[col], undefined, { numeric: true }));
+	const at = (r: Row) => r.order[col] ?? r[col];
+	const up = [...rows].sort((a, b) => at(a).localeCompare(at(b), undefined, { numeric: true }));
 	return desc ? up.reverse() : up;
 }
 

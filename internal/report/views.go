@@ -38,28 +38,28 @@ type column struct{ Key, Title string }
 
 // Columns are device-list's columns, by their scope.ts name, and their titles.
 var Columns = []column{
-	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"height", "Rack height"},
-	{"rackSpace", "Rack-space"}, {"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"position", "Position"}, {"size", "Size"}, {"free", "Free U"},
+	{"rackSpace", "Rack-space"}, {"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"power", "Power"}, {"project", "Project"},
 }
 
 // RackColumns are the Racks list's (scope.ts columnsFor): a rack's Rack is its Name and
-// every row is a rack, so no Rack nor Kind.
+// every row is a rack, so no Rack, Kind, Position nor Power (a rack has none).
 var RackColumns = []column{
-	{"name", "Name"}, {"height", "Rack height"}, {"rackSpace", "Rack-space"},
-	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+	{"name", "Name"}, {"size", "Size"}, {"free", "Free U"}, {"rackSpace", "Rack-space"},
+	{"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"project", "Project"},
 }
 
-// RackableColumns are the Rackable list's: Rack already names where each sits, so no Rack-space.
+// RackableColumns are the Rackable list's: Rack already names where each sits, so no Rack-space; no rack, no Free U.
 var RackableColumns = []column{
-	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"height", "Rack height"},
-	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"position", "Position"}, {"size", "Size"},
+	{"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"power", "Power"}, {"project", "Project"},
 }
 
 // NotRackableColumns are the Not-Rackable list's: its objects sit on a stock-area or a
 // table, never in a rack, so Location replaces the rack columns; one kind, so no Kind.
 var NotRackableColumns = []column{
 	{"name", "Name"}, {"location", "Location"},
-	{"room", "Room"}, {"building", "Building"}, {"project", "Project"},
+	{"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"power", "Power"}, {"project", "Project"},
 }
 
 // columnsFor is device-list's columns when it lists only kinds: the sidebar's
@@ -148,28 +148,42 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 	}
 	d.Title, d.Landscape = "Device list", true
 	t := pdf.Table{Empty: "Nothing in scope."}
-	for _, c := range cols {
-		t.Header = append(t.Header, c.Title)
-	}
+	var rows []map[string]string
 	for _, o := range shown {
 		if len(q.Kinds) == 0 || slices.Contains(q.Kinds, o.Kind) {
-			r := row(o, at(o), inv)
-			cells := make([]string, len(cols))
-			for i, c := range cols {
-				cells[i] = r[c.Key]
-			}
-			t.Rows = append(t.Rows, cells)
+			rows = append(rows, row(o, at(o), inv))
 		}
 	}
 	col = max(col, 0)
+	by := cols[col]
+	key := func(r map[string]string) string { // a reservation sorts on its ISO end, not its text
+		if k, ok := r["order:"+by.Key]; ok {
+			return k
+		}
+		return r[by.Key]
+	}
 	cl := collate.New(language.Und, collate.Numeric)
-	slices.SortStableFunc(t.Rows, func(a, b []string) int { return cl.CompareString(a[col], b[col]) })
+	slices.SortStableFunc(rows, func(a, b map[string]string) int { return cl.CompareString(key(a), key(b)) })
 	order := "ascending"
 	if q.Desc {
-		slices.Reverse(t.Rows)
+		slices.Reverse(rows)
 		order = "descending"
 	}
-	t.Title = fmt.Sprintf("%s in scope, by %s %s", models.Plural(int64(len(t.Rows)), "object"), strings.ToLower(cols[col].Title), order)
+	cols, same := varying(rows, cols)
+	if len(same) > 0 {
+		d.Lines = append(d.Lines, "All in "+strings.Join(same, ", ")+".")
+	}
+	for _, c := range cols {
+		t.Header = append(t.Header, c.Title)
+	}
+	for _, r := range rows {
+		cells := make([]string, len(cols))
+		for i, c := range cols {
+			cells[i] = r[c.Key]
+		}
+		t.Rows = append(t.Rows, cells)
+	}
+	t.Title = fmt.Sprintf("%s in scope, by %s %s", models.Plural(int64(len(t.Rows)), "object"), strings.ToLower(by.Title), order)
 	d.Tables = []pdf.Table{t}
 	return d, render.Drawing{}, nil
 }
@@ -303,18 +317,47 @@ func locator(inv inventory) func(render.Obj) loc {
 	}
 }
 
-// row is o's device-list row (scope.ts rowOf), by column key. Rack height:
-// a rack's own height, a mounted object's U position (0U on the frame),
-// nothing outside a rack.
+// varying is cols less Room and Building where every row (2 or more) shares one
+// non-empty value, and those values (scope.ts varying).
+func varying(rows []map[string]string, cols []column) ([]column, []string) {
+	var kept []column
+	var same []string
+	for _, c := range cols {
+		fixed := (c.Key == "room" || c.Key == "building") && len(rows) > 1 && rows[0][c.Key] != ""
+		for _, r := range rows {
+			fixed = fixed && r[c.Key] == rows[0][c.Key]
+		}
+		if fixed {
+			same = append(same, rows[0][c.Key])
+		} else {
+			kept = append(kept, c)
+		}
+	}
+	return kept, same
+}
+
+// row is o's device-list row (scope.ts rowOf), by column key. Size: a rack's
+// height, a mounted object's U count. Position: its U (0U on the frame),
+// nothing outside a rack. Free U: a rack's. Reservation: its end, sorting on
+// "order:reservation". Power: its W.
 func row(o render.Obj, l loc, inv inventory) map[string]string {
-	height := ""
+	position, size, free := "", "", ""
 	switch {
 	case o.Kind == models.KindRack:
-		height = fmt.Sprintf("%dU", o.Height)
+		size = fmt.Sprintf("%dU", o.Height)
+		free = fmt.Sprintf("%g", render.FreeU(o.Height, render.ContentsOf(inv.objs, o.ID)))
 	case l.rack != 0 && o.UPosition == nil:
-		height = "0U"
+		position, size = "0U", fmt.Sprintf("%dU", o.SizeU)
 	case l.rack != 0:
-		height = fmt.Sprintf("U%g", *o.UPosition)
+		position, size = fmt.Sprintf("U%g", *o.UPosition), fmt.Sprintf("%dU", o.SizeU)
+	}
+	reservation, until := "", ""
+	if o.ReservationTo != nil {
+		reservation, until = "until "+o.ReservationTo.UTC().Format(models.DateLayout), o.ReservationTo.UTC().Format(time.RFC3339)
+	}
+	power := ""
+	if o.Watts != nil {
+		power = fmt.Sprintf("%g W", *o.Watts)
 	}
 	project := "none (internal)"
 	for _, p := range inv.projects {
@@ -322,6 +365,7 @@ func row(o render.Obj, l loc, inv inventory) map[string]string {
 			project = p.ProjectName
 		}
 	}
-	return map[string]string{"name": o.Name, "kind": string(o.Kind), "rack": l.rackName, "height": height, "rackSpace": l.rackSpace,
-		"location": l.holder, "room": l.roomName, "building": l.buildingName, "project": project}
+	return map[string]string{"name": o.Name, "kind": string(o.Kind), "rack": l.rackName, "position": position, "size": size, "free": free,
+		"rackSpace": l.rackSpace, "location": l.holder, "room": l.roomName, "building": l.buildingName,
+		"reservation": reservation, "order:reservation": until, "power": power, "project": project}
 }

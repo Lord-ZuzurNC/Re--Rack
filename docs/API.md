@@ -312,7 +312,8 @@ rejected). Either role decides alone; there is no sign-off chain. The decision r
 `decided_by`, `decided_at` and `decided_by_role`. Each request read also names its filer,
 `requester`, and its decider, `approver` (whoever approved or rejected it, `""` while
 pending, `(deleted account)` once that account is gone), by the account's `display_name`,
-else its email. A `project-manager` of the project may
+else its email. It names its target too, `target_name`: the rack, rack-space, server or
+reserved object's name, `""` once that is deleted. A `project-manager` of the project may
 redo a decision whose `decided_by_role` is `system-engineer`: rejecting an approved request
 deletes its placeholder (a `409` if anything was placed in it since, and nothing changes),
 approving a rejected one creates it as a first approval would. Any other decision on a

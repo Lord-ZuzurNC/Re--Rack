@@ -571,7 +571,7 @@
 			onrackend={onRackEnd}
 			onsocketmove={onPointMove}
 			onsocketend={onSocketEnd}
-			onrackclick={(r) => ([selectedRack, selectedSocket] = [r.id, null])}
+			onrackclick={mode === 'edit' ? (r) => ([selectedRack, selectedSocket] = [r.id, null]) : undefined}
 			onsocketclick={(s) => ([selectedRack, selectedSocket] = [null, s.id])}
 		/>
 	</div>

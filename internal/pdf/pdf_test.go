@@ -258,17 +258,17 @@ func TestBuildRendered(t *testing.T) {
 			cx, cy := p.At(l.X+l.W/2, l.Y+l.H/2)
 			hw, hh := 300*p.K, 500*p.K
 			for _, q := range [][2]float64{{cx - hw + 1.5, cy - hh + 3}, {cx + hw - 1.5, cy + hh - 1.5}} {
-				if !like(at(q[0], q[1]), "#ffe08a") {
+				if !like(at(q[0], q[1]), "#c4c9cf") {
 					t.Errorf("rack-space fill missing at %v: %v", q, at(q[0], q[1]))
 				}
 			}
-			if like(at(cx, cy+hh+1.5), "#ffe08a") || like(at(cx+hw+1.5, cy), "#ffe08a") {
+			if like(at(cx, cy+hh+1.5), "#c4c9cf") || like(at(cx+hw+1.5, cy), "#c4c9cf") {
 				t.Error("rack-space fill outside it")
 			}
 			checked++
 		}
 	}
-	if checked != 8+2+4+1+2 { // +2: delta's label and fill
+	if checked != 8+2+4+1+2+54 { // +2: delta's label and fill; +54: the U rulers' numbers
 		t.Errorf("checked %d", checked)
 	}
 }

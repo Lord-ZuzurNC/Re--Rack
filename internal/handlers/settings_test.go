@@ -58,7 +58,7 @@ func TestMeSettings(t *testing.T) {
 // TestDisplayName: an account sets its own display name on PUT /me (trimmed,
 // cleared when left out like every other setting); requests name their
 // requester and approver by it, by email when unset, "(deleted account)" for
-// a decider deleted since, nobody while pending.
+// a decider deleted since, nobody while pending. Its target is named too.
 func TestDisplayName(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
@@ -73,8 +73,8 @@ func TestDisplayName(t *testing.T) {
 
 	url := func(id any) string { return fmt.Sprintf("/api/v1/requests/%v", id) }
 	id := a.asUser(eng, 201, "POST", "/api/v1/requests", spaceReq(s.projA, s.rs1)).json["id"]
-	if r := a.asUser(eng, 200, "GET", url(id), "").json; r["requester"] != "Night shift" || r["approver"] != "" {
-		t.Errorf("pending = requester %v, approver %v", r["requester"], r["approver"])
+	if r := a.asUser(eng, 200, "GET", url(id), "").json; r["requester"] != "Night shift" || r["approver"] != "" || r["target_name"] != "rs" {
+		t.Errorf("pending = requester %v, approver %v, target %v", r["requester"], r["approver"], r["target_name"])
 	}
 	a.asUser(se, 200, "POST", url(id)+"/reject", "")
 	for _, r := range a.asUser(eng, 200, "GET", "/api/v1/requests", "").jsonList() {
