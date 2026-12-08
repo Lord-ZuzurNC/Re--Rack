@@ -4,7 +4,7 @@
 	// remembered in this browser. Its building links reload on every navigation. Pinned to its
 	// foot, with no gap below: Report, Settings, the theme picker, About, then the account
 	// (its name and role) and Log out. On a phone (narrower than 45rem, as the building
-	// editor's own narrow layout) it is a drawer instead, under a top bar's menu button,
+	// editor's own narrow layout, or a phone on its side, under 30rem tall) it is a drawer instead, under a top bar's menu button,
 	// closed again by any navigation, Escape or a tap beside it.
 	import type { Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
@@ -49,7 +49,7 @@
 			api<Account>('GET', 'me').then((a) => (me = a), () => {});
 	});
 
-	const PHONE = matchMedia('(max-width: 45rem)');
+	const PHONE = matchMedia('(max-width: 45rem), (max-height: 30rem)');
 	let phone = $state(PHONE.matches);
 	PHONE.addEventListener('change', (e) => (phone = e.matches));
 	let drawer = $state(false); // the phone's drawer, open

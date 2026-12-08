@@ -117,7 +117,7 @@
 		background: var(--surface-2);
 		color: var(--muted);
 	}
-	@media (max-width: 45rem) {
+	@media (max-width: 45rem), (max-height: 30rem) {
 		.bell {
 			top: var(--space-4);
 			right: var(--space-4);

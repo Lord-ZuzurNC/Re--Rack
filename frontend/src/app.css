@@ -756,10 +756,10 @@ main > p:is([role='alert'], [role='status']) {
 	}
 }
 
-/* The phone (narrower than 45rem, as the layout's drawer and the building editor's sheet):
+/* The phone (narrower than 45rem, as the layout's drawer and the building editor's sheet, or on its side, under 30rem tall):
    one column, tighter margins, the page's callout under the top bar, a modal the screen's
    width less a margin. */
-@media (max-width: 45rem) {
+@media (max-width: 45rem), (max-height: 30rem) {
 	:where(main) {
 		padding: var(--space-4) var(--space-4) 3rem;
 	}
