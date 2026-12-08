@@ -312,10 +312,14 @@ func FloorPlan(p Plan) Drawing {
 		key := fmt.Sprintf("rack-space:%d", r.ID)
 		fill := "#eee"
 		if p.Lit[key] {
-			fill = "#ffe08a"
+			fill = "#c4c9cf" // neutral: yellow is the power lines'
 		}
-		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, opacity(key))
-		s.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="20"/>`, -rsW/2, -rsH/2, rsW, rsH, fill)
+		dash, op := "", opacity(key)
+		if _, ok := p.RackIn[r.ID]; !ok { // empty, free to hold a rack: dashed, never dimmed (free space is in every scope)
+			dash, op = ` stroke-dasharray="60 40"`, 1
+		}
+		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, op)
+		s.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="20"%s/>`, -rsW/2, -rsH/2, rsW, rsH, fill, dash)
 		edge, ok := p.RackColor[r.ID]
 		if !ok {
 			edge = "#555"

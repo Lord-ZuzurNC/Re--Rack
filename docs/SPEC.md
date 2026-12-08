@@ -336,7 +336,8 @@ most one role per project.
   table, stock-area, rack-space, power-socket or handle under the press) scrolls it the
   same way (except while drawing a room or a floor stock-area, see above); a press that
   travels 3 px or less stays a click (a wall point, a placement).
-  global-visual (§10) keeps its fixed-size plan.
+  global-visual (§10) draws the same plan the same way, in a frame of its own: the wheel,
+  a drag on empty plan or a finger scroll it, Ctrl+wheel or two fingers zoom it.
 
 ## 7. Mounting Equipment
 
@@ -499,7 +500,9 @@ one view to the next.
 
 **In scope**, the same on all three views: an object that passes, or a rack holding one.
 global-visual lights the rack-spaces, tables and stock-areas holding something in scope
-(and dims the rest). Its building tabs count the racks in scope, and it lists what is in
+(and dims the rest), a lit rack-space filled a neutral grey (`#c4c9cf`; yellow is the power
+cables'). An empty rack-space is free space: a dashed outline, never dimmed, whatever the
+scope. A rack-space holding a rack reads its rack's free U under its name. Its building tabs count the racks in scope, and it lists what is in
 scope on the floor; rack contents show in the hover preview. rack-view draws the racks in
 scope, dims their contents that are out of scope, and lists the in-scope objects outside
 any rack. device-list has one row per object in scope. Its *rack height* column is a
@@ -576,14 +579,19 @@ neutral.
 - **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
   showing room, rack-space, power-socket, over a faint grid (its dots at 40% opacity,
   there to align by, secondary to the building; the building editor's stays solid).
-  Hovering a rack expands a quick preview (rack-view).
+  Hovering a rack expands a quick preview (rack-view); clicking it opens the rack's page,
+  clicking an empty rack-space opens a rack-space request for it. A legend under the plan
+  names each mark.
 - **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
   drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
   is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
   centered in bold at a size that follows its drawn height; the text is black on `red`,
   `yellow`, `orange`, `light-blue`, `light-green`, `pink` and the grey, white on
-  `dark-blue`, `dark-green`, `purple` and `brown`. The SVG and PDF exports draw it the same.
+  `dark-blue`, `dark-green`, `purple` and `brown`. The U numbers run between the two faces,
+  1 at the bottom. A half-depth item leaves the other face free: that face draws it as a
+  dashed grey ghost reading "name · rail" (not on a 2-posts rack, which has no rear rails).
+  The SVG and PDF exports draw it the same. A legend under the racks names each mark.
   Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
   room, building, project; the project name follows a swatch of its color (grey for none).
@@ -603,8 +611,10 @@ neutral.
   in the warning hue and a past one in the danger hue: the status hues of a request, apart
   from the project `orange` and `red`. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
-  project's color during the milestone window: a rack and its items with a soft glow growing
-  and fading around them, a device-list or global-visual list row with its background
+  project's color during the milestone window: on rack-view a rack's frame with a soft glow
+  growing and fading around it, its items in that project held still with a ring in their text
+  color, and the rack's caption naming the milestone and its end ("Milestone: Orion go-live ·
+  until 11 Dec 2026"), as an item's tooltip does, a device-list or global-visual list row with its background
   swinging between transparent and a light tint, and the calendar's chip of an event on
   today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
   reduced motion it holds still at its peak. The building plan's canvas fades its outline of

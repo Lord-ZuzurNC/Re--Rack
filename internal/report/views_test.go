@@ -153,7 +153,7 @@ func TestGlobalVisual(t *testing.T) {
 		}
 		want(t, tt.what+": in scope", rows(d.Tables[0]), tt.rows)
 		want(t, tt.what+": labels", labels(dr), tt.labels)
-		if n := strings.Count(string(dr.SVG), `fill="#ffe08a"`); n != tt.lit {
+		if n := strings.Count(string(dr.SVG), `fill="#c4c9cf"`); n != tt.lit {
 			t.Errorf("%s: %d rack-space(s) lit, want %d", tt.what, n, tt.lit)
 		}
 	}

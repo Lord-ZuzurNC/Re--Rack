@@ -185,7 +185,7 @@ func TestGlobal(t *testing.T) {
 		labels = append(labels, l.Text)
 	}
 	want(t, "plan labels: racks named in their rack-spaces", labels, []string{"R1", "dock", "ra", "ri"})
-	if !strings.Contains(string(plan.SVG), `fill="#ffe08a"`) || !strings.Contains(string(plan.SVG), `opacity="0.25"`) {
+	if !strings.Contains(string(plan.SVG), `fill="#c4c9cf"`) || !strings.Contains(string(plan.SVG), `opacity="0.25"`) {
 		t.Error("plan: rs1/rs2 lit, the dock dimmed")
 	}
 	// In ri, b-app is out of A's scope: dimmed, in B's pink.

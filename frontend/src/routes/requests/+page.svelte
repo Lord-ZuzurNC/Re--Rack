@@ -105,6 +105,7 @@
 	async function prefill(q: URLSearchParams) {
 		if (type === 'rack-position') pickRack(pickedId(q, 'rack', racks));
 		if (type === 'vm') serverId = pickedId(q, 'server', hosts);
+		if (type === 'rack-space') rackSpaceId = pickedId(q, 'rack_space', freeRackSpaces);
 		const k = q.get('kind') ?? '';
 		if (type !== 'item-reservation') return;
 		if (!Object.hasOwn(OBJ_PATHS, k)) return void (type = '');
