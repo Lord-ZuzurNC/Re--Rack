@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A tooltip panel that follows the pointer (SPEC §10): it starts at (`x`, `y`), where
 	// the hover began (or the focused element, for the keyboard), then tracks every mouse
-	// move, clamped inside the viewport (tipPosition). It never takes the pointer itself.
+	// move, clamped inside the viewport (tipPosition) and below a phone's top bar. It never takes the pointer itself.
 	import type { Snippet } from 'svelte';
 	import { tipPosition } from '#lib/tip';
 
@@ -19,7 +19,7 @@
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onmousemove={(e) => (at = { x: e.clientX, y: e.clientY })} />
 
-<div class="tip" role="tooltip" bind:offsetWidth={w} bind:offsetHeight={h} style="left: {pos.left}px; top: {pos.top}px" {...rest}>
+<div class="tip" role="tooltip" bind:offsetWidth={w} bind:offsetHeight={h} style="left: {pos.left}px; top: max({pos.top}px, var(--bar-h, 0px))" {...rest}>
 	{@render children()}
 </div>
 
@@ -27,6 +27,7 @@
 	.tip {
 		position: fixed;
 		z-index: 20;
+		width: max-content; /* its own width wherever it starts, not squeezed against the right edge, so tipPosition can flip it */
 		padding: var(--space-3);
 		background: var(--surface);
 		border: 1px solid var(--border);
