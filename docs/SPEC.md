@@ -707,6 +707,13 @@ viewing one is not enough.
 - **global-report**: only an `admin` can generate one, and only admins can view it.
   - Number of projects currently in use (items placed) vs. in inventory only.
   - Any ongoing alerts, with their description and the project concerned.
+  - A summary over its scope (everything, or the project's as its chapter has it): its
+    racks' free U and its reservations in two lines ("3 racks in scope: 113U free of
+    126U." "1 reservation under way, 1 ahead; 7 dates in the next 14 days."), then the
+    *Next 14 days* (each reservation start and release, each milestone start and end, by
+    date, a one-day milestone once), the *Reservations* on or ahead (name, kind, rack,
+    from, to, project) and the *Free capacity* of each rack in scope (its place, height and
+    free U). A scheduled report's alert history follows them.
   - One chapter per project: a brief (non-detailed) list of items in use, every milestone
     (past/ongoing/future), and a screenshot of the building view filtered to that project's
     rooms/equipment only — including racks carrying `::vm`/`::srv` relations to it.

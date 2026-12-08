@@ -154,10 +154,13 @@ func TestGlobal(t *testing.T) {
 	if d.Title != "Global report" {
 		t.Error(d.Title)
 	}
-	want(t, "lines", d.Lines, []string{"Generated 30 Nov 2026 10:00 UTC by admin@x.io.", "2 projects in use (items placed), 2 in inventory only."})
-	if len(d.Tables) != 2 {
-		t.Fatalf("%d tables, want usage and ongoing alerts only", len(d.Tables))
+	want(t, "lines", d.Lines, []string{"Generated 30 Nov 2026 10:00 UTC by admin@x.io.", "2 projects in use (items placed), 2 in inventory only.",
+		"3 racks in scope: 26U free of 30U.", "0 reservations under way, 0 ahead; 5 dates in the next 14 days."})
+	var titles []string
+	for _, tb := range d.Tables {
+		titles = append(titles, tb.Title)
 	}
+	want(t, "tables: no alert history unscheduled", titles, []string{"Projects in use", "Ongoing alerts", "Next 14 days", "Reservations", "Free capacity"})
 	want(t, "usage", rows(d.Tables[0]), []string{"A|PA|in use", "B|PB|in use", "C|PC|inventory only", "D|PD|inventory only"})
 	want(t, "ongoing", rows(d.Tables[1]), []string{
 		`reservation-expired|rack "ri": reservation expired on 28 Nov 2026|none (internal)`,
@@ -219,7 +222,7 @@ func TestProject(t *testing.T) {
 	if d.Title != "Project report: B" || d.Code != "PB" || len(d.Chapters) != 1 || d.Chapters[0].Title != "B" || d.Chapters[0].Code != "PB" {
 		t.Fatal(d.Title, d.Code, len(d.Chapters))
 	}
-	want(t, "lines", d.Lines[1:], []string{"1 project in use (items placed), 0 in inventory only."})
+	want(t, "lines", d.Lines[1:3], []string{"1 project in use (items placed), 0 in inventory only.", "1 rack in scope: 10U free of 12U."})
 	want(t, "usage", rows(d.Tables[0]), []string{"B|PB|in use"})
 	want(t, "ongoing: B's only", rows(d.Tables[1]), []string{`reservation-expired|server "b-app": reservation expired on 29 Nov 2026|B`})
 
@@ -233,6 +236,36 @@ func TestProject(t *testing.T) {
 	if _, err := Generate(w.db, now, 99, nil, "x"); err == nil {
 		t.Error("generate: unknown project")
 	}
+}
+
+// The summary (Q17/Q18): the next 14 days, the reservations on or ahead, each rack's free U.
+func TestSummary(t *testing.T) {
+	w := newWorld(t)
+	set := func(name string, f map[string]any) { w.db.Model(&models.Server{}).Where("name = ?", name).Updates(f) }
+	set("a-db", map[string]any{"reservation_to": now.AddDate(0, 0, 3)})                                             // under way
+	set("b-app", map[string]any{"reservation_from": now.AddDate(0, 0, 2), "reservation_to": now.AddDate(0, 0, 20)}) // ahead, released past the horizon
+	set("c-box", map[string]any{"reservation_to": now.AddDate(0, 0, -1)})                                           // over
+	d, err := Build(w.db, now, 0, nil, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, "lines", d.Lines[2:], []string{"3 racks in scope: 26U free of 30U.", "1 reservation under way, 1 ahead; 7 dates in the next 14 days."})
+	want(t, "next 14 days, by date, a one-day milestone once", rows(d.Tables[2]), []string{
+		"30 Nov 2026|Milestone starts|install|A",
+		"1 Dec 2026|Milestone starts|handover|A",
+		"1 Dec 2026|Milestone starts|b-only|B",
+		"2 Dec 2026|Reserved from|b-app|B",
+		"2 Dec 2026|Milestone ends|b-only|B",
+		"3 Dec 2026|Released|a-db|A",
+		"5 Dec 2026|Milestone ends|handover|A",
+	})
+	want(t, "reservations", rows(d.Tables[3]), []string{"a-db|server|ra|now|3 Dec 2026|A", "b-app|server|ri|2 Dec 2026|20 Dec 2026|B"})
+	want(t, "free capacity", rows(d.Tables[4]), []string{"ra|rs1|R1|HQ|12U|11", "ri|rs2|R1|HQ|12U|10", "rc|dock|R1|HQ|6U|5"})
+
+	d, _ = Build(w.db, now, w.b.ID, nil, "x")
+	want(t, "B lines", d.Lines[2:], []string{"1 rack in scope: 10U free of 12U.", "0 reservations under way, 1 ahead; 3 dates in the next 14 days."})
+	want(t, "B next 14 days", rows(d.Tables[2]), []string{"1 Dec 2026|Milestone starts|b-only|B", "2 Dec 2026|Reserved from|b-app|B", "2 Dec 2026|Milestone ends|b-only|B"})
+	want(t, "B free capacity", rows(d.Tables[4]), []string{"ri|rs2|R1|HQ|12U|10"})
 }
 
 func TestInUse(t *testing.T) {
@@ -276,7 +309,7 @@ func TestHistory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := d.Tables[2]
+		h := d.Tables[len(d.Tables)-1] // the history comes last
 		if h.Title != c.title || h.Empty != "No alert." || !slices.Equal(h.Header, []string{"Fired", "Alert", "Description", "Project"}) {
 			t.Errorf("%s: %+v", c.name, h)
 		}
@@ -421,8 +454,8 @@ func TestRun(t *testing.T) {
 		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 3) is ready as report 2: GET /api/v1/reports/2/pdf, or the Reports page.",
 	})
 	d, _ := Build(w.db, now, w.a.ID, &Window{Last: 2}, "se-a@x.io (daily schedule 1)")
-	if d.Lines[0] != "Generated 30 Nov 2026 10:00 UTC by se-a@x.io (daily schedule 1)." || d.Tables[2].Title != "Last 2 alerts" {
-		t.Error(d.Lines, d.Tables[2].Title)
+	if d.Lines[0] != "Generated 30 Nov 2026 10:00 UTC by se-a@x.io (daily schedule 1)." || d.Tables[len(d.Tables)-1].Title != "Last 2 alerts" {
+		t.Error(d.Lines, d.Tables[len(d.Tables)-1].Title)
 	}
 
 	m.sent, m.err = nil, errors.New("smtp down")

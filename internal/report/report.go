@@ -222,7 +222,13 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 			ongoing.Rows = append(ongoing.Rows, []string{a.Trigger, a.Message, name(a.ProjectID)})
 		}
 	}
-	d.Tables = []pdf.Table{usage, ongoing}
+	var events []models.MilestoneEvent
+	if err := tx.Order("starts_at, id").Find(&events).Error; err != nil {
+		return d, err
+	}
+	lines, more := summary(inv, project, events, now, name)
+	d.Lines = append(d.Lines, lines...)
+	d.Tables = append([]pdf.Table{usage, ongoing}, more...)
 	if w != nil {
 		h, err := history(tx, project, *w, name)
 		if err != nil {
@@ -231,14 +237,80 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 		d.Tables = append(d.Tables, h)
 	}
 
-	var events []models.MilestoneEvent
-	if err := tx.Order("starts_at, id").Find(&events).Error; err != nil {
-		return d, err
-	}
 	for _, p := range projects {
 		d.Chapters = append(d.Chapters, chapter(inv, p, events, now, name))
 	}
 	return d, nil
+}
+
+// soonDays is how far ahead the summary's "Next 14 days" looks.
+const soonDays = 14
+
+// summary is the report's first page past its usage and alerts (SPEC §12), over
+// project's scope (0: everything): its racks' free U and its reservations in two
+// lines, then what starts or ends in the next 14 days, the reservations on or
+// ahead, and each rack's free capacity.
+func summary(inv inventory, project uint, events []models.MilestoneEvent, now time.Time, name func(uint) string) ([]string, []pdf.Table) {
+	today, horizon := date(now), date(now.AddDate(0, 0, soonDays))
+	s := render.ScopeOf(inv.objs, inv.scope, render.Filter{Project: project}, today)
+	where := locator(inv)
+	day := func(t time.Time) string { return t.UTC().Format(models.DateLayout) }
+	type soon struct {
+		at         time.Time
+		what, name string
+		project    uint
+	}
+	var next []soon
+	add := func(t *time.Time, what, n string, p uint) {
+		if t != nil && date(*t) >= today && date(*t) <= horizon {
+			next = append(next, soon{*t, what, n, p})
+		}
+	}
+	res := pdf.Table{Title: "Reservations", Header: []string{"Name", "Kind", "Rack", "From", "To", "Project"}, Empty: "Nothing reserved now or ahead."}
+	free := pdf.Table{Title: "Free capacity", Header: []string{"Rack", "In", "Room", "Building", "Height", "Free U"}, Empty: "No rack."}
+	var racks, active, ahead, height int
+	var freeU float64
+	for _, o := range inv.objs {
+		if !s.In(o) {
+			continue
+		}
+		if o.Kind == models.KindRack {
+			l := where(o)
+			free.Rows = append(free.Rows, []string{o.Name, l.holder, l.roomName, l.buildingName, fmt.Sprintf("%dU", o.Height), fmt.Sprintf("%g", s.Free[o.ID])})
+			racks, height, freeU = racks+1, height+o.Height, freeU+s.Free[o.ID]
+		}
+		if o.ReservationTo == nil || date(*o.ReservationTo) < today {
+			continue
+		}
+		from := "now"
+		if o.ReservationFrom != nil && date(*o.ReservationFrom) > today {
+			from, ahead = day(*o.ReservationFrom), ahead+1
+		} else {
+			active++
+		}
+		res.Rows = append(res.Rows, []string{o.Name, string(o.Kind), where(o).rackName, from, day(*o.ReservationTo), name(o.ProjectID)})
+		add(o.ReservationFrom, "Reserved from", o.Name, o.ProjectID)
+		add(o.ReservationTo, "Released", o.Name, o.ProjectID)
+	}
+	for _, ev := range events {
+		if project != 0 && ev.ProjectID != project {
+			continue
+		}
+		add(&ev.From, "Milestone starts", ev.Name, ev.ProjectID)
+		if date(ev.To) != date(ev.From) {
+			add(&ev.To, "Milestone ends", ev.Name, ev.ProjectID)
+		}
+	}
+	slices.SortStableFunc(next, func(a, b soon) int { return strings.Compare(date(a.at), date(b.at)) })
+	soonT := pdf.Table{Title: fmt.Sprintf("Next %d days", soonDays), Header: []string{"Date", "What", "Name", "Project"}, Empty: fmt.Sprintf("Nothing starts or ends in the next %d days.", soonDays)}
+	for _, n := range next {
+		soonT.Rows = append(soonT.Rows, []string{day(n.at), n.what, n.name, name(n.project)})
+	}
+	lines := []string{
+		fmt.Sprintf("%s in scope: %gU free of %dU.", models.Plural(int64(racks), "rack"), freeU, height),
+		fmt.Sprintf("%s under way, %d ahead; %s in the next %d days.", models.Plural(int64(active), "reservation"), ahead, models.Plural(int64(len(next)), "date"), soonDays),
+	}
+	return lines, []pdf.Table{soonT, res, free}
 }
 
 // history is the alert window w of project (0: all).
@@ -247,7 +319,7 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 	if project != 0 {
 		q = q.Where("project_id = ?", project)
 	}
-	t := pdf.Table{Title: "Last "+models.Plural(int64(w.Last), "alert"), Header: []string{"Fired", "Alert", "Description", "Project"}, Empty: "No alert."}
+	t := pdf.Table{Title: "Last " + models.Plural(int64(w.Last), "alert"), Header: []string{"Fired", "Alert", "Description", "Project"}, Empty: "No alert."}
 	if w.Last > 0 {
 		q = q.Limit(w.Last)
 	} else {
