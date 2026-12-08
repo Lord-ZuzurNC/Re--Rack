@@ -1,14 +1,17 @@
-// The one way a date is shown as text: European DD/MM/YYYY (docs/SPEC.md), never the
-// API's ISO order. Date inputs keep the browser's own format; this is for everything else.
+// The one way a date is shown as text: day, short English month, year ("6 Dec 2026",
+// docs/SPEC.md), which no reader takes for another day. Date inputs keep the browser's own
+// format; this is for everything else.
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * An ISO day or timestamp (as the API sends it, UTC) as DD/MM/YYYY, with its HH:MM after
+ * An ISO day or timestamp (as the API sends it, UTC) as "6 Dec 2026", with its HH:MM after
  * it when `time`; '' for none. Plain string work: the day the API wrote, no time-zone shift.
  */
 export function formatDate(iso: string | null | undefined, time = false): string {
 	if (!iso) return '';
 	const [y, m, d] = iso.slice(0, 10).split('-');
-	return `${d}/${m}/${y}` + (time ? ` ${iso.slice(11, 16)}` : '');
+	return `${+d} ${MONTHS[+m - 1]} ${y}` + (time ? ` ${iso.slice(11, 16)}` : '');
 }
 
 /** A month, as YYYY-MM or any ISO day in it, by its English name and year: "December 2026". */

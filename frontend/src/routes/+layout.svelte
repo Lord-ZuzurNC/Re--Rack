@@ -13,11 +13,16 @@
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import Logo from '#lib/Logo.svelte';
+	import Confirm from '#lib/Confirm.svelte';
+	import { autoDismiss } from '#lib/dismiss.svelte';
+	import { notice } from '#lib/notice.svelte';
 	import { BOTTOM, current, navGroups } from '#lib/nav';
 	import type { Account } from '#lib/settings';
 	import '../app.css';
 
 	let { children }: { children: Snippet } = $props();
+	// A save's confirmation (notice.svelte.ts say) reads for 5 s; a repeat starts the 5 s again.
+	autoDismiss(() => notice.n && notice.text, () => (notice.text = ''));
 	const KEY = 'rerack.sidebar';
 	let open = $state(localStorage.getItem(KEY) !== 'collapsed');
 	const nav = $derived(navGroups(sidebar.buildings));
@@ -104,6 +109,7 @@
 {#if page.url.pathname === '/login/'}
 	{@render children()}
 {:else}
+	<a class="skip" href="#content">Skip to content</a>
 	<div class="shell" class:phone>
 		<header class="phonebar">
 			<button type="button" class="menu" bind:this={menuButton} aria-expanded={drawer} aria-controls="sidebar" onclick={() => (drawer = true)}>
@@ -126,8 +132,8 @@
 			</div>
 			{#snippet groups(list: typeof nav)}
 				{#each list as g (g.title)}
-					<h2>{g.title}</h2>
-					<ul>
+					<p class="group" aria-hidden="true">{g.title}</p>
+					<ul aria-label={g.title}>
 						{#each g.items as item (item.href)}
 							<li>
 								<a href={item.href} title={open ? undefined : item.label} aria-current={here === item.href ? 'page' : undefined}>
@@ -153,8 +159,8 @@
 				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
 					<Icon name="info" /><span class="slide"><span class="label">About Re::Rack</span></span>
 				</a>
-				<h2>Account</h2>
-				<div class="account">
+				<p class="group" aria-hidden="true">Account</p>
+				<div class="account" role="group" aria-label="Account">
 					<span class="slide"><span class="who">{#if me}<span class="label">{me.display_name || me.email}</span> <span class="role">{me.global_role}</span>{/if}</span></span>
 					<button type="button" class="logout" title="Log out" onclick={logout}>
 						<Icon name="logout" /><span class="sr-only">Log out</span>
@@ -164,8 +170,10 @@
 			</nav>
 			</div>
 		</aside>
-		<div class="content">{@render children()}</div>
+		<div class="content" id="content" tabindex="-1">{@render children()}</div>
+		<div class="toast" role="status">{#if notice.text}<p>{notice.text}</p>{/if}</div>
 	</div>
+	<Confirm />
 {/if}
 
 <style>
@@ -288,8 +296,9 @@
 		flex-direction: column;
 		flex: 1;
 	}
-	/* Collapsed, a heading folds to nothing (still read out), its group closing up. */
-	h2 {
+	/* A group's title (its list is named by aria-label, so the page's own h1 is the first
+	   heading). Collapsed, it folds to nothing, its group closing up. */
+	.group {
 		height: 1lh;
 		margin: var(--space-4) 0 var(--space-1);
 		padding: 0 var(--space-3);
@@ -304,7 +313,7 @@
 			height var(--slide),
 			margin var(--slide);
 	}
-	.collapsed h2 {
+	.collapsed .group {
 		height: 0;
 		margin-block: 0;
 	}

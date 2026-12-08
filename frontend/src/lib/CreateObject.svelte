@@ -14,6 +14,9 @@
 	import { POWER_UNITS, powerFields, type Unit } from '#lib/power';
 	import { mountFields, newMountForm, type Kind } from '#lib/rack';
 	import { HOLDERS, OBJ_PATHS, objectHref, RACK_HOLDERS, SHAPES, type ObjKind, type Obj, type Places } from '#lib/scope';
+	import { errorText } from './text';
+	import Callout from './Callout.svelte';
+	import { say } from './notice.svelte';
 
 	type NewKind = ObjKind;
 	const holders = (k: NewKind) => (k === 'rack' ? RACK_HOLDERS : HOLDERS[k]);
@@ -75,9 +78,10 @@
 		try {
 			[error, busy] = ['', true];
 			const item = await api<{ id: number }>('POST', OBJ_PATHS[kind], body);
+			say(`${name} created.`);
 			await goto(objectHref({ kind, item }));
 		} catch (err) {
-			error = String(err);
+			error = errorText(err);
 		} finally {
 			busy = false;
 		}
@@ -131,7 +135,7 @@
 		</label>
 		<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
 		{/if}
-		{#if error}<p role="alert">{error}</p>{/if}
+		<Callout bind:text={error} />
 		<p class="row actions">
 			<button disabled={busy}>Create</button>
 			<button type="button" onclick={() => dialog.close()}>Cancel</button>

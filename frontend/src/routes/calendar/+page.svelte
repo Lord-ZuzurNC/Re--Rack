@@ -8,13 +8,17 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { addMonths, calendarEvents, covers, due, monthGrid, SOON_DAYS, type CalEvent, type Milestone } from '#lib/milestones';
 	import { OBJ_PATHS, projectColor, projectFill, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
 	import { formatDate, formatMonth } from '#lib/dates';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { ask, say } from '#lib/notice.svelte';
+	import { plural } from '#lib/text';
+	import { canPlan, type Me, type Membership } from '#lib/roles';
 
 	const today = new Date().toISOString().slice(0, 10);
 	const month = $derived(/^\d{4}-\d{2}$/.test(page.url.searchParams.get('month') ?? '') ? page.url.searchParams.get('month')! : today.slice(0, 7));
@@ -28,7 +32,12 @@
 	const MAX = 3; // events drawn in a day cell before "+n events"
 	let form = $state({ project_id: '', name: '', from: '', to: '', advance_days: 3 });
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
+	// Who reads the page: New and Delete only for a project they may plan (lib/roles.ts).
+	let me = $state<Me | null>(null);
+	let memberships = $state<Membership[]>([]);
+	const plans = (projectId: number) => !!me && canPlan(me, memberships, projectId);
+	const plannable = $derived(projects.filter((p) => plans(p.id)));
+	let loaded = $state(false); // the first load came back: an empty month is truly empty
 	let newError = $state(''); // the modal's own, shown inside it
 	let dialog: HTMLDialogElement;
 
@@ -38,7 +47,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			fail(String(err instanceof Error ? err.message : err));
+			fail(errorText(err));
 		}
 	}
 	onMount(() => {
@@ -53,6 +62,8 @@
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item })))))
 			]);
 			entries = objs.flat();
+			[me, memberships] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships')]);
+			loaded = true;
 		});
 	});
 
@@ -65,17 +76,21 @@
 		run(
 			async () => {
 				events.push(await api<Milestone>('POST', 'milestone-events', body));
+				say(`Milestone ${form.name} added.`);
 				form = { ...form, name: '', from: '', to: '' };
 				dialog.close();
 			},
 			(msg) => (newError = msg)
 		);
 	};
-	const remove = (ev: Milestone) =>
+	async function remove(ev: Milestone) {
+		if (!(await ask(`Delete milestone ${ev.name}?`, `${name(ev.project_id)}'s items are no longer flagged around it, and its alerts stop.`))) return;
 		run(async () => {
 			await api('DELETE', `milestone-events/${ev.id}`);
 			events = events.filter((x) => x.id !== ev.id);
+			say(`Milestone ${ev.name} deleted.`);
 		});
+	}
 </script>
 
 {#snippet chip(ev: CalEvent, today: boolean = false)}
@@ -101,6 +116,7 @@
 		<a href="?month={addMonths(month, -1)}" class="button">‹ Previous</a>
 		<strong data-month>{formatMonth(month)}</strong>
 		<a href="?month={addMonths(month, 1)}" class="button">Next ›</a>
+		{#if !loaded && !error}<span class="muted" role="status">Loading…</span>{/if}
 	</nav>
 	<table class="month">
 		<thead><tr>{#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as d (d)}<th scope="col">{d}</th>{/each}</tr></thead>
@@ -133,7 +149,7 @@
 
 	<section class="card">
 	<h2>Milestone-events</h2>
-	<p><button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New milestone-event</button></p>
+	{#if plannable.length}<p><button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New milestone-event</button></p>{/if}
 	{#if events.length}
 		<div class="table-wrap"><table class="milestones">
 			<thead><tr><th scope="col">Name</th><th scope="col">Project</th><th scope="col">Date</th><th scope="col">Alert</th><th></th></tr></thead>
@@ -146,8 +162,8 @@
 						<td class="tabular" data-due={d || undefined} title={d === 'past' ? 'Past' : d === 'soon' ? `Within ${SOON_DAYS} days` : undefined}>
 							{formatDate(ev.from)}{ev.to.slice(0, 10) === ev.from.slice(0, 10) ? '' : ` to ${formatDate(ev.to)}`}
 						</td>
-						<td class="tabular">{ev.advance_days} day(s) before</td>
-						<td><button class="danger icon" onclick={() => remove(ev)} aria-label="Delete" title="Delete"><Icon name="trash" /></button></td>
+						<td class="tabular">{plural(ev.advance_days, 'day')} before</td>
+						<td>{#if plans(ev.project_id)}<button class="danger icon" onclick={() => remove(ev)} aria-label="Delete milestone {ev.name}" title="Delete"><Icon name="trash" /></button>{/if}</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -163,7 +179,7 @@
 				Project
 				<select required bind:value={form.project_id}>
 					<option value="" disabled>pick one</option>
-					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name}</option>{/each}
+					{#each plannable as p (p.id)}<option value={String(p.id)}>{p.project_name}</option>{/each}
 				</select>
 			</label>
 			<label>Name <input required bind:value={form.name} /></label>
@@ -177,7 +193,7 @@
 			</p>
 		</form>
 	</dialog>
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

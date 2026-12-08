@@ -15,14 +15,14 @@ describe('moveStakes', () => {
 	it('names the reservation and the approved request behind it', () => {
 		const item = { id: 5, project_id: 3, reservation_from: '2026-12-06T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' };
 		expect(moveStakes('server', item, [req({ status: 'pending', id: 9 }), req({})], [], 'Orion', today)).toEqual([
-			'It is reserved from 06/12/2026 to 20/12/2026, by request #12 filed by Night shift.'
+			'It is reserved from 6 Dec 2026 to 20 Dec 2026, by request #12 filed by Night shift.'
 		]);
-		expect(moveStakes('equipment', item, [req({})], [], 'Orion', today)).toEqual(['It is reserved from 06/12/2026 to 20/12/2026.']);
-		expect(moveStakes('server', item, [req({ item_id: 6 })], [], 'Orion', today)).toEqual(['It is reserved from 06/12/2026 to 20/12/2026.']);
+		expect(moveStakes('equipment', item, [req({})], [], 'Orion', today)).toEqual(['It is reserved from 6 Dec 2026 to 20 Dec 2026.']);
+		expect(moveStakes('server', item, [req({ item_id: 6 })], [], 'Orion', today)).toEqual(['It is reserved from 6 Dec 2026 to 20 Dec 2026.']);
 	});
 
 	it('counts a reservation ending today, and one with no start as from now', () => {
-		expect(moveStakes('server', { id: 5, reservation_to: '2026-12-07T00:00:00Z' }, [], [], '', today)).toEqual(['It is reserved from now to 07/12/2026.']);
+		expect(moveStakes('server', { id: 5, reservation_to: '2026-12-07T00:00:00Z' }, [], [], '', today)).toEqual(['It is reserved from now to 7 Dec 2026.']);
 	});
 
 	it('leaves out a reservation that ended', () => {
@@ -32,9 +32,9 @@ describe('moveStakes', () => {
 	it("names its project's milestone windows on now or ahead, not others", () => {
 		const events = [ev({}), ev({ id: 5, name: 'cutover', from: '2026-12-07T00:00:00Z', to: '2026-12-07T00:00:00Z' }), ev({ id: 2, name: 'audit', from: '2027-01-04T00:00:00Z', to: '2027-01-05T00:00:00Z' }), ev({ id: 3, to: '2026-12-01T00:00:00Z' }), ev({ id: 4, project_id: 8 })];
 		expect(moveStakes('server', { id: 5, project_id: 3 }, [], events, 'Orion', today)).toEqual([
-			'Orion\'s milestone “go-live” says not to touch it now, until 10/12/2026.',
-			'Orion\'s milestone “cutover” says not to touch it now, until 07/12/2026.',
-			'Orion\'s milestone “audit” says not to touch it from 04/01/2027 to 05/01/2027.'
+			'Orion\'s milestone “go-live” says not to touch it now, until 10 Dec 2026.',
+			'Orion\'s milestone “cutover” says not to touch it now, until 7 Dec 2026.',
+			'Orion\'s milestone “audit” says not to touch it from 4 Jan 2027 to 5 Jan 2027.'
 		]);
 	});
 });

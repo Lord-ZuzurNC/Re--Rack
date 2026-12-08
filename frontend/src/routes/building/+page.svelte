@@ -16,7 +16,6 @@
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Back from '#lib/Back.svelte';
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
@@ -37,6 +36,9 @@
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
 	import { captureLayout, type Rack, type Supply } from '#lib/templates';
 	import { rackColors } from '#lib/scope';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 
 	interface Entity {
 		id: number;
@@ -97,7 +99,6 @@
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
 	let templateName = $state('');
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
 	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
@@ -150,7 +151,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			error = errorText(err);
 		}
 	}
 
@@ -214,6 +215,7 @@
 				...building,
 				walls: walls.length ? walls : null
 			});
+			say('Walls saved.');
 		});
 
 	const addFloor = (e: SubmitEvent) => {
@@ -231,10 +233,14 @@
 
 	// Deletes a container, then `after` drops it from the page. The server
 	// refuses one that still holds anything and says what: run shows that as the error.
-	function remove(path: string, item: Entity, after: () => void) {
+	async function remove(path: string, kind: string, item: Entity, after: () => void) {
+		const name = ` ${item.name}`;
+		const holder = ['building', 'floor', 'room', 'rack-space'].includes(kind);
+		if (!(await ask(`Delete ${kind}${name}?`, holder ? `While it still holds anything, the server refuses and says what.` : ''))) return;
 		run(async () => {
 			await api('DELETE', `${path}/${item.id}`);
 			after();
+			say(`${kind.charAt(0).toUpperCase() + kind.slice(1)}${name} deleted.`);
 		});
 	}
 	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
@@ -520,7 +526,7 @@
 
 <main>
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
-		{#if admin}<button class="danger small" onclick={() => remove(path, item, after)}>Delete {kind}</button>{/if}
+		{#if admin}<button class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
@@ -751,7 +757,7 @@
 		</aside>
 	{/if}
 
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

@@ -27,6 +27,7 @@ export const ICONS = {
 	tag: 'M3 3h8l10 10-8 8L3 11zM7 7h.01',
 	back: 'M19 12H5M12 19l-7-7 7-7',
 	minus: 'M5 12h14',
+	close: 'M6 6l12 12M18 6L6 18',
 	walls: 'M3 20V8l8-5 10 6v11', // an open run of walls
 	move: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
 	room: 'M3 3h18v18H3zM3 12h6M15 12h6', // a room with a doorway

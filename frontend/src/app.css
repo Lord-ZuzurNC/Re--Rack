@@ -153,6 +153,11 @@
 	/* Latte's accents are tuned as fills, too light for text on a light page: text in
 	   them is pulled toward text color to reach 4.5:1 (subtext0 on base is 4.4:1). */
 	--muted: var(--ctp-subtext1);
+	/* Table heads, tab tracks and plain badges set muted text on surface-2: Latte's surface0
+	   leaves it at 4.1:1, its crust gives 4.7:1. A field's border needs 3:1 on its card:
+	   overlay0 is 2.3:1, overlay2 3.5:1. */
+	--surface-2: var(--ctp-crust);
+	--border-strong: var(--ctp-overlay2);
 	--accent-text: color-mix(in srgb, var(--ctp-mauve) 60%, var(--ctp-text));
 	--danger: color-mix(in srgb, var(--ctp-red) 60%, var(--ctp-text));
 	--success: color-mix(in srgb, var(--ctp-green) 40%, var(--ctp-text));
@@ -294,6 +299,11 @@ body {
 .mono {
 	font-family: var(--mono);
 	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere; /* a long code breaks rather than pushing its box wider */
+}
+:where(code) {
+	overflow-wrap: anywhere;
 }
 .muted,
 .hint {
@@ -387,6 +397,10 @@ body {
 }
 :where(input[type='number']) {
 	width: 7em;
+}
+::placeholder {
+	color: var(--muted);
+	opacity: 1;
 }
 :where(input, select, textarea):focus-visible {
 	outline: none;
@@ -544,6 +558,13 @@ body {
 	box-shadow: var(--shadow-sm);
 	overflow: hidden;
 }
+/* Inside a card the card is the box: its table is bare, its rows' rules alone. */
+.card :where(table) {
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background: none;
+}
 :where(th, td) {
 	padding: 0.6rem 0.85rem;
 	text-align: left;
@@ -615,7 +636,8 @@ body {
 	height: 0.9em;
 	border-radius: 4px;
 	vertical-align: middle;
-	box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+	/* A ring in the text color, so a pale swatch on Latte or a dark one on Mocha keeps its edge. */
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent);
 }
 
 /* Tabs: a nav of links or buttons, the current one marked aria-current. */
@@ -652,6 +674,51 @@ body {
 	box-shadow: var(--shadow-sm);
 }
 
+/* Skip link: first in the tab order, out of sight until focused. */
+.skip {
+	position: fixed;
+	top: var(--space-2);
+	left: var(--space-2);
+	z-index: 40;
+	padding: var(--space-2) var(--space-4);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: var(--shadow-lg);
+	transform: translateY(calc(-100% - var(--space-4)));
+}
+.skip:focus {
+	transform: none;
+}
+#content:focus {
+	outline: none;
+}
+
+/* A save's confirmation (lib/notice.svelte.ts say, mounted in +layout.svelte): bottom centre
+   of the content pane, away from the page's own error at its top. The region stays in the
+   page empty, so what appears in it is announced. */
+.toast {
+	position: fixed;
+	bottom: var(--space-5);
+	left: var(--aside-w, 0px);
+	right: 0;
+	z-index: 15;
+	display: flex;
+	justify-content: center;
+	pointer-events: none;
+}
+.toast > p {
+	max-width: min(36rem, calc(100vw - var(--aside-w, 0px) - 2 * var(--space-4)));
+	margin: 0;
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--radius);
+	background: var(--text);
+	color: var(--bg);
+	box-shadow: var(--shadow-lg);
+	text-wrap: pretty;
+	pointer-events: auto;
+}
+
 /* Callouts: the pages' error and status lines. */
 :where(p[role='alert']) {
 	padding: var(--space-3) var(--space-4);
@@ -662,8 +729,8 @@ body {
 }
 /* A page's own error (or save confirmation) is main's last child: fixed at the top centre of
    the content pane (to the right of the sidebar, --aside-w), over everything, so a refusal
-   (a taken U position, a 403...) is seen wherever the page is scrolled to. It clears itself
-   after 5 s (lib/dismiss.svelte.ts). */
+   (a taken U position, a 403...) is seen wherever the page is scrolled to. An error stays
+   until dismissed (lib/Callout.svelte). */
 main > p:is([role='alert'], [role='status']) {
 	position: fixed;
 	top: var(--space-4);

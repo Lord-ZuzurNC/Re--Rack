@@ -5,16 +5,18 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import { formatDate } from '#lib/dates';
 	import { readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
+	import { errorText } from '#lib/text';
+	import Callout from '#lib/Callout.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 
 	let templates = $state<BuildingTemplate[]>([]);
 	let admin = $state(false); // only an admin creates a building (SPEC §5)
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
+	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let fileInput: HTMLInputElement;
 
 	async function run(fn: () => Promise<void>) {
@@ -23,7 +25,7 @@
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = String(err);
+			error = errorText(err);
 		}
 	}
 
@@ -34,15 +36,18 @@
 				api<BuildingTemplate[]>('GET', 'building-templates'),
 				api<{ global_role: string }>('GET', 'me').then((m) => m.global_role === 'admin')
 			]);
+			loaded = true;
 		});
 	});
 
-	const deleteTemplate = (t: BuildingTemplate) => {
+	async function deleteTemplate(t: BuildingTemplate) {
+		if (!(await ask(`Delete template ${t.name}?`, 'Buildings already made from it keep their plan.'))) return;
 		run(async () => {
 			await api('DELETE', `building-templates/${t.id}`);
 			templates = templates.filter((x) => x.id !== t.id);
+			say(`Template ${t.name} deleted.`);
 		});
-	};
+	}
 
 	// The template as already loaded, saved to disk: no server round-trip.
 	function exportTemplate(t: BuildingTemplate) {
@@ -61,7 +66,9 @@
 		input.value = ''; // the same file can be picked again
 		if (!file) return;
 		run(async () => {
-			templates.push(await api('POST', 'building-templates', readTemplateFile(await file.text())));
+			const t = await api<BuildingTemplate>('POST', 'building-templates', readTemplateFile(await file.text()));
+			templates.push(t);
+			say(`Template ${t.name} imported.`);
 		});
 	}
 </script>
@@ -93,14 +100,14 @@
 							</td>
 						</tr>
 					{:else}
-						<tr><td colspan="4" class="muted">No template yet.</td></tr>
+						<tr><td colspan="4" class="muted">{loaded ? 'No template yet.' : 'Loading…'}</td></tr>
 					{/each}
 				</tbody>
 			</table></div>
 			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
 		</section>
 	</div>
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>

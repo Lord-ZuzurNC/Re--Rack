@@ -6,12 +6,13 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, getToken } from '#lib/api';
-	import { autoDismiss } from '#lib/dismiss.svelte';
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
 	import { exportQuery, inScope, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { errorText, plural } from './text';
+	import Callout from './Callout.svelte';
 
 	// `formats` the view exports in (SPEC §14), `extra` its own state the export needs (device-list's sort).
 	let {
@@ -33,7 +34,6 @@
 	// Projects in a milestone window today: their objects breathe on global-visual and rack-view.
 	let on = $state(new Set<number>());
 	let error = $state('');
-	autoDismiss(() => error, () => (error = ''));
 	const filter = $derived(readFilter(page.url.searchParams));
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
@@ -55,7 +55,7 @@
 			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects, cables };
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			error = String(err);
+			error = errorText(err);
 		}
 	});
 
@@ -63,7 +63,7 @@
 	async function exportAs(format: 'svg' | 'pdf') {
 		error = '';
 		const res = await fetch(`/api/v1/views/${view}/export?${exportQuery(page.url.searchParams, filter, format, extra)}`, { headers: { Authorization: `Bearer ${getToken()}` } });
-		if (!res.ok) return void (error = (await res.json().catch(() => ({}))).error ?? `${res.status} ${res.statusText}`);
+		if (!res.ok) return void (error = errorText(new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `${res.status} ${res.statusText}`)));
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(await res.blob());
 		a.download = `rerack-${view}.${format}`;
@@ -121,8 +121,8 @@
 			</form>
 			<div class="bar">
 				<p role="status" data-scope-count>
-					In scope: <span class="tabular">{shown.filter((e) => e.kind === 'rack').length}</span> rack(s),
-					<span class="tabular">{shown.length}</span> object(s) in all.
+					In scope: <span class="tabular">{plural(shown.filter((e) => e.kind === 'rack').length, 'rack')}</span>,
+					<span class="tabular">{plural(shown.length, 'object')}</span> in all.
 				</p>
 				<p class="row">
 					{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
@@ -130,8 +130,10 @@
 			</div>
 		</div>
 		{@render children({ ...inv, scope: s, filter, today, breathing: on })}
+	{:else if !error}
+		<p class="muted loading" role="status">Loading the inventory…</p>
 	{/if}
-	{#if error}<p role="alert">{error}</p>{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>
