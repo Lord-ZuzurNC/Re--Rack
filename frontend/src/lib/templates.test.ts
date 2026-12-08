@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { captureLayout, readTemplateFile, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
+import { captureLayout, contentsOf, contentsText, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -116,5 +116,58 @@ describe('template files', () => {
 	});
 	it('refuse what is not JSON', () => {
 		expect(() => readTemplateFile('walls: []')).toThrow(SyntaxError);
+	});
+});
+
+describe('template contents', () => {
+	const rack = { name: 'R1', height: 42, shape: '4-posts', power_supplies: null };
+	const l: Layout = {
+		walls: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 3000 }, { x: 0, y: 3000 }, { x: 0, y: 0 }],
+		floors: [
+			{
+				name: 'F1',
+				stock_areas: [{ name: 'dock', corners: null }],
+				rooms: [
+					{
+						name: 'A',
+						corners: rectQuad({ x: 1000, y: 500 }, 3000, 2000),
+						stock_areas: [{ name: 's', corners: null }],
+						tables: [{ name: 't', corners: null }, { name: 'u', corners: null }],
+						rack_spaces: [{ name: 'rs1', x: 500, y: 600, orientation: 0, rack }, { name: 'rs2', x: null, y: null, orientation: 0, rack: null }]
+					},
+					{ name: 'B', corners: null, stock_areas: null, tables: null, rack_spaces: null }
+				]
+			},
+			{ name: 'F2', rooms: null }
+		]
+	};
+	it('counts what it creates', () => {
+		expect(contentsOf(l)).toEqual({ floors: 2, rooms: 2, rackSpaces: 2, racks: 1, tables: 2, stockAreas: 2 });
+		expect(contentsText(l)).toBe('2 floors, 2 rooms, 2 rack-spaces (1 rack), 2 tables, 2 stock-areas');
+	});
+	it('leaves zeros out, and says walls only for none', () => {
+		expect(contentsText({ walls: null, floors: [{ name: 'F', rooms: [{ name: 'A', corners: null, stock_areas: null, tables: null, rack_spaces: [{ name: 'x', x: 0, y: 0, orientation: 0, rack: null }] }] }] })).toBe('1 floor, 1 room, 1 rack-space');
+		expect(contentsText({ walls: null, floors: null })).toBe('Walls only');
+	});
+	it('draws the first floor on the plan: walls, rooms with corners, placed rack-spaces in their room', () => {
+		const th = thumbnail(l)!;
+		expect(th.box).toEqual({ x: 0, y: 0, w: 5000, h: 3000 });
+		expect(th.walls).toBe('0,0 5000,0 5000,3000 0,3000 0,0');
+		expect(th.rooms).toEqual(['1000,500 4000,500 4000,2500 1000,2500']);
+		// rs1 at 500,600 in room A, whose origin is 1000,500: centred on 1500,1100.
+		expect(th.racks).toEqual([{ points: '1200,600 1800,600 1800,1600 1200,1600', full: true }]);
+		expect(thumbnail({ ...l, walls: [{ x: 0, y: 0 }, { x: 10, y: 0 }] })).toBeNull();
+		expect(thumbnail({ ...l, walls: null })).toBeNull();
+		const tri = [{ x: 1000, y: 500 }, { x: 3000, y: 500 }, { x: 1000, y: 2000 }];
+		expect(thumbnail({ walls: tri, floors: null })).toEqual({ box: { x: 1000, y: 500, w: 2000, h: 1500 }, walls: '1000,500 3000,500 1000,2000', rooms: [], racks: [] });
+		expect(thumbnail({ walls: tri, floors: [] })!.rooms).toEqual([]);
+		expect(thumbnail({ walls: tri, floors: [{ name: 'F', rooms: null }] })!.rooms).toEqual([]);
+		// An empty rack-space is drawn hollow; one missing a coordinate, or a room listing none, is left out.
+		const rs = (x: number | null, y: number | null) => ({ name: 'r', x, y, orientation: 90, rack: null });
+		const one = thumbnail({ walls: tri, floors: [{ name: 'F', rooms: [
+			{ name: 'A', corners: rectQuad({ x: 0, y: 0 }, 3000, 3000), stock_areas: null, tables: null, rack_spaces: [rs(1000, 1000), rs(1000, null), rs(null, 1000)] },
+			{ name: 'B', corners: rectQuad({ x: 0, y: 0 }, 10, 10), stock_areas: null, tables: null, rack_spaces: null }
+		] }] })!;
+		expect(one.racks).toEqual([{ points: '1500,700 1500,1300 500,1300 500,700', full: false }]);
 	});
 });

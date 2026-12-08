@@ -1,6 +1,7 @@
 // Building templates (SPEC §15): what a template captures, as the API stores it.
 import type { Point } from './geometry/grid';
-import { stockIn, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
+import { offset, rackQuad, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
+import { plural } from './text';
 
 export interface TemplateShape {
 	name: string;
@@ -118,4 +119,56 @@ export function readTemplateFile(text: string): { name: unknown; layout: unknown
 	const t: unknown = JSON.parse(text);
 	if (typeof t !== 'object' || t === null || !('name' in t) || !('layout' in t)) throw new Error('Not a building template file: it needs a name and a layout.');
 	return { name: t.name, layout: t.layout };
+}
+
+/** What a template creates, counted (SPEC §15): its floors, rooms, rack-spaces, racks, tables and stock-areas. */
+export function contentsOf(l: Layout): { floors: number; rooms: number; rackSpaces: number; racks: number; tables: number; stockAreas: number } {
+	const floors = l.floors ?? [];
+	const rooms = floors.flatMap((f) => f.rooms ?? []);
+	const spaces = rooms.flatMap((r) => r.rack_spaces ?? []);
+	return {
+		floors: floors.length,
+		rooms: rooms.length,
+		rackSpaces: spaces.length,
+		racks: spaces.filter((s) => s.rack).length,
+		tables: rooms.reduce((n, r) => n + (r.tables ?? []).length, 0),
+		stockAreas: floors.reduce((n, f) => n + (f.stock_areas ?? []).length, 0) + rooms.reduce((n, r) => n + (r.stock_areas ?? []).length, 0)
+	};
+}
+
+/** contentsOf in words, the counts that are not zero: "2 floors, 1 room, 4 rack-spaces (4 racks), 2 tables, 1 stock-area"; "Walls only" for none. */
+export function contentsText(l: Layout): string {
+	const c = contentsOf(l);
+	const parts = [
+		c.floors && plural(c.floors, 'floor'),
+		c.rooms && plural(c.rooms, 'room'),
+		c.rackSpaces && plural(c.rackSpaces, 'rack-space') + (c.racks ? ` (${plural(c.racks, 'rack')})` : ''),
+		c.tables && plural(c.tables, 'table'),
+		c.stockAreas && plural(c.stockAreas, 'stock-area')
+	].filter(Boolean);
+	return parts.length ? parts.join(', ') : 'Walls only';
+}
+
+/**
+ * A template's first floor drawn small (its thumbnail): the walls, each room's outline and
+ * each rack-space's footprint on the plan (a room's contents are in its frame), as SVG
+ * points strings, and the box they fit in. Null under 3 wall points: nothing to frame them.
+ */
+export function thumbnail(l: Layout): { box: { x: number; y: number; w: number; h: number }; walls: string; rooms: string[]; racks: { points: string; full: boolean }[] } | null {
+	const walls = l.walls;
+	if (!walls || walls.length < 3) return null;
+	const pts = (ps: { x: number; y: number }[]) => ps.map((p) => `${p.x},${p.y}`).join(' ');
+	const xs = walls.map((p) => p.x);
+	const ys = walls.map((p) => p.y);
+	const rooms = l.floors?.[0]?.rooms?.filter((r) => r.corners) ?? [];
+	return {
+		box: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) },
+		walls: pts(walls),
+		rooms: rooms.map((r) => pts(r.corners!)),
+		racks: rooms.flatMap((r) =>
+			(r.rack_spaces ?? [])
+				.filter((s) => s.x !== null && s.y !== null)
+				.map((s) => ({ points: pts(rackQuad({ x: s.x!, y: s.y!, orientation: s.orientation }).map((p) => offset(p, roomOrigin(r.corners!)))), full: s.rack !== null }))
+		)
+	};
 }

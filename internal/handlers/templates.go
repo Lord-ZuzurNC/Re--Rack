@@ -26,7 +26,8 @@ func Templates(mux *http.ServeMux, db *gorm.DB) {
 			return 0, nil, err
 		}
 		var body struct {
-			Name string `json:"name"`
+			Name       string `json:"name"`
+			RackPrefix string `json:"rack_prefix"` // put before each rack's name, "PAR-" making "PAR-R01"
 		}
 		if err := decode(r, &body); err != nil {
 			return 0, nil, err
@@ -37,15 +38,15 @@ func Templates(mux *http.ServeMux, db *gorm.DB) {
 			if err := find(tx, &t, id); err != nil {
 				return err
 			}
-			return apply(tx, account(r), t.Layout, body.Name, b)
+			return apply(tx, account(r), t.Layout, body.Name, body.RackPrefix, b)
 		})
 	}))
 }
 
 // apply creates, for a, the building b named name and its whole subtree from
-// l. Every entity goes through insert, so the rules of a plain POST hold: the
+// l, each rack's name after prefix. Every entity goes through insert, so the rules of a plain POST hold: the
 // racks and power-supplies are tagged internal (an admin's tag, SPEC §4).
-func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, b *models.Building) error {
+func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name, prefix string, b *models.Building) error {
 	base := func(name string) models.Base { return models.Base{Name: name} }
 	put := func(what string, m models.Model) error {
 		if err := insert(tx, a, m); err != nil {
@@ -92,9 +93,9 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name string, 
 					continue
 				}
 				tr := rs.Rack
-				rack := &models.Rack{Base: base(tr.Name), Parent: models.Parent{ParentType: models.KindRackSpace, ParentID: space.ID}, Height: tr.Height, Shape: tr.Shape}
+				rack := &models.Rack{Base: base(prefix + tr.Name), Parent: models.Parent{ParentType: models.KindRackSpace, ParentID: space.ID}, Height: tr.Height, Shape: tr.Shape}
 				rack.Tags = []string{models.TagInternal}
-				if err := put("rack "+tr.Name, rack); err != nil {
+				if err := put("rack "+rack.Name, rack); err != nil {
 					return err
 				}
 				for _, ps := range tr.PowerSupplies {

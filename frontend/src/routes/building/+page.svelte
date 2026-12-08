@@ -34,7 +34,7 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
-	import { captureLayout, type Rack, type Supply } from '#lib/templates';
+	import { captureLayout, contentsText, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
 	import { rackColors } from '#lib/scope';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -101,6 +101,7 @@
 	let selectedShape = $state<{ path: 'tables' | 'stock-areas'; id: number } | null>(null); // picked from the details panel
 	let error = $state('');
 	let templateName = $state('');
+	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
 	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
 	let plan: Plan | undefined = $state();
@@ -243,9 +244,11 @@
 			if (!getToken()) return void goto('/login/');
 			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
-			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName] = [null, null, null, null, false, '', ''];
+			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
+			const from = Number(page.url.searchParams.get('from'));
 			run(async () => {
 				await load();
+				if (from) landed = await api<BuildingTemplate>('GET', `building-templates/${from}`).then((t) => `Created from template ${t.name}: ${contentsText(t.layout)}.`, () => '');
 				admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
 			});
 		});
@@ -668,6 +671,17 @@
 				<button><Icon name="template" size={16} /> Save as template</button>
 			</form>
 		</div>
+		{#if landed}
+			<p class="landed" role="status" data-landed>
+				<span>{landed} Its racks are <code>internal</code> until handed to a project, on each rack's page.</span>
+				<button type="button" class="small" onclick={() => {
+					landed = '';
+					const u = new URL(page.url);
+					u.searchParams.delete('from');
+					goto(u, { replaceState: true, keepFocus: true, noScroll: true });
+				}}>Dismiss</button>
+			</p>
+		{/if}
 		<div class="toolbar">
 			<div class="bar">
 			<nav aria-label="Floors" class="floors">
@@ -934,6 +948,18 @@
 		gap: var(--space-2) var(--space-4);
 	}
 
+	/* After a template is used: what it made, in the info hue, until dismissed. */
+	.landed {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+		margin: var(--space-2) 0;
+		padding: var(--space-2) var(--space-3);
+		border-left: 3px solid var(--info);
+		border-radius: var(--radius);
+		background: var(--surface-2);
+	}
 	.ribbon {
 		grid-area: ribbon;
 		display: flex;

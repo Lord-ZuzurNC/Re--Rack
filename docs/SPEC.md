@@ -875,8 +875,13 @@ rather than refused after the click; the server still decides every write.
 A **building-template** is a named, reusable building layout. Two entry points:
 
 - **Use template** (an `admin`'s: home's *New building* form, §13, which a row's Use on the
-  Templates page opens with that template picked): pick a template, name the new building,
-  and it is created with its whole layout in one transaction — all of it or nothing.
+  Templates page opens with that template picked): pick a template, seen there as its plan
+  thumbnail and what it creates ("2 floors, 1 room, 4 rack-spaces (4 racks), 2 tables, 1
+  stock-area"), name the new building and, optionally, give a rack name prefix put before
+  each rack's name ("PAR-" makes "PAR-Rack 1", `rack_prefix` on apply); it is created with
+  its whole layout in one transaction — all of it or nothing. Its editor then opens with a
+  banner saying what was created from which template and that its racks are `internal`,
+  until dismissed.
 - **Save as template** (building editor): name the building's current layout (its walls
   as saved) and store it as a new template. Template names are unique.
 
@@ -898,7 +903,9 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
   applying is never a way around them; the first refusal is named and undoes the apply.
 
 Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
-deleting one leaves the buildings made from it as they are. The Templates page, a library, lists them,
+deleting one leaves the buildings made from it as they are. The Templates page, a library, lists them
+(each with its plan thumbnail: its first floor's walls, rooms and rack-spaces, a rack-space
+holding a rack filled; and its contents, as above),
 deletes one (not the default), and moves one between installs as a file:
 
 - **Export**: a template downloads as `<name>.rrtmp`, its `{name, layout}` as JSON (no id,

@@ -12,7 +12,8 @@
 	import Icon from '#lib/Icon.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
 	import { buildingCounts, type Lists } from '#lib/inventory';
-	import type { BuildingTemplate } from '#lib/templates';
+	import { contentsText, type BuildingTemplate } from '#lib/templates';
+	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText } from '#lib/text';
 	import { OBJ_PATHS, contentsOf, freeU, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
@@ -34,6 +35,8 @@
 	let templates = $state<BuildingTemplate[]>([]);
 	let start = $state<'template' | 'empty'>('template');
 	let templateId = $state<number | null>(null);
+	let rackPrefix = $state(''); // before each rack's name, telling copies of one template apart
+	const picked = $derived(templates.find((t) => t.id === templateId));
 	let busy = $state(false);
 	let nameInput = $state<HTMLInputElement>();
 	let error = $state('');
@@ -81,7 +84,7 @@
 
 	// The form, fresh: the asked template, else the only one, else none picked yet.
 	async function openNew(picked: number | null = null) {
-		[name, newError] = ['', ''];
+		[name, newError, rackPrefix] = ['', '', ''];
 		templateId = picked ?? (templates.length === 1 ? templates[0].id : null);
 		start = templates.length ? 'template' : 'empty';
 		dialog.showModal();
@@ -97,12 +100,12 @@
 		run(
 			async () => {
 				const b = start === 'template'
-					? await api<{ id: number; name: string }>('POST', `building-templates/${templateId}/apply`, { name: name.trim() })
+					? await api<{ id: number; name: string }>('POST', `building-templates/${templateId}/apply`, { name: name.trim(), rack_prefix: rackPrefix.trim() })
 					: await api<{ id: number; name: string }>('POST', 'buildings', { name: name.trim() });
 				dialog.close();
 				say(`Building ${b.name} created.`);
 				await loadBuildings(); // the sidebar links it too
-				if (start === 'template') return void (await goto(`/building/?id=${b.id}`));
+				if (start === 'template') return void (await goto(`/building/?id=${b.id}&from=${templateId}`));
 				buildings.push(b);
 			},
 			(msg) => (newError = msg)
@@ -169,7 +172,14 @@
 						{#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
 					</select>
 				</label>
-				<p class="hint">Its floors, rooms, rack-spaces and racks are created at once; the racks start unassigned (<code>internal</code>), to hand to a project afterwards. <a href="/templates/">See every template</a>.</p>
+				{#if picked}
+					<div class="preview" data-preview>
+						<TemplateThumb layout={picked.layout} label="Plan of {picked.name}" />
+						<p>{contentsText(picked.layout)}, created at once.</p>
+					</div>
+					<label>Rack name prefix <input bind:value={rackPrefix} maxlength="20" placeholder="e.g. PAR-" data-prefix /></label>
+				{/if}
+				<p class="hint">The racks start unassigned (<code>internal</code>), to hand to a project afterwards. <a href="/templates/">See every template</a>.</p>
 			{/if}
 			<label>Name <input required maxlength="100" bind:this={nameInput} bind:value={name} /></label>
 			{#if newError}<p role="alert">{newError}</p>{/if}
@@ -183,6 +193,16 @@
 </main>
 
 <style>
+	/* The picked template, seen before it is used: its plan beside what it creates. */
+	.preview {
+		flex-basis: 100%;
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+	}
+	.preview p {
+		margin: 0;
+	}
 	.grid {
 		margin-bottom: var(--space-5);
 	}
