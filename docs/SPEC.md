@@ -822,10 +822,17 @@ the groups above them however short those are:
   `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
-  itself). A build with no git at all shows `0.0.0-dev` and no commit. The page is
-  centered; below the version comes a **Changelog**, one entry per tagged release (version,
-  date, summary), newest first. Its one source is `frontend/src/lib/changelog.ts`: append new
-  releases to the TOP of that array when tagging.
+  itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
+  on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
+  line offers *Report a problem*: a new GitHub issue, its body holding the version and what
+  happened / what was expected to fill in, nothing personal. The page is centered; below
+  comes a **Changelog**, one entry per tagged release, newest first: its version (linked to
+  that tag's GitHub release, where the developer detail is), date and one-sentence summary,
+  then, from 0.9.0b on, what changed for users in plain words under *New*, *Changed*,
+  *Fixed* and *Removed*. Its one source is `frontend/src/lib/changelog.ts`: append new
+  releases to the TOP of that array when tagging. The release notes themselves are built by
+  the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
+  scoped (`feat(rack): …`) or not.
 - **Account** (last): the signed-in account's name (its display name, else its email) and
   global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
   red, its name kept as its accessible name and tooltip.

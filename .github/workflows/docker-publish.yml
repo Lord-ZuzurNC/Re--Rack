@@ -70,7 +70,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Built from commits since the previous tag (feat:/fix:/sec:/perf: only). This repo
+      # Built from commits since the previous tag (feat/fix/sec/perf only, scoped or not: feat(rack): …). This repo
       # pushes straight to main with no PRs, so GitHub's PR-based auto-notes stay empty —
       # no separate CHANGELOG.md to keep in sync by hand either.
       - name: Build changelog
@@ -81,8 +81,8 @@ jobs:
           {
             echo "body<<RELEASE_EOF"
             git log "$RANGE" --no-merges --pretty=format:'%s' \
-              | grep -E '^(feat|fix|sec|perf):' \
-              | sed -E 's/^([a-z]+): (.*)/- **\1**: \2/'
+              | grep -E '^(feat|fix|sec|perf)(\([^)]*\))?:' \
+              | sed -E 's/^([a-z]+)(\(([^)]*)\))?: (.*)/- **\1**\2: \4/'
             echo "RELEASE_EOF"
           } >> "$GITHUB_OUTPUT"
 
