@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisions, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { clash, conflicts, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -73,12 +73,82 @@ describe('vmRequest, targetOf', () => {
 		expect(vmRequest({ ...filing, from: '', to: '' }, 7)).toEqual({ type: 'vm', project_id: 3, reservation_from: null, reservation_to: null, server_id: 7, item: { name: filing.name } });
 	});
 	it.each<[Partial<Request>, string]>([
-		[{ type: 'rack-space', rack_space_id: 4 }, 'rack-space 4'],
-		[{ type: 'rack-position', rack_id: 5 }, 'rack 5'],
-		[{ type: 'vm', server_id: 6 }, 'server 6'],
-		[{ type: 'item-reservation', item_kind: 'equipment', item_id: 8 }, 'equipment 8']
+		[{ type: 'rack-space', rack_space_id: 4, target_name: 'RS4' }, 'rack-space RS4'],
+		[{ type: 'rack-position', rack_id: 5, target_name: 'R01' }, 'rack R01'],
+		[{ type: 'vm', server_id: 6, target_name: 'host' }, 'server host'],
+		[{ type: 'item-reservation', item_kind: 'equipment', item_id: 8, target_name: 'sw1' }, 'equipment sw1'],
+		[{ type: 'rack-position', rack_id: 5, target_name: '' }, 'rack #5'], // gone since: its id
+		[{ type: 'rack-space', rack_space_id: 4, target_name: '' }, 'rack-space #4'],
+		[{ type: 'vm', server_id: 6, target_name: '' }, 'server #6'],
+		[{ type: 'item-reservation', item_kind: 'server', item_id: 8, target_name: '' }, 'server #8']
 	])('%j -> %s', (r, want) => {
 		expect(targetOf(r as Request)).toBe(want);
+	});
+});
+
+describe('slotOf', () => {
+	it.each<[Partial<Request>, string]>([
+		[{ type: 'rack-position', item_kind: 'server', item: { size: 2, depth: 'half', rail: 'front', u_position: 30 } }, 'U30, 2U, front rail'],
+		[{ type: 'rack-position', item_kind: 'equipment', item: { size_u: 1, depth: 'full', rail: null, u_position: 4.5 } }, 'U4.5, 1U, both rails'],
+		[{ type: 'rack-position', item_kind: 'power-supply', item: { size_u: 1, u_position: 2 } }, 'U2, 1U, rear rail'],
+		[{ type: 'rack-position', item_kind: 'power-supply', item: { size_u: 1, u_position: null } }, '0U, on the frame'],
+		[{ type: 'rack-position', item_kind: 'server', item: null }, ''],
+		[{ type: 'rack-space', item_kind: 'rack', item: { height: 42, shape: '4-posts' } }, '42U, 4-posts'],
+		[{ type: 'vm', item_kind: '', item: { name: 'x' } }, '']
+	])('%j -> %s', (r, want) => expect(slotOf(r as Request)).toBe(want));
+});
+
+describe('clash, conflicts', () => {
+	const pos = (id: number, u: number | null, size: number, more: Partial<Request> = {}, item: Partial<NonNullable<Request['item']>> = {}) =>
+		({ id, status: 'pending', type: 'rack-position', rack_id: 1, item_kind: 'server', item: { size, depth: 'half', rail: 'front', u_position: u, ...item }, reservation_from: null, reservation_to: null, ...more }) as Request;
+	it('rack positions clash on a shared half-U of a shared rail, in the same rack', () => {
+		expect(clash(pos(1, 10, 2), pos(2, 11, 1))).toBe(true);
+		expect(clash(pos(1, 10, 2), pos(2, 12, 1))).toBe(false); // U10-11 then U12: touching, not shared
+		expect(clash(pos(1, 12, 1), pos(2, 10, 2))).toBe(false);
+		expect(clash(pos(1, 10, 2), pos(2, 11.5, 1))).toBe(true);
+		expect(clash(pos(1, 10, 2), pos(2, 10, 2, { rack_id: 2 }))).toBe(false);
+		expect(clash(pos(1, 10, 2), pos(2, 10, 2, {}, { rail: 'rear' }))).toBe(false); // half-depth, front and rear
+		expect(clash(pos(1, 10, 2), pos(2, 10, 2, {}, { depth: 'full', rail: null }))).toBe(true);
+		expect(clash(pos(1, 10, 2, {}, { depth: 'full', rail: null }), pos(2, 10, 2, {}, { rail: 'rear' }))).toBe(true); // full depth takes the rear too
+		expect(clash(pos(1, 10, 2, {}, { rail: 'rear' }), pos(2, 10, 1, { item_kind: 'power-supply' }, { size: undefined, size_u: 1 }))).toBe(true);
+		expect(clash(pos(1, null, 1), pos(2, null, 1))).toBe(false); // 0U: on the frame, no U
+		expect(clash(pos(1, 10, 2, { item: null }), pos(2, 10, 2))).toBe(false);
+		expect(clash(pos(1, 10, 2), pos(2, 10, 2, { item: null }))).toBe(false);
+	});
+	it('only when the windows meet: no start is from now, no end for good', () => {
+		const w = (from: string | null, to: string | null) => ({ reservation_from: from, reservation_to: to });
+		expect(clash(pos(1, 10, 1, w('2027-01-01', '2027-01-10')), pos(2, 10, 1, w('2027-01-10', '2027-02-01')))).toBe(true); // both have the 10th
+		expect(clash(pos(2, 10, 1, w('2027-01-10', '2027-02-01')), pos(1, 10, 1, w('2027-01-01', '2027-01-10')))).toBe(true);
+		expect(clash(pos(1, 10, 1, w('2027-02-02', null)), pos(2, 10, 1, w(null, null)))).toBe(true);
+		expect(clash(pos(1, 10, 1, w('2027-01-01', '2027-01-09')), pos(2, 10, 1, w('2027-01-10', '2027-02-01')))).toBe(false);
+		expect(clash(pos(1, 10, 1, w('2027-02-02', null)), pos(2, 10, 1, w('2027-01-10', '2027-02-01')))).toBe(false);
+		expect(clash(pos(1, 10, 1, w(null, null)), pos(2, 10, 1, w('2030-01-10', '2030-02-01')))).toBe(true);
+		expect(clash(pos(1, 10, 1, w(null, '2027-01-05')), pos(2, 10, 1, w(null, null)))).toBe(true);
+	});
+	it('rack-spaces and reserved objects clash on the same one; VM hosting never', () => {
+		const space = (id: number, rs: number) => ({ id, status: 'pending', type: 'rack-space', rack_space_id: rs, item_kind: 'rack', item: {}, reservation_from: null, reservation_to: null }) as Request;
+		const res = (id: number, kind: string, item: number) => ({ id, status: 'pending', type: 'item-reservation', item_kind: kind, item_id: item, item: null, reservation_from: null, reservation_to: null }) as Request;
+		const vm = (id: number) => ({ id, status: 'pending', type: 'vm', server_id: 3, item_kind: '', item: { name: 'v' }, reservation_from: null, reservation_to: null }) as Request;
+		expect(clash(space(1, 4), space(2, 4))).toBe(true);
+		expect(clash(space(1, 4), space(2, 5))).toBe(false);
+		expect(clash(res(1, 'server', 9), res(2, 'server', 9))).toBe(true);
+		expect(clash(res(1, 'server', 9), res(2, 'rack', 9))).toBe(false);
+		expect(clash(res(1, 'server', 9), res(2, 'server', 8))).toBe(false);
+		expect(clash(vm(1), vm(2))).toBe(false);
+		const placed = (r: Request) => ({ ...r, rack_id: 1, item: { size: 1, rail: 'front', u_position: 10 } }) as Request;
+		expect(clash(placed(vm(1)), placed(vm(2)))).toBe(false); // whatever its fields
+		expect(clash(space(1, 4), pos(2, 4, 1))).toBe(false); // different types
+		expect(clash(pos(1, 10, 1), { ...pos(2, 10, 1), type: 'vm' })).toBe(false);
+	});
+	it('maps each pending request to the pending ones it clashes with, decided ones aside', () => {
+		const list = [pos(1, 10, 2), pos(2, 11, 1), pos(3, 20, 1), pos(4, 10, 1, { status: 'approved' }), pos(5, 11, 1, { rack_id: 2 })];
+		expect(conflicts(list)).toEqual(
+			new Map([
+				[1, [2]],
+				[2, [1]]
+			])
+		);
+		expect(conflicts([])).toEqual(new Map());
 	});
 });
 

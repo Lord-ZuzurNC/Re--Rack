@@ -270,7 +270,7 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 	return errors.Join(err, name(tx, reqs))
 }
 
-// name sets each request's Requester and Approver to the Label of the account
+// name sets each request's TargetName, and its Requester and Approver to the Label of the account
 // that filed it and of the one that decided it. A decider deleted since
 // (DecidedBy cleared) is models.DeletedAccount; a pending request has none.
 func name(tx *gorm.DB, reqs []*models.Request) error {
@@ -293,6 +293,15 @@ func name(tx *gorm.DB, reqs []*models.Request) error {
 		labels[accs[i].ID] = accs[i].Label()
 	}
 	for _, req := range reqs {
+		if k, id := req.Target(); id != 0 {
+			var names []string
+			if err := tx.Model(models.New(k)).Where("id = ?", id).Pluck("name", &names).Error; err != nil {
+				return err
+			}
+			if len(names) > 0 {
+				req.TargetName = names[0]
+			}
+		}
 		req.Requester = labels[req.AccountID]
 		switch {
 		case req.DecidedBy != nil:

@@ -465,6 +465,17 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   pre-picked, only the window left to fill (the release date required). That type is not
   in the picker: choosing the object from a list there would be worse than starting from
   its own page.
+  A server-position request draws the picked rack, front and rear, with the slot asked
+  for as a dashed outline over what is there; clicking an empty U there sets the
+  position. An empty rack-space's click on global-visual opens a rack-space request on it.
+- The request tables name each target (rack, rack-space, server, reserved object; its id
+  once deleted) and, for a rack-position or rack-space request, where its item goes ("U30,
+  2U, front rail") or the rack it makes ("42U, 4-posts").
+- **Overlapping requests** may both stay pending: two rack-position requests sharing a
+  half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
+  object, whose windows meet (no start: from now; no end: for good). Filing one asks first,
+  naming the pending ones it overlaps; both rows then read "Conflicts with #n" until one is
+  decided. VM hosting never conflicts: a server hosts many projects' VMs.
 - Every date shown as text, in the UI, alert and notification messages and PDF reports,
   reads **day, short English month, year** ("6 Dec 2026", never mistaken for another day;
   a time, where one is shown, follows as HH:MM, UTC); date inputs keep the browser's own
