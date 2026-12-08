@@ -15,6 +15,7 @@
 	let error = $state('');
 	let notice = $state('');
 	let logOnly = $state(false); // no mail server: the link is in the app log
+	let viaLink = $state(false); // reached from a login link, not this page's email form
 	let tokenInput = $state<HTMLInputElement>();
 
 	// The server's refusal, readable: its "kind: " prefix dropped, a bad token explained.
@@ -32,8 +33,7 @@
 		const fromLink = new URLSearchParams(location.search).get('token');
 		if (fromLink) {
 			history.replaceState(history.state, '', '/login/'); // the token is used once: keep it out of history
-			step = 'token';
-			token = fromLink;
+			[step, token, viaLink] = ['token', fromLink, true];
 			return void signIn();
 		}
 		if (getToken()) goto(takeNext(), { replaceState: true });
@@ -77,7 +77,7 @@
 	};
 
 	async function otherAddress() {
-		step = 'email';
+		[step, viaLink] = ['email', false];
 		token = error = '';
 		await tick();
 		document.getElementById('email')?.focus();
@@ -102,8 +102,10 @@
 			</form>
 			<p class="hint">No password: each login uses a link that works once. No account yet? Ask a Re::Rack admin.</p>
 		{:else}
-			<h1>Check your email</h1>
-			{#if logOnly}
+			<h1>{viaLink ? 'Logging in with your link' : 'Check your email'}</h1>
+			{#if viaLink}
+				<p class="hint">The link carries a login token, shown below. If it did not work, <button type="button" class="link" onclick={otherAddress}>ask for a new link</button>.</p>
+			{:else if logOnly}
 				<p class="hint">This Re::Rack has no mail server yet: the login token is in its log, on the line that reads <q>usable once</q>.</p>
 			{:else}
 				<p class="hint">If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.</p>
@@ -114,7 +116,7 @@
 				</label>
 				<button class="primary" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
 			</form>
-			<p class="hint">Nothing after a minute? Check your spam folder, or <button type="button" class="link" onclick={otherAddress}>use another address</button>.</p>
+			{#if !viaLink}<p class="hint">Nothing after a minute? Check your spam folder, or <button type="button" class="link" onclick={otherAddress}>use another address</button>.</p>{/if}
 		{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 	</div>

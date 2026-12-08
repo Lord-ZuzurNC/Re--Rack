@@ -707,6 +707,13 @@ viewing one is not enough.
 - **global-report**: only an `admin` can generate one, and only admins can view it.
   - Number of projects currently in use (items placed) vs. in inventory only.
   - Any ongoing alerts, with their description and the project concerned.
+  - A summary over its scope (everything, or the project's as its chapter has it): its
+    racks' free U and its reservations in two lines ("3 racks in scope: 113U free of
+    126U." "1 reservation under way, 1 ahead; 7 dates in the next 14 days."), then the
+    *Next 14 days* (each reservation start and release, each milestone start and end, by
+    date, a one-day milestone once), the *Reservations* on or ahead (name, kind, rack,
+    from, to, project) and the *Free capacity* of each rack in scope (its place, height and
+    free U). A scheduled report's alert history follows them.
   - One chapter per project: a brief (non-detailed) list of items in use, every milestone
     (past/ongoing/future), and a screenshot of the building view filtered to that project's
     rooms/equipment only — including racks carrying `::vm`/`::srv` relations to it.
@@ -815,10 +822,17 @@ the groups above them however short those are:
   `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
-  itself). A build with no git at all shows `0.0.0-dev` and no commit. The page is
-  centered; below the version comes a **Changelog**, one entry per tagged release (version,
-  date, summary), newest first. Its one source is `frontend/src/lib/changelog.ts`: append new
-  releases to the TOP of that array when tagging.
+  itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
+  on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
+  line offers *Report a problem*: a new GitHub issue, its body holding the version and what
+  happened / what was expected to fill in, nothing personal. The page is centered; below
+  comes a **Changelog**, one entry per tagged release, newest first: its version (linked to
+  that tag's GitHub release, where the developer detail is), date and one-sentence summary,
+  then, from 0.9.0b on, what changed for users in plain words under *New*, *Changed*,
+  *Fixed* and *Removed*. Its one source is `frontend/src/lib/changelog.ts`: append new
+  releases to the TOP of that array when tagging. The release notes themselves are built by
+  the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
+  scoped (`feat(rack): …`) or not.
 - **Account** (last): the signed-in account's name (its display name, else its email) and
   global role, as plain text (hidden when collapsed), then **Log out**, an icon alone in
   red, its name kept as its accessible name and tooltip.
@@ -868,8 +882,13 @@ rather than refused after the click; the server still decides every write.
 A **building-template** is a named, reusable building layout. Two entry points:
 
 - **Use template** (an `admin`'s: home's *New building* form, §13, which a row's Use on the
-  Templates page opens with that template picked): pick a template, name the new building,
-  and it is created with its whole layout in one transaction — all of it or nothing.
+  Templates page opens with that template picked): pick a template, seen there as its plan
+  thumbnail and what it creates ("2 floors, 1 room, 4 rack-spaces (4 racks), 2 tables, 1
+  stock-area"), name the new building and, optionally, give a rack name prefix put before
+  each rack's name ("PAR-" makes "PAR-Rack 1", `rack_prefix` on apply); it is created with
+  its whole layout in one transaction — all of it or nothing. Its editor then opens with a
+  banner saying what was created from which template and that its racks are `internal`,
+  until dismissed.
 - **Save as template** (building editor): name the building's current layout (its walls
   as saved) and store it as a new template. Template names are unique.
 
@@ -891,7 +910,9 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
   applying is never a way around them; the first refusal is named and undoes the apply.
 
 Templates are listed, created, renamed and deleted like any other entity (by any `tech`);
-deleting one leaves the buildings made from it as they are. The Templates page, a library, lists them,
+deleting one leaves the buildings made from it as they are. The Templates page, a library, lists them
+(each with its plan thumbnail: its first floor's walls, rooms and rack-spaces, a rack-space
+holding a rack filled; and its contents, as above),
 deletes one (not the default), and moves one between installs as a file:
 
 - **Export**: a template downloads as `<name>.rrtmp`, its `{name, layout}` as JSON (no id,

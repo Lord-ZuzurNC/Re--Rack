@@ -117,6 +117,14 @@ func TestApplyDefaultTemplate(t *testing.T) {
 		}
 	}
 	a.must(201, "POST", apply, `{"name":"B2"}`) // applies again, a second copy
+
+	// A rack name prefix tells the copies' racks apart.
+	r = a.must(201, "POST", apply, `{"name":"B3","rack_prefix":"PAR-"}`)
+	var names []string
+	a.gdb.Model(&models.Rack{}).Where("name LIKE ?", "PAR-%").Order("id").Pluck("name", &names)
+	if len(names) != 4 || names[0] != "PAR-"+racks[0].Name {
+		t.Errorf("prefixed racks = %q", names)
+	}
 }
 
 // TestApplyTemplateChecks: applying creates a building, so it takes an admin even with no rack; an empty

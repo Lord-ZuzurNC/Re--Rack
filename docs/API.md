@@ -51,6 +51,8 @@ token>` (`401` without a valid one). The global role then decides (`403` when re
 
 `POST /api/v1/buildings` (and applying a template) takes an `admin` (`403` otherwise); a
 building name already taken, case and surrounding spaces aside, is `409`.
+`POST /api/v1/building-templates/{id}/apply` takes `{"name", "rack_prefix"}`: the new
+building's name, and an optional prefix put before each created rack's name.
 `GET /api/v1/people` lists every account (`id`, `email`, `display_name`, `global_role`,
 `deactivated`) to any logged-in role, for naming people and teams.
 

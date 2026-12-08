@@ -18,6 +18,15 @@ describe('changelog', () => {
 		}
 		expect(CHANGELOG.at(-1)!.version).toBe('0.1.0b');
 	});
+	it('says what changed for users from 0.9.0b on: plain sentences, by kind', () => {
+		const from = CHANGELOG.findIndex((r) => r.version === '0.9.0b');
+		for (const r of CHANGELOG.slice(0, from + 1)) {
+			const lists = Object.values(r.changes ?? {});
+			expect(lists.length, r.version).toBeGreaterThan(0);
+			for (const l of lists) expect(l.length, r.version).toBeGreaterThan(0); // a kind given has something under it
+			for (const line of lists.flat()) expect(line, r.version).toMatch(/^[A-Z"].*[.)]$/);
+		}
+	});
 	it('is newest first', () => {
 		for (let i = 1; i < CHANGELOG.length; i++) {
 			expect(newer(CHANGELOG[i - 1].version, CHANGELOG[i].version)).toBe(true);

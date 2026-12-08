@@ -8,7 +8,8 @@
 	import Icon from '#lib/Icon.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import { formatDate } from '#lib/dates';
-	import { readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
+	import { contentsText, readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
+	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -86,11 +87,13 @@
 				<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
 			</p>
 			<div class="table-wrap"><table>
-				<thead><tr><th>Name</th><th>Created</th><th>Created by</th><th></th></tr></thead>
+				<thead><tr><th>Plan</th><th>Name</th><th>Contents</th><th>Created</th><th>Created by</th><th></th></tr></thead>
 				<tbody>
 					{#each templates as t (t.id)}
 						<tr data-template={t.name}>
+							<td><TemplateThumb layout={t.layout} label="Plan of {t.name}" /></td>
 							<td>{t.name}</td>
+							<td data-contents>{contentsText(t.layout)}</td>
 							<td class="tabular">{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
 							<td>{#if t.seeded}<span class="badge">default</span>{:else}{t.created_by_name || '—'}{/if}</td>
 							<td class="actions">
@@ -100,7 +103,7 @@
 							</td>
 						</tr>
 					{:else}
-						<tr><td colspan="4" class="muted">{loaded ? 'No template yet.' : 'Loading…'}</td></tr>
+						<tr><td colspan="6" class="muted">{loaded ? 'No template yet.' : 'Loading…'}</td></tr>
 					{/each}
 				</tbody>
 			</table></div>

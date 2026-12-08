@@ -1,15 +1,165 @@
 // Append new releases to the TOP of this array when tagging — see docs/SPEC.md
-// One entry per git tag, newest first: the tag without its "v", its date, and its message.
-export type Release = { version: string; date: string; summary: string };
+// One entry per git tag, newest first: the tag without its "v", its date, a one-sentence
+// summary, and (from 0.9.0b) what changed for users in plain words, by kind. The
+// developer detail is in the GitHub release of each tag, linked from About.
+export type Changes = { new?: string[]; changed?: string[]; fixed?: string[]; removed?: string[] };
+export type Release = { version: string; date: string; summary: string; changes?: Changes };
 
 export const CHANGELOG: Release[] = [
-	{ version: '0.9.6b', date: '2026-12-08', summary: 'Each page now answers its first question. Home opens on a Today strip: requests waiting for you, what is reserved now, what is released within 7 days and power alerts, each a link to the list behind it; buildings show their free U. In the building editor, a Select list in the details panel reaches every room, table, stock area, rack-space and socket of the floor; the selected one can be renamed, and placed by typing its X and Y in millimetres, a rack-space\'s angle, and a rectangle\'s width and depth, checked as a drag is. A rack\'s page draws its front and rear with the free U, today\'s milestone and pending requests dashed, says when each item\'s reservation ends, and a click on an empty U offers Mount here, opening the new-object form on that U. An object\'s page says under its title until when it is reserved, by which request, filed and approved by whom, with links to the calendar and rack view, and shows its rack with only itself lit. Each project card counts the racks its items sit in, its items and those reserved today, each a link, and shows its team.' },
-	{ version: '0.9.5b', date: '2026-12-08', summary: 'The views and planning pages now show what you need to decide. Rack view numbers the U positions between the front and rear, shows the free side of a half-depth item as a dashed outline, and names a milestone under way ("Milestone: Orion go-live · until 11 Dec 2026"); only the rack\'s frame glows, its items get a still ring. Global visual draws empty rack-spaces dashed and never fades them, shows each rack\'s free U, uses grey for what is in scope (yellow stays the power cables), opens a rack on click or requests an empty space, pans and zooms like the editor, and has a legend. Device list gains Size, Position, Free U, Reservation and Power columns, and says the room and building once when every row shares them. Requests name their rack, server or object and say where an item goes ("U30, 2U, front rail"); overlapping requests are flagged "Conflicts with #n" and you are asked before filing one; the server-position form draws the rack with your slot, and a click on a free U picks it. The calendar lists reservations first and never folds them away, links each to its object with its rack and U, lists what is frozen now or in the next 7 days, and can show pending requests. Exports match the screens.' },
-	{ version: '0.9.4b', date: '2026-12-08', summary: 'Clearer feedback everywhere. An error now reads as a plain sentence and stays until you dismiss it, instead of vanishing after 5 seconds. Each save, move or delete is confirmed by a short message at the bottom of the screen. Deleting, unplugging, stopping a scheduled report or overriding a decision first asks in one dialog that names the item and says what follows. Lists say "Loading…" until their data arrives. Move, Delete and New milestone are hidden from people whose role can\'t use them. Dates read "6 Dec 2026", and counts say "1 day" or "3 days" instead of "day(s)". For keyboard users: a "Skip to content" link, and the Move, Delete and tag panels take the focus, close with Escape and hand the focus back. In the Latte theme, table headings, tabs, badges and field borders are easier to read.' },
-	{ version: '0.9.3b', date: '2026-12-08', summary: 'The building editor works by touch: drag a finger on empty plan to move around, pinch with two fingers to zoom, tap a rack-space or socket to select it, and draw rooms, tables, stock areas and socket lines by pressing, dragging and releasing. A pinch never moves a shape by accident. On a phone the plan gets most of the screen: the instructions fold behind "How to", and the floors and zoom sit in one row. Global visual fits a phone, and a tap on a rack-space shows the rack preview a mouse shows on hover. A tooltip near the right edge of the screen now moves to the left instead of being cut off.' },
-	{ version: '0.9.2b', date: '2026-12-08', summary: 'More of Re::Rack fits a phone. The calendar shows each day\'s events by project code (OR, VE…) in their colours instead of names cut to one letter. A phone on its side now gets the slide-in menu too, so pages keep the whole width. In the building editor on a phone, the drawing tools come first, in one row you scroll sideways, with the floors and the building\'s own controls below them.' },
-	{ version: '0.9.1b', date: '2026-12-08', summary: 'Re::Rack now works on a phone. Below 720px wide the sidebar becomes a menu that slides in from a slim top bar; a link, a tap beside it or Escape closes it. Pages take the full width in one column, tables scroll sideways instead of breaking every word, dialogs fill the screen, the view filters sit two per row, and the notification bell fits. On touch screens every button, field and menu link is at least 44px tall.' },
-	{ version: '0.9.0b', date: '2026-12-08', summary: 'Safer everyday changes: Edit no longer moves an item, and Move first lists the reservation, request and milestones it would disturb and asks you to confirm; a double click no longer creates twin rack-spaces; two buildings can no longer share a name; database errors read as plain sentences. Only an admin creates a building, from a template (preselected from Templates\' Use) or an empty plan. A project\'s manager now renames, recolours and deletes it and manages its team right on its card; Settings sums up everyone\'s roles. Accounts with history are deactivated instead of deleted, and there is always one active admin. Logging in: the mail carries a link that logs you in directly, with the token as a fallback; sessions last 7 days from last use; an expired session says so and brings you back where you were; every page, About included, needs a login. The Tags page lists every tag on every kind of item, links to them, and lets an admin rename or merge a tag after a preview.' },
+	{
+		version: '0.9.7b',
+		date: '2026-12-08',
+		summary: 'Reports, templates and About say more before you act.',
+		changes: {
+			new: [
+				'A report\'s first page sums up its racks\' free U and its reservations, then lists what starts or ends in the next 14 days, the reservations under way or ahead, and each rack\'s free capacity.',
+				'Templates show a small plan of each one and what it creates ("2 floors, 1 room, 4 rack-spaces (4 racks)…").',
+				'New building from a template previews it and takes a rack name prefix ("PAR-" makes "PAR-Rack 1").',
+				'After a building is created from a template, its editor says what was made, until you dismiss it.',
+				'About offers Copy version and Report a problem (the version filled in), and links the commit and each release\'s notes.'
+			],
+			changed: ['The changelog lists each release\'s changes under New, Changed and Fixed, in plain words.'],
+			fixed: ['Opened from a login link, the login page no longer reads "If  has an account"; it says it is logging in with your link.']
+		}
+	},
+	{
+		version: '0.9.6b',
+		date: '2026-12-08',
+		summary: 'Each page now answers its first question.',
+		changes: {
+			new: [
+				'Home opens on a Today strip: requests waiting for you, what is reserved now, what is released within 7 days and power alerts, each a link to the list behind it.',
+				'The building editor\'s details panel has a Select list reaching every room, table, stock area, rack-space and socket of the floor.',
+				'In the editor, rename the selected shape and place it by typing its X and Y in millimetres, a rack-space\'s angle, and a rectangle\'s width and depth.',
+				'A rack\'s page draws its front and rear, with the free U, today\'s milestone and pending requests dashed.',
+				'Click an empty U on a rack\'s page and choose Mount here to open the new-object form on that U.',
+				'An object\'s page says under its title until when it is reserved, by which request, filed and approved by whom, with links to the calendar and rack view.',
+				'An object\'s page shows its rack with only itself lit.'
+			],
+			changed: [
+				'Buildings on Home show their free U.',
+				'Each project card counts the racks its items sit in, its items and those reserved today, each a link, and shows its team; managing the team folds under it.'
+			]
+		}
+	},
+	{
+		version: '0.9.5b',
+		date: '2026-12-08',
+		summary: 'The views and planning pages now show what you need to decide.',
+		changes: {
+			new: [
+				'Rack view numbers the U positions between the front and rear, and shows the free side of a half-depth item as a dashed outline.',
+				'A milestone under way is named under its rack ("Milestone: Orion go-live · until 11 Dec 2026").',
+				'Global visual shows each rack\'s free U and has a legend; a click opens a rack or requests an empty space.',
+				'Device list gains Size, Position, Free U, Reservation and Power columns.',
+				'Requests name their rack, server or object and say where an item goes ("U30, 2U, front rail").',
+				'Overlapping requests are flagged "Conflicts with #n", and you are asked before filing one.',
+				'The server-position form draws the rack with your slot; a click on a free U picks it.',
+				'The calendar lists what is frozen now or in the next 7 days, and can show pending requests.'
+			],
+			changed: [
+				'Only a rack\'s frame glows during a milestone; its items get a still ring.',
+				'Global visual draws empty rack-spaces dashed and never fades them, uses grey for what is in scope (yellow stays the power cables), and pans and zooms like the editor.',
+				'Device list says the room and building once when every row shares them.',
+				'The calendar lists reservations first, never folds them away, and links each to its object with its rack and U.',
+				'Exports match the screens.'
+			]
+		}
+	},
+	{
+		version: '0.9.4b',
+		date: '2026-12-08',
+		summary: 'Clearer feedback everywhere.',
+		changes: {
+			new: [
+				'Each save, move or delete is confirmed by a short message at the bottom of the screen.',
+				'Deleting, unplugging, stopping a scheduled report or overriding a decision first asks in one dialog that names the item and says what follows.',
+				'A "Skip to content" link for keyboard users.'
+			],
+			changed: [
+				'An error reads as a plain sentence and stays until you dismiss it.',
+				'Lists say "Loading…" until their data arrives.',
+				'Move, Delete and New milestone are hidden from people whose role can\'t use them.',
+				'Dates read "6 Dec 2026", and counts say "1 day" or "3 days".',
+				'The Move, Delete and tag panels take the focus, close with Escape and hand the focus back.'
+			],
+			fixed: [
+				'In the Latte theme, table headings, tabs, badges and field borders are easier to read.'
+			]
+		}
+	},
+	{
+		version: '0.9.3b',
+		date: '2026-12-08',
+		summary: 'The building editor works by touch.',
+		changes: {
+			new: [
+				'Drag a finger on empty plan to move around, pinch with two fingers to zoom, tap a rack-space or socket to select it.',
+				'Draw rooms, tables, stock areas and socket lines by pressing, dragging and releasing.',
+				'On Global visual, a tap on a rack-space shows the rack preview a mouse shows on hover.'
+			],
+			changed: [
+				'On a phone the plan gets most of the screen: the instructions fold behind "How to", and the floors and zoom sit in one row.',
+				'Global visual fits a phone.'
+			],
+			fixed: [
+				'A pinch never moves a shape by accident.',
+				'A tooltip near the right edge of the screen moves to the left instead of being cut off.'
+			]
+		}
+	},
+	{
+		version: '0.9.2b',
+		date: '2026-12-08',
+		summary: 'More of Re::Rack fits a phone.',
+		changes: {
+			changed: [
+				'The calendar shows each day\'s events by project code (OR, VE…) in their colours instead of names cut to one letter.',
+				'A phone on its side gets the slide-in menu too, so pages keep the whole width.',
+				'In the building editor on a phone, the drawing tools come first, in one row you scroll sideways.'
+			]
+		}
+	},
+	{
+		version: '0.9.1b',
+		date: '2026-12-08',
+		summary: 'Re::Rack now works on a phone.',
+		changes: {
+			new: [
+				'Below 720px wide the sidebar becomes a menu that slides in from a slim top bar; a link, a tap beside it or Escape closes it.'
+			],
+			changed: [
+				'Pages take the full width in one column; tables scroll sideways instead of breaking every word.',
+				'Dialogs fill the screen, the view filters sit two per row, and the notification bell fits.',
+				'On touch screens every button, field and menu link is at least 44px tall.'
+			]
+		}
+	},
+	{
+		version: '0.9.0b',
+		date: '2026-12-08',
+		summary: 'Safer everyday changes.',
+		changes: {
+			new: [
+				'Move first lists the reservation, request and milestones it would disturb and asks you to confirm.',
+				'The login mail carries a link that logs you in directly, with the token as a fallback.',
+				'An expired session says so and brings you back where you were.',
+				'The Tags page lists every tag on every kind of item, links to them, and lets an admin rename or merge a tag after a preview.'
+			],
+			changed: [
+				'Edit no longer moves an item.',
+				'Only an admin creates a building, from a template (preselected from Templates\' Use) or an empty plan.',
+				'A project\'s manager renames, recolours and deletes it and manages its team on its card; Settings sums up everyone\'s roles.',
+				'Accounts with history are deactivated instead of deleted, and there is always one active admin.',
+				'Sessions last 7 days from last use; every page, About included, needs a login.'
+			],
+			fixed: [
+				'A double click no longer creates twin rack-spaces.',
+				'Two buildings can no longer share a name.',
+				'Database errors read as plain sentences.'
+			]
+		}
+	},
 	{ version: '0.8.2b', date: '2026-12-06', summary: 'Error/status callouts move to the top centre of the content pane and clear themselves after 5s; a stock-area picks room or floor automatically from where you start drawing; the building ribbon shows big icons over labels; switching buildings now actually refreshes the plan; rack and object pages get Move/Delete top-right plus a real reservation button for internal racks/servers; Settings gets a New-user modal with a mailed 6-digit confirmation code and the Permissions form moved above its table; the sidebar\'s labels now slide behind their icons on collapse/expand. Webhook alerts removed entirely (added complexity and an SSRF surface for little use).' },
 	{ version: '0.8.1b', date: '2026-12-06', summary: 'Rack glow on canvas views (a real blurred halo, not a blinking outline), object page decluttered (no kind prefix, Kind row instead of Color, project/tags on separate lines), VM hosting as its own card with per-project removal, Settings as four tabs (You/Accounts/Permissions/Webhook), a reservation shortcut from an internal rack or server\'s own page, default-template badge moved to Created By.' },
 	{ version: '0.8.0b', date: '2026-12-06', summary: 'Drag-draw rooms/tables/stock-areas, creation consolidated into Objects only (+ rack creation), visible power-cable line + plug-icon picker, calendar overhaul (reservations, overflow, milestone table, month header), unified breathing-pulse highlight, templates import/export icons, dense project-role chips. Hotfixed same day: every building page 500\'d on a dropped power-cables fetch.' },
