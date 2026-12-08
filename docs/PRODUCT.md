@@ -56,7 +56,7 @@ flow per project, and time-boxed reservations with alerts.
 - Stack: Go (GORM, PostgreSQL) backend; SvelteKit static SPA (Svelte 5, TypeScript) in
   `frontend/`, served by the binary; Konva via svelte-konva for the floor-plan and rack
   canvases; server-side SVG reused in PDF exports.
-- Dates shown as text read DD/MM/YYYY (time HH:MM UTC); date inputs keep the browser's
+- Dates shown as text read "6 Dec 2026" (time HH:MM UTC); date inputs keep the browser's
   format.
 - An item exists only while physically present: no archive, no delivery history, no
   audit trail.
