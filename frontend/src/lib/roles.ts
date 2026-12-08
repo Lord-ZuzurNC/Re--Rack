@@ -16,6 +16,9 @@ export interface Membership {
 const leads = (me: Me, ms: Membership[], projectId: number): boolean =>
 	ms.some((m) => m.account_id === me.id && m.project_id === projectId && (m.role === 'system-engineer' || m.role === 'project-manager'));
 
+/** Leads any project (system engineer or project manager): decides requests, so home shows "To approve". */
+export const leadsAny = (me: Me, ms: Membership[]): boolean => ms.some((m) => leads(me, ms, m.project_id));
+
 /** May create or delete a milestone of `projectId` (authz.CanPlan). */
 export const canPlan = (me: Me, ms: Membership[], projectId: number): boolean => me.global_role === 'admin' || leads(me, ms, projectId);
 

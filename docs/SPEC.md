@@ -745,8 +745,14 @@ icons glide to the rail and the group headings fold; opening, the labels slide b
 behind them. It snaps instead under reduced motion. Report, Settings,
 Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
 the groups above them however short those are:
-- **Buildings**: the home page, a table of the buildings (name linking into its editor,
-  floors, rooms, stock-areas wherever they sit, and racks as placed/rack-spaces, e.g. `2/4`)
+- **Buildings**: the home page. First a **Today** strip of tiles, each a count linking to
+  where it is dealt with: requests to decide (only for whoever leads a project, or when
+  there are some; to Requests), reservations under way (to device-list filtered on them),
+  those released within 7 days (to the calendar), power alerts (to the power-supplies). A
+  tile with something to act on takes the warning hue; a zero stays plain. Then a table of
+  the buildings (name linking into its editor,
+  floors, rooms, stock-areas wherever they sit, racks as placed/rack-spaces, e.g. `2/4`, and
+  the free U of its placed racks)
   under a *New building* button (an `admin`'s) opening a modal form: start from a template
   (the default, picked when there is only one) or an empty plan, then the name; from a
   template it opens the new building's editor. `/?new=<template id>` opens it with that

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMove, canPlan, type Membership } from './roles';
+import { canMove, canPlan, leadsAny, type Membership } from './roles';
 
 const ms: Membership[] = [
 	{ id: 1, account_id: 7, project_id: 1, role: 'system-engineer' },
@@ -8,6 +8,15 @@ const ms: Membership[] = [
 	{ id: 4, account_id: 8, project_id: 4, role: 'project-manager' }
 ];
 const tech = { id: 7, global_role: 'tech' };
+
+describe('leadsAny', () => {
+	it('a system engineer or project manager of some project', () => {
+		expect(leadsAny(tech, ms)).toBe(true);
+		expect(leadsAny(tech, [ms[2], ms[3]])).toBe(false); // an engineer on 3; 4 is account 8's
+		expect(leadsAny({ id: 8, global_role: 'viewer' }, ms)).toBe(true);
+		expect(leadsAny(tech, [])).toBe(false);
+	});
+});
 
 describe('canPlan', () => {
 	it.each([
