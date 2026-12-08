@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
+	varying,
 	COLUMNS,
 	columnsFor,
 	NOT_RACKABLE_COLUMNS,
@@ -298,8 +299,8 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 		table: [{ id: 6, name: 'T1', room_id: 3 }]
 	};
 	const rack = e('rack', obj(9, { name: 'r9', height: 42, parent_type: 'rack-space', parent_id: 4, project_id: 1 }));
-	const mounted = e('server', obj(1, { name: 'db', parent_type: 'rack', parent_id: 9, u_position: 12.5, project_id: 2 }));
-	const zeroU = e('power-supply', obj(2, { name: 'pdu', parent_type: 'rack', parent_id: 9, u_position: null }));
+	const mounted = e('server', obj(1, { name: 'db', parent_type: 'rack', parent_id: 9, u_position: 12.5, project_id: 2, size: 2, depth: 'full', power_usage: { value: 300, unit: 'W' }, reservation_to: '2027-01-06T00:00:00Z' }));
+	const zeroU = e('power-supply', obj(2, { name: 'pdu', parent_type: 'rack', parent_id: 9, u_position: null, size_u: 0, load_watts: 450 }));
 	const onTable = e('non-rack-equipment', obj(3, { name: 'ws', parent_type: 'table', parent_id: 6, project_id: 1 }));
 	const lost = e('server', obj(4, { name: 'lost', parent_type: 'rack', parent_id: 77, project_id: 99 }));
 	const entries = [e('equipment', obj(9)), rack, mounted, zeroU, onTable]; // ids repeat across kinds
@@ -335,34 +336,47 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 		expect(objectHref(onTable)).toBe('/object/?kind=non-rack-equipment&id=3');
 	});
 	it('fills the device-list columns', () => {
-		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects);
-		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', height: '42U', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
-		expect(row(mounted)).toMatchObject({ rack: 'r9', height: 'U12.5', project: 'Vega', color: COLORS.pink });
-		expect(row(zeroU)).toMatchObject({ height: '0U', project: 'none (internal)', color: '#9e9e9e' });
-		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', height: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', project: 'Acme', color: COLORS.red });
-		expect(row(lost)).toMatchObject({ rack: '', height: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });
+		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects, entries);
+		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', position: '', size: '42U', free: '40', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
+		expect(row(mounted)).toMatchObject({ rack: 'r9', position: 'U12.5', size: '2U', free: '', reservation: 'until 6 Jan 2027', power: '300 W', project: 'Vega', color: COLORS.pink, order: { reservation: '2027-01-06T00:00:00Z' } });
+		expect(row(zeroU)).toMatchObject({ position: '0U', size: '0U', power: '450 W', project: 'none (internal)', color: '#9e9e9e' });
+		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', position: '', size: '', free: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
+		expect(row(lost)).toMatchObject({ rack: '', position: '', size: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });
 	});
 });
 
 describe('sortRows', () => {
-	const r = (name: string, height: string) => ({ name, height }) as Row;
+	const r = (name: string, position: string) => ({ name, position, order: {} }) as Row;
 	const rows = [r('b', 'U10'), r('a', 'U9'), r('c', '')];
 	it('keeps ties in their order', () => {
-		expect(sortRows([r('x', 'U1'), r('y', 'U1'), r('z', 'U1')], 'height', false).map((x) => x.name)).toEqual(['x', 'y', 'z']);
+		expect(sortRows([r('x', 'U1'), r('y', 'U1'), r('z', 'U1')], 'position', false).map((x) => x.name)).toEqual(['x', 'y', 'z']);
 	});
 	it('sorts text, numbers in numeric order, either way, without touching the input', () => {
-		expect(sortRows(rows, 'height', false).map((x) => x.height)).toEqual(['', 'U9', 'U10']);
-		expect(sortRows(rows, 'height', true).map((x) => x.height)).toEqual(['U10', 'U9', '']);
+		expect(sortRows(rows, 'position', false).map((x) => x.position)).toEqual(['', 'U9', 'U10']);
+		expect(sortRows(rows, 'position', true).map((x) => x.position)).toEqual(['U10', 'U9', '']);
 		expect(sortRows(rows, 'name', false).map((x) => x.name)).toEqual(['a', 'b', 'c']);
 		expect(rows.map((x) => x.name)).toEqual(['b', 'a', 'c']);
 	});
+	it("sorts on a row's order value where it has one: a reservation by its ISO end, not its text", () => {
+		const res = (name: string, text: string, iso: string) => ({ name, reservation: text, order: { reservation: iso } }) as Row;
+		const list = [res('a', 'until 11 Dec 2026', '2026-12-11'), res('b', 'until 6 Jan 2027', '2027-01-06'), res('c', 'until 9 Dec 2026', '2026-12-09')];
+		expect(sortRows(list, 'reservation', false).map((x) => x.name)).toEqual(['c', 'a', 'b']);
+	});
 	it('lists the device-list columns', () => {
-		expect(COLUMNS).toEqual(['name', 'kind', 'rack', 'height', 'rackSpace', 'room', 'building', 'project']);
+		expect(COLUMNS).toEqual(['name', 'kind', 'rack', 'position', 'size', 'free', 'rackSpace', 'room', 'building', 'reservation', 'power', 'project']);
+	});
+	it('drops Room and Building when every row (2 or more) shares one, naming it', () => {
+		const at = (room: string, building: string) => ({ room, building }) as Row;
+		expect(varying([at('A', 'HQ'), at('A', 'HQ')], COLUMNS)).toEqual({ cols: COLUMNS.filter((c) => c !== 'room' && c !== 'building'), same: ['A', 'HQ'] });
+		expect(varying([at('A', 'HQ'), at('B', 'HQ')], COLUMNS)).toEqual({ cols: COLUMNS.filter((c) => c !== 'building'), same: ['HQ'] });
+		expect(varying([at('A', 'HQ')], COLUMNS)).toEqual({ cols: [...COLUMNS], same: [] }); // one row: nothing to factor out
+		expect(varying([at('', ''), at('', '')], COLUMNS)).toEqual({ cols: [...COLUMNS], same: [] }); // all blank: nothing to say
+		expect(varying([], COLUMNS)).toEqual({ cols: [...COLUMNS], same: [] });
 	});
 	it('trims what each sidebar list makes redundant, and only there', () => {
-		expect(RACK_COLUMNS).toEqual(['name', 'height', 'rackSpace', 'room', 'building', 'project']);
-		expect(RACKABLE_COLUMNS).toEqual(['name', 'kind', 'rack', 'height', 'room', 'building', 'project']);
-		expect(NOT_RACKABLE_COLUMNS).toEqual(['name', 'location', 'room', 'building', 'project']);
+		expect(RACK_COLUMNS).toEqual(['name', 'size', 'free', 'rackSpace', 'room', 'building', 'reservation', 'project']);
+		expect(RACKABLE_COLUMNS).toEqual(['name', 'kind', 'rack', 'position', 'size', 'room', 'building', 'reservation', 'power', 'project']);
+		expect(NOT_RACKABLE_COLUMNS).toEqual(['name', 'location', 'room', 'building', 'reservation', 'power', 'project']);
 		expect(columnsFor('rack')).toBe(RACK_COLUMNS);
 		expect(columnsFor('server,equipment,power-supply')).toBe(RACKABLE_COLUMNS);
 		expect(columnsFor('non-rack-equipment')).toBe(NOT_RACKABLE_COLUMNS);

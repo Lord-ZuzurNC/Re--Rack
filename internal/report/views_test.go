@@ -39,14 +39,15 @@ func labels(d render.Drawing) []string {
 func TestDeviceList(t *testing.T) {
 	w := newWorld(t)
 	row := map[string]string{
-		"ra":      "ra|rack|ra|12U|rs1|R1|HQ|A",
-		"ri":      "ri|rack|ri|12U|rs2|R1|HQ|none (internal)",
-		"rc":      "rc|rack|rc|6U||R1|HQ|C",
-		"a-db":    "a-db|server|ra|U1|rs1|R1|HQ|A",
-		"vm-host": "vm-host|server|ri|U5|rs2|R1|HQ|none (internal)",
-		"b-app":   "b-app|server|ri|U1|rs2|R1|HQ|B",
-		"c-box":   "c-box|server|rc|U1||R1|HQ|C",
-		"c-ws":    "c-ws|non-rack-equipment||||R1|HQ|C",
+		// Room and Building are R1 and HQ on every row: said once, above the table, not as columns.
+		"ra":      "ra|rack|ra||12U|11|rs1|||A",
+		"ri":      "ri|rack|ri||12U|10|rs2|||none (internal)",
+		"rc":      "rc|rack|rc||6U|5||||C",
+		"a-db":    "a-db|server|ra|U1|1U||rs1|||A",
+		"vm-host": "vm-host|server|ri|U5|1U||rs2|||none (internal)",
+		"b-app":   "b-app|server|ri|U1|1U||rs2|||B",
+		"c-box":   "c-box|server|rc|U1|1U|||||C",
+		"c-ws":    "c-ws|non-rack-equipment||||||||C",
 	}
 	rowsOf := func(names ...string) []string {
 		var out []string
@@ -66,10 +67,12 @@ func TestDeviceList(t *testing.T) {
 			rowsOf("a-db", "b-app", "c-box", "c-ws", "ra", "rc", "ri", "vm-host")},
 		{"A's scope, by name descending", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Sort: "name", Desc: true}, "4 objects in scope, by name descending",
 			rowsOf("vm-host", "ri", "ra", "a-db")},
-		{"by rack height: empty first, 6U before 12U, U1 ties in inventory order", ViewQuery{Sort: "height"}, "8 objects in scope, by rack height ascending",
-			rowsOf("c-ws", "rc", "ra", "ri", "a-db", "b-app", "c-box", "vm-host")},
-		{"by rack height descending: the ascending order reversed", ViewQuery{Sort: "height", Desc: true}, "8 objects in scope, by rack height descending",
-			rowsOf("vm-host", "c-box", "b-app", "a-db", "ri", "ra", "rc", "c-ws")},
+		{"by size: empty first, 6U before 12U, 1U ties in inventory order", ViewQuery{Sort: "size"}, "8 objects in scope, by size ascending",
+			rowsOf("c-ws", "a-db", "vm-host", "b-app", "c-box", "rc", "ra", "ri")},
+		{"by size descending: the ascending order reversed", ViewQuery{Sort: "size", Desc: true}, "8 objects in scope, by size descending",
+			rowsOf("ri", "ra", "rc", "c-box", "b-app", "vm-host", "a-db", "c-ws")},
+		{"by free U: 5 before 10 and 11", ViewQuery{Sort: "free", Desc: true}, "8 objects in scope, by free u descending",
+			rowsOf("ra", "ri", "rc", "c-ws", "c-box", "b-app", "vm-host", "a-db")},
 		{"by project: c-box's rack in scope too, ties in inventory order", ViewQuery{Filter: render.Filter{Name: "c-"}, Sort: "project"}, "3 objects in scope, by project ascending", rowsOf("rc", "c-box", "c-ws")},
 		{"free U: racks with 2 free and what is in them", ViewQuery{Filter: render.Filter{FreeU: &two, Tag: "internal"}, Sort: "kind"}, "2 objects in scope, by kind ascending",
 			rowsOf("ri", "vm-host")},
@@ -82,25 +85,29 @@ func TestDeviceList(t *testing.T) {
 			t.Fatalf("%s: %+v", tt.what, d)
 		}
 		tb := d.Tables[0]
-		if tb.Title != tt.title || tb.Empty != "Nothing in scope." || strings.Join(tb.Header, "|") != "Name|Kind|Rack|Rack height|Rack-space|Room|Building|Project" {
+		header := "Name|Kind|Rack|Position|Size|Free U|Rack-space|Reservation|Power|Project"
+		if len(tt.rows) < 2 { // nothing shared to factor out
+			header = "Name|Kind|Rack|Position|Size|Free U|Rack-space|Room|Building|Reservation|Power|Project"
+		}
+		if tb.Title != tt.title || tb.Empty != "Nothing in scope." || strings.Join(tb.Header, "|") != header {
 			t.Errorf("%s: %q %q %q", tt.what, tb.Title, tb.Empty, tb.Header)
 		}
 		want(t, tt.what, rows(tb), tt.rows)
 	}
 	// Not-Rackable only: Location (its stock-area or table) instead of the rack columns, sortable.
 	d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: []models.Kind{models.KindNonRackEquipment}, Sort: "location", Desc: true})
-	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Location|Room|Building|Project" || tb.Title != "1 object in scope, by location descending" {
+	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Location|Room|Building|Reservation|Power|Project" || tb.Title != "1 object in scope, by location descending" {
 		t.Errorf("not-rackable: %q %q", tb.Title, tb.Header)
 	}
-	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|dock|R1|HQ|C"})
+	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|dock|R1|HQ|||C"})
 	// Racks only: no Rack (its own name) nor Kind; Rackable only: no Rack-space; and a
 	// list sorted on a column it dropped is refused, as any unknown column.
 	for _, tt := range []struct {
 		kinds  []models.Kind
 		header string
 	}{
-		{[]models.Kind{models.KindRack}, "Name|Rack height|Rack-space|Room|Building|Project"},
-		{[]models.Kind{models.KindServer, models.KindEquipment, models.KindPowerSupply}, "Name|Kind|Rack|Rack height|Room|Building|Project"},
+		{[]models.Kind{models.KindRack}, "Name|Size|Free U|Rack-space|Reservation|Project"},
+		{[]models.Kind{models.KindServer, models.KindEquipment, models.KindPowerSupply}, "Name|Kind|Rack|Position|Size|Reservation|Power|Project"},
 	} {
 		d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: tt.kinds})
 		if h := strings.Join(d.Tables[0].Header, "|"); h != tt.header {
@@ -110,10 +117,17 @@ func TestDeviceList(t *testing.T) {
 	if _, _, err := ExportView(w.db, time.Now(), DeviceList, ViewQuery{Kinds: []models.Kind{models.KindRack}, Sort: "kind"}); !errors.Is(err, models.ErrInvalid) {
 		t.Errorf("racks sorted on kind: %v", err)
 	}
+	// A reservation shows its end as a date and sorts on the date, not its text: 9 Dec before 11 Dec before 6 Jan.
+	for name, day := range map[string]string{"a-db": "2026-12-11", "b-app": "2027-01-06", "c-box": "2026-12-09"} {
+		at, _ := time.Parse(time.DateOnly, day)
+		w.db.Model(&models.Server{}).Where("name = ?", name).Update("reservation_to", at)
+	}
+	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Reservation: render.ResActive}, Kinds: []models.Kind{models.KindServer}, Sort: "reservation"})
+	want(t, "by reservation", rows(d.Tables[0]), []string{"c-box|server|rc|U1|1U|||until 9 Dec 2026||C", "a-db|server|ra|U1|1U||rs1|until 11 Dec 2026||A", "b-app|server|ri|U1|1U||rs2|until 6 Jan 2027||B"})
 	// On the rack's frame, no U position: 0U.
 	w.create(&models.PowerSupply{Base: models.Base{Name: "pdu"}, Parent: inRack(w.ra), OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1, MountMode: ptr(models.Mount0U)})
 	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Name: "pdu"}})
-	want(t, "0U", rows(d.Tables[0]), []string{"pdu|power-supply|ra|0U|rs1|R1|HQ|none (internal)", "ra|rack|ra|12U|rs1|R1|HQ|A"})
+	want(t, "0U", rows(d.Tables[0]), []string{"pdu|power-supply|ra|0U|1U||rs1||0 W|none (internal)", "ra|rack|ra||12U|11|rs1|||A"})
 }
 
 func TestGlobalVisual(t *testing.T) {
@@ -227,7 +241,7 @@ func TestRackView(t *testing.T) {
 func TestExportViewLines(t *testing.T) {
 	w := newWorld(t)
 	d, _ := export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Project: w.a.ID}})
-	want(t, "lines", d.Lines, []string{"Generated 30 Nov 2026 10:00 UTC.", "Filter: project A (" + w.a.Tag + ")."})
+	want(t, "lines", d.Lines, []string{"Generated 30 Nov 2026 10:00 UTC.", "Filter: project A (" + w.a.Tag + ").", "All in R1, HQ."})
 	for _, tt := range []struct {
 		view, sort, err string
 	}{

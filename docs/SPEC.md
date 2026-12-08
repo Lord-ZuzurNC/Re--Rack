@@ -505,8 +505,10 @@ cables'). An empty rack-space is free space: a dashed outline, never dimmed, wha
 scope. A rack-space holding a rack reads its rack's free U under its name. Its building tabs count the racks in scope, and it lists what is in
 scope on the floor; rack contents show in the hover preview. rack-view draws the racks in
 scope, dims their contents that are out of scope, and lists the in-scope objects outside
-any rack. device-list has one row per object in scope. Its *rack height* column is a
-rack's own height, or a mounted item's U position (`0U` on the frame). A row opens the
+any rack. device-list has one row per object in scope. Its *size* is a rack's own height
+or a mounted item's U count, its *position* a mounted item's U (`0U` on the frame), its
+*free U* a rack's, its *reservation* the window's end ("until 11 Dec 2026", sorting by date),
+its *power* the watts (a power-supply's load, anyone else's declared usage). A row opens the
 object's own page (below). Its URL may also carry `kind`, a
 comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
 for holding one), in its export too.
@@ -593,13 +595,16 @@ neutral.
   dashed grey ghost reading "name · rail" (not on a 2-posts rack, which has no rear rails).
   The SVG and PDF exports draw it the same. A legend under the racks names each mark.
   Hovering an item shows name, project, color, extra dedicated info.
-- **device-list**: table, one row per item. Columns: name, rack, rack height, rack-space,
-  room, building, project; the project name follows a swatch of its color (grey for none).
+- **device-list**: table, one row per item. Columns: name, kind, rack, position, size,
+  free U, rack-space, room, building, reservation, power, project; the project name follows
+  a swatch of its color (grey for none); counts and positions are right-aligned. When every
+  row (2 or more) shares its room or building, that column goes and a line above the table
+  says it once ("All in Server room A, Paris DC1."); the export does the same.
   The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
-  Racks has no rack (a rack's own name) nor kind; Rackable has no rack-space (rack already
-  says where it sits); Not-Rackable, whose items never sit in a rack, trades rack, rack
-  height and rack-space for **location**, the stock-area or table it sits on, and has no
-  kind. Any other kind filter keeps every column.
+  Racks has no rack (a rack's own name), kind, position nor power; Rackable has no
+  rack-space (rack already says where it sits) nor free U; Not-Rackable, whose items never
+  sit in a rack, trades rack, position, size, free U and rack-space for **location**, the
+  stock-area or table it sits on, and has no kind. Any other kind filter keeps every column.
   Clicking a row opens the item's detail page.
 - **Milestone**: in the calendar view, the event is highlighted. The calendar's month is
   headed by its name ("December 2026"). Each day shows its milestones, filled in their

@@ -10,10 +10,25 @@
 	import Views from '#lib/Views.svelte';
 	import CreateObject from '#lib/CreateObject.svelte';
 	import { OBJECT_KINDS } from '#lib/nav';
-	import { columnsFor, inScope, keyOf, locate, rowOf, sortRows, type Column } from '#lib/scope';
+	import { columnsFor, inScope, keyOf, locate, rowOf, sortRows, varying, type Column } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
 
-	const TITLES: Record<Column, string> = { name: 'Name', kind: 'Kind', rack: 'Rack', height: 'Rack height', rackSpace: 'Rack-space', location: 'Location', room: 'Room', building: 'Building', project: 'Project' };
+	const TITLES: Record<Column, string> = {
+		name: 'Name',
+		kind: 'Kind',
+		rack: 'Rack',
+		position: 'Position',
+		size: 'Size',
+		free: 'Free U',
+		rackSpace: 'Rack-space',
+		location: 'Location',
+		room: 'Room',
+		building: 'Building',
+		reservation: 'Reservation',
+		power: 'Power',
+		project: 'Project'
+	};
+	const NUMERIC = new Set<Column>(['position', 'size', 'free', 'power']);
 	let sortBy = $state<Column>('name');
 	let desc = $state(false);
 	const kind = $derived(page.url.searchParams.get('kind') ?? '');
@@ -36,10 +51,12 @@
 <Views view="device-list" formats={['pdf']} extra={{ sort: sortCol, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
 	{#snippet children({ entries, projects, places, scope, breathing })}
 		{@const rows = sortRows(
-			entries.filter((e) => inScope(e, scope) && (kinds.length === 0 || kinds.includes(e.kind))).map((e) => rowOf(e, locate(e, entries, places), projects)),
+			entries.filter((e) => inScope(e, scope) && (kinds.length === 0 || kinds.includes(e.kind))).map((e) => rowOf(e, locate(e, entries, places), projects, entries)),
 			sortCol,
 			desc
 		)}
+		<!-- Room and Building, when every row shares one, say so once above the table instead (SPEC §10). -->
+		{@const shown = varying(rows, columns)}
 		<!-- A row of a project in a milestone window today breathes in its color (SPEC §10). -->
 		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
 		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
@@ -55,11 +72,12 @@
 				{/if}
 			</p>
 		{/if}
+		{#if shown.same.length}<p data-same>All in {shown.same.join(', ')}.</p>{/if}
 		<div class="table-wrap"><table>
 			<thead>
 				<tr>
-					{#each columns as c (c)}
-						<th aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
+					{#each shown.cols as c (c)}
+						<th class:num={NUMERIC.has(c)} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
 							<button type="button" onclick={() => sort(c)}>{TITLES[c]}{sortCol === c ? (desc ? ' ▼' : ' ▲') : ''}</button>
 						</th>
 					{/each}
@@ -70,10 +88,10 @@
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
 					<tr data-row={r.key} class:link={r.href} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}" onclick={() => r.href && goto(r.href)}>
 						<td class:mono={r.kind === 'rack'}>{#if r.href}<a href={r.href}>{r.name}</a>{:else}{r.name}{/if}</td>
-						{#each columns.slice(1) as c (c)}<td class:tabular={c === 'height'} class:mono={c === 'rack' || c === 'height'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
+						{#each shown.cols.slice(1) as c (c)}<td class:num={NUMERIC.has(c)} class:mono={c === 'rack' || c === 'position'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
-					<tr><td colspan={columns.length}>Nothing in scope.</td></tr>
+					<tr><td colspan={shown.cols.length}>Nothing in scope.</td></tr>
 				{/each}
 			</tbody>
 		</table></div>
@@ -94,6 +112,12 @@
 	th[aria-sort='ascending'] button,
 	th[aria-sort='descending'] button {
 		color: var(--accent-text);
+	}
+	/* Counts and positions: right-aligned, tabular digits, to compare down a column. */
+	.num {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
 	td .swatch {
 		margin-inline-end: var(--space-2);
