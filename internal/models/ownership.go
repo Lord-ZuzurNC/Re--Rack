@@ -365,7 +365,7 @@ func (p *Project) BeforeDelete(tx *gorm.DB) error {
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("%w: project %d is still set on %d %s(s)", ErrConflict, p.ID, n, r.name)
+			return fmt.Errorf("%w: project %s is still set on %s", ErrConflict, p.ProjectName, Plural(n, r.name))
 		}
 	}
 	return nil

@@ -62,19 +62,19 @@ func TestDeviceList(t *testing.T) {
 		title string
 		rows  []string
 	}{
-		{"everything, by name", ViewQuery{}, "8 object(s) in scope, by name ascending",
+		{"everything, by name", ViewQuery{}, "8 objects in scope, by name ascending",
 			rowsOf("a-db", "b-app", "c-box", "c-ws", "ra", "rc", "ri", "vm-host")},
-		{"A's scope, by name descending", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Sort: "name", Desc: true}, "4 object(s) in scope, by name descending",
+		{"A's scope, by name descending", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Sort: "name", Desc: true}, "4 objects in scope, by name descending",
 			rowsOf("vm-host", "ri", "ra", "a-db")},
-		{"by rack height: empty first, 6U before 12U, U1 ties in inventory order", ViewQuery{Sort: "height"}, "8 object(s) in scope, by rack height ascending",
+		{"by rack height: empty first, 6U before 12U, U1 ties in inventory order", ViewQuery{Sort: "height"}, "8 objects in scope, by rack height ascending",
 			rowsOf("c-ws", "rc", "ra", "ri", "a-db", "b-app", "c-box", "vm-host")},
-		{"by rack height descending: the ascending order reversed", ViewQuery{Sort: "height", Desc: true}, "8 object(s) in scope, by rack height descending",
+		{"by rack height descending: the ascending order reversed", ViewQuery{Sort: "height", Desc: true}, "8 objects in scope, by rack height descending",
 			rowsOf("vm-host", "c-box", "b-app", "a-db", "ri", "ra", "rc", "c-ws")},
-		{"by project: c-box's rack in scope too, ties in inventory order", ViewQuery{Filter: render.Filter{Name: "c-"}, Sort: "project"}, "3 object(s) in scope, by project ascending", rowsOf("rc", "c-box", "c-ws")},
-		{"free U: racks with 2 free and what is in them", ViewQuery{Filter: render.Filter{FreeU: &two, Tag: "internal"}, Sort: "kind"}, "2 object(s) in scope, by kind ascending",
+		{"by project: c-box's rack in scope too, ties in inventory order", ViewQuery{Filter: render.Filter{Name: "c-"}, Sort: "project"}, "3 objects in scope, by project ascending", rowsOf("rc", "c-box", "c-ws")},
+		{"free U: racks with 2 free and what is in them", ViewQuery{Filter: render.Filter{FreeU: &two, Tag: "internal"}, Sort: "kind"}, "2 objects in scope, by kind ascending",
 			rowsOf("ri", "vm-host")},
-		{"nothing", ViewQuery{Filter: render.Filter{Name: "zzz"}}, "0 object(s) in scope, by name ascending", nil},
-		{"only the kinds asked for: no rack holding them", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Kinds: []models.Kind{models.KindServer, models.KindNonRackEquipment}}, "2 object(s) in scope, by name ascending",
+		{"nothing", ViewQuery{Filter: render.Filter{Name: "zzz"}}, "0 objects in scope, by name ascending", nil},
+		{"only the kinds asked for: no rack holding them", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Kinds: []models.Kind{models.KindServer, models.KindNonRackEquipment}}, "2 objects in scope, by name ascending",
 			rowsOf("a-db", "vm-host")},
 	} {
 		d, dr := export(t, w.db, DeviceList, tt.q)
@@ -89,7 +89,7 @@ func TestDeviceList(t *testing.T) {
 	}
 	// Not-Rackable only: Location (its stock-area or table) instead of the rack columns, sortable.
 	d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: []models.Kind{models.KindNonRackEquipment}, Sort: "location", Desc: true})
-	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Location|Room|Building|Project" || tb.Title != "1 object(s) in scope, by location descending" {
+	if tb := d.Tables[0]; strings.Join(tb.Header, "|") != "Name|Location|Room|Building|Project" || tb.Title != "1 object in scope, by location descending" {
 		t.Errorf("not-rackable: %q %q", tb.Title, tb.Header)
 	}
 	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|dock|R1|HQ|C"})
@@ -210,7 +210,7 @@ func TestRackView(t *testing.T) {
 		if dr.W != tt.width {
 			t.Errorf("%s: width %g, want %g", tt.what, dr.W, tt.width)
 		}
-		if l := d.Lines[2]; l != fmt.Sprintf("%d rack(s) in scope.", len(strings.Split(strings.Join(views, ","), ","))) {
+		if l := d.Lines[2]; l != models.Plural(int64(len(strings.Split(strings.Join(views, ","), ","))), "rack")+" in scope." {
 			t.Errorf("%s: %q", tt.what, l)
 		}
 	}
@@ -218,7 +218,7 @@ func TestRackView(t *testing.T) {
 	_, dr := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Name: "a-db"}})
 	want(t, "ra labels", labels(dr), []string{"ra: 12U, 4-posts, 11 U free", "Front", "Rear", "a-db", "a-db"})
 	d, dr := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Name: "zzz"}})
-	if len(d.Views) != 0 || d.Lines[2] != "0 rack(s) in scope." || dr.W != render.RackW || dr.H != render.Header ||
+	if len(d.Views) != 0 || d.Lines[2] != "0 racks in scope." || dr.W != render.RackW || dr.H != render.Header ||
 		len(dr.Labels) != 1 || dr.Labels[0] != (render.Label{Text: "No rack in scope.", W: render.RackW, H: render.Header}) {
 		t.Errorf("no rack: %+v %+v", d, dr)
 	}
@@ -227,7 +227,7 @@ func TestRackView(t *testing.T) {
 func TestExportViewLines(t *testing.T) {
 	w := newWorld(t)
 	d, _ := export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Project: w.a.ID}})
-	want(t, "lines", d.Lines, []string{"Generated 30/11/2026 10:00 UTC.", "Filter: project A (" + w.a.Tag + ")."})
+	want(t, "lines", d.Lines, []string{"Generated 30 Nov 2026 10:00 UTC.", "Filter: project A (" + w.a.Tag + ")."})
 	for _, tt := range []struct {
 		view, sort, err string
 	}{

@@ -134,7 +134,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 				outside.Rows = append(outside.Rows, []string{string(o.Kind), o.Name, string(o.ParentType)})
 			}
 		}
-		d.Lines = append(d.Lines, fmt.Sprintf("%d rack(s) in scope.", len(racks)))
+		d.Lines = append(d.Lines, models.Plural(int64(len(racks)), "rack")+" in scope.")
 		d.Tables = []pdf.Table{outside}
 		d.Views = rackViews(inv, racks, s)
 		var all []render.Drawing
@@ -169,7 +169,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		slices.Reverse(t.Rows)
 		order = "descending"
 	}
-	t.Title = fmt.Sprintf("%d object(s) in scope, by %s %s", len(t.Rows), strings.ToLower(cols[col].Title), order)
+	t.Title = fmt.Sprintf("%s in scope, by %s %s", models.Plural(int64(len(t.Rows)), "object"), strings.ToLower(cols[col].Title), order)
 	d.Tables = []pdf.Table{t}
 	return d, render.Drawing{}, nil
 }

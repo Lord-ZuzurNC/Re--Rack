@@ -113,7 +113,7 @@ func (au auth) confirmAccount(r *http.Request) (int, any, error) {
 	case left == 0:
 		err = fmt.Errorf("%w: wrong code, no attempt left: start over", models.ErrInvalid)
 	case left > 0:
-		err = fmt.Errorf("%w: wrong code, %d attempt(s) left", models.ErrInvalid, left)
+		err = fmt.Errorf("%w: wrong code, %s left", models.ErrInvalid, models.Plural(int64(left), "attempt"))
 	}
 	return http.StatusCreated, &a, err
 }

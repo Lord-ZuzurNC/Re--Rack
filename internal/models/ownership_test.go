@@ -393,13 +393,13 @@ func TestProjectReferences(t *testing.T) {
 		ref  func(*testing.T, *Project) any
 		msg  string
 	}{
-		{"set on a rack", func(t *testing.T, p *Project) any { return &Rack{Base: named("r"), Owned: Owned{ProjectID: &p.ID}} }, "still set on 1 rack(s)"},
+		{"set on a rack", func(t *testing.T, p *Project) any { return &Rack{Base: named("r"), Owned: Owned{ProjectID: &p.ID}} }, "still set on 1 rack"},
 		{"set on a power-supply", func(t *testing.T, p *Project) any {
 			return &PowerSupply{Base: named("p"), Owned: Owned{ProjectID: &p.ID}}
-		}, "still set on 1 power-supply(s)"},
+		}, "still set on 1 power-supply"},
 		{"set on a non-rack-equipment", func(t *testing.T, p *Project) any {
 			return &NonRackEquipment{Base: named("n"), Owned: Owned{ProjectID: &p.ID}}
-		}, "still set on 1 non-rack-equipment(s)"},
+		}, "still set on 1 non-rack-equipment"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			gdb := testDB(t)

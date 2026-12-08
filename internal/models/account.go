@@ -117,7 +117,7 @@ func (a *Account) Check(tx *gorm.DB) error {
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("%w: %s holds %s, remove them before making it a viewer", ErrConflict, a.Label(), plural(n, "project role"))
+			return fmt.Errorf("%w: %s holds %s, remove them before making it a viewer", ErrConflict, a.Label(), Plural(n, "project role"))
 		}
 	}
 	if a.GlobalRole != RoleAdmin || a.Deactivated {
@@ -142,12 +142,17 @@ func lastAdmin(tx *gorm.DB, id uint, what string) error {
 	return nil
 }
 
-// plural is "1 thing" or "n things".
-func plural(n int64, thing string) string {
-	if n == 1 {
-		return "1 " + thing
+// Plural is "1 thing" or "n things" ("days", "power-supplies"; "equipment" stays as it is).
+func Plural(n int64, thing string) string {
+	switch {
+	case n == 1 || strings.HasSuffix(thing, "equipment"):
+	case strings.HasSuffix(thing, "y") && !strings.ContainsAny(thing[len(thing)-2:len(thing)-1], "aeiou"):
+		thing = strings.TrimSuffix(thing, "y") + "ie"
+		fallthrough
+	default:
+		thing += "s"
 	}
-	return fmt.Sprintf("%d %ss", n, thing)
+	return fmt.Sprintf("%d %s", n, thing)
 }
 
 // DeletedAccount names the decider of a request whose account was deleted
@@ -183,7 +188,7 @@ func (a *Account) BeforeDelete(tx *gorm.DB) error {
 			return err
 		}
 		if n > 0 {
-			history = append(history, plural(n, h.thing))
+			history = append(history, Plural(n, h.thing))
 		}
 	}
 	if len(history) > 0 {

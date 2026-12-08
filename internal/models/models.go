@@ -310,9 +310,9 @@ func oneOf(field, v string, allowed []string) error {
 	return nil
 }
 
-// The one way a date is shown as text (alerts, notifications, PDF reports): European
-// DD/MM/YYYY in UTC, as frontend/src/lib/dates.ts formatDate; DateTimeLayout adds HH:MM.
+// The one way a date is shown as text (alerts, notifications, PDF reports): "6 Dec 2026"
+// in UTC, as frontend/src/lib/dates.ts formatDate; DateTimeLayout adds HH:MM.
 const (
-	DateLayout     = "02/01/2006"
+	DateLayout     = "2 Jan 2006"
 	DateTimeLayout = DateLayout + " 15:04"
 )

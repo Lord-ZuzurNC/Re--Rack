@@ -218,7 +218,7 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 			if trigger == "" {
 				continue
 			}
-			msg := fmt.Sprintf("%s %q: reservation ends %s, in %d day(s)", m.Kind(), r.Name, day(r.ReservationTo).Format(models.DateLayout), daysUntil(now, r.ReservationTo))
+			msg := fmt.Sprintf("%s %q: reservation ends %s, %s", m.Kind(), r.Name, day(r.ReservationTo).Format(models.DateLayout), inDays(daysUntil(now, r.ReservationTo)))
 			if trigger == Expired {
 				msg = fmt.Sprintf("%s %q: reservation expired on %s", m.Kind(), r.Name, day(r.ReservationTo).Format(models.DateLayout))
 			}
@@ -244,7 +244,7 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 			continue
 		}
 		what := fmt.Sprintf("request %d (vm hosting on server %d)", r.ID, r.ServerID)
-		msg := fmt.Sprintf("%s: reservation ends %s, in %d day(s)", what, day(r.ReservationTo).Format(models.DateLayout), daysUntil(now, r.ReservationTo))
+		msg := fmt.Sprintf("%s: reservation ends %s, %s", what, day(r.ReservationTo).Format(models.DateLayout), inDays(daysUntil(now, r.ReservationTo)))
 		if trigger == Expired {
 			msg = fmt.Sprintf("%s: reservation expired on %s", what, day(r.ReservationTo).Format(models.DateLayout))
 		}
@@ -275,11 +275,23 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 	}
 	for _, ev := range events {
 		if Due(now, ev) {
-			msg := fmt.Sprintf("milestone %q: %s to %s, starts in %d day(s)", ev.Name, day(ev.From).Format(models.DateLayout), day(ev.To).Format(models.DateLayout), max(daysUntil(now, ev.From), 0))
+			when := "under way"
+			if n := daysUntil(now, ev.From); n > 0 {
+				when = "starts " + inDays(n)
+			}
+			msg := fmt.Sprintf("milestone %q: %s to %s, %s", ev.Name, day(ev.From).Format(models.DateLayout), day(ev.To).Format(models.DateLayout), when)
 			out = append(out, Alert{MilestoneDue, models.KindMilestoneEvent, ev.ID, ev.ProjectID, msg})
 		}
 	}
 	return out, nil
+}
+
+// inDays is "today", "in 1 day" or "in n days".
+func inDays(n int) string {
+	if n == 0 {
+		return "today"
+	}
+	return "in " + models.Plural(int64(n), "day")
 }
 
 func deref(p *uint) uint {

@@ -321,10 +321,10 @@ func TestTick(t *testing.T) {
 	}
 	var n models.Notification
 	w.db.Where("account_id = 2 AND object_id = 3").First(&n)
-	if n.Message != `server "gone": reservation expired on 29/11/2026` || n.Read {
+	if n.Message != `server "gone": reservation expired on 29 Nov 2026` || n.Read {
 		t.Errorf("notification = %+v", n)
 	}
-	if !slices.ContainsFunc(w.mail.sent, func(s sent) bool { return s.body == `rack "r": reservation ends 03/12/2026, in 3 day(s)` }) {
+	if !slices.ContainsFunc(w.mail.sent, func(s sent) bool { return s.body == `rack "r": reservation ends 3 Dec 2026, in 3 days` }) {
 		t.Errorf("no mail body for the rack: %+v", w.mail.sent)
 	}
 
@@ -392,7 +392,7 @@ func TestTick(t *testing.T) {
 	if !slices.Equal(got, wantFired) {
 		t.Errorf("history = %q, want %q", got, wantFired)
 	}
-	if f := fired[2]; f.Message != `server "gone": reservation expired on 29/11/2026` || !f.FiredAt.Equal(now) {
+	if f := fired[2]; f.Message != `server "gone": reservation expired on 29 Nov 2026` || !f.FiredAt.Equal(now) {
 		t.Errorf("fired = %+v", f)
 	}
 }
@@ -438,7 +438,7 @@ func TestPowerAndMilestone(t *testing.T) {
 	}
 	n = models.Notification{}
 	w.db.Where("trigger = ?", MilestoneDue).First(&n)
-	if n.Message != `milestone "go-live": 04/12/2026 to 05/12/2026, starts in 3 day(s)` {
+	if n.Message != `milestone "go-live": 4 Dec 2026 to 5 Dec 2026, starts in 3 days` {
 		t.Errorf("milestone message = %q", n.Message)
 	}
 	// Back under the maximum, then over again: alerts again. The milestone, still due, does not.
@@ -453,7 +453,7 @@ func TestPowerAndMilestone(t *testing.T) {
 	}
 	// Once the milestone has started the message says so with 0 days, never negative.
 	w.al.Now = func() time.Time { return days(5) }
-	if a, _ := Current(w.al.DB, w.al.Now()); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, "starts in 0 day(s)") }) {
+	if a, _ := Current(w.al.DB, w.al.Now()); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, "under way") }) {
 		t.Errorf("alerts on the last day = %+v", a)
 	}
 }
@@ -481,7 +481,7 @@ func TestVMReservation(t *testing.T) {
 	}
 	var n models.Notification
 	w.db.First(&n)
-	if want := fmt.Sprintf("request %d (vm hosting on server %d): reservation ends 03/12/2026, in 3 day(s)", approved.ID, host.ID); n.Message != want {
+	if want := fmt.Sprintf("request %d (vm hosting on server %d): reservation ends 3 Dec 2026, in 3 days", approved.ID, host.ID); n.Message != want {
 		t.Errorf("message = %q, want %q", n.Message, want)
 	}
 	w.al.Now = func() time.Time { return days(4) }
