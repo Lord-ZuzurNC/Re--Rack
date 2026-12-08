@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearance, drawFrame, flat, inFrame, modifierOf, offset, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
+import { clearance, isRect, moveTo, resized, drawFrame, flat, inFrame, modifierOf, offset, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
 
 describe('modifierOf', () => {
 	it.each([
@@ -278,5 +278,31 @@ describe('powerLines', () => {
 		['the socket in a room off this floor', [rs(10, 1, 1000, 1500)], [so(20, 9, 1100, 200)]]
 	])('draws nothing with %s', (_, spaces, sockets) => {
 		expect(powerLines([link], spaces, sockets, rooms)).toEqual([]);
+	});
+});
+
+describe('moveTo', () => {
+	it("moves the box's top-left to the point, keeping shape and corner order", () => {
+		const q = [{ x: 300, y: 100 }, { x: 500, y: 100 }, { x: 500, y: 400 }, { x: 200, y: 400 }];
+		expect(moveTo(q, { x: 0, y: 1000 })).toEqual([{ x: 100, y: 1000 }, { x: 300, y: 1000 }, { x: 300, y: 1300 }, { x: 0, y: 1300 }]);
+	});
+});
+
+describe('isRect', () => {
+	it('is true for an axis-aligned rectangle in any corner order', () => {
+		expect(isRect(rectQuad({ x: 100, y: 200 }, 300, 400))).toBe(true);
+		expect(isRect([{ x: 400, y: 600 }, { x: 100, y: 600 }, { x: 100, y: 200 }, { x: 400, y: 200 }])).toBe(true);
+	});
+	it('is false for a quad off the box, or a fifth corner', () => {
+		expect(isRect([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 300 }, { x: 100, y: 300 }])).toBe(false); // x inside
+		expect(isRect([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 300 }, { x: 0, y: 100 }])).toBe(false); // y inside
+		expect(isRect([...rectQuad({ x: 0, y: 0 }, 300, 300), { x: 0, y: 0 }])).toBe(false); // a fifth, on a corner
+	});
+});
+
+describe('resized', () => {
+	it('moves the right and bottom sides, keeping the top-left and corner order', () => {
+		const q = [{ x: 400, y: 600 }, { x: 100, y: 600 }, { x: 100, y: 200 }, { x: 400, y: 200 }];
+		expect(resized(q, 1000, 50)).toEqual([{ x: 1100, y: 250 }, { x: 100, y: 250 }, { x: 100, y: 200 }, { x: 1100, y: 200 }]);
 	});
 });

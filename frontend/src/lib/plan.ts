@@ -1,7 +1,25 @@
 import { snapToGrid, type Point } from './geometry/grid';
 import type { DragModifier, Polygon, Quad } from './geometry/deformableQuad';
-import { bbox, clampPoint, faceToward, type Box } from './geometry/containment';
+import { bbox, clampPoint, extent, faceToward, type Box } from './geometry/containment';
 import { MARGIN_MM, overlaps } from './geometry/overlap';
+
+/** `corners` moved, unchanged in shape and order, so their box's top-left lands on `at` (typed X/Y, SPEC §6). */
+export function moveTo<T extends readonly Point[]>(corners: T, at: Point): T {
+	const b = extent(corners);
+	return corners.map((p) => offset(p, { x: at.x - b.minX, y: at.y - b.minY })) as unknown as T;
+}
+
+/** Whether `corners` are an axis-aligned rectangle: four, each on two of its box's sides. */
+export function isRect(corners: readonly Point[]): boolean {
+	const b = extent(corners);
+	return corners.length === 4 && corners.every((p) => (p.x === b.minX || p.x === b.maxX) && (p.y === b.minY || p.y === b.maxY));
+}
+
+/** An axis-aligned rectangle's corners, in the same order, its box `w` × `d` from the same top-left (typed size, SPEC §6). */
+export function resized<T extends readonly Point[]>(corners: T, w: number, d: number): T {
+	const b = extent(corners);
+	return corners.map((p) => ({ x: p.x === b.maxX ? b.minX + w : p.x, y: p.y === b.maxY ? b.minY + d : p.y })) as unknown as T;
+}
 
 /** Maps the keys held during a corner drag to a drag mode. Ctrl wins over Shift. */
 export const modifierOf = (e: { ctrlKey: boolean; shiftKey: boolean }): DragModifier =>

@@ -322,7 +322,15 @@ most one role per project.
   right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
   and the current room (tags, its tables and stock-areas): it opens
   when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
-  folded to its title bar, with a button to open or fold it by hand. Under 720 px wide
+  folded to its title bar, with a button to open or fold it by hand. At its top, a Select
+  list holds every room, table, stock-area, rack-space and power-socket of the floor
+  (each with its room); picking one selects it and opens the panel. Under it, the selected
+  shape (else the room) is edited by typing: its Name, saved on change; X and Y in mm in its
+  frame (a rack-space's or socket's centre, a shape's top-left), and a rack-space's Angle;
+  a room, table or stock-area drawn as an axis-aligned rectangle also takes its Width and
+  Depth, any other shape shows its overall size. A typed value is snapped, kept in its
+  container and refused on a clash exactly as a drag would be, and the field shows what was
+  kept. Under 720 px wide
   the panel is a sheet along the bottom instead. Zoom: 100% is 10 px per grid cell, from
   50% (a cell still 5 px, its dots apart; a whole floor fits a window) to 400% (a cell
   40 px, a rack-space 240 x 400 px). Ctrl+wheel (a trackpad pinch too) zooms around the
