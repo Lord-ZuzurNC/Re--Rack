@@ -754,7 +754,7 @@
 			/ minmax(0, 1fr) auto;
 		column-gap: var(--space-3);
 		max-width: none;
-		height: 100dvh;
+		height: calc(100dvh - var(--bar-h, 0px)); /* under the phone's top bar */
 		padding: var(--space-3);
 		overflow: hidden;
 		pointer-events: none;

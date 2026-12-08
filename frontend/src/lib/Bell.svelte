@@ -117,11 +117,17 @@
 		background: var(--surface-2);
 		color: var(--muted);
 	}
+	@media (max-width: 45rem) {
+		.bell {
+			top: var(--space-4);
+			right: var(--space-4);
+		}
+	}
 	.panel {
 		position: fixed;
 		inset: auto;
 		color: var(--text);
-		width: 24rem;
+		width: min(24rem, calc(100vw - 2 * var(--space-3)));
 		max-height: 26rem;
 		overflow-y: auto;
 		margin: 0;

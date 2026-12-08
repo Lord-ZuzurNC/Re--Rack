@@ -135,6 +135,23 @@
 </main>
 
 <style>
+	/* The phone: the filters two to a row (project and reservation, the long ones, alone),
+	   so the results start half a screen sooner. */
+	@media (max-width: 45rem) {
+		.filters form {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+		}
+		.filters label {
+			min-width: 0;
+		}
+		.filters label:has(select) {
+			grid-column: 1 / -1;
+		}
+		.filters input {
+			width: 100%;
+		}
+	}
 	.filters form {
 		margin-top: 0;
 	}
