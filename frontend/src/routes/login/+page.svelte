@@ -4,7 +4,7 @@
 	// the address bar. Once in, back to the page that sent here, else home.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ApiError, getToken, login, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
+	import { api, ApiError, login, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
 	import Logo from '#lib/Logo.svelte';
 
 	const EMAIL_KEY = 'rerack.email';
@@ -29,8 +29,11 @@
 		return text.charAt(0).toUpperCase() + text.slice(1);
 	}
 
-	onMount(() => {
+	const showExpiry = () => {
 		if (takeExpired()) notice = 'Your session expired. Log in again to continue where you were.';
+	};
+	onMount(() => {
+		showExpiry();
 		const params = new URLSearchParams(location.search);
 		nextPath = params.get('next');
 		if (nextPath !== null) rememberNext(nextPath); // a mailed link opened in this tab can return here
@@ -40,7 +43,13 @@
 			[step, token, viaLink] = ['token', fromLink, true];
 			return void signIn();
 		}
-		if (getToken()) goto(takeNext(nextPath), { replaceState: true });
+		let current = true;
+		api('GET', 'me').then(() => {
+			if (current && !busy) void goto(takeNext(nextPath), { replaceState: true });
+		}, () => {
+			if (current) showExpiry();
+		});
+		return () => { current = false; };
 	});
 
 	async function request(e: SubmitEvent) {

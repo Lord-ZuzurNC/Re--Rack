@@ -5,7 +5,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import { freeColor, tagOf, type Project, type ProjectColor } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
@@ -62,7 +62,6 @@
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			let objs: Entry[][];

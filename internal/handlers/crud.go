@@ -57,8 +57,8 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	mux.Handle("POST /api/v1/accounts", serve(au.requestAccount))
 	mux.Handle("POST /api/v1/accounts/confirm", serve(au.confirmAccount))
 	mux.Handle("POST /api/v1/auth/request-link", http.HandlerFunc(au.requestLink))
-	mux.Handle("POST /api/v1/auth/verify", serve(au.verify))
-	mux.Handle("POST /api/v1/auth/logout", serve(au.logout))
+	mux.Handle("POST /api/v1/auth/verify", http.HandlerFunc(au.verify))
+	mux.Handle("POST /api/v1/auth/logout", http.HandlerFunc(au.logout))
 }
 
 type entity[T any] interface {

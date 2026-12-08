@@ -10,7 +10,7 @@
 	// its rejection as-is.
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { itemReserveHref, slotReserveHref } from '#lib/requests';
@@ -113,7 +113,6 @@
 
 	// Another object's page is this same component with another query: load again.
 	$effect(() => {
-		if (!getToken()) return void goto('/login/');
 		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replaceState: true });
 		[item, editing, open] = [null, false, null];
 		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);

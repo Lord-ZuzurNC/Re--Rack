@@ -11,7 +11,7 @@ describe('sidebar buildings', () => {
 		const list = [{ id: 3, name: 'HQ' }];
 		const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(list), { status: 200 }));
 		vi.stubGlobal('fetch', fetchMock);
-		vi.stubGlobal('localStorage', { getItem: () => null });
+		vi.stubGlobal('document', { cookie: '' });
 		await loadBuildings();
 		expect(fetchMock).toHaveBeenCalledWith('/api/v1/buildings', expect.objectContaining({ method: 'GET' }));
 		expect(sidebar.buildings).toEqual(list);

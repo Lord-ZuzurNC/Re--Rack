@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, clearToken, getToken, login, logout, rememberNext, requestLink, takeExpired, takeNext } from './api';
+import { api, ApiError, login, logout, rememberNext, requestLink, takeExpired, takeNext } from './api';
 
 const KEY = 'rerack.session';
 let store: Map<string, string>;
@@ -11,6 +11,7 @@ const reply = (status: number, body?: unknown, statusText = '') =>
 
 beforeEach(() => {
 	store = new Map();
+	vi.stubGlobal('document', { cookie: '' });
 	vi.stubGlobal('localStorage', {
 		getItem: (k: string) => store.get(k) ?? null,
 		setItem: (k: string, v: string) => store.set(k, v),
@@ -27,32 +28,24 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('token storage', () => {
-	it('reads and clears the stored session', () => {
-		expect(getToken()).toBeNull();
-		store.set(KEY, 'abc');
-		expect(getToken()).toBe('abc');
-		clearToken();
-		expect(store.has(KEY)).toBe(false);
-	});
-});
-
 describe('api', () => {
-	it('sends the bearer token and a JSON body, and returns the parsed reply', async () => {
-		store.set(KEY, 'sess');
+	it('sends same-origin cookies, the CSRF header and JSON on writes', async () => {
+		document.cookie = 'theme=latte;rerack_csrf=csrf-token; other=ok';
 		fetchMock.mockResolvedValue(reply(201, { id: 7 }));
 		await expect(api('POST', 'rooms', { name: 'R' })).resolves.toEqual({ id: 7 });
 		expect(fetchMock).toHaveBeenCalledWith('/api/v1/rooms', {
 			method: 'POST',
-			headers: { Authorization: 'Bearer sess', 'Content-Type': 'application/json' },
+			credentials: 'same-origin',
+			headers: { 'X-CSRF-Token': 'csrf-token', 'Content-Type': 'application/json' },
 			body: '{"name":"R"}'
 		});
 	});
 
-	it('sends no auth header or body when there is neither', async () => {
+	it.each(['GET', 'HEAD', 'OPTIONS'])('omits the CSRF header on %s', async (method) => {
+		document.cookie = 'rerack_csrf=csrf-token';
 		fetchMock.mockResolvedValue(reply(200, []));
-		await expect(api('GET', 'rooms')).resolves.toEqual([]);
-		expect(fetchMock).toHaveBeenCalledWith('/api/v1/rooms', { method: 'GET', headers: {}, body: undefined });
+		await expect(api(method, 'rooms')).resolves.toEqual([]);
+		expect(fetchMock).toHaveBeenCalledWith('/api/v1/rooms', { method, credentials: 'same-origin', headers: {}, body: undefined });
 	});
 
 	it('returns undefined for 204', async () => {
@@ -61,13 +54,13 @@ describe('api', () => {
 	});
 
 	it("throws the server's error message with the status", async () => {
-		store.set(KEY, 'sess');
+		document.cookie = 'theme=latte; rerack_csrf=csrf-token; other=ok';
 		fetchMock.mockResolvedValue(reply(422, { error: 'invalid: corners must be exactly 4 points' }));
 		const err = await api('PUT', 'rooms/1', {}).catch((e) => e);
 		expect(err).toBeInstanceOf(ApiError);
 		expect(err.status).toBe(422);
 		expect(err.message).toBe('invalid: corners must be exactly 4 points');
-		expect(getToken()).toBe('sess');
+		expect(takeExpired()).toBe(false);
 	});
 
 	it('falls back to the status line when the error body is not JSON', async () => {
@@ -79,13 +72,6 @@ describe('api', () => {
 		fetchMock.mockResolvedValue(reply(500, {}, 'Internal Server Error'));
 		await expect(api('GET', 'rooms')).rejects.toThrow('500 Internal Server Error');
 	});
-
-	it('forgets the session on 401', async () => {
-		store.set(KEY, 'stale');
-		fetchMock.mockResolvedValue(reply(401, { error: 'unauthorized' }));
-		await expect(api('GET', 'rooms')).rejects.toMatchObject({ status: 401 });
-		expect(getToken()).toBeNull();
-	});
 });
 
 describe('login flow', () => {
@@ -93,35 +79,39 @@ describe('login flow', () => {
 		fetchMock.mockResolvedValue(reply(200, { status: 'sent' }));
 		await requestLink('a@example.com');
 		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/request-link');
-		expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: '{"email":"a@example.com"}' });
+		expect(fetchMock.mock.calls[0][1]).toEqual({ method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{"email":"a@example.com"}' });
 	});
 
-	it('exchanges the login token and stores the session token', async () => {
-		fetchMock.mockResolvedValue(reply(200, { token: 'sess', expires_at: 'later' }));
-		await login('login-tok');
+	it('exchanges the login token and leaves session credentials to the browser', async () => {
+		fetchMock.mockResolvedValue(reply(200, { expires_at: 'later' }));
+		await expect(login('login-tok')).resolves.toBeUndefined();
 		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/verify');
 		expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: '{"token":"login-tok"}' });
-		expect(store.get(KEY)).toBe('sess');
+		expect(store.has(KEY)).toBe(false);
 	});
 
-	it('stores nothing when the token is refused', async () => {
+	it('does not mark a refused login token as an expired session', async () => {
+		document.cookie = 'rerack_csrf=old';
 		fetchMock.mockResolvedValue(reply(401, { error: 'invalid or expired token' }));
 		await expect(login('bad')).rejects.toThrow('invalid or expired token');
+		expect(takeExpired()).toBe(false);
 		expect(store.has(KEY)).toBe(false);
 	});
 });
 
 describe('logout', () => {
-	it('ends the session on the server, then forgets it, even when the server is unreachable', async () => {
-		store.set(KEY, 'sess');
+	it('asks the server to end the cookie session with CSRF protection', async () => {
+		document.cookie = 'rerack_csrf=csrf-token';
 		fetchMock.mockResolvedValue(reply(204));
-		await logout();
-		expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.objectContaining({ method: 'POST' }));
-		expect(getToken()).toBeNull();
-		store.set(KEY, 'sess');
+		await expect(logout()).resolves.toBeUndefined();
+		expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: { 'X-CSRF-Token': 'csrf-token' },
+			body: undefined
+		});
 		fetchMock.mockRejectedValue(new TypeError('offline'));
-		await logout();
-		expect(getToken()).toBeNull();
+		await expect(logout()).rejects.toThrow('offline');
 	});
 });
 
@@ -130,9 +120,8 @@ describe('back after login', () => {
 		fetchMock.mockResolvedValue(reply(401, { error: 'unauthorized' }));
 		await api('GET', 'me').catch(() => {});
 		expect(takeExpired()).toBe(false); // logged out already: nothing expired
-		store.set(KEY, 'sess');
+		document.cookie = 'theme=latte; rerack_csrf=csrf-token; other=ok';
 		await api('GET', 'me').catch(() => {});
-		expect(getToken()).toBeNull();
 		expect(tab.has('rerack.expired')).toBe(true); // this tab only
 		expect(takeExpired()).toBe(true);
 		expect(takeExpired()).toBe(false);

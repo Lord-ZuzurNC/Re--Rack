@@ -15,7 +15,7 @@
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Back from '#lib/Back.svelte';
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
@@ -243,7 +243,6 @@
 	$effect(() => {
 		void id;
 		untrack(() => {
-			if (!getToken()) return void goto('/login/');
 			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];

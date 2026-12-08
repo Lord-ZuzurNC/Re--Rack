@@ -6,10 +6,10 @@
 	// (its name and role) and Log out. On a phone (narrower than 45rem, as the building
 	// editor's own narrow layout, or a phone on its side, under 30rem tall) it is a drawer instead, under a top bar's menu button,
 	// closed again by any navigation, Escape or a tap beside it.
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken, logout as endSession, rememberNext } from '#lib/api';
+	import { api, ApiError, logout as endSession, rememberNext } from '#lib/api';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import Logo from '#lib/Logo.svelte';
@@ -38,46 +38,38 @@
 			rememberNext(from.url.pathname + from.url.search);
 		loggingOut = false;
 	});
-	$effect(() => {
-		if (page.url.pathname !== '/login/' && page.url.pathname !== '/about/' && !getToken()) goto('/login/');
-	});
-
-	$effect(() => {
-		// A failure (401 included) is the page's to report: the sidebar keeps what it had.
-		if (page.url.pathname !== '/login/' && (page.url.pathname !== '/about/' || aboutReady) && getToken()) loadBuildings().catch(() => {});
-	});
-
-	// The signed-in account, fetched once per login (GET me, as Settings does); the account
-	// line stays empty until it answers, and keeps empty on a failure (the page reports it).
+	// Check the account before mounting protected pages. About checks again on each visit.
 	let me = $state<Account>();
-	$effect(() => {
-		if (page.url.pathname !== '/login/' && page.url.pathname !== '/about/' && getToken() && !me)
-			api<Account>('GET', 'me').then((a) => (me = a), () => {});
-	});
-
-	// About and the shell only render there after a fresh server session check.
 	let aboutChecked = $state<URL>();
 	let error = $state('');
 	const aboutReady = $derived(aboutChecked === page.url);
 	$effect(() => {
 		const url = page.url;
-		aboutChecked = undefined;
 		error = '';
-		if (url.pathname !== '/about/') return;
-		const loginHere = () => goto('/login/?next=/about/', { replaceState: true });
-		const token = getToken();
-		if (!token) return void loginHere();
+		if (url.pathname === '/login/') {
+			me = undefined;
+			return;
+		}
+		const about = url.pathname === '/about/';
+		if (!about && untrack(() => me)) return;
 		let current = true;
 		api<Account>('GET', 'me').then((account) => {
-			if (!current || getToken() !== token) return;
+			if (!current) return;
 			me = account;
-			aboutChecked = url;
+			if (about) aboutChecked = url;
 		}, (err) => {
 			if (!current) return;
-			if (err instanceof ApiError && err.status === 401) void loginHere();
+			if (err instanceof ApiError && err.status === 401)
+				void goto(about ? '/login/?next=/about/' : '/login/', { replaceState: true });
 			else error = 'Could not verify your session. Reload the page to try again.';
 		});
 		return () => { current = false; };
+	});
+
+	$effect(() => {
+		// The sidebar refreshes on navigation and keeps its list if a request fails.
+		if (page.url.pathname !== '/login/' && me && (page.url.pathname !== '/about/' || aboutReady))
+			loadBuildings().catch(() => {});
 	});
 
 	const PHONE = matchMedia('(max-width: 45rem), (max-height: 30rem)');
@@ -123,10 +115,13 @@
 		themeMenu?.hidePopover();
 	};
 	const logout = async () => {
-		loggingOut = true;
-		await endSession();
-		me = undefined;
-		goto('/login/');
+		try {
+			await endSession();
+			loggingOut = true;
+			await goto('/login/');
+		} catch (err) {
+			error = err instanceof ApiError ? err.message : 'Could not log out. Check your connection and try again.';
+		}
 	};
 </script>
 
@@ -134,7 +129,7 @@
 
 {#if page.url.pathname === '/login/'}
 	{@render children()}
-{:else if page.url.pathname === '/about/' && !aboutReady}
+{:else if !me || (page.url.pathname === '/about/' && !aboutReady)}
 	<main>
 		{#if !error}<p role="status">Checking your session…</p>{/if}
 		<Callout bind:text={error} />
@@ -201,7 +196,7 @@
 			</nav>
 			</div>
 		</aside>
-		<div class="content" id="content" tabindex="-1">{@render children()}</div>
+		<div class="content" id="content" tabindex="-1"><Callout bind:text={error} />{@render children()}</div>
 		<div class="toast" role="status">{#if notice.text}<p>{notice.text}</p>{/if}</div>
 	</div>
 	<Confirm />

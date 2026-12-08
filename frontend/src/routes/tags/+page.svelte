@@ -6,7 +6,7 @@
 	// another, after a preview of what it changes.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import { say } from '#lib/notice.svelte';
 	import { tagRows, type Project, type TagRow, type TagUse } from '#lib/ownership';
 	import { COLORS, OBJ_PATHS } from '#lib/scope';
@@ -37,7 +37,6 @@
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		load().catch((err) => {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
 			error = errorText(err);

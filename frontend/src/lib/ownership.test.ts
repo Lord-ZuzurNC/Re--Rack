@@ -74,7 +74,7 @@ describe('dropVmHost', () => {
 	it('PUTs the server as it is, minus only that project\'s ::vm', async () => {
 		const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
 		vi.stubGlobal('fetch', fetchMock);
-		vi.stubGlobal('localStorage', { getItem: () => null });
+		vi.stubGlobal('document', { cookie: '' });
 		const server = { id: 7, name: 's', project_id: null, tags: ['internal', 'acme::vm', 'beta::vm', 'acme', 'acme::srv'] };
 		await dropVmHost(server, projects[0]);
 		const [url, init] = fetchMock.mock.calls[0];

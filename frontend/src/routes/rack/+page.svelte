@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, newMountForm, PATHS, placeFields, railsOf, type Item, type Kind, type Placed, type Rail, type RackSlot } from '#lib/rack';
@@ -171,7 +171,6 @@
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(load);
 	});
 

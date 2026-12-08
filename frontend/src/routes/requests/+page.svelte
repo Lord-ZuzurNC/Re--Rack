@@ -9,7 +9,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { newMountForm, railsOf, slotFromQuery, SOCKET_TYPES, type Kind, type Placed, type Rail } from '#lib/rack';
@@ -151,7 +151,6 @@
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			await load();
 			type = typeOf(page.url.searchParams);

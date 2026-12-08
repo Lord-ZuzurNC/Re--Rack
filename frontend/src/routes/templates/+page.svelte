@@ -4,7 +4,7 @@
 	// New building form, opened with it picked; saving one is the building editor's.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import { formatDate } from '#lib/dates';
@@ -33,7 +33,6 @@
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			[templates, me] = await Promise.all([
 				api<BuildingTemplate[]>('GET', 'building-templates'),

@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -26,8 +28,10 @@ const (
 	loginTTL = 15 * time.Minute
 	// sessionTTL is how long a session lasts unused: each use pushes its end
 	// back (sliding), at most once per sessionRenew.
-	sessionTTL   = 7 * 24 * time.Hour
-	sessionRenew = time.Hour
+	sessionTTL    = 7 * 24 * time.Hour
+	sessionRenew  = time.Hour
+	sessionCookie = "rerack_session"
+	csrfCookie    = "rerack_csrf"
 	// linkGap is the least time between two login links to one address.
 	linkGap = time.Minute
 )
@@ -161,73 +165,180 @@ func (au auth) mailLink(ctx context.Context, email string) error {
 }
 
 // verify consumes a login token and opens a session.
-func (au auth) verify(r *http.Request) (int, any, error) {
-	var in struct {
-		Token string `json:"token"`
-	}
-	if err := decode(r, &in); err != nil {
-		return 0, nil, err
-	}
-	raw, hash := newToken()
-	s := models.Session{TokenHash: hash, ExpiresAt: time.Now().Add(sessionTTL)}
-	err := au.db.Transaction(func(tx *gorm.DB) error {
-		var t models.LoginToken
-		err := tx.Where("token_hash = ? AND expires_at > ?", hashToken(in.Token), time.Now()).First(&t).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("%w: invalid or expired token", errUnauthorized)
+func (au auth) verify(w http.ResponseWriter, r *http.Request) {
+	serve(func(r *http.Request) (int, any, error) {
+		var in struct {
+			Token  string `json:"token"`
+			Client string `json:"client"`
 		}
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		if in.Client != "" && in.Client != "api" {
+			return 0, nil, fmt.Errorf("%w: unknown login client", errBadRequest)
+		}
+		raw, _ := newToken()
+		browser := in.Client == ""
+		s := models.Session{TokenHash: sessionHash(raw, browser), ExpiresAt: time.Now().Add(sessionTTL)}
+		err := au.db.Transaction(func(tx *gorm.DB) error {
+			var t models.LoginToken
+			err := tx.Where("token_hash = ? AND expires_at > ?", hashToken(in.Token), time.Now()).First(&t).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("%w: invalid or expired token", errUnauthorized)
+			}
+			if err != nil {
+				return err
+			}
+			// Deleting is what makes the token single-use: of two concurrent
+			// verifies, only one deletes the row.
+			res := tx.Delete(&t)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return fmt.Errorf("%w: invalid or expired token", errUnauthorized)
+			}
+			var n int64
+			if err := tx.Model(&models.Account{}).Where("id = ? AND deactivated = ?", t.AccountID, false).Count(&n).Error; err != nil {
+				return err
+			}
+			if n == 0 {
+				return fmt.Errorf("%w: this account is deactivated: ask an admin", errUnauthorized)
+			}
+			s.AccountID = t.AccountID
+			if err := tx.Create(&s).Error; err != nil {
+				return err
+			}
+			// A completed login, not a link sent: what a scheduled report's
+			// recipients need (SPEC §12). The column is read-only to GORM.
+			return tx.Exec("UPDATE accounts SET last_login_at = ? WHERE id = ?", time.Now(), t.AccountID).Error
+		})
 		if err != nil {
-			return err
+			return 0, nil, err
 		}
-		// Deleting is what makes the token single-use: of two concurrent
-		// verifies, only one deletes the row.
-		res := tx.Delete(&t)
-		if res.Error != nil {
-			return res.Error
+		body := map[string]any{"expires_at": s.ExpiresAt}
+		if browser {
+			csrf, _ := newToken()
+			setSessionCookies(w, r, raw, csrf, int(sessionTTL.Seconds()))
+		} else {
+			body["token"] = raw
 		}
-		if res.RowsAffected == 0 {
-			return fmt.Errorf("%w: invalid or expired token", errUnauthorized)
-		}
-		var n int64
-		if err := tx.Model(&models.Account{}).Where("id = ? AND deactivated = ?", t.AccountID, false).Count(&n).Error; err != nil {
-			return err
-		}
-		if n == 0 {
-			return fmt.Errorf("%w: this account is deactivated: ask an admin", errUnauthorized)
-		}
-		s.AccountID = t.AccountID
-		if err := tx.Create(&s).Error; err != nil {
-			return err
-		}
-		// A completed login, not a link sent: what a scheduled report's
-		// recipients need (SPEC §12). The column is read-only to GORM.
-		return tx.Exec("UPDATE accounts SET last_login_at = ? WHERE id = ?", time.Now(), t.AccountID).Error
-	})
-	body := map[string]any{"token": raw, "expires_at": s.ExpiresAt}
-	return http.StatusOK, body, err
+		return http.StatusOK, body, nil
+	})(w, r)
 }
 
-// logout ends the session whose bearer token the request carries, if any: a
-// token left in a browser after logging out no longer works. Always 204.
-func (au auth) logout(r *http.Request) (int, any, error) {
-	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if raw == "" {
-		return http.StatusNoContent, nil, nil
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") || strings.HasPrefix(PublicURL, "https://")
+}
+
+func setSessionCookies(w http.ResponseWriter, r *http.Request, raw, csrf string, maxAge int) {
+	c := http.Cookie{
+		Name: sessionCookie, Value: raw, Path: "/", MaxAge: maxAge,
+		SameSite: http.SameSiteLaxMode, Secure: isHTTPS(r), HttpOnly: true,
 	}
-	return http.StatusNoContent, nil, au.db.Where("token_hash = ?", hashToken(raw)).Delete(&models.Session{}).Error
+	http.SetCookie(w, &c)
+	c.Name, c.Value, c.HttpOnly = csrfCookie, csrf, false
+	http.SetCookie(w, &c)
 }
 
-// RequireSession guards /api/v1: every route except /api/v1/auth/* needs an
-// "Authorization: Bearer <session token>" header (401 otherwise), and the
-// account's global role must allow the call (403 otherwise).
+// Browser session credentials and API bearer credentials use different hash inputs.
+func sessionHash(raw string, browser bool) string {
+	if browser {
+		return hashToken(sessionCookie + ":" + raw)
+	}
+	return hashToken(raw)
+}
+
+func sessionCredential(r *http.Request) (raw string, browser bool) {
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		return c.Value, true
+	}
+	raw, _ = strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return raw, false
+}
+
+func checkCSRF(r *http.Request) error {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return nil
+	}
+	if !sameOrigin(r) {
+		return fmt.Errorf("%w: CSRF requires a same-origin Origin or Referer", errForbidden)
+	}
+	c, err := r.Cookie(csrfCookie)
+	if err != nil || c.Value == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
+		return fmt.Errorf("%w: CSRF token is missing or does not match", errForbidden)
+	}
+	return nil
+}
+
+func sameOrigin(r *http.Request) bool {
+	source := r.Header.Values("Origin")
+	var u *url.URL
+	var err error
+	switch len(source) {
+	case 0:
+		u, err = url.Parse(r.Referer())
+	case 1:
+		u, err = url.Parse(source[0])
+		if err == nil && (u.Path != "" || u.ForceQuery || u.RawQuery != "" || strings.Contains(source[0], "#")) {
+			return false
+		}
+	default:
+		return false
+	}
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+	// Behind a proxy that rewrites Host or drops X-Forwarded-Proto, the configured address still matches.
+	if p, err := url.Parse(PublicURL); PublicURL != "" && err == nil && u.Scheme == p.Scheme && strings.EqualFold(u.Host, p.Host) {
+		return true
+	}
+	scheme, port := "http", ":80"
+	if isHTTPS(r) {
+		scheme, port = "https", ":443"
+	}
+	return u.Scheme == scheme && strings.EqualFold(strings.TrimSuffix(u.Host, port), strings.TrimSuffix(r.Host, port))
+}
+
+// logout revokes the presented session and clears browser credentials.
+func (au auth) logout(w http.ResponseWriter, r *http.Request) {
+	serve(func(r *http.Request) (int, any, error) {
+		raw, browser := sessionCredential(r)
+		if browser {
+			if err := checkCSRF(r); err != nil {
+				return 0, nil, err
+			}
+		}
+		if raw != "" {
+			if err := au.db.Where("token_hash = ?", sessionHash(raw, browser)).Delete(&models.Session{}).Error; err != nil {
+				return 0, nil, err
+			}
+		}
+		if browser {
+			setSessionCookies(w, r, "", "", -1)
+		}
+		return http.StatusNoContent, nil, nil
+	})(w, r)
+}
+
+// RequireSession guards the API with a session cookie or an API bearer token.
+// Cookie-authenticated writes also require CSRF validation.
 func RequireSession(db *gorm.DB, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := path.Clean(r.URL.Path)
-		if !strings.HasPrefix(p, "/api/v1/") || strings.HasPrefix(p, "/api/v1/auth/") {
+		if !strings.HasPrefix(p, "/api/v1/") {
 			next.ServeHTTP(w, r)
 			return
 		}
-		a, err := sessionAccount(db, r)
+		w.Header().Set("Cache-Control", "no-store")
+		switch p {
+		case "/api/v1/auth/request-link", "/api/v1/auth/verify", "/api/v1/auth/logout":
+			next.ServeHTTP(w, r)
+			return
+		}
+		raw, browser := sessionCredential(r)
+		a, err := sessionAccount(db, w, r, raw, browser)
 		if err == nil && !authz.RouteAllowed(a.GlobalRole, r.Method, p) {
 			err = fmt.Errorf("%w: a %s account cannot %s %s", errForbidden, a.GlobalRole, r.Method, p)
 		}
@@ -248,18 +359,17 @@ func account(r *http.Request) models.Account {
 	return a
 }
 
-// sessionAccount resolves the request's bearer token to its active account,
-// and pushes the session's end back to sessionTTL from now (sliding), at most
-// once per sessionRenew.
-func sessionAccount(db *gorm.DB, r *http.Request) (models.Account, error) {
+// sessionAccount resolves the credential to an active account and renews its
+// expiry at most once per sessionRenew.
+func sessionAccount(db *gorm.DB, w http.ResponseWriter, r *http.Request, raw string, browser bool) (models.Account, error) {
 	var a models.Account
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || raw == "" {
-		return a, fmt.Errorf("%w: missing bearer token", errUnauthorized)
+	if raw == "" {
+		return a, fmt.Errorf("%w: missing session", errUnauthorized)
 	}
+	hash := sessionHash(raw, browser)
 	now := time.Now()
 	err := db.Joins("JOIN sessions ON sessions.account_id = accounts.id").
-		Where("sessions.token_hash = ? AND sessions.expires_at > ? AND accounts.deactivated = ?", hashToken(raw), now, false).
+		Where("sessions.token_hash = ? AND sessions.expires_at > ? AND accounts.deactivated = ?", hash, now, false).
 		First(&a).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return a, fmt.Errorf("%w: invalid or expired session", errUnauthorized)
@@ -267,7 +377,24 @@ func sessionAccount(db *gorm.DB, r *http.Request) (models.Account, error) {
 	if err != nil {
 		return a, err
 	}
-	return a, db.Model(&models.Session{}).
-		Where("token_hash = ? AND expires_at < ?", hashToken(raw), now.Add(sessionTTL-sessionRenew)).
-		Update("expires_at", now.Add(sessionTTL)).Error
+	if browser {
+		if err := checkCSRF(r); err != nil {
+			return a, err
+		}
+	}
+	res := db.Model(&models.Session{}).
+		Where("token_hash = ? AND expires_at < ?", hash, now.Add(sessionTTL-sessionRenew)).
+		Update("expires_at", now.Add(sessionTTL))
+	if res.Error == nil && res.RowsAffected != 0 && browser {
+		csrf, _ := r.Cookie(csrfCookie)
+		var value string
+		if csrf != nil {
+			value = csrf.Value
+		}
+		if value == "" {
+			value, _ = newToken()
+		}
+		setSessionCookies(w, r, raw, value, int(sessionTTL.Seconds()))
+	}
+	return a, res.Error
 }

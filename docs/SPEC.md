@@ -209,12 +209,19 @@ most one role per project.
   host) and its token are mailed, valid 15 minutes and once. Asking again cancels the
   earlier one, and an address may ask once a minute. The answer never says whether the
   address has an account. Following the link logs in at once; the token can be pasted
-  instead. A session lasts 7 days from its last use (sliding); an expired one sends back to
-  the login page, which says so, then returns to the page left. An explicit `?next=`
-  takes priority and must start with a single slash on this origin. An invalid destination
-  goes to Home. Logging out ends the session on the server.
-- Every page, About included, needs a login. About checks the session with the server before
-  showing the sidebar or version information. An expired session redirects to `/login/?next=/about/`.
+  instead. The browser receives a host-only HttpOnly session cookie, with `SameSite=Lax`,
+  `Path=/` and `Secure` over HTTPS (including HTTPS terminated at the proxy). A session
+  lasts 7 days from its last use. Renewal extends the database expiry and refreshes the
+  cookies at most once an hour. Logging out revokes the session and clears both cookies.
+- Cookie-authenticated writes, including logout, require a same-origin `Origin` (or
+  `Referer` when absent) and an `X-CSRF-Token` header matching the random, readable
+  `rerack_csrf` cookie. Failing either check returns `403`. Requesting and exchanging a
+  login token happen before a session is needed.
+- Every protected page, About included, needs a login. The app checks with `GET /me` before
+  showing the shell and checks again on visiting About. An expired session sends the user
+  back to login, then returns to the page left after sign-in. About uses
+  `/login/?next=/about/`. An explicit `?next=` takes priority and must start with a single
+  slash on this origin. An invalid destination goes to Home.
 
 
 ## 6. Placement & Spatial Model
