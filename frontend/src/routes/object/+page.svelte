@@ -15,8 +15,9 @@
 	import { returnTo } from '#lib/nav';
 	import { slotReserveHref } from '#lib/requests';
 	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
-	import { moveStakes } from '#lib/move';
-	import type { Milestone } from '#lib/milestones';
+	import { moveStakes, reservationOf } from '#lib/move';
+	import RackFaces from '#lib/RackFaces.svelte';
+	import { covers, type Milestone } from '#lib/milestones';
 	import type { Request } from '#lib/requests';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
@@ -24,7 +25,7 @@
 	import Cables from '#lib/Cables.svelte';
 	import { dropVmHost, vmHosts, type Owned, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
-	import { COLORS, HOLDERS, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
+	import { COLORS, HOLDERS, keyOf, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { say } from '#lib/notice.svelte';
@@ -43,6 +44,7 @@
 	let cables = $state<Cable[]>([]);
 	let requests = $state<Request[]>([]);
 	let events = $state<Milestone[]>([]);
+	let mounted = $state<Placed[]>([]); // everything in its rack, for the rack slice
 	let error = $state('');
 	let me = $state<Me | null>(null);
 	let memberships = $state<Membership[]>([]);
@@ -70,6 +72,7 @@
 	const loc = $derived(entry ? locate(entry, [...racks.map((r): Entry => ({ kind: 'rack', item: r })), entry], places) : {});
 	const hosts = $derived(item ? vmHosts(item.tags, projects) : []); // a server's `<project>::vm`, SPEC §4
 	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
+	const held = $derived(item ? reservationOf(kind, item as Parameters<typeof reservationOf>[1], requests, today) : null);
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 
 	async function run(fn: () => Promise<void>) {
@@ -93,6 +96,10 @@
 			api<Request[]>('GET', 'requests'),
 			api<Milestone[]>('GET', 'milestone-events')
 		]);
+		// The rack slice (SPEC §10): what shares its rack, by kind.
+		const [sv, eq] = it.parent_type === 'rack' ? await Promise.all([api<Obj[]>('GET', 'servers'), api<Obj[]>('GET', 'equipment')]) : [[], []];
+		const inIt = (k: Kind, l: Obj[]) => l.filter((o) => o.parent_type === 'rack' && o.parent_id === it.parent_id).map((o) => ({ kind: k, item: o }) as unknown as Placed);
+		mounted = [...inIt('server', sv), ...inIt('equipment', eq), ...inIt('power-supply', sp as unknown as Obj[])];
 		[me, memberships] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships')]);
 		[item, racks, places, projects, supplies, cables, requests, events] = [it, rs, Object.fromEntries(pl), pr, sp, cb, rq, ev];
 		moveTo = '';
@@ -152,6 +159,14 @@
 	{#if item && entry}
 		<PageHead {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item)} reserveLabel="VM hosting reservation">
 			<h1 class="mono">{item.name}</h1>
+			{#if held}
+				<p class="strip" data-reservation>
+					<strong>{held.window}</strong>
+					{#if held.request}<span>by <a href="/requests/">request #{held.request.id}</a>, filed by {held.request.requester}{#if held.request.approver}, approved by {held.request.approver}{/if}</span>{/if}
+					<a href="/calendar/">Calendar</a>
+					{#if inRack}<a href="/rack-view/?name={encodeURIComponent(item.name)}">Rack view</a>{/if}
+				</p>
+			{/if}
 		</PageHead>
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={move} aria-label="Move">
@@ -224,6 +239,10 @@
 						In {item.parent_type} {loc.holder?.name ?? item.parent_id}.
 					{/if}
 				</p>
+				{#if inRack}
+					<!-- Its rack, every other item dimmed: where it sits among them. -->
+					<RackFaces rack={inRack} contents={mounted} {projects} lit={new Set([keyOf(entry)])} milestones={events.filter((ev) => covers(ev, today))} />
+				{/if}
 			</section>
 
 			<section class="card owner-card" aria-label="Project and tags">
@@ -263,6 +282,19 @@
 	.owner-card :global(:is([data-owner], [data-tags], [data-relations])) {
 		display: block;
 		margin-bottom: var(--space-2);
+	}
+	/* The reservation under the title: its window first, the request and links after it. */
+	.strip {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-1) var(--space-3);
+		width: fit-content;
+		margin: var(--space-2) 0 0;
+		padding: var(--space-2) var(--space-3);
+		border-left: 3px solid var(--warning-line);
+		border-radius: var(--radius);
+		background: var(--warning-soft);
 	}
 	.panel {
 		margin-top: var(--space-3);

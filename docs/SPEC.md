@@ -542,7 +542,11 @@ for holding one), in its export too.
 shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power-supply`
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
-or to the building plan on its room. Top-right beside its title (the rack page's too), *Move*
+or to the building plan on its room; a mounted one also shows its rack's faces, every other
+item dimmed. While its reservation is on or ahead, a strip under its title says "Reserved
+until <date>" (or "from … to …" when it starts later), the approved request behind it with
+who filed and who approved it, and links to the calendar and to rack-view filtered on its
+name. Top-right beside its title (the rack page's too), *Move*
 (its form, opened under the title, moves it to another container; §5 move scope applies)
 and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
 becomes of its contents, §7), and under them, for an `internal` rack or server only, a

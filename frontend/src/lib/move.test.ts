@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveStakes } from './move';
+import { moveStakes, reservationOf } from './move';
 import type { Milestone } from './milestones';
 import type { Request } from './requests';
 
@@ -36,5 +36,22 @@ describe('moveStakes', () => {
 			'Orion\'s milestone “cutover” says not to touch it now, until 7 Dec 2026.',
 			'Orion\'s milestone “audit” says not to touch it from 4 Jan 2027 to 5 Jan 2027.'
 		]);
+	});
+});
+
+describe('reservationOf', () => {
+	it('is null unreserved, or once the window ended', () => {
+		expect(reservationOf('server', { id: 5 }, [], today)).toBeNull();
+		expect(reservationOf('server', { id: 5, reservation_to: '2026-12-06T00:00:00Z' }, [], today)).toBeNull();
+	});
+	it('says until when under way, with the approved request behind it', () => {
+		const item = { id: 5, reservation_from: '2026-12-06T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' };
+		expect(reservationOf('server', item, [req({ status: 'pending', id: 9 }), req({})], today)).toEqual({ window: 'Reserved until 20 Dec 2026', request: req({}) });
+		expect(reservationOf('server', { id: 5, reservation_to: '2026-12-07T00:00:00Z' }, [req({})], today)).toEqual({ window: 'Reserved until 7 Dec 2026', request: req({}) });
+		expect(reservationOf('equipment', item, [req({})], today)).toEqual({ window: 'Reserved until 20 Dec 2026', request: null });
+	});
+	it('says from and to when it starts later', () => {
+		expect(reservationOf('server', { id: 5, reservation_from: '2026-12-07T09:00:00Z', reservation_to: '2026-12-20T00:00:00Z' }, [], today)?.window).toBe('Reserved until 20 Dec 2026'); // starts today
+		expect(reservationOf('server', { id: 5, reservation_from: '2026-12-08T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' }, [], today)?.window).toBe('Reserved from 8 Dec 2026 to 20 Dec 2026');
 	});
 });
