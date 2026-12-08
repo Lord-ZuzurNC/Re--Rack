@@ -61,3 +61,18 @@ export const zoomAt = (pan: Point, scale: number, next: number, at: Point): Poin
 	x: at.x - ((at.x - pan.x) / scale) * next,
 	y: at.y - ((at.y - pan.y) / scale) * next
 });
+
+/**
+ * A two-finger gesture on the plan, from the touches `from` (px on the stage, at its start, with
+ * the plan at `pan` and `scale`) to `to`: the zoom follows how far the fingers spread (clamped),
+ * and the plan point under their first midpoint stays under their midpoint now, so the plan
+ * zooms and pans with the fingers. Fingers starting on one spot leave the zoom alone.
+ */
+export function pinch(pan: Point, scale: number, from: readonly [Point, Point], to: readonly [Point, Point]): { pan: Point; scale: number } {
+	const spread = (t: readonly [Point, Point]) => Math.hypot(t[1].x - t[0].x, t[1].y - t[0].y);
+	const mid = (t: readonly [Point, Point]) => ({ x: (t[0].x + t[1].x) / 2, y: (t[0].y + t[1].y) / 2 });
+	const next = spread(from) ? clampScale((scale * spread(to)) / spread(from)) : scale;
+	const [m0, m1] = [mid(from), mid(to)];
+	const p = zoomAt(pan, scale, next, m0);
+	return { pan: { x: p.x + m1.x - m0.x, y: p.y + m1.y - m0.y }, scale: next };
+}

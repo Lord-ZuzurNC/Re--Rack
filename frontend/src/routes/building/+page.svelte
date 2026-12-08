@@ -106,6 +106,7 @@
 	const ZOOM_STEP = 1.25; // per click of a zoom button
 	const pct = $derived(`${Math.round((zoom / SCALE) * 100)}%`);
 	let details = $state(false); // the details panel is open
+	let howTo = $state(false); // a phone shows the hint bar's instructions (always shown elsewhere)
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
 	const floorRooms = $derived(rooms.filter((r) => r.floor_id === floorId));
@@ -298,6 +299,8 @@
 		});
 	};
 
+	// The hints name the gesture of the device at hand: a finger taps, a mouse clicks.
+	const [click, Click] = matchMedia('(pointer: coarse)').matches ? ['tap', 'Tap'] : ['click', 'Click'];
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
 		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
 		if (!raw) return;
@@ -312,7 +315,7 @@
 		// onRectDown/Up: a click lands here only when no pan swallowed it, so outside a room
 		// it says where to press.
 		const room = roomAt(placedRooms, raw);
-		if (!room) return void (error = floorRooms.length ? 'Click inside a room.' : 'Add a room first.');
+		if (!room) return void (error = floorRooms.length ? `${Click} inside a room.` : 'Add a room first.');
 		if (mode !== 'rack-space') return;
 		roomId = room.id;
 		const room_id = room.id;
@@ -612,14 +615,17 @@
 			<fieldset class="tools">
 				<legend>Tool</legend>
 				{#each Object.entries(MODES) as [m, label] (m)}
-					<label><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={24} />{label}</label>
+					<label title={label}><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={24} /><span class="name">{label}</span></label>
 				{/each}
 			</fieldset>
 			</div>
 		</div>
 	</header>
 
-	<div class="status">
+	{#snippet howToButton()}
+		<button type="button" class="small how-to" aria-expanded={howTo} onclick={() => (howTo = !howTo)}>{howTo ? 'Hide help' : 'How to'}</button>
+	{/snippet}
+	<div class="status" class:how-to-open={howTo}>
 		{#if sharedSockets.length}
 			<p class="warn" data-shared-sockets>
 				Shared power-sockets (2+ cables on it, from objects or power-supplies; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
@@ -628,13 +634,16 @@
 
 		{#if mode === 'walls'}
 			<p class="hintbar">
+				{@render howToButton()}
+				<span class="say">
 				{#if wallsClosed}
 					Loop closed. Save the walls, or Undo point to keep drawing.
 				{:else if walls.length >= 3}
-					Click to add grid points; click the ringed first point to close the loop.
+					{Click} to add grid points; {click} the ringed first point to close the loop.
 				{:else}
-					Click to add grid points.
+					{Click} to add grid points.
 				{/if}
+				</span>
 				<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
 				<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
 				<button class="primary" onclick={saveWalls} disabled={!wallsDirty || (walls.length > 0 && wallIssues.length > 0)}>
@@ -645,15 +654,19 @@
 			</p>
 		{:else if mode === 'edit'}
 			<p class="hintbar">
-				Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, click one to select it (a power-socket's details can delete it), click elsewhere to deselect.
+				{@render howToButton()}
+				<span class="say">Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
+				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, {click} one to select it (a power-socket's details can delete it), {click} elsewhere to deselect.</span>
 			</p>
 		{:else}
 			<p class="hintbar">
-				{#if mode === 'room'}Press at one corner of the room, drag to the opposite corner and release. A click places a 3 × 2 m room.{/if}
-				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A click places a 1.6 × 0.8 m table.{/if}
-				{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A click places a 2 × 1 m one.{/if}
-				{#if mode === 'rack-space'}Click inside a room to place it there.{/if}
+				{@render howToButton()}
+				<span class="say">
+				{#if mode === 'room'}Press at one corner of the room, drag to the opposite corner and release. A {click} places a 3 × 2 m room.{/if}
+				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A {click} places a 1.6 × 0.8 m table.{/if}
+				{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A {click} places a 2 × 1 m one.{/if}
+				{#if mode === 'rack-space'}{Click} inside a room to place it there.{/if}
+				</span>
 				{#if mode === 'sockets'}
 					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
 					<label>
@@ -662,7 +675,7 @@
 							{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
 						</select>
 					</label>
-					{lineStart ? `Release at the end of the line, in ${lineStart.room.name}.` : 'Press inside a room at the start of the line, drag to its end and release.'}
+					<span class="say">{lineStart ? `Release at the end of the line, in ${lineStart.room.name}.` : 'Press inside a room at the start of the line, drag to its end and release.'}</span>
 				{/if}
 			</p>
 		{/if}
@@ -1010,8 +1023,9 @@
 	/* A phone, upright or on its side: the tools first, the building band scrolled to under
 	   them, so drawing needs no scroll and the plan keeps most of the height. */
 	@media (max-width: 720px), (max-height: 30rem) {
+		/* About the tools and floors rows: the building band peeks under them, a scroll away. */
 		.ribbon {
-			max-height: 40dvh;
+			max-height: min(11rem, 40dvh);
 		}
 		.toolbar {
 			order: -1;
@@ -1022,11 +1036,41 @@
 		.toolbar > .bar:last-child {
 			order: -1;
 		}
-		.tools {
+		.tools,
+		.toolbar > .bar:first-child,
+		.floors {
 			display: flex;
 			flex-wrap: nowrap;
 			max-width: 100%;
 			overflow-x: auto;
+		}
+		/* The floors and the zoom: one row too, scrolled sideways, rather than three. */
+		.toolbar > .bar:first-child > *,
+		.floors > * {
+			flex: none;
+		}
+		/* The instructions fold behind "How to"; the controls beside them stay. */
+		.status:not(.how-to-open) .say {
+			display: none;
+		}
+	}
+	.how-to {
+		display: none;
+	}
+	@media (max-width: 720px), (max-height: 30rem) {
+		.how-to {
+			display: inline-flex;
+		}
+	}
+	/* On its side a phone has no height to spare: the tools are their icons, named for
+	   screen readers and on hover. */
+	@media (max-height: 30rem) {
+		.tools .name {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
 	}
 
@@ -1036,7 +1080,7 @@
 			grid-template: 'ribbon' auto '.' minmax(0, 1fr) 'status' auto 'details' auto / minmax(0, 1fr);
 		}
 		.ribbon {
-			max-height: 35dvh;
+			max-height: min(11rem, 35dvh);
 		}
 		.details,
 		.details.open {
