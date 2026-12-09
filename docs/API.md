@@ -425,17 +425,28 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 | `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by` |
 | `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
 | `DELETE /api/v1/reports/{id}` | narrower: its creator, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` on each listed report says whether the reader may |
-| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule |
-| `GET /api/v1/scheduled-reports` | everyone: the schedules they may view, each with its computed `recipients` |
-| `POST /api/v1/scheduled-reports` `{"project_id", "cadence", "last_alerts"}` or `{..., "alerts_from", "alerts_to"}` | an `admin` (any scope, `project_id` null for global), a `system-engineer` / `project-manager` (their project) |
+| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set) |
+| `GET /api/v1/scheduled-reports` | everyone: the schedules they may view, each with its computed `recipients` and `next_run` |
+| `POST /api/v1/scheduled-reports` `{"project_id", "cadence", "paused"}` plus one of `"since_previous": true`, `"last_alerts"`, or `"alerts_from"` and `"alerts_to"` | an `admin` (any scope, `project_id` null for global), a `system-engineer` / `project-manager` (their project) |
+| `PUT /api/v1/scheduled-reports/{id}` (the same body) | the same as scheduling it: replaces the cadence, the alert window and `paused`; `project_id`, `created_by` and the run state never change |
+| `POST /api/v1/scheduled-reports/{id}/run` | the same as scheduling it: runs it now, paused or not, and answers the schedule; a failed run is `200` with `last_run_status` `failed` |
 | `DELETE /api/v1/scheduled-reports/{id}` | the same as scheduling it |
 
 A viewer generates and schedules nothing. `cadence` is `daily` (midnight UTC), `weekly`
-(Sunday) or `monthly` (the 1st). A run stores a `scheduled` report of the schedule's scope,
-bundling the last `last_alerts` alerts or those fired from `alerts_from`'s day to
-`alerts_to`'s, and mails each recipient where to fetch it. Recipients are never given:
-they are the accounts that may view the report and have logged in at least once
-(`last_login_at` on `accounts`, set by `auth/verify`).
+(Sunday) or `monthly` (the 1st); `next_run` is the next such time (UTC), `null` while
+`paused`, when the cadence is skipped. A run stores a `scheduled` report of the schedule's
+scope, bundling one alert window: the alerts fired since the previous run (`since_previous`;
+since the schedule's creation for the first run), the last `last_alerts` alerts (at most
+1000), or those fired from `alerts_from`'s day to `alerts_to`'s. It then mails each
+recipient a link, `<PUBLIC_URL>/reports/?report=<id>` (without `PUBLIC_URL`, the report's
+number on the Reports page). Recipients are never given: they are the accounts that may
+view the report and have logged in at least once (`last_login_at` on `accounts`, set by
+`auth/verify`).
+
+Each schedule carries its last run: `last_run_at`, `last_run_detail` (a sentence) and
+`last_run_status`: `""` before the first run, `sent` (stored and mailed to every
+recipient), `not-mailed` (stored; mail is off or there is no recipient) or `failed` (not
+generated, or a mail failed).
 
 ### Settings and deletion
 

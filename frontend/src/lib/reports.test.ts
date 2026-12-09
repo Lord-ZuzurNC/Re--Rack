@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from './ownership';
-import { CADENCES, scheduleBody, scopeName, windowOf, type ScheduleForm } from './reports';
+import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, scheduleBody, scopeName, windowOf, type Schedule, type ScheduleForm } from './reports';
 
 const projects: Project[] = [{ id: 3, project_name: 'Acme', tag: 'acme', color: 'red' }];
 
@@ -13,24 +13,68 @@ describe('scopeName', () => {
 	});
 });
 
+const none = { since_previous: false, last_alerts: 0, alerts_from: null, alerts_to: null };
+const made: Schedule = {
+	...none,
+	id: 1,
+	project_id: 3,
+	cadence: 'daily',
+	paused: true,
+	created_by: 'a@x.io',
+	last_run_at: null,
+	last_run_status: '',
+	last_run_detail: '',
+	recipients: [],
+	next_run: null
+};
+
 describe('windowOf', () => {
-	it('is the last n, else the range by day', () => {
-		expect(windowOf({ last_alerts: 5, alerts_from: null, alerts_to: null })).toBe('last 5 alerts');
-		expect(windowOf({ last_alerts: 1, alerts_from: null, alerts_to: null })).toBe('last 1 alert');
-		expect(windowOf({ last_alerts: 0, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toBe('alerts from 1 Jan 2026 to 1 Feb 2026');
+	it('is since the previous run, the last n, else the range by day', () => {
+		expect(windowOf({ ...none, since_previous: true })).toBe('alerts since the previous run');
+		expect(windowOf({ ...none, last_alerts: 5 })).toBe('last 5 alerts');
+		expect(windowOf({ ...none, last_alerts: 1 })).toBe('last 1 alert');
+		expect(windowOf({ ...none, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toBe('alerts from 1 Jan 2026 to 1 Feb 2026');
+	});
+});
+
+describe('runWord', () => {
+	it('names each result of a run', () => {
+		expect((['', 'sent', 'not-mailed', 'failed'] as const).map(runWord)).toEqual(['never run', 'sent', 'not mailed', 'failed']);
+	});
+});
+
+describe('the form', () => {
+	it('starts weekly, since the previous run, running', () => {
+		expect(newForm()).toEqual({ scope: '', cadence: 'weekly', paused: false, mode: 'since', last: 10, from: '', to: '' });
+	});
+	it('is filled from a schedule since its previous run', () => {
+		expect(formOf({ ...made, since_previous: true })).toEqual({ scope: '3', cadence: 'daily', paused: true, mode: 'since', last: 10, from: '', to: '' });
+	});
+	it('is filled from a last-n schedule of the global scope', () => {
+		expect(formOf({ ...made, project_id: null, paused: false, last_alerts: 4 })).toEqual({ scope: '0', cadence: 'daily', paused: false, mode: 'last', last: 4, from: '', to: '' });
+	});
+	it('is filled from a fixed range, by day', () => {
+		expect(formOf({ ...made, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toMatchObject({ mode: 'range', last: 10, from: '2026-01-01', to: '2026-02-01' });
 	});
 });
 
 describe('scheduleBody', () => {
-	const f: ScheduleForm = { scope: '3', cadence: 'weekly', mode: 'last', last: 10, from: '2026-01-01', to: '2026-02-01' };
+	const f: ScheduleForm = { scope: '3', cadence: 'weekly', paused: false, mode: 'last', last: 10, from: '2026-01-01', to: '2026-02-01' };
 	it('sends the last n only', () => {
-		expect(scheduleBody(f)).toEqual({ project_id: 3, cadence: 'weekly', last_alerts: 10 });
+		expect(scheduleBody(f)).toEqual({ project_id: 3, cadence: 'weekly', paused: false, last_alerts: 10 });
+	});
+	it('sends since the previous run only, and paused', () => {
+		expect(scheduleBody({ ...f, mode: 'since', paused: true })).toEqual({ project_id: 3, cadence: 'weekly', paused: true, since_previous: true });
 	});
 	it('sends the range only, as UTC days', () => {
-		expect(scheduleBody({ ...f, mode: 'range' })).toEqual({ project_id: 3, cadence: 'weekly', alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' });
+		expect(scheduleBody({ ...f, mode: 'range' })).toEqual({ project_id: 3, cadence: 'weekly', paused: false, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' });
 	});
 	it('sends no project for the global scope', () => {
 		expect(scheduleBody({ ...f, scope: '0' }).project_id).toBeNull();
 	});
-	it('lists the cadences', () => expect(CADENCES).toEqual(['daily', 'weekly', 'monthly']));
+	it('lists the cadences, their timing and the most alerts', () => {
+		expect(CADENCES).toEqual(['daily', 'weekly', 'monthly']);
+		expect(CADENCE_TIMING).toEqual({ daily: 'every day at 00:00 UTC', weekly: 'every Sunday at 00:00 UTC', monthly: 'the 1st of each month at 00:00 UTC' });
+		expect(MAX_LAST_ALERTS).toBe(1000);
+	});
 });
