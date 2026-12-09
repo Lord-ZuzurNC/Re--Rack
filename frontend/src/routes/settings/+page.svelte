@@ -44,7 +44,7 @@
 	const admin = $derived(me?.global_role === 'admin');
 	// One tab per concern, picked by ?tab= so a reload or a link keeps it (as global-visual).
 	const tab = $derived(tabOf(page.url.searchParams.get('tab'), me));
-	const pick = (t: Tab) => goto(t === 'you' ? '?' : `?tab=${t}`, { replaceState: true, keepFocus: true, noScroll: true });
+	const pick = (t: Tab) => goto(t === 'you' ? '?' : `?tab=${t}`, { replace: true, reset: false });
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
 	const projectTag = (id: number) => projects.find((p) => p.id === id)?.tag ?? `#${id}`;
 

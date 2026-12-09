@@ -45,7 +45,7 @@
 		}
 		let current = true;
 		api('GET', 'me').then(() => {
-			if (current && !busy) void goto(takeNext(nextPath), { replaceState: true });
+			if (current && !busy) void goto(takeNext(nextPath), { replace: true });
 		}, () => {
 			if (current) showExpiry();
 		});

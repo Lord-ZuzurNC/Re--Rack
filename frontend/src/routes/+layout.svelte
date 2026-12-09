@@ -60,7 +60,7 @@
 		}, (err) => {
 			if (!current) return;
 			if (err instanceof ApiError && err.status === 401)
-				void goto(about ? '/login/?next=/about/' : '/login/', { replaceState: true });
+				void goto(about ? '/login/?next=/about/' : '/login/', { replace: true });
 			else error = 'Could not verify your session. Reload the page to try again.';
 		});
 		return () => { current = false; };

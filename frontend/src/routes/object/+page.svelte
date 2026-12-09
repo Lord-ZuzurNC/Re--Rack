@@ -113,7 +113,7 @@
 
 	// Another object's page is this same component with another query: load again.
 	$effect(() => {
-		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replaceState: true });
+		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replace: true });
 		[item, editing, open] = [null, false, null];
 		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);
 		run(load);
@@ -148,7 +148,7 @@
 		run(async () => {
 			await api('DELETE', `${OBJ_PATHS[kind]}/${id}`);
 			say(`${item!.name} deleted.`);
-			goto(returnTo(origin, page.url), { replaceState: true });
+			goto(returnTo(origin, page.url), { replace: true });
 		});
 	}
 </script>
