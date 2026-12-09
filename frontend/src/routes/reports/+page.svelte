@@ -89,7 +89,7 @@
 			say('Report deleted.');
 		});
 	}
-	const titled = (s: Schedule) => `${s.cadence} report of ${scopeName(s.project_id, projects)}`;
+	const titled = (s: Schedule) => `${s.cadence} ${scopeName(s.project_id, projects)} report`;
 	const put = (s: Schedule) => (schedules = schedules.map((x) => (x.id === s.id ? s : x)));
 	function openSchedule(s?: Schedule) {
 		editing = s ?? null;
@@ -197,7 +197,7 @@
 						<td>{s.cadence}<br /><span class="muted">{CADENCE_TIMING[s.cadence]}</span></td>
 						<td>{windowOf(s)}</td>
 						<td>{#if s.paused}<span class="badge">paused</span>{:else}<span class="tabular">{formatUTC(s.next_run)}</span>{/if}</td>
-						<td>
+						<td class="last-run">
 							<span class="badge" data-run={s.last_run_status}>{runWord(s.last_run_status)}</span>
 							{#if s.last_run_at}<span class="tabular">{formatUTC(s.last_run_at)}</span><br /><span class="muted">{s.last_run_detail}</span>{/if}
 						</td>
@@ -280,6 +280,13 @@
 </main>
 
 <style>
+	/* A date never breaks inside; the run's sentence gets room to read. */
+	td .tabular {
+		white-space: nowrap;
+	}
+	.last-run {
+		min-width: 12rem;
+	}
 	section h2 {
 		margin-top: 0;
 	}
