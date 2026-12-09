@@ -2,8 +2,8 @@
 	// The app shell (SPEC §13): a collapsible left sidebar on every page but the login
 	// one. Collapsed, it keeps each link as its icon alone. Whether it is collapsed is
 	// remembered in this browser. Its building links reload on every navigation. Pinned to its
-	// foot, with no gap below: Report, Settings, the theme picker, About, then the account
-	// (its name and role) and Log out. On a phone (narrower than 45rem, as the building
+	// foot, with no gap below, under Account: Settings, the theme picker, About, then who is
+	// signed in (name and role, the address in its title and read out) and Log out. On a phone (narrower than 45rem, as the building
 	// editor's own narrow layout, or a phone on its side, under 30rem tall) it is a drawer instead, under a top bar's menu button,
 	// closed again by any navigation, Escape or a tap beside it.
 	import { untrack, type Snippet } from 'svelte';
@@ -185,10 +185,9 @@
 				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
 					<Icon name="info" /><span class="slide"><span class="label">About Re::Rack</span></span>
 				</a>
-				<p class="group" aria-hidden="true">Account</p>
-				<div class="account" role="group" aria-label="Account">
-					<span class="slide"><span class="who">{#if me}<span class="label">{me.display_name || me.email}</span> <span class="role">{me.global_role}</span>{/if}</span></span>
-					<button type="button" class="logout" title="Log out" onclick={logout}>
+				<div class="account" role="group" aria-label="Signed in">
+					<span class="slide"><span class="who">{#if me}<span class="label" title={me.display_name ? `${me.display_name} (${me.email})` : me.email}>{me.display_name || me.email}</span>{#if me.display_name}<span class="sr-only">{me.email}</span>{/if} <span class="role">{me.global_role}</span>{/if}</span></span>
+					<button type="button" class="logout" title="Log out {me?.email}" onclick={logout}>
 						<Icon name="logout" /><span class="sr-only">Log out</span>
 					</button>
 				</div>
