@@ -80,7 +80,8 @@
 		</section>
 		<p class="hint" data-legend>
 			Hover an object for its details. <span class="key ghost"></span> dashed: the free side of a half-depth item ·
-			<span class="key ringed"></span> ringed: its project has a milestone today (the rack breathes) · faded: out of scope.
+			<span class="key ringed"></span> ringed: its project has a milestone today (the rack breathes) ·
+			<span class="key out"></span> hatched: out of scope.
 		</p>
 		{#if hovered}
 			<Tip x={hovered.x} y={hovered.y} aria-label="Hovered object" data-hover><ItemInfo entry={hovered.entry} {projects} {today} {milestones} /></Tip>
@@ -109,6 +110,9 @@
 	.key.ghost {
 		border: 1px dashed #888;
 		background: #ececec;
+	}
+	.key.out {
+		background: repeating-linear-gradient(135deg, var(--paper) 0 2px, var(--muted) 2px 6px);
 	}
 	.key.ringed {
 		background: var(--accent);

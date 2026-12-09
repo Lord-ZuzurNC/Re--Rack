@@ -27,7 +27,7 @@
 		const q = new URLSearchParams(page.url.searchParams);
 		q.set(key, String(id));
 		if (key === 'building') q.delete('floor');
-		goto(`?${q}`, { replaceState: true, keepFocus: true, noScroll: true });
+		goto(`?${q}`, { replace: true, reset: false });
 	};
 	const param = (k: string) => Number(page.url.searchParams.get(k));
 </script>
@@ -46,6 +46,7 @@
 			const rack = rackIn(rs);
 			return rack ? objectHref(rack) : `/requests/?type=rack-space&rack_space=${rs.id}`;
 		}}
+		<div class="row where">
 		<nav aria-label="Buildings" class="tabs">
 			{#each places.building as b (b.id)}
 				{@const n = shown.filter((e) => e.kind === 'rack' && where(e).building?.id === b.id).length}
@@ -53,6 +54,7 @@
 			{/each}
 		</nav>
 		{#if building}
+			<span class="muted" aria-hidden="true">›</span>
 			<nav aria-label="Floors" class="tabs">
 				{#each floors as f (f.id)}
 					<button aria-current={f.id === floor?.id ? 'page' : undefined} onclick={() => pick('floor', f.id)}>{f.name}</button>
@@ -61,6 +63,7 @@
 				{/each}
 			</nav>
 		{/if}
+		</div>
 		{#if floor}
 			{@const rooms = (places.room as Room[]).filter((r) => r.floor_id === floor.id)}
 			{@const rackSpaces = places['rack-space'] as RackSpace[]}
@@ -178,9 +181,14 @@
 </Views>
 
 <style>
+	/* One row: the building, then its floors. */
+	.where {
+		margin-bottom: var(--space-4);
+	}
 	.tabs {
 		display: flex;
 		width: fit-content;
+		margin-bottom: 0;
 	}
 	section {
 		margin-top: var(--space-5);

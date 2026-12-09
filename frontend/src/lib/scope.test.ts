@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
+	chips,
+	countText,
+	ofKinds,
 	footprint,
 	varying,
 	COLUMNS,
@@ -517,5 +520,50 @@ describe('footprint', () => {
 		];
 		expect(footprint(list, '2026-12-08')).toEqual({ racks: 1, rackable: 3, other: 2, reserved: 2 });
 		expect(footprint([], '2026-12-08')).toEqual({ racks: 0, rackable: 0, other: 0, reserved: 0 });
+	});
+});
+
+describe('chips', () => {
+	it('is empty with no filter', () => {
+		expect(chips(NONE, projects)).toEqual([]);
+	});
+	it('names every filter set, in the bar order, under its URL parameter', () => {
+		expect(chips({ project: '2', tag: 'noc', name: 'r1', freeU: 0, power: 300, reservation: 'active' }, projects)).toEqual([
+			{ key: 'project', label: 'Project: Vega' },
+			{ key: 'tag', label: 'Tag: noc' },
+			{ key: 'name', label: 'Name: r1' },
+			{ key: 'free_u', label: 'Free U ≥ 0' },
+			{ key: 'power', label: 'Power ≥ 300 W' },
+			{ key: 'reservation', label: 'Reservation: active' }
+		]);
+	});
+	it('shows the raw id of a project that is gone, and only what is set', () => {
+		expect(chips({ ...NONE, project: '9' }, projects)).toEqual([{ key: 'project', label: 'Project: 9' }]);
+		expect(chips({ ...NONE, power: 0 }, projects)).toEqual([{ key: 'power', label: 'Power ≥ 0 W' }]);
+	});
+});
+
+describe('ofKinds', () => {
+	const all = [e('rack', obj(1)), e('server', obj(2)), e('equipment', obj(3))];
+	it('keeps every entry with no kind', () => {
+		expect(ofKinds(all, [])).toBe(all);
+	});
+	it('keeps only the entries of the kinds given', () => {
+		expect(ofKinds(all, ['server', 'equipment'])).toEqual([all[1], all[2]]);
+		expect(ofKinds(all, ['table'])).toEqual([]);
+	});
+});
+
+describe('countText', () => {
+	it('counts objects when no rack is among them', () => {
+		expect(countText([])).toBe('0 objects');
+		expect(countText([e('server', obj(1))])).toBe('1 object');
+	});
+	it('counts racks when there is nothing else', () => {
+		expect(countText([e('rack', obj(1))])).toBe('1 rack');
+		expect(countText([e('rack', obj(1)), e('rack', obj(2))])).toBe('2 racks');
+	});
+	it('counts the racks among them all otherwise', () => {
+		expect(countText([e('rack', obj(1)), e('server', obj(2)), e('server', obj(3))])).toBe('1 rack, 3 objects in all');
 	});
 });

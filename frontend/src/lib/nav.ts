@@ -42,7 +42,7 @@ const STATIC: NavGroup[] = [
 	{
 		title: 'Views',
 		items: [
-			{ href: '/global-visual/', label: 'Global visual', icon: 'map' },
+			{ href: '/global-visual/', label: 'Floor plan', icon: 'map' },
 			{ href: '/rack-view/', label: 'Rack view', icon: 'columns' },
 			{ href: '/device-list/', label: 'Device list', icon: 'list' }
 		]
@@ -55,6 +55,9 @@ const STATIC: NavGroup[] = [
 		]
 	}
 ];
+
+/** The sidebar's word for device-list's URL `kind` (Racks, Rackable, Not-Rackable), '' for any other: that list's title. */
+export const kindTitle = (kind: string): string => STATIC[0].items.find((i) => i.href.endsWith(`?kind=${kind}`))?.label ?? '';
 
 /** The groups at the sidebar's foot, above the theme picker, About and the account. */
 export const BOTTOM: NavGroup[] = [

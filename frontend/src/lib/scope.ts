@@ -7,6 +7,7 @@ import type { Owned, Project, ProjectColor } from './ownership';
 import { watts, type Cable } from './power';
 import { OBJECT_KINDS } from './nav';
 import { formatDate } from './dates';
+import { plural } from './text';
 
 /** The five object kinds (SPEC §3), the rows of device-list. */
 export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
@@ -103,6 +104,19 @@ export function withFilter(q: URLSearchParams, f: Filter): URLSearchParams {
 	return out;
 }
 
+/** The filters set, in the bar's order, each a chip to remove: its URL parameter and what it says. */
+export function chips(f: Filter, projects: Project[]): { key: string; label: string }[] {
+	const labels: Record<keyof Filter, string> = {
+		project: `Project: ${projects.find((p) => String(p.id) === f.project)?.project_name ?? f.project}`,
+		tag: `Tag: ${f.tag}`,
+		name: `Name: ${f.name}`,
+		freeU: `Free U ≥ ${f.freeU}`,
+		power: `Power ≥ ${f.power} W`,
+		reservation: `Reservation: ${f.reservation}`
+	};
+	return KEYS.filter(([field]) => f[field] !== '' && f[field] !== null).map(([field, key]) => ({ key, label: labels[field] }));
+}
+
 /**
  * An item's reservation window against `today` (YYYY-MM-DD), both ends inclusive days:
  * `none` without one, `upcoming` before its reservation date, `expired` after its
@@ -197,6 +211,16 @@ export function scope(entries: Entry[], projects: Project[], f: Filter, today: s
  * one (a rack with no passing content and failing itself is out).
  */
 export const inScope = (e: Entry, s: Scope): boolean => (e.kind === 'rack' ? s.racks.has(e.item.id) : s.items.has(keyOf(e)));
+
+/** `entries` of device-list's URL `kinds` (the sidebar's Racks, Rackable, Not-Rackable); all of them with none. */
+export const ofKinds = (entries: Entry[], kinds: string[]): Entry[] => (kinds.length ? entries.filter((e) => kinds.includes(e.kind)) : entries);
+
+/** The scope count over the rows a view shows: racks alone, objects alone, or the racks among them all. */
+export function countText(entries: Entry[]): string {
+	const racks = entries.filter((e) => e.kind === 'rack').length;
+	if (!racks) return plural(entries.length, 'object');
+	return racks === entries.length ? plural(racks, 'rack') : `${plural(racks, 'rack')}, ${plural(entries.length, 'object')} in all`;
+}
 
 /** A project's footprint on its card (SPEC §4), each a device-list link: its racks, what goes in a rack, what does not, and how many are reserved today. */
 export function footprint(entries: Entry[], today: string): { racks: number; rackable: number; other: number; reserved: number } {
