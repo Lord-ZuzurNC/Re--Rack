@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { formatDate, formatUTC, formatMonth } from './dates';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatDate, formatDay, formatUTC, formatMonth, localDay } from './dates';
 
 describe('formatDate', () => {
 	it.each([
@@ -44,5 +44,26 @@ describe('formatUTC', () => {
 		expect(formatUTC(null)).toBe('');
 		expect(formatUTC(undefined)).toBe('');
 		expect(formatUTC('')).toBe('');
+	});
+});
+
+describe('formatDay', () => {
+	it.each([
+		['2027-06-14', 'Monday 14 June 2027'],
+		['2027-01-03T23:59:00Z', 'Sunday 3 January 2027']
+	])('%s -> %s', (iso, want) => expect(formatDay(iso)).toBe(want));
+});
+
+describe('localDay', () => {
+	afterEach(() => vi.useRealTimers());
+	it.each([
+		[new Date(2027, 0, 5, 23, 30), '2027-01-05'],
+		[new Date(2027, 8, 30, 0, 10), '2027-09-30'],
+		[new Date(2027, 11, 1), '2027-12-01']
+	])('the local day of %s is %s', (d, want) => expect(localDay(d)).toBe(want));
+	it('is now when given nothing', () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date(2031, 3, 9, 12));
+		expect(localDay()).toBe('2031-04-09');
 	});
 });

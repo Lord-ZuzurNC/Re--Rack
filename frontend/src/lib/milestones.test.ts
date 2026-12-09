@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, due, frozen, monthGrid, type CalEvent, type Milestone } from './milestones';
+import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, dayLabel, due, frozen, layoutWeek, milestoneScope, monthGrid, moveDay, validMonth, type CalEvent, type Milestone } from './milestones';
 import type { Request } from './requests';
 import type { Entry } from './scope';
 
@@ -177,4 +177,166 @@ describe('due', () => {
 		['2026-12-13T23:00:00Z', '2026-12-14T00:00:00Z', 'soon'], // still that day
 		['2026-12-14T00:00:00Z', '2026-12-15T00:00:00Z', ''] // 8 days ahead
 	])('from %s to %s -> %j', (from, to, want) => expect(due({ from, to }, today)).toBe(want));
+});
+
+describe('validMonth', () => {
+	it.each(['2027-01', '2027-09', '2027-10', '2027-12', '0001-05'])('%s is a month', (m) => expect(validMonth(m, 'fb')).toBe(m));
+	it.each(['', '2027-13', '2027-00', '2027-20', '2027-1', '2027-1a', '2027-0a', '202-01', '20277-01', 'abcd-01', 'x2027-01', '2027-011', '2027-1', '202701', '2027-19', '2027-a1'])(
+		'%j falls back',
+		(m) => expect(validMonth(m, 'fb')).toBe('fb')
+	);
+});
+
+describe('moveDay', () => {
+	// 2027-06-16 is a Wednesday.
+	it.each([
+		['2027-06-16', 'ArrowLeft', '2027-06-15'],
+		['2027-06-16', 'ArrowRight', '2027-06-17'],
+		['2027-06-16', 'ArrowUp', '2027-06-09'],
+		['2027-06-16', 'ArrowDown', '2027-06-23'],
+		['2027-06-01', 'ArrowLeft', '2027-05-31'],
+		['2027-12-31', 'ArrowRight', '2028-01-01'],
+		['2027-06-16', 'Home', '2027-06-14'],
+		['2027-06-16', 'End', '2027-06-20'],
+		['2027-06-14', 'Home', '2027-06-14'],
+		['2027-06-20', 'End', '2027-06-20'],
+		['2027-06-20', 'Home', '2027-06-14'], // a Sunday ends its week
+		['2027-06-16', 'PageUp', '2027-05-16'],
+		['2027-06-16', 'PageDown', '2027-07-16'],
+		['2027-03-31', 'PageUp', '2027-02-28'],
+		['2027-01-31', 'PageDown', '2027-02-28'],
+		['2028-01-31', 'PageDown', '2028-02-29'],
+		['2027-05-31', 'PageDown', '2027-06-30'],
+		['2027-12-15', 'PageDown', '2028-01-15'],
+		['2027-06-16', 'Enter', null],
+		['2027-06-16', 'toString', null],
+		['2027-06-16', 'a', null]
+	])('%s %s -> %j', (day, key, want) => expect(moveDay(day, key)).toBe(want));
+});
+
+describe('layoutWeek', () => {
+	const week = ['2027-06-14', '2027-06-15', '2027-06-16', '2027-06-17', '2027-06-18', '2027-06-19', '2027-06-20'];
+	const ce = (key: string, kind: CalEvent['kind'], from: string, to: string): CalEvent => ({ key, kind, project_id: 1, label: key, from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z`, where: '', href: '' });
+	const keys = (days: ReturnType<typeof layoutWeek>) => days.map((d) => d.rows.map((s) => (s ? s.ev.key + (s.lead ? '<' : '') + (s.end ? '>' : '') : null)));
+
+	it('an empty week has seven empty days', () => {
+		expect(layoutWeek(week, [], 3)).toEqual(week.map(() => ({ rows: [], more: 0 })));
+	});
+	it('a span keeps its lane across the week, with its lead and end marked', () => {
+		const out = layoutWeek(week, [ce('r', 'reservation', '2027-06-15', '2027-06-17')], 3);
+		expect(keys(out)).toEqual([[], ['r<'], ['r'], ['r>'], [], [], []]);
+		expect(out.slice(1, 4).map((d) => d.rows[0]?.span)).toEqual([3, 3, 3]);
+	});
+	it('a single day is both lead and end', () => {
+		expect(keys(layoutWeek(week, [ce('r', 'reservation', '2027-06-20', '2027-06-20')], 3))[6]).toEqual(['r<>']);
+	});
+	it('a span from before the week to after it leads on Monday and ends on Sunday', () => {
+		const out = keys(layoutWeek(week, [ce('r', 'reservation', '2027-06-01', '2027-06-30')], 3));
+		expect(out[0]).toEqual(['r<']);
+		expect(out[3]).toEqual(['r']);
+		expect(out[6]).toEqual(['r>']);
+	});
+	it("days outside the month ('') hold nothing, and the lead is the first real day", () => {
+		const out = keys(layoutWeek(['', '', '2027-06-01', '2027-06-02', '', '', ''], [ce('r', 'reservation', '2027-05-20', '2027-06-10')], 3));
+		expect(out).toEqual([[], [], ['r<'], ['r>'], [], [], []]);
+	});
+	it('reservations first, then pending, then milestones, each by start then key, whatever the order given', () => {
+		const out = layoutWeek(
+			week,
+			[
+				ce('m', 'milestone', '2027-06-14', '2027-06-14'),
+				ce('p', 'pending', '2027-06-14', '2027-06-14'),
+				ce('r2', 'reservation', '2027-06-14', '2027-06-14'),
+				ce('r1', 'reservation', '2027-06-14', '2027-06-14'),
+				ce('r0', 'reservation', '2027-06-13', '2027-06-14'),
+				ce('p0', 'pending', '2027-06-10', '2027-06-14')
+			],
+			9
+		);
+		expect(keys(out)[0]).toEqual(['r0<>', 'r1<>', 'r2<>', 'p0<>', 'p<>', 'm<>']);
+	});
+	it('takes the lowest lane free on all its days, leaving null under a taken lane', () => {
+		const out = keys(
+			layoutWeek(week, [ce('a', 'reservation', '2027-06-14', '2027-06-15'), ce('b', 'reservation', '2027-06-15', '2027-06-17'), ce('c', 'reservation', '2027-06-16', '2027-06-16')], 3)
+		);
+		expect(out.slice(0, 4)).toEqual([['a<'], ['a>', 'b<'], ['c<>', 'b'], [null, 'b>']]);
+		expect(0 in out[3]).toBe(true); // null, not a hole
+	});
+	it('reuses a lane once it is free', () => {
+		const out = keys(layoutWeek(week, [ce('a', 'reservation', '2027-06-14', '2027-06-14'), ce('b', 'reservation', '2027-06-15', '2027-06-15')], 3));
+		expect(out.slice(0, 2)).toEqual([['a<>'], ['b<>']]);
+	});
+	it('folds a milestone whose lane is max or beyond, on each of its days; never a reservation or a pending window', () => {
+		const out = layoutWeek(
+			week,
+			[
+				ce('r1', 'reservation', '2027-06-14', '2027-06-14'),
+				ce('r2', 'reservation', '2027-06-14', '2027-06-14'),
+				ce('p', 'pending', '2027-06-14', '2027-06-14'),
+				ce('m1', 'milestone', '2027-06-14', '2027-06-15'),
+				ce('m2', 'milestone', '2027-06-14', '2027-06-14'),
+				ce('m3', 'milestone', '2027-06-15', '2027-06-15')
+			],
+			2
+		);
+		expect(keys(out).slice(0, 2)).toEqual([['r1<>', 'r2<>', 'p<>'], ['m3<>']]);
+		expect(out.map((d) => d.more)).toEqual([2, 1, 0, 0, 0, 0, 0]);
+	});
+	it('shows a milestone in the last lane under max', () => {
+		const out = layoutWeek(week, [ce('r', 'reservation', '2027-06-14', '2027-06-14'), ce('m1', 'milestone', '2027-06-14', '2027-06-14'), ce('m2', 'milestone', '2027-06-14', '2027-06-14')], 2);
+		expect(keys(out)[0]).toEqual(['r<>', 'm1<>']);
+		expect(out[0].more).toBe(1);
+	});
+	it('leaves the list it was given in its order', () => {
+		const list = [ce('m', 'milestone', '2027-06-14', '2027-06-14'), ce('r', 'reservation', '2027-06-14', '2027-06-14')];
+		layoutWeek(week, list, 3);
+		expect(list.map((e) => e.key)).toEqual(['m', 'r']);
+	});
+});
+
+describe('dayLabel', () => {
+	const ce = (kind: CalEvent['kind']): CalEvent => ({ key: kind, kind, project_id: 1, label: 'x', from: '2027-06-14', to: '2027-06-14', where: '', href: '' });
+	it.each([
+		[[], '2027-06-15', 'Monday 14 June 2027, nothing scheduled'],
+		[[], '2027-06-14', 'Monday 14 June 2027, today, nothing scheduled'],
+		[[ce('milestone')], '2027-06-15', 'Monday 14 June 2027, 1 milestone'],
+		[[ce('pending'), ce('pending')], '2027-06-15', 'Monday 14 June 2027, 2 pending requests'],
+		[
+			[ce('milestone'), ce('reservation'), ce('pending'), ce('reservation'), ce('milestone'), ce('milestone')],
+			'2027-06-14',
+			'Monday 14 June 2027, today, 2 reservations, 1 pending request, 3 milestones'
+		]
+	])('%#', (list, today, want) => expect(dayLabel('2027-06-14', list, today)).toBe(want));
+});
+
+describe('milestoneScope', () => {
+	const today = '2027-06-14';
+	const names = (l: Milestone[]) => l.map((m) => m.id);
+	it('shows what touches the month or has not ended; the rest is past; both by start', () => {
+		const list = [
+			ev(1, 1, '2027-07-01', '2027-07-02'), // upcoming, another month
+			ev(2, 1, '2027-06-14', '2027-06-14'), // ends today
+			ev(3, 1, '2027-06-01', '2027-06-13'), // ended yesterday, in the month shown
+			ev(4, 1, '2027-05-01', '2027-05-31'), // past, the month before
+			ev(5, 1, '2027-01-01', '2027-01-02') // past
+		];
+		const out = milestoneScope(list, '2027-06', today);
+		expect(names(out.shown)).toEqual([3, 2, 1]);
+		expect(names(out.past)).toEqual([5, 4]);
+		expect(names(list)).toEqual([1, 2, 3, 4, 5]);
+	});
+	it('a past month shows its own milestones, and a window across it', () => {
+		const list = [ev(1, 1, '2027-03-31', '2027-03-31'), ev(2, 1, '2027-01-15', '2027-05-15'), ev(3, 1, '2027-02-01', '2027-02-28'), ev(4, 1, '2027-04-01', '2027-04-01'), ev(5, 1, '2027-03-01', '2027-03-01')];
+		const out = milestoneScope(list, '2027-03', today);
+		expect(names(out.shown)).toEqual([2, 5, 1]);
+		expect(names(out.past)).toEqual([3, 4]);
+	});
+	it('a window that started in the month shown, or ends in it, counts', () => {
+		const out = milestoneScope([ev(1, 1, '2027-03-20', '2027-04-02'), ev(2, 1, '2027-02-20', '2027-03-02')], '2027-03', today);
+		expect(names(out.shown)).toEqual([2, 1]);
+	});
+	it('a bare day ending today has not ended', () => {
+		const out = milestoneScope([{ ...ev(1, 1, '2027-06-14', '2027-06-14'), to: today }], '2027-01', today);
+		expect(names(out.shown)).toEqual([1]);
+	});
 });
