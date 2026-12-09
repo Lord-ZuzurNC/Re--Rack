@@ -55,6 +55,16 @@ export function railsOf({ kind, item }: Placed): Rail[] {
 	return [item.rail as Rail];
 }
 
+/**
+ * A rack item's link, named for a screen reader: its whole name (the drawn one may be
+ * clipped), its U, height and rails (`0U` off the grid), and its rack.
+ */
+export function itemLabel(p: Placed, rack: string): string {
+	const rails = railsOf(p);
+	const at = rails.length ? `U${p.item.u_position}, ${heightU(p)}U, ${rails.join(' and ')} rail${rails.length > 1 ? 's' : ''}` : '0U';
+	return `${p.item.name}, ${at}, rack ${rack}`;
+}
+
 /** The rack's contents per rail, top position first, and those off the U grid. */
 export function columns(contents: Placed[]): Record<Rail | 'off', Placed[]> {
 	const top = [...contents].sort((a, b) => (b.item.u_position as number) - (a.item.u_position as number));

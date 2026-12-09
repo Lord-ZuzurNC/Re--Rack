@@ -72,6 +72,9 @@
 	/* A rack-space's power line to its socket on the plan (SPEC §8): the flavor's yellow,
 	   already light on the dark flavors. Read by Konva, so a plain color, never color-mix. */
 	--power-line: var(--ctp-yellow);
+	/* A rack face's paper and frame (DESIGN.md Paper Rule): the same in every flavor. */
+	--paper: #fff;
+	--paper-frame: #4a5063;
 
 	--radius-sm: 6px;
 	--radius: 10px;
