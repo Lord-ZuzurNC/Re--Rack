@@ -119,7 +119,7 @@
 			{#if viaLink}
 				<p class="hint">The link carries a login token, shown below. If it did not work, <button type="button" class="link" onclick={otherAddress}>ask for a new link</button>.</p>
 			{:else if logOnly}
-				<p class="hint">This Re::Rack has no mail server yet: the login token is in its log, on the line that reads <q>usable once</q>.</p>
+				<p class="hint">This Re::Rack has no mail server yet: the login token is in its log, after <q>paste this login token</q>.</p>
 			{:else}
 				<p class="hint">If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.</p>
 			{/if}
