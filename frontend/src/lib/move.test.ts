@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moveStakes, reservationOf } from './move';
+import { deleteStakes, moveStakes, reservationOf } from './move';
 import type { Milestone } from './milestones';
 import type { Request } from './requests';
 
@@ -53,5 +53,26 @@ describe('reservationOf', () => {
 	it('says from and to when it starts later', () => {
 		expect(reservationOf('server', { id: 5, reservation_from: '2026-12-07T09:00:00Z', reservation_to: '2026-12-20T00:00:00Z' }, [], today)?.window).toBe('Reserved until 20 Dec 2026'); // starts today
 		expect(reservationOf('server', { id: 5, reservation_from: '2026-12-08T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' }, [], today)?.window).toBe('Reserved from 8 Dec 2026 to 20 Dec 2026');
+	});
+});
+
+describe('deleteStakes', () => {
+	const item = { id: 5, reservation_from: '2026-12-06T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' };
+	it('names nothing when nothing goes with it', () => {
+		expect(deleteStakes('server', { id: 5 }, [req({})], today, 0, 0, [])).toEqual([]);
+		expect(deleteStakes('server', { id: 5, reservation_to: '2026-12-06T00:00:00Z' }, [], today, 0, 0, [])).toEqual([]);
+	});
+	it('names the reservation, its cables, what it feeds and the VMs it hosts', () => {
+		expect(deleteStakes('server', item, [req({})], today, 2, 3, ['Orion', 'Vega'])).toEqual([
+			'It is reserved from 6 Dec 2026 to 20 Dec 2026, by request #12 filed by Night shift.',
+			'Its 2 power cables go with it.',
+			'3 items plugged into it lose their cables.',
+			'It stops hosting VMs for Orion, Vega.'
+		]);
+	});
+	it('counts one of each in the singular, and a reservation ending today', () => {
+		expect(deleteStakes('server', { id: 5, reservation_to: '2026-12-07T00:00:00Z' }, [], today, 1, 0, [])).toEqual(['It is reserved from now to 7 Dec 2026.', 'Its 1 power cable goes with it.']);
+		expect(deleteStakes('power-supply', { id: 5 }, [], today, 0, 1, [])).toEqual(['1 item plugged into it loses its cable.']);
+		expect(deleteStakes('server', { id: 5 }, [], today, 0, 0, ['Orion'])).toEqual(['It stops hosting VMs for Orion.']);
 	});
 });

@@ -3,6 +3,8 @@
 // plugged, and says up front which providers a consumer may still be plugged into.
 
 /** Units of a power_usage or maximum_draw, as models.PowerUnits. */
+import { named } from './text';
+
 export const POWER_UNITS = ['W', 'kW', 'VA', 'kVA', 'A', 'V'] as const;
 export type Unit = (typeof POWER_UNITS)[number];
 export interface Power {
@@ -43,6 +45,8 @@ export interface PowerItem extends Partial<Load> {
 	power_usage?: Power | null; // objects
 	maximum_draw?: Power | null; // power-supply; the Load fields are its read-only load
 	outlet_count?: number; // power-supply
+	parent_type?: string;
+	parent_id?: number;
 }
 
 export type ProviderKind = 'power-supply' | 'power-socket';
@@ -96,7 +100,7 @@ export interface Preview {
 	/** Strictly over maximum_watts; false when none is computed. */
 	alert: boolean;
 	/** Why the new load adds nothing, '' when it is counted. */
-	skipped: '' | 'no power_usage' | 'in V';
+	skipped: '' | 'no declared draw' | 'declared in volts';
 }
 
 export function preview(l: Load, usage: Power | null | undefined): Preview {
@@ -105,7 +109,7 @@ export function preview(l: Load, usage: Power | null | undefined): Preview {
 	return {
 		watts: total,
 		alert: l.maximum_watts !== null && total > l.maximum_watts,
-		skipped: !usage ? 'no power_usage' : add === null ? 'in V' : ''
+		skipped: !usage ? 'no declared draw' : add === null ? 'declared in volts' : ''
 	};
 }
 
@@ -124,4 +128,47 @@ export function label(p: Power): string {
  */
 export function powerFields(kind: string, mode: string, value: number | null | undefined, unit: Unit): Record<string, unknown> {
 	return { power_mode: mode, [kind === 'power-supply' ? 'maximum_draw' : 'power_usage']: value ? { value, unit } : null };
+}
+
+/** A declared draw as a card says it: its label, or that none is declared. */
+export const drawText = (p: Power | null | undefined): string => (p ? label(p) : 'not declared');
+
+/** A power_mode in words, with the cables it allows. */
+export const inputText = (mode: string | undefined): string => (mode === 'redundant' ? 'redundant input (up to 2 cables)' : 'single input (1 cable)');
+
+/**
+ * The power-supplies a plug picker offers, by where they are: those in the consumer's own
+ * rack (`here`) first, then each other rack by name, last those in no known rack. No empty group.
+ */
+export function supplyGroups<T extends PowerItem>(supplies: T[], racks: { id: number; name: string }[], here: number | undefined): { label: string; supplies: T[] }[] {
+	const inRack = (id: number | undefined) => supplies.filter((s) => s.parent_type === 'rack' && s.parent_id === id);
+	const groups = [
+		{ label: 'In this rack', supplies: inRack(here) },
+		...racks
+			.filter((r) => r.id !== here)
+			.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+			.map((r) => ({ label: `Elsewhere: ${named('rack', r.name)}`, supplies: inRack(r.id) }))
+	];
+	const placed = new Set(groups.flatMap((g) => g.supplies));
+	return [...groups, { label: 'Not in a rack', supplies: supplies.filter((s) => !placed.has(s)) }].filter((g) => g.supplies.length);
+}
+
+/** What a power-supply feeds: the consumer of each cable landing on it, `#id` for one not in `objects`. */
+export function feeds(cables: Cable[], supplyId: number, objects: { kind: string; item: { id: number; name: string; power_usage?: Power | null } }[]): { kind: string; id: number; name: string; usage: Power | null | undefined }[] {
+	return cables
+		.filter((c) => c.provider_kind === 'power-supply' && c.provider_id === supplyId)
+		.map((c) => {
+			const o = objects.find((x) => x.kind === c.consumer_kind && x.item.id === c.consumer_id);
+			return { kind: c.consumer_kind, id: c.consumer_id, name: o?.item.name ?? `#${c.consumer_id}`, usage: o?.item.power_usage };
+		});
+}
+
+/** One rack's power at a glance, over its power-supplies: summed load and maximum (null when none has one), and which are over theirs. */
+export function rackPower(supplies: PowerItem[]): { load: number; maximum: number | null; over: string[] } {
+	const sum = (pick: (s: PowerItem) => number | null | undefined) => supplies.reduce((t, s) => t + mw(pick(s) ?? 0), 0) / 1000;
+	return {
+		load: sum((s) => s.load_watts),
+		maximum: supplies.some((s) => s.maximum_watts != null) ? sum((s) => s.maximum_watts) : null,
+		over: supplies.filter((s) => s.power_alert).map((s) => s.name)
+	};
 }
