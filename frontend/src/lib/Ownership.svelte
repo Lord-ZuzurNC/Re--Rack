@@ -76,7 +76,7 @@
 				</select>
 			</label>
 		{/if}
-		<TagInput bind:tags placeholder="acme, projet1" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
+		<TagInput bind:tags projectTags={projects.map((p) => p.tag)} allowInternal={object && globalRole === 'admin'} placeholder="network storage" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
 		<button class="icon" disabled={refusal !== ''} aria-label="Save" title="Save"><Icon name="save" /></button>
 		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}

@@ -278,12 +278,21 @@ never re-judged, whoever saves it. Two kinds of tag are special:
 `GET /api/v1/<resource>?tag=<tag>` lists only the items carrying that tag, e.g.
 `/servers?tag=acme::vm` for the servers hosting the `acme` project's VMs.
 
-`GET /api/v1/tags` lists every stored tag as `[{"tag", "kind", "count"}]`, how many items
-of each kind carry it. `POST /api/v1/tags/rename` `{"from", "to", "apply"}` (an `admin`'s)
-renames a free tag on every item; onto a tag already there it merges (the item keeps one).
-It answers `{"from", "to", "renamed", "merged"}`, and changes nothing unless `apply` is
-`true`: send `false` first to preview. `422` for a blank or spaced name, a `::` tag,
-`internal`, a project's own tag, or a `from` no item carries.
+`GET /api/v1/tags` lists every stored tag as an array of `{"tag","kind","count"}` entries
+grouped by tag and the kind carrying it. `GET /api/v1/tags?matches=1` returns
+`{"uses":[...],"matches":[...]}`. `uses` is the same stored-tag list. `matches` counts
+devices by tag and kind across exact stored tags, own and shared tags of a device's owning
+project, and the project tags named by its relations. Each device counts once per tag.
+Counts omit zero rows and racks shown only as context for a matching device.
+Unused project own tags are available from `GET /api/v1/projects`.
+
+`POST /api/v1/tags/rename` accepts `{"from","to","apply"}` from an `admin`. It returns
+`{"from","to","renamed","merged","by_kind"}`. Each entry in `by_kind` is keyed by kind
+and contains `{"renamed","merged"}`. `renamed` counts items where the name is replaced.
+`merged` counts items that already carry `to` and lose only `from`. Omitting `apply` or
+sending `false` previews the counts. Sending `true` applies all changes in one transaction
+and returns the counts from that operation. Blank or spaced names, equal names, relation
+tags, `internal`, project own tags and a source tag no item carries return `422`.
 
 Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
 tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
@@ -461,7 +470,8 @@ every role may call it, a `viewer` included. The query carries the view's state 
 URL does: the filter (`project`, `tag`, `name`, `free_u`, `power`, `reservation`),
 `building` and `floor` for `global-visual`, `sort` (a device-list column: `name`, `kind`,
 `rack`, `height`, `rackSpace`, `room`, `building`, `project`) and `desc=1` for
-`device-list`.
+`device-list`. The `tag` parameter matches exact object tags, the owning project's
+own and shared tags, and project tags named by VM-host or shared-rack relations.
 
 | View | `format` |
 | ---- | -------- |

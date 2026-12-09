@@ -9,13 +9,21 @@ import (
 )
 
 // Tags registers GET /api/v1/tags, every stored tag with how many items of
-// each kind carry it, and POST /api/v1/tags/rename (admin only, authz.RouteAllowed)
+// each kind carry it (with matches=1, also how many objects match each filter),
+// and POST /api/v1/tags/rename (admin only, authz.RouteAllowed)
 // {"from","to","apply"}: renames, or merges into an existing tag, a free tag on
 // every item; without "apply":true it only previews the counts.
 func Tags(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/tags", serve(func(r *http.Request) (int, any, error) {
 		uses, err := models.TagUses(db)
-		return http.StatusOK, uses, err
+		if err != nil || r.URL.Query().Get("matches") != "1" {
+			return http.StatusOK, uses, err
+		}
+		matches, err := models.TagMatches(db)
+		return http.StatusOK, struct {
+			Uses    []models.TagUse `json:"uses"`
+			Matches []models.TagUse `json:"matches"`
+		}{uses, matches}, err
 	}))
 	mux.Handle("POST /api/v1/tags/rename", serve(func(r *http.Request) (int, any, error) {
 		var in struct {

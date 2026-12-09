@@ -238,7 +238,13 @@
 						</ul>
 					</div>
 				{/if}
-				<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
+				<div class="tags">
+					<p><span class="muted">Own tag</span> <code class="mono">{p.tag}</code></p>
+					{#if p.tags.length}
+						<p><span class="muted">Shared tags</span> {#each p.tags as t (t)}<code class="mono">{t}</code>{/each}</p>
+					{/if}
+					<a href="/tags/?q={encodeURIComponent(p.tag)}">Browse tags</a>
+				</div>
 				<p class="footprint tabular" data-footprint>
 					<a href="{list}&kind={OBJECT_KINDS.rack}">in {plural(f.racks, 'rack')}</a>,
 					<a href="{list}&kind={OBJECT_KINDS.rackable}">{f.rackable} rackable</a>,
@@ -316,7 +322,7 @@
 			<span id="tag-source" class="hint">
 				{#if project.tag}edited <button type="button" class="small" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
 			</span>
-			<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
+			<TagInput bind:tags={project.tags} label="Shared tags" projectTags={projects.map((p) => p.tag)} placeholder="network storage" />
 			<span class="field"><span class="caption">Color</span> <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
 			{#if newError}<p role="alert">{newError}</p>{/if}
 			<p class="row actions">
@@ -375,10 +381,18 @@
 		color: var(--muted);
 	}
 	.tags {
-		margin: 0;
+		min-width: 0;
+	}
+	.tags p {
+		margin: 0 0 var(--space-1);
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-1);
+	}
+	.tags code {
+		min-width: 0;
+		max-width: 100%;
+		overflow-wrap: anywhere;
 	}
 	/* Its counts, each a link to its rows, then who holds a role on it. */
 	.footprint {

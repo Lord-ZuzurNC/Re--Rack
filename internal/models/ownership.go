@@ -447,13 +447,53 @@ func TagUses(tx *gorm.DB) ([]TagUse, error) {
 	return uses, tx.Model(&Tag{}).Select("tag, kind, COUNT(*) AS count").Group("tag, kind").Order("tag, kind").Scan(&uses).Error
 }
 
+// TagMatches counts objects that pass the tag filter. UNION deduplicates
+// direct, project and relation matches for the same object and tag.
+func TagMatches(tx *gorm.DB) ([]TagUse, error) {
+	var queries []string
+	var objects []any
+	for _, model := range All {
+		if object, ok := model.(owned); ok {
+			queries = append(queries, "?")
+			objects = append(objects, tx.Model(object).Select("CAST(? AS text) AS kind, id, project_id", string(object.Kind())))
+		}
+	}
+	matches := []TagUse{}
+	err := tx.Raw(`
+		WITH objects AS (`+strings.Join(queries, " UNION ALL ")+`),
+		object_tags AS (
+			SELECT t.tag, o.kind, o.id
+			FROM objects o JOIN tags t ON t.kind = o.kind AND t.item_id = o.id
+			UNION
+			SELECT p.tag, o.kind, o.id
+			FROM objects o JOIN projects p ON p.id = o.project_id
+			UNION
+			SELECT t.tag, o.kind, o.id
+			FROM objects o JOIN tags t ON t.kind = 'project' AND t.item_id = o.project_id
+			UNION
+			SELECT p.tag, o.kind, o.id
+			FROM objects o JOIN tags t ON t.kind = o.kind AND t.item_id = o.id
+			JOIN projects p ON t.tag = p.tag ||
+				CASE o.kind WHEN 'rack' THEN '::srv' WHEN 'server' THEN '::vm' END
+		)
+		SELECT tag, kind, COUNT(*) AS count FROM object_tags GROUP BY tag, kind ORDER BY tag, kind
+	`, objects...).Scan(&matches).Error
+	return matches, err
+}
+
+// TagChanges counts replacements and duplicate removals.
+type TagChanges struct {
+	Renamed int64 `json:"renamed"`
+	Merged  int64 `json:"merged"`
+}
+
 // TagRename is what renaming tag From to To does: Renamed items get To in
 // its place, Merged ones already carry To and just lose From.
 type TagRename struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Renamed int64  `json:"renamed"`
-	Merged  int64  `json:"merged"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	TagChanges
+	ByKind map[Kind]TagChanges `json:"by_kind"`
 }
 
 // freeTag refuses a tag that is not a free word: blank, holding a space or
@@ -492,17 +532,29 @@ func RenameTag(tx *gorm.DB, from, to string, apply bool) (TagRename, error) {
 		return r, invalid("from and to are the same tag")
 	}
 	both := "tag = ? AND EXISTS (SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?)"
-	total, err := count(tx.Model(&Tag{}).Where("tag = ?", from))
-	if err == nil {
-		r.Merged, err = count(tx.Model(&Tag{}).Where(both, from, to))
+	var changes []struct {
+		Kind   Kind
+		Total  int64
+		Merged int64
 	}
+	err := tx.Model(&Tag{}).Where("tag = ?", from).
+		Select(`kind, COUNT(*) AS total, SUM(CASE WHEN EXISTS (
+			SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?
+		) THEN 1 ELSE 0 END) AS merged`, to).
+		Group("kind").Scan(&changes).Error
 	if err != nil {
 		return r, err
 	}
-	if total == 0 {
+	if len(changes) == 0 {
 		return r, fmt.Errorf("%w: no item carries the tag %q", ErrInvalid, from)
 	}
-	r.Renamed = total - r.Merged
+	r.ByKind = make(map[Kind]TagChanges, len(changes))
+	for _, c := range changes {
+		renamed := c.Total - c.Merged
+		r.ByKind[c.Kind] = TagChanges{Renamed: renamed, Merged: c.Merged}
+		r.Renamed += renamed
+		r.Merged += c.Merged
+	}
 	if !apply {
 		return r, nil
 	}

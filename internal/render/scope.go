@@ -199,7 +199,8 @@ func Matches(o Obj, f Filter, projects []Project, free map[uint]float64, today s
 	if f.Project != 0 && (wanted == nil || own != wanted && !hasPrefix(o.Tags, wanted.Tag+"::")) {
 		return false
 	}
-	if f.Tag != "" && !has(o.Tags, f.Tag) && (own == nil || own.Tag != f.Tag && !has(own.Tags, f.Tag)) {
+	if f.Tag != "" && !has(o.Tags, f.Tag) && (own == nil || own.Tag != f.Tag && !has(own.Tags, f.Tag)) &&
+		!matchesRelationTag(o, f.Tag, projects) {
 		return false
 	}
 	if !strings.Contains(strings.ToLower(o.Name), strings.ToLower(f.Name)) {
@@ -212,6 +213,14 @@ func Matches(o Obj, f Filter, projects []Project, free map[uint]float64, today s
 		return false
 	}
 	return f.Reservation == "" || ReservationStatus(o, today) == f.Reservation
+}
+
+func matchesRelationTag(o Obj, tag string, projects []Project) bool {
+	if o.Kind != models.KindRack && o.Kind != models.KindServer {
+		return false
+	}
+	return has(o.Tags, models.RelationTag(o.Kind, tag)) &&
+		slices.ContainsFunc(projects, func(p Project) bool { return p.Tag == tag })
 }
 
 func has(list []string, s string) bool {

@@ -114,10 +114,14 @@ any item in stock:             stock-area (own project or internal, no inheritan
     the approval that wrote it anyway; dropping only, never adding. Renaming a
     project renames the relation tags naming it; deleting a project drops them.
   - A rack/server may carry relation tags from more than one project at once.
-- An item/container can carry multiple tags (its owning project + any shared tags), except
-  `internal`, which excludes an owning project by definition.
-- A tag never contains whitespace: a space separates two tags. A tag field turns each
-  typed word into its own tag; the server refuses a tag with a space in it.
+- Objects, projects and containers can carry multiple shared tags. A project's own tag
+  identifies the project. Its shared tags also match devices it owns in the views (§10).
+  Tags on a container describe that container and do not pass to the objects in it.
+- Tags are free text. Whitespace and commas separate tags in the editor. The server refuses
+  a tag containing whitespace. The editor suggests existing tags and warns about similar
+  spellings, including case, spacing, common English plurals and single-character edits.
+  A warning leaves the entered text available to save. See **Tags** (§13) for discovery
+  and admin rename or merge.
 
 ## 5. Accounts & Permissions
 
@@ -538,7 +542,9 @@ one view to the next.
 
 - **project**: the object is owned by it, or carries its relation tag
   (`<tag>::srv`/`::vm`, §4).
-- **tag**: on the object, or the tag (or one of the tags) of its owning project.
+- **tag**: an exact tag on the object, the own or shared tag of its owning project, or
+  the project tag named by a VM-host or shared-rack relation. A full relation tag such as
+  `acme::vm` matches devices carrying that exact tag.
 - **name**: case-insensitive substring.
 - **free-U** (at least `n`): the object's rack has at least `n` free U. For a rack, that is
   itself; for a mounted item, the rack it is in. Nothing outside a rack passes. A free U
@@ -822,14 +828,18 @@ the groups above them however short those are:
   other items, those reserved today), then its **Team** read on the card (each person and
   role), managed under a *Manage the team* fold by whoever manages the project (§5), and
   links to global-visual and rack-view filtered on it;
-  Settings only sums up each account's roles. Then **Tags**: every project's own tag, even
-  one nothing carries yet, and every tag on any item (§4), one row per word, with what
-  carries the word itself per kind ("3 servers · 1 building"), how many servers carry
-  `<word>::vm`, how many racks `<word>::srv`, and the project whose tag the word is (name
-  and color), a dash for a plain tag like `noc`. A word on objects links to them in
-  device-list (`?tag=`). An `admin` renames a free tag (no project's, not `internal`, no
-  `::`) on every item, after a preview of how many items it changes; renaming onto a tag
-  in use merges the two, an item carrying both keeping one.
+  Settings only sums up each account's roles. Each card labels its own tag and shared
+  tags and links to the Tags directory.
+- **Tags** (`/tags/`): a standalone, searchable directory sorted by tag name or matching
+  device count. Includes unused project tags, shared tags and tags on all object and
+  container kinds (§4). Each row links to device-list (`?tag=`) and shows counts by kind
+  for directly tagged items, matching devices, VM hosts and shared racks. Matching devices
+  are counted once across direct, project and relation matches. The device list can also
+  show racks containing a match. Relation counts link to the exact relation filter. Project
+  names identify where the tag is an own or shared tag and link to that project's devices.
+  An `admin` can rename a free tag or merge it into another free tag after previewing
+  replacements and duplicate removals by kind. `internal`, project own tags and relation
+  tags are reserved.
 - **Templates**: **Building**, the building templates page (§15). One kind of template so
   far; other kinds may join it in this group later.
 - **Planning**: requests (§5/§6) and the calendar (§11).
