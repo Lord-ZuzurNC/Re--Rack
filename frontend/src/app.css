@@ -292,6 +292,15 @@ body {
 	white-space: nowrap;
 }
 
+/* Read out, not shown: a canvas's key help, a selection's announcement, an icon's word. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
 .tabular {
 	font-variant-numeric: tabular-nums;
 }

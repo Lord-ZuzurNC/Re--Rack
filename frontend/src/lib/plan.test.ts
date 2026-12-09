@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { clearance, isRect, moveTo, resized, drawFrame, flat, inFrame, modifierOf, offset, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
+import { clearance, isRect, moveTo, resized, drawFrame, flat, inFrame, modifierOf, offset, planKey, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
+
+describe('planKey', () => {
+	it.each([
+		['ArrowLeft', { x: -40, y: 0 }],
+		['ArrowRight', { x: 40, y: 0 }],
+		['ArrowUp', { x: 0, y: -40 }],
+		['ArrowDown', { x: 0, y: 40 }],
+		['+', 1.25],
+		['=', 1.25],
+		['-', 0.8],
+		['0', 'reset'],
+		['Tab', undefined],
+		['constructor', undefined]
+	])('maps %s to %j', (key, action) => {
+		expect(planKey(key)).toEqual(action);
+	});
+});
 
 describe('modifierOf', () => {
 	it.each([
