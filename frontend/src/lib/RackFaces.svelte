@@ -76,6 +76,7 @@
 
 <figure
 	data-rack={rack.name}
+	data-rack-id={rack.id}
 	class:breathing={!!lead}
 	data-breathing={!!lead}
 	style="--breathe: {projectColor(lead?.item.project_id, projects)}"

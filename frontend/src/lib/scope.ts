@@ -237,6 +237,21 @@ export function footprint(entries: Entry[], today: string): { racks: number; rac
 export const litPlaces = (entries: Entry[], s: Scope): Set<string> =>
 	new Set(entries.filter((e) => inScope(e, s)).map((e) => `${e.item.parent_type}:${e.item.parent_id}`));
 
+/** A rack's line on the floor plan, by what the plan is asked to show. */
+export const RACK_NOTES = { free: 'Free U', power: 'Power', reservations: 'Reservations' } as const;
+export type RackNote = keyof typeof RACK_NOTES;
+/**
+ * That line for `rack`: its free U; the W its contents declare (not its power-supplies' load,
+ * which is that same draw again); or how many of it and its contents hold a reservation under
+ * way or to come.
+ */
+export function rackNote(rack: Entry, entries: Entry[], show: RackNote, today: string): string {
+	const inside: Entry[] = contentsOf(entries, rack.item.id);
+	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))} W`;
+	if (show === 'reservations') return plural([rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length, 'reservation');
+	return `${freeU(rack.item.height as number, inside as Placed[])}U free`;
+}
+
 /** Everything loaded for a view. */
 export interface Inventory {
 	entries: Entry[];
@@ -267,6 +282,28 @@ export function locate(e: Entry, entries: Entry[], places: Places): Location {
 	const building = find('building', floor?.building_id);
 	return { rack, rackSpace: at.parent_type === 'rack-space' ? holder : undefined, holder, room, floor, building };
 }
+
+/** "HQ › Room 1": an object's building, then its room (its floor, outside any room); '' when it is on no plan. */
+export const placeLabel = (l: Location): string => [l.building?.name, (l.room ?? l.floor)?.name].filter(Boolean).join(' › ');
+
+/** `racks` by where they stand (placeLabel), the places in reading order; those on no plan under 'Not on a plan'. */
+export function groupRacks(racks: Entry[], entries: Entry[], places: Places): { label: string; racks: Entry[] }[] {
+	const groups = new Map<string, Entry[]>();
+	for (const r of racks) {
+		const label = placeLabel(locate(r, entries, places)) || 'Not on a plan';
+		groups.set(label, [...(groups.get(label) ?? []), r]);
+	}
+	return [...groups].map(([label, racks]) => ({ label, racks })).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+}
+
+/** Each kind as a sentence names it. */
+export const KIND_LABELS: Record<ObjKind, string> = {
+	rack: 'Rack',
+	server: 'Server',
+	equipment: 'Equipment',
+	'power-supply': 'Power supply',
+	'non-rack-equipment': 'Non-rack equipment'
+};
 
 /** An object's own page: the rack page for a rack, /object/ for any other kind. */
 export const objectHref = ({ kind, item }: { kind: ObjKind; item: { id: number } }): string =>

@@ -3,11 +3,25 @@
 /**
  * The top-left corner of a `w`×`h` panel shown `gap` px below-right of the pointer at
  * (`x`, `y`) in a `vw`×`vh` viewport. With no room on a side it flips to the other side of
- * the pointer; a panel larger than the viewport is pinned to the top-left edge.
+ * the pointer; a panel larger than the viewport is pinned to the top-left edge. `span`: the
+ * width of what it is anchored beside (besideOf), starting at `x`: the panel goes past it, or
+ * before it, never over it.
  */
-export function tipPosition(x: number, y: number, w: number, h: number, vw: number, vh: number, gap = 16): { left: number; top: number } {
-	const place = (at: number, size: number, max: number) => Math.max(0, at + gap + size <= max ? at + gap : Math.min(at - gap - size, max - size));
-	return { left: place(x, w, vw), top: place(y, h, vh) };
+export function tipPosition(x: number, y: number, w: number, h: number, vw: number, vh: number, gap = 16, span = 0): { left: number; top: number } {
+	const place = (at: number, size: number, max: number, skip: number) =>
+		Math.max(0, at + skip + gap + size <= max ? at + skip + gap : Math.min(at - gap - size, max - size));
+	return { left: place(x, w, vw, span), top: place(y, h, vh, 0) };
+}
+
+/**
+ * Beside the `frame` (a selector: a rack's figure) around the element an event fired on, so a
+ * tooltip covers none of that rack: the frame's left edge and width, `gap` above the
+ * element's top (tipPosition puts it back level). Null outside any such frame.
+ */
+export function besideOf(ev: Event, frame: string, gap = 16): { x: number; y: number; span: number } | null {
+	const el = ev.currentTarget as Element;
+	const box = el.closest(frame)?.getBoundingClientRect();
+	return box ? { x: box.left, y: el.getBoundingClientRect().top - gap, span: box.width } : null;
 }
 
 /** Where a hover or focus event happened: the pointer, or the focused element's bottom-left corner. */

@@ -169,6 +169,7 @@
 	// first finger readied on a shape is called off; one already moving is dropped where it is.
 	type Ts = Ev<TouchEvent>;
 	let fingers: { from: [Point, Point]; pan: Point; scale: number } | null = null;
+	let tapped: number | null = null; // the rack-space a finger's first tap previewed
 	const two = (e: Ts): [Point, Point] => {
 		const [a, b] = e.target.getStage()!.getPointersPositions();
 		return [a, b];
@@ -302,7 +303,10 @@
 		scaleY={scale}
 		onpointerclick={(e) => {
 			if (!solo(e) || grab?.panning) return;
-			if (e.evt.pointerType === 'touch' && e.target === e.target.getStage()) onrackhover?.(null, e); // a finger's tap beside a rack-space hides its preview
+			if (e.evt.pointerType === 'touch' && e.target === e.target.getStage()) {
+				tapped = null;
+				onrackhover?.(null, e); // a finger's tap beside a rack-space hides its preview
+			}
 			onstageclick?.(e);
 		}}
 		onpointerdown={(e) => {
@@ -450,12 +454,14 @@
 							ondragend={(e) => onrackend?.(r, e)}
 							onpointerclick={(e) => {
 								if (!solo(e)) return;
-								// A finger cannot hover: its tap shows what hovering would.
-								if (e.evt.pointerType === 'touch' && !editable && onrackhover) {
+								// A finger cannot hover: its first tap shows what hovering would, its second is the click.
+								if (e.evt.pointerType === 'touch' && !editable && onrackhover && tapped !== r.id) {
+									tapped = r.id;
 									e.cancelBubble = true;
 									onrackhover(r, e);
 									return;
 								}
+								tapped = null;
 								if (!onrackclick) return;
 								e.cancelBubble = true;
 								onrackclick(r);

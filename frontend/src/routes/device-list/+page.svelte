@@ -88,7 +88,7 @@
 				{#each rows as r (r.key)}
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
 					<tr data-row={r.key} class:link={r.href} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}" onclick={() => r.href && goto(r.href)}>
-						<td class:mono={r.kind === 'rack'}>{#if r.href}<a href={r.href}>{r.name}</a>{:else}{r.name}{/if}</td>
+						<td>{#if r.href}<a href={r.href} class:mono={r.kind === 'rack'}>{r.name}</a>{:else}<span class:mono={r.kind === 'rack'}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</td>
 						{#each shown.cols.slice(1) as c (c)}<td class:num={NUMERIC.has(c)} class:mono={c === 'rack' || c === 'position'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
@@ -126,7 +126,9 @@
 	tr.link {
 		cursor: pointer;
 	}
+	/* Under the milestone tint, not instead of it (app.css .tint): a hovered row still breathes. */
 	tr.link:hover {
-		background: var(--surface-2);
+		--tint-base: var(--surface-2);
+		--tint-cap: 15%;
 	}
 </style>

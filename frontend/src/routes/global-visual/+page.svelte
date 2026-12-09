@@ -3,7 +3,9 @@
 	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
 	// Hovering a rack-space that holds a rack previews that rack, front and rear, in a tooltip
 	// that follows the pointer; clicking it opens that rack, or, on an empty (dashed) rack-space,
-	// a request for a rack there. The plan fills its frame and pans and zooms as the editor's does.
+	// a request for a rack there. A finger's first tap previews, its second opens; the keyboard
+	// gets the same preview on a rack's link under Floor contents. Buildings and floors are links,
+	// so Back returns to the one before. The plan fills its frame and pans and zooms as the editor's does.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
@@ -12,28 +14,34 @@
 	import RackFaces from '#lib/RackFaces.svelte';
 	import Tip from '#lib/Tip.svelte';
 	import type { Point } from '#lib/geometry/grid';
+	import { anchorOf } from '#lib/tip';
+	import { plural } from '#lib/text';
 	import { offset, roomOrigin, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
-	import { contentsOf, freeU, inScope, litPlaces, locate, objectHref, projectColor, rackSpaceColors, type Entry, type Place } from '#lib/scope';
+	import { chips, contentsOf, freeU, inScope, keyOf, KIND_LABELS, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Entry, type Place, type RackNote } from '#lib/scope';
 	import { breathes, breathingPlaces } from '#lib/milestones';
 	import { powerLinks } from '#lib/power';
 
-	let preview = $state<{ rack: Entry; x: number; y: number } | null>(null);
+	// `rack`: none on an empty rack-space a finger tapped. `touch`: says what the second tap does.
+	let preview = $state<{ rack?: Entry; name: string; x: number; y: number; follow: boolean; touch: boolean } | null>(null);
+	let show = $state<RackNote>('free'); // the line under each rack's name on the plan
 	let plan: Plan | undefined = $state();
 	let focusedSpace = $state<number | null>(null);
 	let shownSpace = $state<number | null>(null);
-	const pick = (key: string, id: number) => {
+	const leave = () => {
 		focusedSpace = shownSpace = null;
 		preview = null;
+	};
+	const tab = (key: string, id: number) => {
 		const q = new URLSearchParams(page.url.searchParams);
 		q.set(key, String(id));
 		if (key === 'building') q.delete('floor');
-		goto(`?${q}`, { replace: true, reset: false });
+		return `?${q}`;
 	};
 	const param = (k: string) => Number(page.url.searchParams.get(k));
 </script>
 
 <Views view="global-visual">
-	{#snippet children({ entries, places, projects, cables, scope, breathing, milestones })}
+	{#snippet children({ entries, places, projects, cables, scope, filter, today, breathing, milestones })}
 		{@const shown = entries.filter((e) => inScope(e, scope))}
 		{@const where = (e: Entry) => locate(e, entries, places)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
@@ -46,22 +54,32 @@
 			const rack = rackIn(rs);
 			return rack ? objectHref(rack) : `/requests/?type=rack-space&rack_space=${rs.id}`;
 		}}
+		{@const racksAt = (key: 'building' | 'floor', id: number) => plural(shown.filter((e) => e.kind === 'rack' && where(e)[key]?.id === id).length, 'rack')}
 		<div class="row where">
-		<nav aria-label="Buildings" class="tabs">
-			{#each places.building as b (b.id)}
-				{@const n = shown.filter((e) => e.kind === 'rack' && where(e).building?.id === b.id).length}
-				<button aria-current={b.id === building?.id ? 'page' : undefined} onclick={() => pick('building', b.id)}>{b.name} <span class="tabular muted">({n})</span></button>
-			{/each}
-		</nav>
-		{#if building}
-			<span class="muted" aria-hidden="true">›</span>
-			<nav aria-label="Floors" class="tabs">
-				{#each floors as f (f.id)}
-					<button aria-current={f.id === floor?.id ? 'page' : undefined} onclick={() => pick('floor', f.id)}>{f.name}</button>
-				{:else}
-					No floor in {building.name}.
+		{#if places.building.length > 1}
+			<nav aria-label="Buildings" class="tabs">
+				{#each places.building as b (b.id)}
+					<a href={tab('building', b.id)} data-sveltekit-reset="false" aria-current={b.id === building?.id ? 'page' : undefined} onclick={leave}>{b.name} <span class="tabular muted">· {racksAt('building', b.id)} in scope</span></a>
 				{/each}
 			</nav>
+		{:else if building}
+			<!-- One building: nothing to pick, so no tab bar. -->
+			<p data-building><strong>{building.name}</strong> <span class="tabular muted">· {racksAt('building', building.id)} in scope</span></p>
+		{/if}
+		{#if building}
+			<span class="muted" aria-hidden="true">›</span>
+			{#if floors.length}
+				<nav aria-label="Floors" class="tabs">
+					{#each floors as f (f.id)}
+						<a href={tab('floor', f.id)} data-sveltekit-reset="false" aria-current={f.id === floor?.id ? 'page' : undefined} onclick={leave}>{f.name} <span class="tabular muted">· {racksAt('floor', f.id)}</span></a>
+					{/each}
+				</nav>
+			{:else}
+				<p>No floor in {building.name}. <a href="/building/?id={building.id}">Add one in the building editor</a>.</p>
+			{/if}
+		{/if}
+		{#if floor}
+			<label class="show">Show on each rack <select bind:value={show}>{#each Object.entries(RACK_NOTES) as [k, label] (k)}<option value={k}>{label}</option>{/each}</select></label>
 		{/if}
 		</div>
 		{#if floor}
@@ -90,21 +108,23 @@
 				selected={highlighted === null ? null : `rack-space:${highlighted}`}
 				gridOpacity={0.4}
 				free={new Set(spaces.filter((rs) => !rackIn(rs)).map((rs) => rs.id))}
-				notes={new Map(racks.filter((r) => r.item.parent_type === 'rack-space').map((r) => [r.item.parent_id as number, `${capacity(r)}U free`]))}
+				notes={new Map(racks.filter((r) => r.item.parent_type === 'rack-space').map((r) => [r.item.parent_id as number, rackNote(r, entries, show, today)]))}
 				onrackclick={(rs) => goto(rackHref(rs))}
 				onstageclick={() => (shownSpace = null)}
 				rackColors={rackSpaceColors(entries, projects)}
 				powerLinks={powerLinks(racks.map((e) => e.item), entries.filter((e) => e.kind === 'power-supply').map((e) => e.item), cables)}
 				breathing={planBreathing}
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
-					const rack = rs && rackIn(rs);
-					preview = rack ? { rack, x: e.evt.clientX, y: e.evt.clientY } : null;
+					const rack = rs ? rackIn(rs) : undefined;
+					const touch = (e.evt as PointerEvent).pointerType === 'touch';
+					preview = rs && (rack || touch) ? { rack, name: rs.name, x: e.evt.clientX, y: e.evt.clientY, follow: !touch, touch } : null;
 				}}
 			/>
 			</div>
 			<p class="hint legend" data-legend>
 				<span class="key lit"></span> in scope · <span class="key out"></span> out of scope · <span class="key free"></span> empty rack-space (free in any scope), click to request a rack ·
-				<span class="key edge"></span> front edge, its rack's project color · <span class="key power"></span> power cable · glow: a milestone today. Click a rack to open it. Drag
+				<span class="key edge"></span> front edge, its rack's project color · <span class="key power"></span> power cable · glow: a milestone today. Click a rack to open it; a finger's first
+				tap previews it, the second opens it; a rack's link under Floor contents previews it on focus. Drag
 				or use arrow keys to pan. Zoom with Ctrl+wheel, pinch, or +/−. Press 0 to reset zoom.
 			</p>
 			<p class="sr-only" aria-live="polite">{shownSpace === null ? '' : `${spaces.find((rs) => rs.id === shownSpace)?.name} shown on the plan.`}</p>
@@ -136,8 +156,9 @@
 										<tr>
 											<th scope="row" class="mono">{rs.name}</th>
 											<td><a href={rackHref(rs)} class:mono={rack} aria-label={rack ? `Open rack ${rack.item.name}` : `Request a rack in ${rs.name}`}
-												onfocus={() => (focusedSpace = rs.id)} onblur={() => (focusedSpace = null)}>{rack ? rack.item.name : 'Request a rack'}</a></td>
-											<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.name}{:else}—{/if}</td>
+												onfocus={(ev) => { focusedSpace = rs.id; if (rack) preview = { rack, name: rs.name, ...anchorOf(ev), follow: false, touch: false }; }}
+												onblur={() => { focusedSpace = null; preview = null; }}>{rack ? rack.item.name : 'Request a rack'}</a></td>
+											<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
 											<td class="tabular">{rack ? capacity(rack) : '—'}</td>
 											<td>{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)}{' · Milestone today'}{/if}</td>
 											<td>
@@ -161,20 +182,49 @@
 					<p class="hint">No rooms on this floor.</p>
 				{/each}
 			</section>
-			<section class="card" aria-label="In scope on this floor">
-				<h2>In scope on {floor.name}</h2>
-				<ul class="list">
-					{#each here as e (e.kind + e.item.id)}
-						<li data-scope={e.kind} class="tint" class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">{e.kind} <a href={objectHref(e)}>{e.item.name}</a>, {where(e).holder?.name ?? ''} in {where(e).room?.name ?? where(e).floor?.name ?? ''}</li>
-					{:else}
-						<li>nothing</li>
-					{/each}
-				</ul>
+			<section class="card" aria-labelledby="in-scope-title">
+				<h2 id="in-scope-title">In scope on {floor.name}</h2>
+				{#if here.length}
+					<div class="table-wrap">
+						<table aria-labelledby="in-scope-title">
+							<thead>
+								<tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Place</th></tr>
+							</thead>
+							<tbody>
+								{#each here as e (keyOf(e))}
+									{@const l = where(e)}
+									{@const project = projects.find((p) => p.id === e.item.project_id)}
+									<tr data-scope={e.kind} class="tint" class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">
+										<td><a href={objectHref(e)} class:mono={e.kind === 'rack'}>{e.item.name}</a>{#if breathes(e, breathing)}{' · Milestone today'}{/if}</td>
+										<td>{KIND_LABELS[e.kind]}</td>
+										<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
+										<td class="tabular">{e.kind === 'rack' ? capacity(e) : '—'}</td>
+										<td><span class:mono={l.rackSpace}>{l.holder?.name ?? '—'}</span>{l.room ? `, ${l.room.name}` : ''}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				{:else}
+					<p data-empty>
+						Nothing in scope on {floor.name}.
+						{#if chips(filter, projects).length}
+							<a href="?{withFilter(page.url.searchParams, readFilter(new URLSearchParams()))}" data-sveltekit-reset="false">Clear filters</a>
+						{:else}
+							<a href="/building/?id={building?.id}&floor={floor.id}">Place racks in the building editor</a>
+						{/if}
+					</p>
+				{/if}
 			</section>
 		{/if}
 		{#if preview}
-			<Tip x={preview.x} y={preview.y} data-preview={preview.rack.item.name}>
-				<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} {milestones} />
+			<Tip x={preview.x} y={preview.y} follow={preview.follow} data-preview={preview.rack?.item.name ?? preview.name}>
+				{#if preview.rack}
+					<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} {milestones} />
+				{:else}
+					<p>Empty rack-space <span class="mono">{preview.name}</span></p>
+				{/if}
+				{#if preview.touch}<p class="hint">Tap again to {preview.rack ? 'open this rack' : 'request a rack here'}.</p>{/if}
 			</Tip>
 		{/if}
 	{/snippet}
@@ -184,6 +234,12 @@
 	/* One row: the building, then its floors. */
 	.where {
 		margin-bottom: var(--space-4);
+	}
+	.where p {
+		margin: 0;
+	}
+	.show {
+		margin-left: auto;
 	}
 	.tabs {
 		display: flex;

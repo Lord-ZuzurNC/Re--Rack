@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from './viewport';
+import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, clipped, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -132,5 +132,18 @@ describe('pinch', () => {
 	});
 	it('fingers starting on one spot leave the zoom alone', () => {
 		expect(pinch(pan, 0.1, [p(50, 50), p(50, 50)], [p(0, 0), p(100, 100)])).toEqual({ pan, scale: 0.1 });
+	});
+});
+
+describe('clipped', () => {
+	it.each<[string, number, number, number, { before: boolean; after: boolean }]>([
+		['everything fits', 0, 100, 100, { before: false, after: false }],
+		['a pixel over is slack', 0, 100, 101, { before: false, after: false }],
+		['more to the right', 0, 100, 102, { before: false, after: true }],
+		['a pixel scrolled is slack', 1, 100, 300, { before: false, after: true }],
+		['in the middle: both sides', 2, 100, 300, { before: true, after: true }],
+		['at the end: only before', 150, 100, 250, { before: true, after: false }]
+	])('%s', (_, left, view, content, want) => {
+		expect(clipped(left, view, content)).toEqual(want);
 	});
 });

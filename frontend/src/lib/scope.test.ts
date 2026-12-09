@@ -3,6 +3,11 @@ import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
 	chips,
+	groupRacks,
+	KIND_LABELS,
+	placeLabel,
+	rackNote,
+	RACK_NOTES,
 	countText,
 	ofKinds,
 	footprint,
@@ -565,5 +570,68 @@ describe('countText', () => {
 	});
 	it('counts the racks among them all otherwise', () => {
 		expect(countText([e('rack', obj(1)), e('server', obj(2)), e('server', obj(3))])).toBe('1 rack, 3 objects in all');
+	});
+});
+
+describe('placeLabel, groupRacks', () => {
+	const places: Places = {
+		building: [{ id: 1, name: 'HQ' }, { id: 2, name: 'Annex' }],
+		floor: [{ id: 1, name: 'F0', building_id: 1 }, { id: 2, name: 'G', building_id: 2 }],
+		room: [{ id: 1, name: 'Room 10', floor_id: 1 }, { id: 2, name: 'Room 9', floor_id: 1 }],
+		'rack-space': [{ id: 1, name: 'RS1', room_id: 1 }, { id: 2, name: 'RS2', room_id: 2 }, { id: 3, name: 'RS3', room_id: 1 }],
+		'stock-area': [{ id: 1, name: 'hall', parent_type: 'floor', parent_id: 2 }]
+	};
+	const rack = (id: number, parent_type: string, parent_id: number) => e('rack', obj(id, { parent_type, parent_id }));
+	const [a, b, c, stocked, lost] = [rack(1, 'rack-space', 1), rack(2, 'rack-space', 2), rack(3, 'rack-space', 3), rack(4, 'stock-area', 1), rack(5, 'rack-space', 99)];
+	const all = [a, b, c, stocked, lost];
+
+	it('names the building then the room, the floor outside any room, nothing on no plan', () => {
+		expect(placeLabel(locate(a, all, places))).toBe('HQ › Room 10');
+		expect(placeLabel(locate(stocked, all, places))).toBe('Annex › G');
+		expect(placeLabel(locate(lost, all, places))).toBe('');
+	});
+	it('groups racks by place, places in numeric reading order, each keeping its racks in order', () => {
+		expect(groupRacks(all, all, places)).toEqual([
+			{ label: 'Annex › G', racks: [stocked] },
+			{ label: 'HQ › Room 9', racks: [b] },
+			{ label: 'HQ › Room 10', racks: [a, c] },
+			{ label: 'Not on a plan', racks: [lost] }
+		]);
+		expect(groupRacks([], all, places)).toEqual([]);
+	});
+});
+
+describe('KIND_LABELS', () => {
+	it('names every kind', () => {
+		expect(KIND_LABELS).toEqual({ rack: 'Rack', server: 'Server', equipment: 'Equipment', 'power-supply': 'Power supply', 'non-rack-equipment': 'Non-rack equipment' });
+	});
+});
+
+describe('rackNote', () => {
+	const T = '2026-06-15';
+	const rack = e('rack', obj(9, { height: 10, parent_type: 'rack-space', parent_id: 4 }));
+	const inside = (kind: ObjKind, id: number, fields: Partial<Obj>) => e(kind, obj(id, { parent_type: 'rack', parent_id: 9, ...fields }));
+	const entries = [
+		rack,
+		inside('server', 1, { u_position: 1, size: 2, depth: 'full', power_usage: { value: 300.4, unit: 'W' }, reservation_to: '2026-07-01T00:00:00Z' }),
+		inside('equipment', 2, { u_position: 5, size_u: 1, depth: 'full', power_usage: { value: 0.2, unit: 'kW' }, reservation_from: '2026-08-01T00:00:00Z', reservation_to: '2026-09-01T00:00:00Z' }),
+		inside('equipment', 3, { u_position: 7, size_u: 1, depth: 'full', reservation_to: '2026-01-01T00:00:00Z' }),
+		inside('power-supply', 4, { u_position: null, load_watts: 700 }),
+		e('server', obj(5, { parent_type: 'rack', parent_id: 8, power_usage: { value: 999, unit: 'W' }, reservation_to: '2026-07-01T00:00:00Z' }))
+	];
+	it('lists what the plan can show', () => {
+		expect(RACK_NOTES).toEqual({ free: 'Free U', power: 'Power', reservations: 'Reservations' });
+	});
+	it('free: the U left in the rack', () => {
+		expect(rackNote(rack, entries, 'free', T)).toBe('6U free');
+	});
+	it("power: what its own contents declare, rounded, a power-supply's load left out", () => {
+		expect(rackNote(rack, entries, 'power', T)).toBe('500 W');
+		expect(rackNote(e('rack', obj(7, { height: 4 })), entries, 'power', T)).toBe('0 W');
+	});
+	it('reservations: under way or to come, the rack itself counted, expired ones not', () => {
+		expect(rackNote(rack, entries, 'reservations', T)).toBe('2 reservations');
+		expect(rackNote(e('rack', obj(9, { height: 10, reservation_to: '2026-06-20T00:00:00Z' })), entries, 'reservations', T)).toBe('3 reservations');
+		expect(rackNote(e('rack', obj(8, { height: 10 })), entries, 'reservations', T)).toBe('1 reservation');
 	});
 });

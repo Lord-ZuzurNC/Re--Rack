@@ -9,8 +9,8 @@
 	import { projectColor, reservationStatus, type Entry } from '#lib/scope';
 	import type { Milestone } from '#lib/milestones';
 
-	// `milestones`: today's milestone windows; the item's project's are listed.
-	let { entry, projects, today, reserve = null, milestones = [] }: { entry: Entry; projects: Project[]; today: string; reserve?: string | null; milestones?: Milestone[] } = $props();
+	// `milestones`: today's milestone windows; the item's project's are listed. `rack`: the name of the rack it is mounted in.
+	let { entry, projects, today, reserve = null, milestones = [], rack = '' }: { entry: Entry; projects: Project[]; today: string; reserve?: string | null; milestones?: Milestone[]; rack?: string } = $props();
 	const { kind, item } = $derived(entry);
 	const tags = $derived(splitTags(item.tags));
 </script>
@@ -19,7 +19,7 @@
 	<dt>Name</dt>
 	<dd>{item.name}</dd>
 	<dt>Project</dt>
-	<dd data-info-project><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</dd>
+	<dd data-info-project><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)} <span class="muted" data-info-color>({projects.find((p) => p.id === item.project_id)?.color.replace('-', ' ') ?? 'grey'})</span></dd>
 	<dt>Kind</dt>
 	<dd data-info-kind>{kind}</dd>
 	{#if kind !== 'rack' && kind !== 'non-rack-equipment'}
@@ -33,7 +33,7 @@
 		{#if kind === 'rack'}{item.height}U, {item.shape}
 		{:else if item.parent_type !== 'rack'}in {item.parent_type}
 		{:else if item.u_position == null}{item.mount_mode === '0u' ? '0U, on the frame' : 'not placed'}
-		{:else}<span class="mono">U{item.u_position}</span>{item.rail ? `, ${item.rail} rail` : kind === 'power-supply' ? ', rear rail' : ', both rails'}{/if}
+		{:else}<span class="mono">U{item.u_position}</span>{item.rail ? `, ${item.rail} rail` : kind === 'power-supply' ? ', rear rail' : ', both rails'}{/if}{#if rack}, rack <span class="mono" data-info-rack>{rack}</span>{/if}
 	</dd>
 	{#if kind !== 'rack'}
 		<dt>Power</dt>
