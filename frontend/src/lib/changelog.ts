@@ -7,6 +7,31 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.8b',
+		date: '2026-12-09',
+		summary: 'Safer sign-in, and moves that show where things land.',
+		changes: {
+			new: [
+				'Moving an item from a rack\'s page shows the destination rack\'s faces; click a free U to pick it. The same rack is now a destination too.',
+				'Exported building templates say which Re::Rack version made them and when.'
+			],
+			changed: [
+				'You stay signed in through a secure cookie the page itself cannot read. Everyone signs in once more after this update.',
+				'After signing in you land on the page you were trying to open.',
+				'Mount here and Reserve this slot keep the face you clicked, front or rear.',
+				'Editing an object no longer changes its position or rail; Move does that, and says what it affects.',
+				'Reserve on an object\'s page offers only the projects and targets you can file for.',
+				'About shows nothing until you are signed in.'
+			],
+			fixed: [
+				'Two buildings can no longer share a name; existing duplicates got " (2)", " (3)" added.',
+				'A template file is checked fully before it is imported, not after.',
+				'Two admins removed at the same moment can no longer leave no admin at all.',
+				'Without a mail server, the login page now names the log line that really holds the token.'
+			]
+		}
+	},
+	{
 		version: '0.9.7b',
 		date: '2026-12-08',
 		summary: 'Reports, templates and About say more before you act.',
