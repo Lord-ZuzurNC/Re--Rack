@@ -5,6 +5,7 @@
 import { formatDate } from './dates';
 import type { Milestone } from './milestones';
 import type { Request } from './requests';
+import { plural } from './text';
 
 interface Movable {
 	id: number;
@@ -19,17 +20,34 @@ export function moveStakes(kind: string, item: Movable, requests: Request[], eve
 	// A timestamp sorts after its own date, so one ending today still counts; it never equals
 	// the bare date, so >= and > (below, < and <=) are the same test.
 	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
-	if (item.reservation_to && item.reservation_to >= today) {
-		const req = approvedFor(kind, item, requests);
-		const from = item.reservation_from ? formatDate(item.reservation_from) : 'now';
-		lines.push(`It is reserved from ${from} to ${formatDate(item.reservation_to)}${req ? `, by request #${req.id} filed by ${req.requester}` : ''}.`);
-	}
+	if (item.reservation_to && item.reservation_to >= today) lines.push(reservedLine(kind, item, requests));
 	for (const ev of events) {
 		// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
 		if (ev.project_id !== item.project_id || ev.to < today) continue;
 		const when = ev.from.slice(0, 10) <= today ? `now, until ${formatDate(ev.to)}` : `from ${formatDate(ev.from)} to ${formatDate(ev.to)}`;
 		lines.push(`${projectName}'s milestone “${ev.name}” says not to touch it ${when}.`);
 	}
+	return lines;
+}
+
+/** "It is reserved from … to …", with the approved request behind it, if any. */
+function reservedLine(kind: string, item: Movable, requests: Request[]): string {
+	const req = approvedFor(kind, item, requests);
+	const from = item.reservation_from ? formatDate(item.reservation_from) : 'now';
+	return `It is reserved from ${from} to ${formatDate(item.reservation_to!)}${req ? `, by request #${req.id} filed by ${req.requester}` : ''}.`;
+}
+
+/**
+ * The lines a delete confirmation lists: its reservation, its own power `cables`, the `fed`
+ * cables landing on it (a power-supply) and the projects it `hosts` VMs for. None when nothing goes with it.
+ */
+export function deleteStakes(kind: string, item: Movable, requests: Request[], today: string, cables: number, fed: number, hosts: string[]): string[] {
+	const lines: string[] = [];
+	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
+	if (item.reservation_to && item.reservation_to >= today) lines.push(reservedLine(kind, item, requests));
+	if (cables) lines.push(`Its ${plural(cables, 'power cable')} ${cables === 1 ? 'goes' : 'go'} with it.`);
+	if (fed) lines.push(`${plural(fed, 'item')} plugged into it ${fed === 1 ? 'loses its cable' : 'lose their cables'}.`);
+	if (hosts.length) lines.push(`It stops hosting VMs for ${hosts.join(', ')}.`);
 	return lines;
 }
 

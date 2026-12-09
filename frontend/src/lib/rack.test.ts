@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editMountFields, itemLabel, fitsSlot, nearestSlot, slotBlocker, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { editMountFields, itemLabel, neighbours, fitsSlot, nearestSlot, slotBlocker, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -190,5 +190,34 @@ describe('itemLabel', () => {
 	});
 	it('says 0U for an item off the grid', () => {
 		expect(itemLabel(p('power-supply', item(4, { name: 'pdu0', u_position: null, size_u: 1 })), 'R3')).toBe('pdu0, 0U, rack R3');
+	});
+	it('never says rack twice', () => {
+		expect(itemLabel(p('power-supply', item(4, { name: 'pdu0', u_position: null, size_u: 1 })), 'Rack 3')).toBe('pdu0, 0U, Rack 3');
+	});
+});
+
+describe('neighbours', () => {
+	const list = [
+		p('server', item(1, { name: 'low', u_position: 2 })),
+		p('power-supply', item(2, { name: 'pdu10' })),
+		p('equipment', item(1, { name: 'top', u_position: 40 })),
+		p('power-supply', item(3, { name: 'pdu2' })),
+		p('server', item(4, { name: 'b', u_position: 10 })),
+		p('equipment', item(5, { name: 'a', u_position: 10 }))
+	];
+	// top U first, same U by name, no U last by name: top, a, b, low, pdu2, pdu10
+	it('reads top U first, then by name, items with no U last', () => {
+		expect(neighbours(list, 'equipment:1')).toEqual({ prev: undefined, next: list[5] });
+		expect(neighbours(list, 'equipment:5')).toEqual({ prev: list[2], next: list[4] });
+		expect(neighbours(list, 'server:4')).toEqual({ prev: list[5], next: list[0] });
+		expect(neighbours(list, 'server:1')).toEqual({ prev: list[4], next: list[3] });
+		expect(neighbours(list, 'power-supply:3')).toEqual({ prev: list[0], next: list[1] });
+		expect(neighbours(list, 'power-supply:2')).toEqual({ prev: list[3], next: undefined });
+	});
+	it('has none for a key not in the list, and leaves the list as given', () => {
+		const given = [...list];
+		expect(neighbours(list, 'server:9')).toStrictEqual({});
+		expect(neighbours([], 'server:1')).toStrictEqual({});
+		expect(list).toEqual(given);
 	});
 });

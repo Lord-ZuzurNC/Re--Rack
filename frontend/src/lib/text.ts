@@ -5,6 +5,13 @@ import { ApiError } from './api';
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /**
+ * A thing by its kind and name, "rack R12" (hyphens read as spaces), but the name alone when
+ * it already starts with that kind: "Rack 1", never "rack Rack 1".
+ */
+export const named = (kind: string, name: string): string =>
+	new RegExp(`^${kind.replace(/-/g, '[- ]')}\\b`, 'i').test(name) ? name : `${kind.replace(/-/g, ' ')} ${name}`;
+
+/**
  * Any thrown thing as one sentence a person can act on. The server's own message loses its
  * kind prefix ("conflict: …") and gains a capital and a full stop; a network failure, a server
  * fault or a bare status says what happened and what to do next.

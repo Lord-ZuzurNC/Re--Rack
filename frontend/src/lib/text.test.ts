@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { errorText, plural } from './text';
+import { errorText, named, plural } from './text';
 
 describe('plural', () => {
 	it.each([
@@ -39,4 +39,22 @@ describe('errorText', () => {
 		// A full stop inside still ends with one.
 		[new Error('see U3.5 first'), 'See U3.5 first.']
 	])('%o -> %j', (err, want) => expect(errorText(err)).toBe(want));
+});
+
+describe('named', () => {
+	it.each([
+		['rack', 'R12', 'rack R12'],
+		['rack', 'Rack 1', 'Rack 1'],
+		['Rack', 'rack 1', 'rack 1'],
+		['Rack', 'R12', 'Rack R12'],
+		['table', 'Table 1', 'Table 1'],
+		['rack', 'Racket', 'rack Racket'],
+		['rack', 'my rack 1', 'rack my rack 1'],
+		['power-supply', 'PDU-A', 'power supply PDU-A'],
+		['rack-space', 'Rack space 3', 'Rack space 3'],
+		['rack-space', 'Rack-space 3', 'Rack-space 3'],
+		['rack-space', 'Rack_space 3', 'rack space Rack_space 3'],
+		['non-rack-equipment', 'Non rack-equipment 3', 'Non rack-equipment 3'],
+		['non-rack-equipment', 'KVM', 'non rack equipment KVM']
+	])('%j %j -> %j', (kind, name, want) => expect(named(kind, name)).toBe(want));
 });
