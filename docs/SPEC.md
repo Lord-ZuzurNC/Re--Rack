@@ -594,7 +594,7 @@ object is given (name, size, depth, rail, U position, a power-supply's outlets, 
 mount, power input and declared power), saved where the object already is: no destination
 to pick. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
 link above its title, to the page it hangs off: the list of its kind for an object (Racks,
-Rackable or Not-Rackable), All buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
+Rackable or Not-Rackable), Buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
 
@@ -613,7 +613,7 @@ points to Racks) without creating or listing what sits on its tables.
 
 **Creation modals.** Everywhere else a page creates something, the same pattern holds: a
 button above the list or table it creates into opens a modal holding the form, the refusal
-shows inside it, success closes it (All buildings, Projects, Templates, Make a reservation,
+shows inside it, success closes it (Buildings, Projects, Templates, Make a reservation,
 the calendar's milestone-events, the Reports page's project report and schedule).
 
 **After a delete.** Deleting the object a page is about (a rack, a building) returns to the
@@ -661,7 +661,9 @@ neutral.
   Hovering an item shows name, project, color, extra dedicated info.
 - **device-list**: table, one row per item. Columns: name, kind, rack, position, size,
   free U, rack-space, room, building, reservation, power, project; the project name follows
-  a swatch of its color (grey for none); counts and positions are right-aligned. When every
+  a swatch of its color (grey and "Internal" for none, sorted after every project); counts
+  and positions are right-aligned. The sort lives in the URL (`sort=<column>`, `desc=1`), as
+  the filter does. Its header stays in view down a long list, above it a row count. When every
   row (2 or more) shares its room or building, that column goes and a line above the table
   says it once ("All in Server room A, Paris DC1."); the export does the same.
   The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
@@ -669,7 +671,10 @@ neutral.
   rack-space (rack already says where it sits) nor free U; Not-Rackable, whose items never
   sit in a rack, trades rack, position, size, free U and rack-space for **location**, the
   stock-area or table it sits on, and has no kind. Any other kind filter keeps every column.
-  Clicking a row opens the item's detail page.
+  A row's name links to the item's detail page. Rows can be ticked (all at once from the
+  header); *Export CSV* saves the ticked rows, or all of them, as shown (columns and sort),
+  built in the browser. An empty list says whether nothing exists yet or the filters hide
+  it, with a link clearing them.
 - **Milestone**: in the calendar view, the event is highlighted. The calendar's month is
   headed by its name ("December 2026"). Each day shows its reservations first (an object's
   window, or an approved VM-hosting request's), outlined in their project's color over the
@@ -814,20 +819,25 @@ viewing one is not enough.
 Collapsible left sidebar; collapsed, each link stays as its icon alone. It slides open and
 closed (a short width transition): closing, each label slides away behind its icon as the
 icons glide to the rail and the group headings fold; opening, the labels slide back out from
-behind them. It snaps instead under reduced motion. Report, Settings,
-Theme, About and Account form one block pinned to the sidebar's foot, flush with it, below
-the groups above them however short those are:
-- **Buildings**: the home page. First a **Today** strip of tiles, each a count linking to
+behind them. It snaps instead under reduced motion. Four groups: **Spaces** (Buildings,
+one link per building, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
+Tags), **Views** and **Planning** (Projects, Requests, Calendar, Reports). **Account**
+(Settings, Theme, About, then who is signed in and Log out) is one block pinned to the
+sidebar's foot, flush with it, below the groups above it however short those are:
+- **Buildings**: the home page, titled so. First a **Today** strip of tiles, each a count linking to
   where it is dealt with: requests to decide (only for whoever leads a project, or when
   there are some; to Requests), reservations under way (to device-list filtered on them),
   those released within 7 days (to the calendar), power alerts (to the power-supplies). A
   tile with something to act on takes the warning hue; a zero stays plain. Then a table of
   the buildings (name linking into its editor,
-  floors, rooms, stock-areas wherever they sit, racks as placed/rack-spaces, e.g. `2/4`, and
-  the free U of its placed racks)
+  floors, rooms, stock-areas wherever they sit, racks placed out of its rack-spaces, e.g.
+  `2 of 4`, and the free U of its placed racks), sortable on each column and, past 8
+  buildings, filtered by name. With no building yet, an empty state stands in for the
+  table: the tagline and the next step (an `admin`'s *New building*; anyone else is told to
+  ask one). The table sits
   under a *New building* button (an `admin`'s) opening a modal form: start from a template
-  (the default, picked when there is only one) or an empty plan, then the name; from a
-  template it opens the new building's editor. `/?new=<template id>` opens it with that
+  (the default, picked when there is only one) or an empty plan, then the name; either
+  way it opens the new building's editor. `/?new=<template id>` opens it with that
   template picked. Then one link per existing
   building straight into its editor (§6).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
@@ -852,11 +862,11 @@ the groups above them however short those are:
   An `admin` can rename a free tag or merge it into another free tag after previewing
   replacements and duplicate removals by kind. `internal`, project own tags and relation
   tags are reserved.
-- **Templates**: **Building**, the building templates page (§15). One kind of template so
-  far; other kinds may join it in this group later.
-- **Planning**: requests (§5/§6) and the calendar (§11).
+- **Building templates**: the building templates page (§15). One kind of template so
+  far.
 - **Views**: the 3 views (§10).
-- **Report**: list of available reports (§12).
+- **Planning**: projects (above), requests (§5/§6), the calendar (§11) and **Reports**,
+  the list of available reports (§12).
 - **Settings**: account and alert settings.
 - **Theme** (below Settings, no heading): a button showing the current color theme's emoji
   and name (the emoji alone when collapsed); it opens a menu of the four
@@ -919,7 +929,7 @@ rather than refused after the click; the server still decides every write.
   rather than relying on SVG-embedded text, keeping labels selectable and searchable in the
   exported PDF.
 - **PDF export**: available for all 3 views (§10) — `global-visual` and `rack-view` through
-  the SVG+text pipeline above, `device-list` as a native PDF table; `global-visual` and
+  the SVG+text pipeline above, `device-list` as a native PDF table (and, in the browser, as CSV, §10); `global-visual` and
   `rack-view` also as standalone SVG. An export renders the view as it stands (filter,
   floor, sort) and shows nothing the view does not, so any account that sees the view may
   export it, a `viewer` included.

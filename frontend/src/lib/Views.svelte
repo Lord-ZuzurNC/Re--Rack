@@ -10,7 +10,7 @@
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
-	import { chips, countText, exportQuery, inScope, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { chips, countText, exportQuery, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText } from './text';
 	import Callout from './Callout.svelte';
 
@@ -156,7 +156,7 @@
 			{#if kinds.length || active.length}
 				<ul class="chips" aria-label="Active filters">
 					{#if kinds.length}
-						<li data-kinds>Kind: {kinds.join(', ')} <a href={without('kind')} aria-label="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+						<li data-kinds>Kind: {kinds.map(kindLabel).join(', ')} <a href={without('kind')} aria-label="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/if}
 					{#each active as c (c.key)}
 						<li data-chip={c.key}>{c.label} <a href={without(c.key)} aria-label="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
