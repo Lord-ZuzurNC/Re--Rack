@@ -37,39 +37,64 @@ type Report struct {
 	CanDelete bool `gorm:"-" json:"can_delete"`
 }
 
+// MaxLastAlerts bounds a schedule's last-n alert window.
+const MaxLastAlerts = 1000
+
+// Results of a schedule's last run (LastRunStatus; "" before the first).
+const (
+	RunSent      = "sent"       // stored and mailed to every recipient
+	RunNotMailed = "not-mailed" // stored, nobody mailed: mail is off, or no recipient
+	RunFailed    = "failed"     // not generated, or a mail failed
+)
+
 // ScheduledReport generates the report of its scope (ProjectID nil: global) on
-// its Cadence, bundling the last LastAlerts alerts or, with LastAlerts 0, the
-// alerts fired from AlertsFrom's day to AlertsTo's.
+// its Cadence unless Paused, bundling one alert window: the alerts fired since
+// its previous run (SincePrevious), the last LastAlerts alerts, or the alerts
+// fired from AlertsFrom's day to AlertsTo's.
 type ScheduledReport struct {
-	ID         uint       `gorm:"primaryKey" json:"id"`
-	ProjectID  *uint      `gorm:"index" json:"project_id"`
-	Cadence    string     `gorm:"not null" json:"cadence"`
-	LastAlerts int        `gorm:"not null;default:0" json:"last_alerts"`
-	AlertsFrom *time.Time `json:"alerts_from"`
-	AlertsTo   *time.Time `json:"alerts_to"`
-	CreatedBy  string     `gorm:"not null" json:"created_by"`
-	CreatedAt  time.Time  `json:"created_at"`
-	// Recipients is read-only, computed on every read.
-	Recipients []string `gorm:"-" json:"recipients"`
+	ID            uint       `gorm:"primaryKey" json:"id"`
+	ProjectID     *uint      `gorm:"index" json:"project_id"`
+	Cadence       string     `gorm:"not null" json:"cadence"`
+	Paused        bool       `gorm:"not null;default:false" json:"paused"`
+	SincePrevious bool       `gorm:"not null;default:false" json:"since_previous"`
+	LastAlerts    int        `gorm:"not null;default:0" json:"last_alerts"`
+	AlertsFrom    *time.Time `json:"alerts_from"`
+	AlertsTo      *time.Time `json:"alerts_to"`
+	CreatedBy     string     `gorm:"not null" json:"created_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+	// The last run, scheduled or asked for: when, its result, and a sentence on it.
+	LastRunAt     *time.Time `json:"last_run_at"`
+	LastRunStatus string     `gorm:"not null;default:''" json:"last_run_status"`
+	LastRunDetail string     `gorm:"not null;default:''" json:"last_run_detail"`
+	// Recipients and NextRun (nil while paused) are read-only, computed on every read.
+	Recipients []string   `gorm:"-" json:"recipients"`
+	NextRun    *time.Time `gorm:"-" json:"next_run"`
 }
 
 func (*ScheduledReport) Kind() Kind      { return KindScheduledReport }
 func (s *ScheduledReport) GetID() uint   { return s.ID }
 func (s *ScheduledReport) SetID(id uint) { s.ID = id }
 
-// Validate requires a cadence and one alert window: a positive count, or a
-// from-to range, not both.
+// Validate requires a cadence and exactly one alert window: since the
+// previous run, a count from 1 to MaxLastAlerts, or a from-to range.
 func (s *ScheduledReport) Validate() error {
 	var errs []error
-	ranged := s.AlertsFrom != nil || s.AlertsTo != nil
+	windows := 0
+	for _, given := range []bool{s.SincePrevious, s.LastAlerts > 0, s.AlertsFrom != nil || s.AlertsTo != nil} {
+		if given {
+			windows++
+		}
+	}
 	switch {
 	case s.LastAlerts < 0:
 		errs = append(errs, invalid("last_alerts must not be negative, got %d", s.LastAlerts))
-	case s.LastAlerts > 0 && ranged:
-		errs = append(errs, invalid("give last_alerts or alerts_from/alerts_to, not both"))
-	case s.LastAlerts == 0 && (s.AlertsFrom == nil || s.AlertsTo == nil):
-		errs = append(errs, invalid("give last_alerts, or both alerts_from and alerts_to"))
-	case s.LastAlerts == 0 && s.AlertsTo.Before(*s.AlertsFrom):
+	case s.LastAlerts > MaxLastAlerts:
+		errs = append(errs, invalid("last_alerts must be at most %d, got %d", MaxLastAlerts, s.LastAlerts))
+	case windows > 1:
+		errs = append(errs, invalid("give one of since_previous, last_alerts or alerts_from/alerts_to, not several"))
+	case windows == 0, !s.SincePrevious && s.LastAlerts == 0 && (s.AlertsFrom == nil || s.AlertsTo == nil):
+		errs = append(errs, invalid("give since_previous, last_alerts, or both alerts_from and alerts_to"))
+	case s.AlertsTo != nil && s.AlertsTo.Before(*s.AlertsFrom):
 		errs = append(errs, invalid("alerts_to must not precede alerts_from"))
 	}
 	return errors.Join(append(errs, oneOf("cadence", s.Cadence, Cadences))...)

@@ -14,6 +14,9 @@ export function formatDate(iso: string | null | undefined, time = false): string
 	return `${+d} ${MONTHS[+m - 1]} ${y}` + (time ? ` ${iso.slice(11, 16)}` : '');
 }
 
+/** Any ISO timestamp, whatever its offset, as its UTC "6 Dec 2026 14:05 UTC": what the PDFs print. */
+export const formatUTC = (iso: string | null | undefined): string => (iso ? `${formatDate(new Date(iso).toISOString(), true)} UTC` : '');
+
 /** A month, as YYYY-MM or any ISO day in it, by its English name and year: "December 2026". */
 export const formatMonth = (iso: string): string =>
 	new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });

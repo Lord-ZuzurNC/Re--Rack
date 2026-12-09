@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatMonth } from './dates';
+import { formatDate, formatUTC, formatMonth } from './dates';
 
 describe('formatDate', () => {
 	it.each([
@@ -33,4 +33,16 @@ describe('formatMonth', () => {
 		['2027-01-31', 'January 2027'],
 		['2026-02-01T00:00:00Z', 'February 2026']
 	])('%j -> %j', (iso, want) => expect(formatMonth(iso)).toBe(want));
+});
+
+describe('formatUTC', () => {
+	it('is the UTC day and time, labelled, whatever the offset', () => {
+		expect(formatUTC('2026-12-06T14:05:09Z')).toBe('6 Dec 2026 14:05 UTC');
+		expect(formatUTC('2026-12-07T01:05:00+02:00')).toBe('6 Dec 2026 23:05 UTC');
+	});
+	it('is empty for none', () => {
+		expect(formatUTC(null)).toBe('');
+		expect(formatUTC(undefined)).toBe('');
+		expect(formatUTC('')).toBe('');
+	});
 });

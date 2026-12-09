@@ -49,7 +49,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
 	Requests(mux, db)
 	Notifications(mux, db)
-	Reports(mux, db, time.Now)
+	Reports(mux, db, m, time.Now)
 	Views(mux, db, time.Now)
 	Tags(mux, db)
 

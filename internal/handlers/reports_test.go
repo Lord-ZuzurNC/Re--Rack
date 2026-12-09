@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 )
@@ -150,7 +152,7 @@ func TestReportAuthz(t *testing.T) {
 		{w.viewer, "[]", "[]"},
 	} {
 		r := w.asUser(tt.u, 200, "GET", "/api/v1/reports/allowed", "")
-		if fmt.Sprint(r.json["report"]) != tt.report || fmt.Sprint(r.json["schedule"]) != tt.schedule {
+		if fmt.Sprint(r.json["report"]) != tt.report || fmt.Sprint(r.json["schedule"]) != tt.schedule || r.json["mail"] != true {
 			t.Errorf("%s allowed = %s", tt.u.acc.Email, r.body)
 		}
 	}
@@ -227,6 +229,8 @@ func TestScheduledReports(t *testing.T) {
 	w.gdb.Exec("UPDATE accounts SET last_login_at = ? WHERE email = ?", time.Now(), "se@x.io")
 	eq(t, "after se's login", sched(w.eng), []string{"daily p" + A + " se@x.io [admin@example.com eng@x.io se@x.io pm@x.io]"})
 
+	w.edits(A)
+
 	for _, tt := range []struct {
 		u    user
 		id   int
@@ -236,4 +240,80 @@ func TestScheduledReports(t *testing.T) {
 	}
 	w.asUser(w.admin, 400, "DELETE", "/api/v1/scheduled-reports/x", "")
 	eq(t, "left", sched(w.admin), []string{all[1], all[3]})
+}
+
+// edits: schedule 1 (daily, project a, by se) is edited, paused and run now by
+// who may schedule its scope, and is left as it was found.
+func (w *reportsWorld) edits(a string) {
+	t := w.t
+	t.Helper()
+	const one = "/api/v1/scheduled-reports/1"
+	PublicURL = "https://rr.example"
+	t.Cleanup(func() { PublicURL = "" })
+	before := w.asUser(w.eng, 200, "GET", "/api/v1/scheduled-reports", "").jsonList()[0]
+	if next, _ := time.Parse(time.RFC3339, fmt.Sprint(before["next_run"])); !next.After(time.Now()) || next.Sub(time.Now()) > 24*time.Hour ||
+		before["last_run_at"] == nil || before["last_run_status"] != "sent" || before["last_run_detail"] != "report 1 mailed to 3 recipients" {
+		t.Errorf("a daily schedule that ran = %v", before)
+	}
+
+	// Edited: the cadence, the window and paused change; the scope, who made it and the run state do not.
+	r := w.asUser(w.pm, 200, "PUT", one, `{"project_id":`+fmt.Sprint(w.s.projB)+`,"cadence":"weekly","since_previous":true,"paused":true,"created_by":"forged@x.io"}`)
+	if r.json["cadence"] != "weekly" || r.json["since_previous"] != true || r.json["last_alerts"] != 0.0 || r.json["paused"] != true || r.json["next_run"] != nil ||
+		fmt.Sprint(r.json["project_id"]) != a || r.json["created_by"] != "se@x.io" || r.json["last_run_status"] != "sent" || len(r.json["recipients"].([]any)) != 4 {
+		t.Errorf("edited = %s", r.body)
+	}
+	if got := w.asUser(w.eng, 200, "GET", "/api/v1/scheduled-reports", "").jsonList()[0]; got["cadence"] != "weekly" || got["paused"] != true || got["last_alerts"] != 0.0 {
+		t.Errorf("the edit is not stored: %v", got)
+	}
+	for _, tt := range []struct {
+		u    user
+		path string
+		body string
+		code int
+	}{
+		{w.eng, one, `{"cadence":"daily","last_alerts":5}`, 403}, // an engineer reads, does not edit
+		{w.pmB, one, `{"cadence":"daily","last_alerts":5}`, 403}, // not its project
+		{w.se, one, `{"cadence":"daily"}`, 422},                  // no window
+		{w.se, one, `{"cadence":"daily","last_alerts":1001}`, 422},
+		{w.se, one, `{"cadence":"daily","last_alerts":1,"bogus":1}`, 400},
+		{w.se, "/api/v1/scheduled-reports/99", `{"cadence":"daily","last_alerts":5}`, 404},
+		{w.se, "/api/v1/scheduled-reports/x", `{"cadence":"daily","last_alerts":5}`, 400},
+	} {
+		w.asUser(tt.u, tt.code, "PUT", tt.path, tt.body)
+	}
+
+	// Run now, paused or not: the report is stored and mailed with a link, and the schedule says so.
+	w.mail.to, w.mail.bodies = nil, nil
+	r = w.asUser(w.se, 200, "POST", one+"/run", "")
+	if r.json["last_run_status"] != "sent" || r.json["last_run_detail"] != "report 3 mailed to 4 recipients" || r.json["paused"] != true || len(r.json["recipients"].([]any)) != 4 {
+		t.Errorf("run now = %s", r.body)
+	}
+	if len(w.mail.bodies) != 4 || w.mail.bodies[0] != "Your weekly scheduled report (schedule 1) is ready: https://rr.example/reports/?report=3" {
+		t.Errorf("run now mailed %q", w.mail.bodies)
+	}
+	// A run that fails is the answer, not an error.
+	w.mail.err = fmt.Errorf("smtp down")
+	if r = w.asUser(w.se, 200, "POST", one+"/run", ""); r.json["last_run_status"] != "failed" || !strings.Contains(fmt.Sprint(r.json["last_run_detail"]), "smtp down") {
+		t.Errorf("failed run = %s", r.body)
+	}
+	w.mail.err = nil
+	w.asUser(w.eng, 403, "POST", one+"/run", "")
+	w.asUser(w.pmB, 403, "POST", one+"/run", "")
+	w.asUser(w.se, 404, "POST", "/api/v1/scheduled-reports/99/run", "")
+	w.gdb.Where("schedule_id = 1 AND id > 1").Delete(&models.Report{})
+
+	if r = w.asUser(w.se, 200, "PUT", one, `{"cadence":"daily","last_alerts":5}`); r.json["paused"] != false || r.json["since_previous"] != false || r.json["next_run"] == nil {
+		t.Errorf("restored = %s", r.body)
+	}
+}
+
+// TestMailOff: without SMTP the UI is told, so it can say nobody is mailed.
+func TestMailOff(t *testing.T) {
+	a := newAPI(t)
+	mux := http.NewServeMux()
+	Reports(mux, a.gdb, mail.LogMailer{}, time.Now)
+	a.h = RequireSession(a.gdb, mux)
+	if r := a.must(200, "GET", "/api/v1/reports/allowed", ""); r.json["mail"] != false {
+		t.Errorf("allowed = %s", r.body)
+	}
 }

@@ -26,6 +26,13 @@ func (LogMailer) Send(_ context.Context, _, subject, body string) error {
 	return nil
 }
 
+// On reports whether m really sends: false for the LogMailer of an app
+// without SMTP_HOST.
+func On(m Mailer) bool {
+	_, off := m.(LogMailer)
+	return !off
+}
+
 // sendMail is smtp.SendMail, replaced in tests.
 var sendMail = smtp.SendMail
 

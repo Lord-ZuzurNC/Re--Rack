@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/pdf"
 )
@@ -426,7 +428,7 @@ func TestRun(t *testing.T) {
 	)
 	w.db.Exec("UPDATE accounts SET display_name = 'SE of A' WHERE email = 'se-a@x.io'")
 	m := &fakeMailer{}
-	r := Runner{DB: w.db, Mailer: m, Now: func() time.Time { return now }}
+	r := Runner{DB: w.db, Mailer: m, Now: func() time.Time { return now }, PublicURL: "https://rr.example"}
 	if err := r.Run(context.Background(), "daily"); err != nil {
 		t.Fatal(err)
 	}
@@ -449,14 +451,17 @@ func TestRun(t *testing.T) {
 	}
 	want(t, "daily reports", got, []string{"scheduled p1 s1 se-a@x.io pdf:true", "scheduled p0 s3 admin@x.io pdf:true"})
 	want(t, "daily mails: logged-in viewers of each scope only", m.list(), []string{
-		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 1) is ready as report 1: GET /api/v1/reports/1/pdf, or the Reports page.",
-		"eng-a@x.io Re::Rack report: Your daily scheduled report (schedule 1) is ready as report 1: GET /api/v1/reports/1/pdf, or the Reports page.",
-		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 3) is ready as report 2: GET /api/v1/reports/2/pdf, or the Reports page.",
+		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 1) is ready: https://rr.example/reports/?report=1",
+		"eng-a@x.io Re::Rack report: Your daily scheduled report (schedule 1) is ready: https://rr.example/reports/?report=1",
+		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 3) is ready: https://rr.example/reports/?report=2",
 	})
 	d, _ := Build(w.db, now, w.a.ID, &Window{Last: 2}, "se-a@x.io (daily schedule 1)")
 	if d.Lines[0] != "Generated 30 Nov 2026 10:00 UTC by se-a@x.io (daily schedule 1)." || d.Tables[len(d.Tables)-1].Title != "Last 2 alerts" {
 		t.Error(d.Lines, d.Tables[len(d.Tables)-1].Title)
 	}
+
+	want(t, "run state: the daily ones ran, the weekly one never", runState(w), []string{
+		"1 true sent: report 1 mailed to 2 recipients", "2 false : ", "3 true sent: report 2 mailed to 1 recipient"})
 
 	m.sent, m.err = nil, errors.New("smtp down")
 	if err := r.Run(context.Background(), "weekly"); err == nil || !strings.Contains(err.Error(), "smtp down") {
@@ -464,6 +469,9 @@ func TestRun(t *testing.T) {
 	}
 	if n := w.db.Find(&[]models.Report{}).RowsAffected; n != 3 || len(m.sent) != 1 {
 		t.Errorf("weekly: %d reports, %d mails: the report stays, the mail was tried", n, len(m.sent))
+	}
+	if got := runState(w)[1]; got != "2 true failed: report 3 stored, but not mailed to everyone: smtp down" {
+		t.Errorf("failed mail recorded as %q", got)
 	}
 	if err := r.Run(context.Background(), "monthly"); err != nil {
 		t.Error(err)
@@ -476,6 +484,104 @@ func TestRun(t *testing.T) {
 	}
 	if n := w.db.Find(&[]models.Report{}).RowsAffected; n != 4 {
 		t.Errorf("%d reports: schedule 3 still ran", n)
+	}
+}
+
+// runState is each schedule's id, whether it ever ran, and how its last run went.
+func runState(w *world) []string {
+	var list []models.ScheduledReport
+	w.db.Order("id").Find(&list)
+	var out []string
+	for _, s := range list {
+		out = append(out, fmt.Sprintf("%d %v %s: %s", s.ID, s.LastRunAt != nil && s.LastRunAt.Equal(now), s.LastRunStatus, s.LastRunDetail))
+	}
+	return out
+}
+
+// TestRunOne: a paused schedule is skipped by its cadence yet runs when asked;
+// a run that mails nobody says why; without a PublicURL the mail names the page.
+func TestRunOne(t *testing.T) {
+	w := newWorld(t)
+	w.create(&models.ScheduledReport{Cadence: "daily", LastAlerts: 1, Paused: true, CreatedBy: "admin@x.io"})
+	m := &fakeMailer{}
+	r := Runner{DB: w.db, Mailer: m, Now: func() time.Time { return now }}
+	if err := r.Run(context.Background(), "daily"); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "paused: not run by its cadence", runState(w), []string{"1 false : "})
+	var s models.ScheduledReport
+	w.db.First(&s)
+	if err := r.RunOne(context.Background(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.LastRunStatus != models.RunNotMailed || !s.LastRunAt.Equal(now) {
+		t.Errorf("the schedule given is not updated: %+v", s)
+	}
+	want(t, "nobody to mail", runState(w), []string{"1 true not-mailed: report 1 stored; no recipient has logged in yet"})
+
+	w.accounts()
+	r.Mailer = mail.LogMailer{}
+	log.SetOutput(io.Discard)
+	err := r.RunOne(context.Background(), &s)
+	log.SetOutput(os.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, "mail off", runState(w), []string{"1 true not-mailed: report 2 stored; mail is off (SMTP_HOST unset), nobody was mailed"})
+
+	r.Mailer = m
+	if err := r.RunOne(context.Background(), &s); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "no PublicURL: the page is named", m.list(), []string{"admin@x.io Re::Rack report: Your daily scheduled report (schedule 1) is ready: report 3 on the Reports page"})
+	// An edit made while it ran stays: only the run state is written.
+	w.db.Exec("UPDATE scheduled_reports SET cadence = 'weekly' WHERE id = 1")
+	if err := r.RunOne(context.Background(), &s); err != nil {
+		t.Fatal(err)
+	}
+	if w.db.First(&s); s.Cadence != "weekly" {
+		t.Errorf("the run overwrote the cadence: %q", s.Cadence)
+	}
+}
+
+func TestWindow(t *testing.T) {
+	created, ran := now.AddDate(0, 0, -9), now.AddDate(0, 0, -2)
+	from, to := now.AddDate(0, 0, -30), now.AddDate(0, 0, -20)
+	for _, tt := range []struct {
+		name string
+		s    models.ScheduledReport
+		want Window
+	}{
+		{"last n", models.ScheduledReport{LastAlerts: 4, CreatedAt: created}, Window{Last: 4}},
+		{"fixed range", models.ScheduledReport{AlertsFrom: &from, AlertsTo: &to, CreatedAt: created}, Window{From: from, To: to}},
+		{"first run: since its creation", models.ScheduledReport{SincePrevious: true, CreatedAt: created}, Window{From: created, To: now}},
+		{"since the previous run", models.ScheduledReport{SincePrevious: true, CreatedAt: created, LastRunAt: &ran}, Window{From: ran, To: now}},
+	} {
+		if got := window(tt.s, now); got != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestNext(t *testing.T) {
+	r := Runner{Now: func() time.Time { return now.In(time.FixedZone("x", 3600)) }, Specs: Specs(func(string) string { return "" })}
+	for _, tt := range []struct {
+		s    models.ScheduledReport
+		want string // "" none
+	}{
+		{models.ScheduledReport{Cadence: "daily"}, "2026-12-01T00:00:00Z"},
+		{models.ScheduledReport{Cadence: "weekly"}, "2026-12-06T00:00:00Z"},
+		{models.ScheduledReport{Cadence: "monthly"}, "2026-12-01T00:00:00Z"},
+		{models.ScheduledReport{Cadence: "daily", Paused: true}, ""},
+		{models.ScheduledReport{Cadence: "hourly"}, ""},
+	} {
+		got := ""
+		if n := r.Next(tt.s); n != nil {
+			got = n.Format(time.RFC3339)
+		}
+		if got != tt.want {
+			t.Errorf("%s paused %v: next %q, want %q", tt.s.Cadence, tt.s.Paused, got, tt.want)
+		}
 	}
 }
 

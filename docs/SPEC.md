@@ -786,10 +786,22 @@ viewing one is not enough.
   the document and its page number. The faces are the PDF built-ins (Helvetica, and Courier
   for the wordmark and project codes), so nothing is embedded.
 - **A schedule** has one scope (global, or one project) and bundles that scope's report
-  (`global-report` or `project-report`) with its alert window. Cadences run at midnight UTC:
-  `daily` every day, `weekly` on Sunday, `monthly` on the 1st. Each run stores a
-  `scheduled` report, created by whoever scheduled it, and mails each recipient where to
-  fetch it. A schedule is removed under the rule that created it.
+  (`global-report` or `project-report`) with one alert window: the alerts fired **since its
+  previous run** (since its creation, for the first; the default, which never goes stale),
+  the last `n` (1 to 1000), or a fixed `from`-`to` range, which every run then repeats.
+  Cadences run at midnight UTC: `daily` every day, `weekly` on Sunday, `monthly` on the 1st;
+  the Reports page spells that out and shows each schedule's next run. Each run stores a
+  `scheduled` report, created by whoever scheduled it, and mails each recipient a link to
+  it on the Reports page (`<PUBLIC_URL>/reports/?report=<id>`, which puts the focus on that
+  report). Whoever may create a schedule may also **edit** it (cadence and alert window,
+  never its scope), **pause** and resume it (a paused one skips its cadence), **run it
+  now** (paused or not), and remove it.
+- **Run state.** A schedule keeps its last run, scheduled or asked for: when, a result,
+  and a sentence on it. The result is `sent` (stored and mailed to every recipient),
+  `not-mailed` (stored, nobody mailed: no SMTP is configured, or no recipient yet) or
+  `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
+  and says so beforehand when the server has no mail set up. The times of the Reports page
+  are UTC and labelled so, as in the PDFs.
 - **Recipients** are computed, never picked: the accounts allowed to view that scope's
   report (every `admin`; for a project, every holder of a role on it) that have **logged
   in at least once**: a completed MagicLink/OTP login, not a link sent.
