@@ -1,7 +1,8 @@
 <script lang="ts">
-	// device-list (SPEC §10): one row per object in scope, sortable on any column. A row
+	// device-list (SPEC §10): one row per object in scope, sortable on any column (the sort
+	// lives in the URL, as the filter does). A row's name
 	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
-	// other kind, never the container it sits in. The
+	// other kind, never the container it sits in. Rows can be ticked, to export those alone as CSV. The
 	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
 	// only rows of those kinds (Views counts them, titles the list and shows the kind as a
 	// removable chip); the export gets it too. The Racks, Rackable and Not-Rackable
@@ -12,8 +13,10 @@
 	import Views from '#lib/Views.svelte';
 	import CreateObject from '#lib/CreateObject.svelte';
 	import { kindTitle, OBJECT_KINDS } from '#lib/nav';
-	import { columnsFor, inScope, keyOf, locate, ofKinds, rowOf, sortRows, varying, type Column } from '#lib/scope';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { chips, columnsFor, inScope, keyOf, locate, ofKinds, readFilter, readSort, rowOf, sortRows, toCsv, varying, withFilter, withSort, type Column, type Row } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
+	import { plural } from '#lib/text';
 
 	const TITLES: Record<Column, string> = {
 		name: 'Name',
@@ -31,36 +34,57 @@
 		project: 'Project'
 	};
 	const NUMERIC = new Set<Column>(['position', 'size', 'free', 'power']);
-	let sortBy = $state<Column>('name');
-	let desc = $state(false);
+	const IDS = new Set<Column>(['rack', 'position', 'rackSpace']); // identifiers: mono, on one line
+	// What each sidebar list holds, for its empty state; any other kind is a filter on them all.
+	const WHAT = new Map([
+		[OBJECT_KINDS.rack, 'racks'],
+		[OBJECT_KINDS.rackable, 'rackable objects'],
+		[OBJECT_KINDS.notRackable, 'non-rack equipment']
+	]);
 	const kind = $derived(page.url.searchParams.get('kind') ?? '');
 	const kinds = $derived(kind.split(',').filter((k) => k !== ''));
 	// Not-Rackable trades the rack columns for Location; a sort on a column this list
 	// lacks falls back to the name.
 	const columns = $derived(columnsFor(kind));
-	const sortCol = $derived(columns.includes(sortBy) ? sortBy : 'name');
+	const sorted = $derived(readSort(page.url.searchParams, columns));
 	// "Mount here" from a rack's free U: /device-list/?kind=…&new=rack:<id>&u=<U> opens the creation on it.
 	const preset = $derived.by(() => {
 		const q = page.url.searchParams;
 		return q.get('new')?.startsWith('rack:') ? { where: q.get('new')!, ...slotFromQuery(q) } : null;
 	});
+	// Replaces the entry: Back leaves the list rather than replaying every sort.
 	const sort = (c: Column) => {
-		desc = sortCol === c && !desc;
-		sortBy = c;
+		const q = withSort(page.url.searchParams, c, sorted);
+		goto(q.size ? `?${q}` : './', { replace: true, reset: false });
 	};
+	// The URL without its filters, for an empty list's way out.
+	const cleared = $derived.by(() => {
+		const q = withFilter(page.url.searchParams, readFilter(new URLSearchParams()));
+		if (!WHAT.has(kind)) q.delete('kind');
+		return q.size ? `?${q}` : './';
+	});
+	const ticked = new SvelteSet<string>(); // row keys; read against the rows shown, so a filtered-out row is not exported
+	// Built here from the rows on screen: the ticked ones, or all of them. The BOM is for Excel.
+	function exportCsv(rows: Row[], cols: Column[]) {
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(new Blob(['\ufeff', toCsv(rows, cols, TITLES)], { type: 'text/csv;charset=utf-8' }));
+		a.download = 'rerack-device-list.csv';
+		a.click();
+	}
 </script>
 
-<Views view="device-list" title={kindTitle(kind)} {kinds} formats={['pdf']} extra={{ sort: sortCol, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
-	{#snippet children({ entries, projects, places, scope, breathing })}
+<Views view="device-list" title={kindTitle(kind)} {kinds} formats={['pdf']} extra={{ sort: sorted.col, desc: sorted.desc ? '1' : '0', ...(kind && { kind }) }}>
+	{#snippet children({ entries, projects, places, scope, breathing, filter })}
 		{@const rows = sortRows(
 			ofKinds(entries.filter((e) => inScope(e, scope)), kinds).map((e) => rowOf(e, locate(e, entries, places), projects, entries)),
-			sortCol,
-			desc
+			sorted.col,
+			sorted.desc
 		)}
 		<!-- Room and Building, when every row shares one, say so once above the table instead (SPEC §10). -->
 		{@const shown = varying(rows, columns)}
 		<!-- A row of a project in a milestone window today breathes in its color (SPEC §10). -->
 		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
+		{@const picked = rows.filter((r) => ticked.has(r.key))}
 		{#if kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
 			<p>
@@ -74,25 +98,49 @@
 			</p>
 		{/if}
 		{#if shown.same.length}<p data-same>All in {shown.same.join(', ')}.</p>{/if}
+		<p class="row">
+			<span class="tabular muted" data-rows>{picked.length ? `${picked.length} of ${plural(rows.length, 'row')} selected` : plural(rows.length, 'row')}</span>
+			<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(picked.length ? picked : rows, shown.cols)}>
+				{picked.length ? `Export ${picked.length} selected (CSV)` : 'Export CSV'}
+			</button>
+		</p>
 		<div class="table-wrap"><table>
 			<thead>
 				<tr>
+					<th class="pick">
+						<input
+							type="checkbox"
+							aria-label="Select all rows"
+							disabled={!rows.length}
+							checked={rows.length > 0 && picked.length === rows.length}
+							indeterminate={picked.length > 0 && picked.length < rows.length}
+							onchange={(e) => rows.forEach((r) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key)))}
+						/>
+					</th>
 					{#each shown.cols as c (c)}
-						<th class:num={NUMERIC.has(c)} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
-							<button type="button" onclick={() => sort(c)}>{TITLES[c]}{sortCol === c ? (desc ? ' ▼' : ' ▲') : ''}</button>
+						<th class:num={NUMERIC.has(c)} aria-sort={sorted.col === c ? (sorted.desc ? 'descending' : 'ascending') : 'none'}>
+							<!-- The arrow repeats aria-sort for the eye; an idle column shows that it sorts once pointed at or focused. -->
+							<button type="button" onclick={() => sort(c)}>{TITLES[c]} <span class="arrow" aria-hidden="true">{sorted.col === c ? (sorted.desc ? '▼' : '▲') : '↕'}</span></button>
 						</th>
 					{/each}
 				</tr>
 			</thead>
 			<tbody>
 				{#each rows as r (r.key)}
-					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
-					<tr data-row={r.key} class:link={r.href} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}" onclick={() => r.href && goto(r.href)}>
-						<td>{#if r.href}<a href={r.href} class:mono={r.kind === 'rack'}>{r.name}</a>{:else}<span class:mono={r.kind === 'rack'}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</td>
-						{#each shown.cols.slice(1) as c (c)}<td class:num={NUMERIC.has(c)} class:mono={c === 'rack' || c === 'position'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
+					<tr data-row={r.key} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}">
+						<td class="pick"><input type="checkbox" aria-label="Select {r.name}" checked={ticked.has(r.key)} onchange={(e) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key))} /></td>
+						<td>{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</td>
+						{#each shown.cols.slice(1) as c (c)}<td class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
-					<tr><td colspan={shown.cols.length}>Nothing in scope.</td></tr>
+					{@const what = WHAT.get(kind) ?? 'objects'}
+					<tr><td colspan={shown.cols.length + 1} data-empty>
+						{#if chips(filter, projects).length || (kind && !WHAT.has(kind))}
+							No {what} with these filters. <a href={cleared} data-sveltekit-reset="false">Clear filters</a>
+						{:else}
+							No {what} yet.
+						{/if}
+					</td></tr>
 				{/each}
 			</tbody>
 		</table></div>
@@ -123,12 +171,56 @@
 	td .swatch {
 		margin-inline-end: var(--space-2);
 	}
-	tr.link {
-		cursor: pointer;
+	/* An idle column's arrow keeps its room, and shows once its button is pointed at or focused. */
+	th[aria-sort='none'] .arrow {
+		visibility: hidden;
 	}
-	/* Under the milestone tint, not instead of it (app.css .tint): a hovered row still breathes. */
-	tr.link:hover {
-		--tint-base: var(--surface-2);
-		--tint-cap: 15%;
+	th button:hover .arrow,
+	th button:focus-visible .arrow {
+		visibility: visible;
+	}
+	/* The header stays in view down a long list: the wrap scrolls, and is the box instead of the table. */
+	.table-wrap {
+		max-height: 100vh;
+		overflow: auto;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow-sm);
+	}
+	table {
+		border: none;
+		border-radius: 0;
+		box-shadow: none;
+		overflow: visible;
+	}
+	th {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+	}
+	.pick {
+		width: 1px; /* as narrow as its checkbox */
+	}
+	.id {
+		white-space: nowrap;
+	}
+	/* A name: one line, cut short past 24rem, whole in its title. */
+	.name {
+		display: inline-block;
+		max-width: 24rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		vertical-align: bottom;
+	}
+	/* A column of names reads as text, underlined as links; the accent comes with the pointer or
+	   the focus. Not on a breathing row, whose tint the accent would not hold 4.5:1 on (app.css .tint). */
+	td a {
+		color: var(--text);
+		text-decoration: underline;
+	}
+	tr:not(.breathing) td a:hover,
+	tr:not(.breathing) td a:focus-visible {
+		color: var(--accent-text);
 	}
 </style>

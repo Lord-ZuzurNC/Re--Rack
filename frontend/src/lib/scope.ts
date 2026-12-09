@@ -305,6 +305,9 @@ export const KIND_LABELS: Record<ObjKind, string> = {
 	'non-rack-equipment': 'Non-rack equipment'
 };
 
+/** device-list's URL `kind` as a person reads it; a kind unknown here stays as written (it comes from the URL: ?kind=constructor). */
+export const kindLabel = (kind: string): string => (Object.hasOwn(KIND_LABELS, kind) ? KIND_LABELS[kind as ObjKind] : kind);
+
 /** An object's own page: the rack page for a rack, /object/ for any other kind. */
 export const objectHref = ({ kind, item }: { kind: ObjKind; item: { id: number } }): string =>
 	kind === 'rack' ? `/rack/?id=${item.id}` : `/object/?kind=${kind}&id=${item.id}`;
@@ -344,8 +347,24 @@ export function varying(rows: Row[], cols: readonly Column[]): { cols: Column[];
 	return { cols: cols.filter((c) => !fixed(c)), same: cols.filter(fixed).map((c) => rows[0][c]) };
 }
 
+/** device-list's sort, in its URL: `sort` when it is one of `columns` (else the name), `desc=1`. */
+export function readSort(q: URLSearchParams, columns: readonly Column[]): { col: Column; desc: boolean } {
+	const col = q.get('sort') as Column;
+	return { col: columns.includes(col) ? col : 'name', desc: q.get('desc') === '1' };
+}
+
+/** `q` after a click on column `col`: the sorted one flips, another sorts ascending; name ascending, the default, writes nothing. */
+export function withSort(q: URLSearchParams, col: Column, now: { col: Column; desc: boolean }): URLSearchParams {
+	const out = new URLSearchParams(q);
+	out.delete('sort');
+	out.delete('desc');
+	if (col !== 'name') out.set('sort', col);
+	if (col === now.col && !now.desc) out.set('desc', '1');
+	return out;
+}
+
 /** `color` is the project's swatch, outside the columns so sortRows never sorts on a hex; `order`
- *  the value a column sorts on when not its text (a reservation's ISO end). */
+ *  the value a column sorts on when not its text (a reservation's ISO end, no project after every named one). */
 export type Row = Record<Column, string> & { key: string; href: string; color: string; order: Partial<Record<Column, string>> };
 
 /**
@@ -361,7 +380,7 @@ export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry
 		key: keyOf(e),
 		href: objectHref(e),
 		name: item.name,
-		kind,
+		kind: KIND_LABELS[kind],
 		rack: l.rack?.name ?? '',
 		position: kind !== 'rack' && l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '',
 		size: kind === 'rack' ? `${item.height}U` : l.rack ? `${heightU(e as Placed)}U` : '',
@@ -372,9 +391,9 @@ export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry
 		location: l.holder?.name ?? '',
 		room: l.room?.name ?? '',
 		building: l.building?.name ?? '',
-		project: p ? p.project_name : 'none (internal)',
+		project: p ? p.project_name : 'Internal',
 		color: projectColor(item.project_id, projects),
-		order: { reservation: item.reservation_to ?? '' }
+		order: { reservation: item.reservation_to ?? '', ...(!p && { project: '\uffff' }) }
 	};
 }
 
@@ -383,6 +402,18 @@ export function sortRows(rows: Row[], col: Column, desc: boolean): Row[] {
 	const at = (r: Row) => r.order[col] ?? r[col];
 	const up = [...rows].sort((a, b) => at(a).localeCompare(at(b), undefined, { numeric: true }));
 	return desc ? up.reverse() : up;
+}
+
+/**
+ * `rows` as CSV (RFC 4180) under `titles`, one column per `cols`. A field a spreadsheet would
+ * run as a formula (=, +, -, @, tab or CR first) is led by an apostrophe: names are free text.
+ */
+export function toCsv(rows: Row[], cols: readonly Column[], titles: Record<Column, string>): string {
+	const field = (v: string) => {
+		const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+		return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+	};
+	return [cols.map((c) => titles[c]), ...rows.map((r) => cols.map((c) => r[c]))].map((line) => line.map(field).join(',')).join('\r\n');
 }
 
 /** The hex each project color name (SPEC §10) is drawn in. */

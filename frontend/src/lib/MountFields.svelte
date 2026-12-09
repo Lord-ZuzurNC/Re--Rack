@@ -31,23 +31,23 @@
 {#if kind === 'power-supply'}
 	{#if !placeOnly}
 		<label>Outlets <input type="number" required min="1" bind:value={form.outlets} /></label>
-		<label>Socket type <select bind:value={form.socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
+		<label>Socket type <select aria-label="Socket type" bind:value={form.socketType}>{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}</select></label>
 	{/if}
 	{#if mounted && !fixedPlace}
-		<label>Mount <select bind:value={form.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
+		<label>Mount <select aria-label="Mount" bind:value={form.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>
 	{/if}
 {:else}
 	{#if !placeOnly}
 		<label>
 			Depth
-			<select bind:value={form.depth} disabled={mounted && fixedPlace}>
+			<select aria-label="Depth" bind:value={form.depth} disabled={mounted && fixedPlace}>
 				<option value="half">half (front or rear)</option>
 				<option value="full" disabled={twoPosts}>full (front and rear)</option>
 			</select>
 		</label>
 	{/if}
 	{#if mounted && form.depth === 'half' && !fixedPlace}
-		<label>Rail <select bind:value={form.rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
+		<label>Rail <select aria-label="Rail" bind:value={form.rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
 	{/if}
 {/if}
 {#if mounted && !fixedPlace && (kind !== 'power-supply' || form.mountMode === 'rack-u')}

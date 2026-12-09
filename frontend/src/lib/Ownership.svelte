@@ -5,8 +5,8 @@
 	// by approving a request (SPEC §6), so they are not in the field and are sent back as
 	// they are. The server checks both, and the form says up front what it would refuse for
 	// the reader's role and the chosen project (tagRefusal). A container has no project:
-	// neither line nor field.
-	import Icon from '#lib/Icon.svelte';
+	// neither line nor field. `inherited` (a rack's item cards) is the project not worth
+	// repeating: the line shows only for an item whose project differs from it.
 	import { api } from '#lib/api';
 	import { projectColor } from '#lib/scope';
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
@@ -18,12 +18,14 @@
 		path,
 		item,
 		projects,
+		inherited,
 		run,
 		reload
 	}: {
 		path: string; // API resource, e.g. 'servers'
 		item: Owned;
 		projects: Project[];
+		inherited?: number | null;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
 		reload: () => Promise<void>; // after a save
 	} = $props();
@@ -60,24 +62,24 @@
 	}
 </script>
 
-{#if object}<span data-owner>Project: <span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</span>{/if}
+{#if object && item.project_id !== inherited}<span data-owner>Project: <span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</span>{/if}
 {#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.length}<span data-relations>Hosts for: {#each split.relations as t (t)}<code>{t}</code> {/each}</span>{/if}
-{#if !editing}
-	<button type="button" class="small" onclick={edit}>{object ? 'Edit project/tags' : 'Edit tags'}</button>
-{:else}
+<!-- Stays in place while its form is open: closing gives it the focus back. -->
+<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : 'Edit tags'}</button>
+{#if editing}
 	<Panel onclose={() => (editing = false)}><form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership">
 		{#if object}
 			<label>
 				Project
-				<select bind:value={projectId}>
+				<select aria-label="Project" bind:value={projectId}>
 					<option value="">none (internal only)</option>
 					{#each projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
 				</select>
 			</label>
 		{/if}
 		<TagInput bind:tags projectTags={projects.map((p) => p.tag)} allowInternal={object && globalRole === 'admin'} placeholder="network storage" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
-		<button class="icon" disabled={refusal !== ''} aria-label="Save" title="Save"><Icon name="save" /></button>
+		<button class="primary small" disabled={refusal !== ''}>Save</button>
 		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
 		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form></Panel>

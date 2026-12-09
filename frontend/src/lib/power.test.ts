@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, powerLinks, preview, providers, watts, type Cable, type Load, type Power } from './power';
+import { drawText, feeds, inputText, rackPower, supplyGroups, label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, powerLinks, preview, providers, watts, type Cable, type Load, type Power } from './power';
 
 const p = (value: number, unit: Power['unit']): Power => ({ value, unit });
 const load = (load_watts: number, maximum_watts: number | null): Load => ({
@@ -41,10 +41,10 @@ describe('preview', () => {
 		['2 A lands as 460 W', load(500, 1000), p(2, 'A'), { watts: 960, alert: false, skipped: '' }],
 		['2 A pushes it over', load(541, 1000), p(2, 'A'), { watts: 1001, alert: true, skipped: '' }],
 		['decimals compare exactly', load(0.1, 0.3), p(0.2, 'W'), { watts: 0.3, alert: false, skipped: '' }],
-		['V adds nothing', load(990, 1000), p(48, 'V'), { watts: 990, alert: false, skipped: 'in V' }],
-		['V on an already over load', load(1200, 1000), p(48, 'V'), { watts: 1200, alert: true, skipped: 'in V' }],
-		['no usage adds nothing', load(10, 1000), null, { watts: 10, alert: false, skipped: 'no power_usage' }],
-		['undefined usage too', load(10, 1000), undefined, { watts: 10, alert: false, skipped: 'no power_usage' }],
+		['V adds nothing', load(990, 1000), p(48, 'V'), { watts: 990, alert: false, skipped: 'declared in volts' }],
+		['V on an already over load', load(1200, 1000), p(48, 'V'), { watts: 1200, alert: true, skipped: 'declared in volts' }],
+		['no usage adds nothing', load(10, 1000), null, { watts: 10, alert: false, skipped: 'no declared draw' }],
+		['undefined usage too', load(10, 1000), undefined, { watts: 10, alert: false, skipped: 'no declared draw' }],
 		['no maximum: never an alert', load(5000, null), p(1, 'kW'), { watts: 6000, alert: false, skipped: '' }]
 	])('%s', (_, l, usage, want) => {
 		expect(preview(l, usage)).toEqual(want);
@@ -177,5 +177,66 @@ describe('powerLinks', () => {
 	});
 	it('links nothing for a supply whose rack is gone', () => {
 		expect(powerLinks([], supplies, [cable('power-supply', 1, 'power-socket', 20)])).toEqual([]);
+	});
+});
+
+describe('drawText, inputText', () => {
+	it('says a declared draw as its label, else that none is declared', () => {
+		expect(drawText(p(2, 'A'))).toBe('2 A (460 W)');
+		expect(drawText(null)).toBe('not declared');
+		expect(drawText(undefined)).toBe('not declared');
+	});
+	it('says the input mode with its cables', () => {
+		expect(inputText('redundant')).toBe('redundant input (up to 2 cables)');
+		expect(inputText('single')).toBe('single input (1 cable)');
+		expect(inputText(undefined)).toBe('single input (1 cable)');
+	});
+});
+
+describe('supplyGroups', () => {
+	const s = (id: number, parent_type: string, parent_id: number) => ({ id, name: `pdu${id}`, parent_type, parent_id });
+	const racks = [{ id: 1, name: 'Rack 10' }, { id: 2, name: 'R2' }, { id: 3, name: 'Rack 9' }, { id: 4, name: 'empty' }];
+	const all = [s(1, 'rack', 3), s(2, 'stock-area', 2), s(3, 'rack', 2), s(4, 'rack', 1), s(5, 'rack', 2), s(6, 'rack', 99)];
+
+	it("puts the consumer's rack first, other racks by name, the rest last, no empty group", () => {
+		expect(supplyGroups(all, racks, 2)).toEqual([
+			{ label: 'In this rack', supplies: [all[2], all[4]] },
+			{ label: 'Elsewhere: Rack 9', supplies: [all[0]] },
+			{ label: 'Elsewhere: Rack 10', supplies: [all[3]] },
+			{ label: 'Not in a rack', supplies: [all[1], all[5]] }
+		]);
+	});
+	it('has no own rack for a consumer outside any, and keeps the given order of racks untouched', () => {
+		const given = [...racks];
+		expect(supplyGroups(all, racks, undefined).map((g) => g.label)).toEqual(['Elsewhere: rack R2', 'Elsewhere: Rack 9', 'Elsewhere: Rack 10', 'Not in a rack']);
+		expect(racks).toEqual(given);
+		expect(supplyGroups([], racks, 2)).toEqual([]);
+	});
+});
+
+describe('feeds', () => {
+	const c = (id: number, consumer_kind: string, consumer_id: number, provider_kind: Cable['provider_kind'], provider_id: number): Cable => ({ id, consumer_kind, consumer_id, provider_kind, provider_id });
+	const objects = [
+		{ kind: 'server', item: { id: 1, name: 'web-1', power_usage: p(300, 'W') } },
+		{ kind: 'equipment', item: { id: 1, name: 'sw-1', power_usage: null } }
+	];
+	it('lists the consumer of each cable landing on the supply, in cable order', () => {
+		const cables = [c(1, 'equipment', 1, 'power-supply', 7), c(2, 'server', 1, 'power-socket', 7), c(3, 'server', 1, 'power-supply', 8), c(4, 'server', 1, 'power-supply', 7), c(5, 'server', 2, 'power-supply', 7)];
+		expect(feeds(cables, 7, objects)).toEqual([
+			{ kind: 'equipment', id: 1, name: 'sw-1', usage: null },
+			{ kind: 'server', id: 1, name: 'web-1', usage: p(300, 'W') },
+			{ kind: 'server', id: 2, name: '#2', usage: undefined }
+		]);
+	});
+});
+
+describe('rackPower', () => {
+	const s = (name: string, f: Partial<Load>) => ({ id: 1, name, ...f });
+	it('sums load and maximum exactly and names the supplies over theirs', () => {
+		expect(rackPower([s('a', { load_watts: 0.1, maximum_watts: 1000.1, power_alert: false }), s('b', { load_watts: 0.2, maximum_watts: null, power_alert: true }), s('c', { maximum_watts: 0.2 })])).toEqual({ load: 0.3, maximum: 1000.3, over: ['b'] });
+	});
+	it('has no maximum when no supply has one', () => {
+		expect(rackPower([s('a', { load_watts: 5, maximum_watts: null }), s('b', { load_watts: 5 })])).toEqual({ load: 10, maximum: null, over: [] });
+		expect(rackPower([])).toEqual({ load: 0, maximum: null, over: [] });
 	});
 });

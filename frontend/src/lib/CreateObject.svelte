@@ -15,7 +15,7 @@
 	import { POWER_UNITS, powerFields, type Unit } from '#lib/power';
 	import { mountFields, newMountForm, type Kind, type RackSlot } from '#lib/rack';
 	import { HOLDERS, OBJ_PATHS, objectHref, RACK_HOLDERS, SHAPES, type ObjKind, type Obj, type Places } from '#lib/scope';
-	import { errorText } from './text';
+	import { errorText, named } from './text';
 	import Callout from './Callout.svelte';
 	import { say } from './notice.svelte';
 
@@ -118,7 +118,7 @@
 				{#each holders(kind) as h (h)}
 					<optgroup label={h}>
 						{#each targets(h) as c (c.id)}
-							<option value="{h}:{c.id}">{h} {c.name}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
+							<option value="{h}:{c.id}">{named(h, c.name)}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
 						{/each}
 					</optgroup>
 				{/each}
@@ -139,7 +139,7 @@
 		{#if kind !== 'rack'}
 		<label>Power input <select bind:value={powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
 		<label>
-			{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
+			{kind === 'power-supply' ? 'Maximum draw' : 'Power draw'}
 			<input type="number" min="0" step="any" placeholder="optional" bind:value={powerValue} />
 		</label>
 		<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>

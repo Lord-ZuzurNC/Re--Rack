@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildingCounts } from './inventory';
+import { buildingCounts, sortBy } from './inventory';
 
 // Building 1: floors 10, 11; rooms 20 (floor 10), 21 (floor 11); rack-spaces 30, 31 (room 20), 32 (room 21).
 // Building 2: floor 12, room 22, rack-space 33. Building 3: nothing.
@@ -43,5 +43,25 @@ describe('buildingCounts', () => {
 		const zero = { floors: 0, rooms: 0, stock: 0, racks: 0, spaces: 0, free: 0 };
 		expect(count(3)).toEqual(zero);
 		expect(buildingCounts({ floors: [], rooms: [], rackSpaces: [], stockAreas: [], racks: [] })(1)).toEqual(zero);
+	});
+});
+
+describe('sortBy', () => {
+	const rows = [
+		{ name: 'B10', free: 1.5 },
+		{ name: 'B2', free: 10 },
+		{ name: 'a', free: 1.25 }
+	];
+	it('sorts names with their numbers in order, either way', () => {
+		expect(sortBy(rows, 'name', false).map((r) => r.name)).toEqual(['a', 'B2', 'B10']);
+		expect(sortBy(rows, 'name', true).map((r) => r.name)).toEqual(['B10', 'B2', 'a']);
+	});
+	it('sorts counts by value, not as text, either way', () => {
+		expect(sortBy(rows, 'free', false).map((r) => r.free)).toEqual([1.25, 1.5, 10]);
+		expect(sortBy(rows, 'free', true).map((r) => r.free)).toEqual([10, 1.5, 1.25]);
+	});
+	it('leaves the list it was given as it was', () => {
+		sortBy(rows, 'name', false);
+		expect(rows.map((r) => r.name)).toEqual(['B10', 'B2', 'a']);
 	});
 });

@@ -8,17 +8,17 @@
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, nearestSlot, newMountForm, PATHS, placeFields, railsOf, slotBlocker, type Item, type Kind, type Placed, type Rail, type RackSlot } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
-	import { COLORS, objectHref, type Obj } from '#lib/scope';
+	import { COLORS, KIND_LABELS, locate, objectHref, placeHref, type Obj, type Place } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import { formatDate } from '#lib/dates';
 	import { OBJECT_KINDS } from '#lib/nav';
 	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import type { Cable } from '#lib/power';
+	import { rackPower, type Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
 	import { pendingSlots, slotReserveHref, type Request } from '#lib/requests';
-	import { errorText, plural } from '#lib/text';
+	import { errorText, named, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
@@ -63,6 +63,8 @@
 	let sockets = $state<Socket[]>([]);
 	let supplies = $state<Item[]>([]); // every power-supply, wherever it sits
 	let cables = $state<Cable[]>([]);
+	let loose = $state<Item[]>([]); // non-rack-equipment: a power-supply may feed some
+	let upward = $state<Record<string, Place[]>>({}); // rooms, floors, buildings: where the rack's place is on a plan
 	let projects = $state<Project[]>([]);
 	let fileable = $state<Project[]>([]);
 	let requests = $state<Request[]>([]);
@@ -104,8 +106,16 @@
 		return s?.parent_type === 'room' ? s.parent_id : undefined;
 	});
 	const where = $derived(
-		rack && `${rack.parent_type} ${(rack.parent_type === 'rack-space' ? rackSpaces : stockAreas).find((c) => c.id === rack!.parent_id)?.name ?? rack.parent_id}`
+		rack && named(rack.parent_type, (rack.parent_type === 'rack-space' ? rackSpaces : stockAreas).find((c) => c.id === rack!.parent_id)?.name ?? String(rack.parent_id))
 	);
+	// The plan its rack-space or stock-area is drawn on ('' when on none).
+	const whereHref = $derived(
+		rack ? placeHref(locate({ kind: 'rack', item: rack as unknown as Obj }, [], { ...upward, 'rack-space': rackSpaces, 'stock-area': stockAreas } as unknown as Record<string, Place[]>)) : ''
+	);
+	// The rack's power at a glance (K8): its power-supplies' load together, and which are over.
+	const feeders = $derived(contents.filter((p) => p.kind === 'power-supply').map((p) => p.item));
+	const power = $derived(rackPower(feeders));
+	const fedObjects = $derived([...inventory, ...loose.map((item) => ({ kind: 'non-rack-equipment', item }))]);
 	const key = (p: Placed) => `${p.kind}:${p.item.id}`;
 	const selected = $derived(contents.find((p) => key(p) === moving));
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
@@ -127,6 +137,7 @@
 	let itemMoveError = $state('');
 	let rackMoveError = $state('');
 	let moveSubmit = $state<HTMLButtonElement>();
+	let moveForm = $state<HTMLFormElement>();
 
 	function pickMoveSlot(u: number, rail: Rail) {
 		if (!selected) return;
@@ -165,7 +176,7 @@
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
 		const placed = (kind: Kind) => (l: Item[]) => l.map((item) => ({ kind, item }));
-		const [r, rs, s, e, ps, sp, sa, so, pr, cb] = await Promise.all([
+		const [r, rs, s, e, ps, sp, sa, so, pr, cb, nr, room, floor, building] = await Promise.all([
 			api<Rack>('GET', `racks/${id}`),
 			all<Rack>('racks'),
 			all<Item>('servers').then(placed('server')),
@@ -175,23 +186,30 @@
 			all<StockArea>('stock-areas'),
 			all<Socket>('power-sockets'),
 			all<Project>('projects'),
-			all<Cable>('power-cables')
+			all<Cable>('power-cables'),
+			all<Item>('non-rack-equipment'),
+			all<Place>('rooms'),
+			all<Place>('floors'),
+			all<Place>('buildings')
 		]);
 		[me, memberships, requests, events, fileable] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships'), all<Request>('requests'), all<Milestone>('milestone-events'), all<Project>('me/projects')]);
 		[rack, racks, inventory, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...placed('power-supply')(ps)], sp, sa, so, pr];
 		gap = null;
-		[supplies, cables] = [ps, cb];
+		[supplies, cables, loose, upward] = [ps, cb, nr, { room, floor, building }];
 	}
 
 	onMount(() => {
 		run(load);
 	});
 
-	function startMove(p: Placed) {
+	// The form opens under the contents, below the fold: bring it up (its first field takes the focus, Panel).
+	async function startMove(p: Placed) {
 		moving = key(p);
 		moveTo = '';
 		gapError = itemMoveError = '';
 		mv = mountFormOf(p);
+		await tick();
+		moveForm?.scrollIntoView({ block: 'start' });
 	}
 
 	async function saveMove<T>(path: string, fields: object) {
@@ -228,7 +246,7 @@
 			rack = await saveMove<Rack>(`racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
 			[rackTo, open] = ['', null];
 			await load();
-			say(`Rack ${rack.name} moved.`);
+			say(`${named('Rack', rack.name)} moved.`);
 		}, (msg) => (rackMoveError = msg));
 	}
 
@@ -244,7 +262,7 @@
 		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
-			say(`Rack ${rack?.name} deleted${!contents.length ? '' : deleteMode === 'cascade' ? ', with everything in it' : ': its items went to stock'}.`);
+			say(`${named('Rack', rack?.name ?? '')} deleted${!contents.length ? '' : deleteMode === 'cascade' ? ', with everything in it' : ': its items went to stock'}.`);
 			goto(returnTo(origin, page.url), { replace: true });
 		});
 	}
@@ -255,19 +273,19 @@
 <main>
 	{#if rack}
 		<PageHead {open} may={may(rack.project_id)} onmove={() => { rackMoveError = ''; open = open === 'move' ? null : 'move'; }} ondelete={startDelete} reserve={reserveSlot} reserveLabel="Server position reservation">
-			<h1>Rack <span class="mono">{rack.name}</span></h1>
-			<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
+			<h1 class="mono">{rack.name}</h1>
+			<p class="muted"><span class="badge" data-kind>Rack</span> <span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {#if whereHref}<a href={whereHref} data-where>{where}</a>{:else}{where}{/if}.</p>
 		</PageHead>
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={moveRackTo} aria-label="Move the rack">
 				<h2>Move the rack</h2>
-				<select required bind:value={rackTo} onchange={() => (rackMoveError = '')}>
+				<select required aria-label="Move the rack to" bind:value={rackTo} onchange={() => (rackMoveError = '')}>
 					<option value="" disabled>pick a target</option>
 					<optgroup label="Empty rack-spaces">
-						{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">rack-space {s.name}</option>{/each}
+						{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">{named('rack-space', s.name)}</option>{/each}
 					</optgroup>
 					<optgroup label="Stock areas">
-						{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
+						{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">{named('stock-area', s.name)}</option>{/each}
 					</optgroup>
 				</select>
 				{#if rackMoveError}<p class="move-refusal" role="alert">{rackMoveError}</p>{/if}
@@ -279,8 +297,8 @@
 				<h2>Delete the rack</h2>
 				{#if contents.length}
 					<p>This rack holds {plural(contents.length, 'item')}.</p>
-					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to stock-area</label>
-					<select required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
+					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to a stock area</label>
+					<select aria-label="Stock area" required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
 						<option value={null} disabled>pick a stock-area</option>
 						{#each stockAreas as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
 					</select>
@@ -290,23 +308,27 @@
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{/if}
-		{#snippet owned(path: string, item: unknown)}
-			<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
+		{#snippet owned(path: string, item: unknown, inherited?: number | null)}
+			<Ownership {path} item={item as Owned} {projects} {inherited} {run} reload={load} />
 		{/snippet}
 		<p>{@render owned('racks', rack)}</p>
 
-		{#snippet slots(title: string, list: Placed[])}
+		{#snippet slots(title: string, list: Placed[], stubs = false)}
 			<section class="slot" aria-label={title}>
 				<h3>{title}</h3>
 				<!-- One card per item: its name and kind first, Move off to the side; then where it
-				     sits and its size; then its project/tags and its power, one block each. -->
+				     sits and its size; then its project (when not the rack's), tags and power. A
+				     full-depth item has its card under Front only: a line holds its place under Rear. -->
 				<ul class="entries">
 					{#each list as p (key(p))}
 						{@const hosts = vmHosts((p.item as unknown as Owned).tags ?? [], projects)}
-						<li class="entry" class:vm={hosts.length}>
+						{#if stubs && railsOf(p).length === 2}
+						<li class="stub" data-stub><span class="mono">{p.item.name}</span> · <span class="mono">U{p.item.u_position}</span> · full depth, listed under Front</li>
+						{:else}
+						<li class="entry">
 							<div class="head">
 								<a class="name mono" href={objectHref(p)}>{p.item.name}</a>
-								<span class="badge">{p.kind}</span>
+								<span class="badge">{KIND_LABELS[p.kind]}</span>
 								{#if hosts.length}
 									{@const names = hosts.map((h) => h.project_name).join(', ')}
 									<span class="badge vm" data-vm-host title="Hosting VMs for: {names}">
@@ -316,16 +338,19 @@
 								{#if may(p.item.project_id)}<button class="small move" onclick={() => startMove(p)}>Move</button>{/if}
 							</div>
 							<div class="meta">
-								{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span>{:else}<span>{p.item.mount_mode === '0u' ? '0U' : 'not placed'}</span>{/if}
-								<span class="tabular">{heightU(p)}U</span>
+								<!-- On the frame, an item takes no U: its height is left out. -->
+								{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span><span class="tabular">{heightU(p)}U</span>
+								{:else if p.item.mount_mode === '0u'}<span>on the frame</span>
+								{:else}<span>not placed</span><span class="tabular">{heightU(p)}U</span>{/if}
 								{#if p.item.depth}<span>{p.item.depth} depth</span>{/if}
 								{#if reservedTo(p)}<span data-window>reserved until {formatDate(reservedTo(p)!)}</span>{/if}
 							</div>
 							<div class="details">
-								<div class="row">{@render owned(PATHS[p.kind], p.item)}</div>
-								<Cables kind={p.kind} item={p.item} {cables} {supplies} {sockets} {run} reload={load} />
+								<div class="row">{@render owned(PATHS[p.kind], p.item, rack!.project_id)}</div>
+								<Cables brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} objects={fedObjects} {run} reload={load} />
 							</div>
 						</li>
+						{/if}
 					{:else}
 						<li class="empty">empty</li>
 					{/each}
@@ -336,6 +361,13 @@
 			<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} proposed={pending} ongap={pickGap} />
 			<div class="aside">
 				<h2>Faces</h2>
+				<p><a href="/rack-view/?name={encodeURIComponent(rack.name)}" data-rack-view>Show in Rack view</a></p>
+				{#if feeders.length}
+					<p data-rack-power>
+						Power: <span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if} across {plural(feeders.length, 'power supply', 'power supplies')}.
+						{#if power.over.length}<strong data-power-alert>Over {power.over.length === 1 ? 'its' : 'their'} maximum draw: <span class="mono">{power.over.join(', ')}</span>.</strong>{/if}
+					</p>
+				{/if}
 				<p class="hint">Click an empty U on either available face to pick a slot.</p>
 				{#if gap}
 					<p class="row" data-gap>
@@ -357,28 +389,30 @@
 		<h2>Contents</h2>
 		<div class="slots">
 			{@render slots('Front', cols.front)}
-			{#if !twoPosts}{@render slots('Rear', cols.rear)}{/if}
-			{@render slots('Off the U grid', cols.off)}
+			{#if !twoPosts}{@render slots('Rear', cols.rear, true)}{/if}
+			{@render slots('On the frame (0U)', cols.off)}
 		</div>
 		</section>
 
 		{#if selected}
-			<Panel onclose={() => (moving = null)}><form class="card" onsubmit={moveItem} oninput={() => (gapError = itemMoveError = '')} aria-label="Move item">
-				<h3>Move {selected.kind} <span class="mono">{selected.item.name}</span></h3>
+			<!-- Keyed: Move on another item opens it anew, focus in its first field. -->
+			{#key moving}
+			<Panel onclose={() => (moving = null)}><form bind:this={moveForm} class="card" onsubmit={moveItem} oninput={() => (gapError = itemMoveError = '')} aria-label="Move item">
+				<h3>Move <span class="mono">{selected.item.name}</span></h3>
 				<label>
 					To
-					<select required bind:value={() => moveTo, pickMoveTarget}>
+					<select required aria-label="To" bind:value={() => moveTo, pickMoveTarget}>
 						<option value="" disabled>pick a target</option>
 						<optgroup label="Racks">
 							<option value="rack:{id}">This rack ({rack.name})</option>
-							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">rack {r.name} ({r.height}U, {r.shape})</option>{/each}
+							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">{named('rack', r.name)} ({r.height}U, {r.shape})</option>{/each}
 						</optgroup>
 						<optgroup label="Stock areas">
-							{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
+							{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">{named('stock-area', s.name)}</option>{/each}
 						</optgroup>
 						{#if selected.kind === 'power-supply'}
 							<optgroup label="Power sockets">
-								{#each sockets as s (s.id)}<option value="power-socket:{s.id}">power-socket {s.name}</option>{/each}
+								{#each sockets as s (s.id)}<option value="power-socket:{s.id}">{named('power-socket', s.name)}</option>{/each}
 							</optgroup>
 						{/if}
 					</select>
@@ -389,10 +423,10 @@
 					<p class="move-refusal" role="status">
 						{#if gapError}{gapError}
 						{:else if missingRail}
-							Rack {moveRack?.name} has no rear rail.
+							{named('Rack', moveRack?.name ?? '')} has no rear rail.
 							{selected.kind === 'power-supply' ? 'Choose a 0U mount or a 4-posts rack.' : 'Choose a 4-posts rack.'}
-						{:else if blocker}This position overlaps <a href={objectHref(blocker)}>{blocker.kind} {blocker.item.name}</a>.
-						{:else}This position is outside rack {moveRack?.name}.
+						{:else if blocker}This position overlaps <a class="mono" href={objectHref(blocker)}>{blocker.item.name}</a>.
+						{:else}This position is outside {named('rack', moveRack?.name ?? '')}.
 						{/if}
 						{#if suggestedU === undefined && blocked && !gapError && !missingRail}
 							Choose another rack.
@@ -410,6 +444,7 @@
 					</div>
 				{/if}
 			</form></Panel>
+			{/key}
 		{/if}
 
 	{/if}
@@ -477,14 +512,18 @@
 		min-width: 0;
 		padding: var(--space-3) var(--space-4);
 		border: 1px solid var(--border);
-		border-left: 3px solid var(--accent-line);
 		border-radius: var(--radius);
 		background: var(--surface);
 		box-shadow: var(--shadow-sm);
 	}
-	/* A VM host (SPEC §4): its edge in the VM badge's hue, findable down the column. */
-	.entry.vm {
-		border-left-color: var(--info);
+	/* A full-depth item under Rear: one muted line at its place, its card is under Front. */
+	.stub {
+		padding: var(--space-2) var(--space-4);
+		border: 1px dashed var(--border-strong);
+		border-radius: var(--radius);
+		color: var(--muted);
+		font-size: 0.9em;
+		overflow-wrap: anywhere;
 	}
 	/* Wraps rather than squeezing the name when the badges fill a narrow card. */
 	.head {
@@ -534,6 +573,7 @@
 	}
 	form.card {
 		padding: var(--space-5);
+		scroll-margin-top: calc(var(--bar-h, 0px) + var(--space-3)); /* clear of the phone's top bar when brought into view */
 	}
 	.panel {
 		margin-top: var(--space-3);

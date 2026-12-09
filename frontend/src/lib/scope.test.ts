@@ -43,7 +43,11 @@ import {
 	rackOf,
 	readFilter,
 	reservationStatus,
+	kindLabel,
+	readSort,
 	rowOf,
+	toCsv,
+	withSort,
 	scope,
 	sortRows,
 	wattsOf,
@@ -54,6 +58,7 @@ import {
 	type Obj,
 	type ObjKind,
 	type Places,
+	type Column,
 	type Row
 } from './scope';
 
@@ -353,11 +358,70 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 	});
 	it('fills the device-list columns', () => {
 		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects, entries);
-		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'rack', rack: 'r9', position: '', size: '42U', free: '40', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
+		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'Rack', rack: 'r9', position: '', size: '42U', free: '40', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
 		expect(row(mounted)).toMatchObject({ rack: 'r9', position: 'U12.5', size: '2U', free: '', reservation: 'until 6 Jan 2027', power: '300 W', project: 'Vega', color: COLORS.pink, order: { reservation: '2027-01-06T00:00:00Z' } });
-		expect(row(zeroU)).toMatchObject({ position: '0U', size: '0U', power: '450 W', project: 'none (internal)', color: '#9e9e9e' });
-		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'non-rack-equipment', rack: '', position: '', size: '', free: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
+		expect(row(zeroU)).toMatchObject({ position: '0U', size: '0U', power: '450 W', kind: 'Power supply', project: 'Internal', color: '#9e9e9e', order: { reservation: '', project: '\uffff' } });
+		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'Non-rack equipment', rack: '', position: '', size: '', free: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
 		expect(row(lost)).toMatchObject({ rack: '', position: '', size: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });
+	});
+});
+
+describe('kindLabel', () => {
+	it('names a kind, and leaves anything else the URL carries as written', () => {
+		expect(kindLabel('power-supply')).toBe('Power supply');
+		expect(kindLabel('rack')).toBe('Rack');
+		expect(kindLabel('constructor')).toBe('constructor');
+		expect(kindLabel('')).toBe('');
+	});
+});
+
+describe('readSort, withSort', () => {
+	const q = (s: string) => new URLSearchParams(s);
+	it('reads a column of the list, else the name; descending only as desc=1', () => {
+		expect(readSort(q('sort=size&desc=1'), ['name', 'size'])).toEqual({ col: 'size', desc: true });
+		expect(readSort(q('sort=size&desc=0'), ['name', 'size'])).toEqual({ col: 'size', desc: false });
+		expect(readSort(q('sort=power'), ['name', 'size'])).toEqual({ col: 'name', desc: false });
+		expect(readSort(q(''), ['name', 'size'])).toEqual({ col: 'name', desc: false });
+	});
+	it('flips the sorted column, sorts another ascending, and writes nothing for the default', () => {
+		const src = q('kind=rack&sort=size&desc=1');
+		expect(`${withSort(src, 'size', { col: 'size', desc: true })}`).toBe('kind=rack&sort=size');
+		expect(`${withSort(q('kind=rack&sort=size'), 'size', { col: 'size', desc: false })}`).toBe('kind=rack&sort=size&desc=1');
+		expect(`${withSort(src, 'free', { col: 'size', desc: true })}`).toBe('kind=rack&sort=free');
+		expect(`${withSort(q('kind=rack&sort=size'), 'free', { col: 'size', desc: false })}`).toBe('kind=rack&sort=free');
+		expect(`${withSort(src, 'name', { col: 'size', desc: true })}`).toBe('kind=rack');
+		expect(`${withSort(q(''), 'name', { col: 'name', desc: false })}`).toBe('desc=1');
+		expect(`${withSort(q('desc=1'), 'name', { col: 'name', desc: true })}`).toBe('');
+		expect(`${src}`).toBe('kind=rack&sort=size&desc=1');
+	});
+});
+
+describe('toCsv', () => {
+	const titles = { name: 'Name', size: 'Size' } as Record<Column, string>;
+	const r = (name: string, size = '1U') => ({ name, size }) as Row;
+	const body = (name: string) => toCsv([r(name)], ['name'], titles).slice('Name\r\n'.length);
+	it('writes the titles then a line per row, the asked columns in order', () => {
+		expect(toCsv([r('a', '2U'), r('b')], ['size', 'name'], titles)).toBe('Size,Name\r\n2U,a\r\n1U,b');
+		expect(toCsv([], ['name'], titles)).toBe('Name');
+	});
+	it('quotes a field holding a comma, a quote or a line break, doubling its quotes', () => {
+		expect(body('a,b')).toBe('"a,b"');
+		expect(body('a"b')).toBe('"a""b"');
+		expect(body('"a" "b"')).toBe('"""a"" ""b"""');
+		expect(body('a\nb')).toBe('"a\nb"');
+		expect(body('a\rb')).toBe('"a\rb"');
+		expect(body('a b')).toBe('a b');
+	});
+	it('defuses a field a spreadsheet would run as a formula, and only at its start', () => {
+		expect(body('=1+1')).toBe("'=1+1");
+		expect(body('+1')).toBe("'+1");
+		expect(body('-1')).toBe("'-1");
+		expect(body('@x')).toBe("'@x");
+		expect(body('\tx')).toBe("'\tx");
+		expect(body('\rx')).toBe('"\'\rx"');
+		expect(body('=a,b')).toBe('"\'=a,b"');
+		expect(body('a=1')).toBe('a=1');
+		expect(body('a-b')).toBe('a-b');
 	});
 });
 
@@ -372,6 +436,10 @@ describe('sortRows', () => {
 		expect(sortRows(rows, 'position', true).map((x) => x.position)).toEqual(['U10', 'U9', '']);
 		expect(sortRows(rows, 'name', false).map((x) => x.name)).toEqual(['a', 'b', 'c']);
 		expect(rows.map((x) => x.name)).toEqual(['b', 'a', 'c']);
+	});
+	it('puts rows of no project after every named one', () => {
+		const p = (project: string, order = {}) => ({ project, order }) as Row;
+		expect(sortRows([p('Internal', { project: '\uffff' }), p('Zeta'), p('Acme')], 'project', false).map((x) => x.project)).toEqual(['Acme', 'Zeta', 'Internal']);
 	});
 	it("sorts on a row's order value where it has one: a reservation by its ISO end, not its text", () => {
 		const res = (name: string, text: string, iso: string) => ({ name, reservation: text, order: { reservation: iso } }) as Row;

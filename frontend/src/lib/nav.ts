@@ -1,6 +1,7 @@
-// The sidebar (SPEC §13): the buildings that exist, the objects by kind, projects and tags,
-// templates, Views, Planning, then, pinned to its foot, Report, Settings, the theme picker, About
-// and the account with Log out, so every page is reachable from it. Buildings are data, so the
+// The sidebar (SPEC §13), four groups: Spaces (the buildings that exist and their templates),
+// Objects (by kind, and their tags), Views, Planning (projects, requests, calendar, reports),
+// then, pinned to its foot, Account: Settings, the theme picker, About and who is signed in
+// with Log out, so every page is reachable from it. Buildings are data, so the
 // groups are built from the list the layout loads.
 import type { IconName } from './icons';
 
@@ -27,18 +28,10 @@ const STATIC: NavGroup[] = [
 		items: [
 			{ href: `/device-list/?kind=${OBJECT_KINDS.rack}`, label: 'Racks', icon: 'rack' },
 			{ href: `/device-list/?kind=${OBJECT_KINDS.rackable}`, label: 'Rackable', icon: 'server' },
-			{ href: `/device-list/?kind=${OBJECT_KINDS.notRackable}`, label: 'Not-Rackable', icon: 'desktop' }
-		]
-	},
-	{
-		title: 'Projects',
-		items: [
-			{ href: '/projects/', label: 'Projects', icon: 'project' },
+			{ href: `/device-list/?kind=${OBJECT_KINDS.notRackable}`, label: 'Not-Rackable', icon: 'desktop' },
 			{ href: '/tags/', label: 'Tags', icon: 'tag' }
 		]
 	},
-	// One kind of template for now; more kinds (a rack's, a room's...) may come later.
-	{ title: 'Templates', items: [{ href: '/templates/', label: 'Building', icon: 'template' }] },
 	{
 		title: 'Views',
 		items: [
@@ -50,8 +43,10 @@ const STATIC: NavGroup[] = [
 	{
 		title: 'Planning',
 		items: [
+			{ href: '/projects/', label: 'Projects', icon: 'project' },
 			{ href: '/requests/', label: 'Requests', icon: 'inbox' },
-			{ href: '/calendar/', label: 'Calendar', icon: 'calendar' }
+			{ href: '/calendar/', label: 'Calendar', icon: 'calendar' },
+			{ href: '/reports/', label: 'Reports', icon: 'report' }
 		]
 	}
 ];
@@ -59,19 +54,17 @@ const STATIC: NavGroup[] = [
 /** The sidebar's word for device-list's URL `kind` (Racks, Rackable, Not-Rackable), '' for any other: that list's title. */
 export const kindTitle = (kind: string): string => STATIC[0].items.find((i) => i.href.endsWith(`?kind=${kind}`))?.label ?? '';
 
-/** The groups at the sidebar's foot, above the theme picker, About and the account. */
-export const BOTTOM: NavGroup[] = [
-	{ title: 'Report', items: [{ href: '/reports/', label: 'Reports', icon: 'report' }] },
-	{ title: 'Settings', items: [{ href: '/settings/', label: 'Account and alerts', icon: 'settings' }] }
-];
+/** The group at the sidebar's foot: its link, above the theme picker, About and who is signed in. */
+export const BOTTOM: NavGroup[] = [{ title: 'Account', items: [{ href: '/settings/', label: 'Settings', icon: 'settings' }] }];
 
-/** The sidebar: one link per building into its editor, the home page (where one is added) first. */
+/** The sidebar: one link per building into its editor, the home page (where one is added) first, their templates last. */
 export const navGroups = (buildings: { id: number; name: string }[]): NavGroup[] => [
 	{
-		title: 'Buildings',
+		title: 'Spaces',
 		items: [
-			{ href: '/', label: 'All buildings', icon: 'home' },
-			...buildings.map((b): NavItem => ({ href: `/building/?id=${b.id}`, label: b.name, icon: 'building' }))
+			{ href: '/', label: 'Buildings', icon: 'home' },
+			...buildings.map((b): NavItem => ({ href: `/building/?id=${b.id}`, label: b.name, icon: 'building' })),
+			{ href: '/templates/', label: 'Building templates', icon: 'template' }
 		]
 	},
 	...STATIC

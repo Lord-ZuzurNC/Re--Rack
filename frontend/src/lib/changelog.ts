@@ -7,6 +7,35 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.11b',
+		date: '2026-12-09',
+		summary: 'Device lists you can export, rack and object pages that say each thing once.',
+		changes: {
+			new: [
+				'The device list exports to CSV, all rows or the ones you tick.',
+				'The device list keeps its sort in the address, so a reload or a shared link keeps it.',
+				'An object page has Copy name and links to the previous and next object.',
+				'A power supply lists what it feeds.',
+				'The rack page links to Rack view and to the rack-space on its building plan.',
+				'Deleting an object lists what goes with it, its cables, reservation or hosted VMs, and asks you to confirm.'
+			],
+			changed: [
+				'The home page is "Buildings", a plain sortable list with a proper empty state.',
+				'The sidebar has four groups: Spaces, Objects, Views and Planning, with your account at the foot.',
+				'Kinds read as words ("Power supply") and items without a project say "Internal".',
+				'Every edit on the object page opens the same small form, with Save and Cancel.',
+				'The power picker groups supplies: in this rack, elsewhere, or not in a rack.',
+				'A full-depth item is listed once, under Front, with a note under Rear.',
+				'Names are no longer repeated after their kind ("Rack 1", not "Rack Rack 1").'
+			],
+			fixed: [
+				'The Move form opens in view with its first field focused.',
+				'Escape closes the power picker.',
+				'A row click on the device list no longer opens the object by surprise; the name link does.'
+			]
+		}
+	},
+	{
 		version: '0.9.10b',
 		date: '2026-12-09',
 		summary: 'Views, racks and the calendar that read at a glance and work from the keyboard.',

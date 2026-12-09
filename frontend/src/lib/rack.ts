@@ -1,6 +1,7 @@
 // Rack contents as the rack page lists them (SPEC §7). The placement rules themselves
 // are the server's; this only sorts what is already there.
 import type { PowerItem } from './power';
+import { named } from './text';
 
 export type Kind = 'server' | 'equipment' | 'power-supply';
 export type Rail = 'front' | 'rear';
@@ -62,7 +63,7 @@ export function railsOf({ kind, item }: Placed): Rail[] {
 export function itemLabel(p: Placed, rack: string): string {
 	const rails = railsOf(p);
 	const at = rails.length ? `U${p.item.u_position}, ${heightU(p)}U, ${rails.join(' and ')} rail${rails.length > 1 ? 's' : ''}` : '0U';
-	return `${p.item.name}, ${at}, rack ${rack}`;
+	return `${p.item.name}, ${at}, ${named('rack', rack)}`;
 }
 
 /** The rack's contents per rail, top position first, and those off the U grid. */
@@ -73,6 +74,17 @@ export function columns(contents: Placed[]): Record<Rail | 'off', Placed[]> {
 		rear: top.filter((p) => railsOf(p).includes('rear')),
 		off: contents.filter((p) => railsOf(p).length === 0)
 	};
+}
+
+/**
+ * The entries before and after `key` ("<kind>:<id>") once `list` reads top U first, those
+ * with no U position last, by name: an object page's previous and next.
+ */
+export function neighbours<T extends { kind: string; item: { id: number; name: string; u_position?: number | null } }>(list: T[], key: string): { prev?: T; next?: T } {
+	const u = (e: T) => e.item.u_position ?? -Infinity;
+	const order = [...list].sort((a, b) => (u(a) === u(b) ? a.item.name.localeCompare(b.item.name, undefined, { numeric: true }) : u(b) - u(a)));
+	const i = order.findIndex((e) => `${e.kind}:${e.item.id}` === key);
+	return i < 0 ? {} : { prev: order[i - 1], next: order[i + 1] };
 }
 
 /** The stock-area to pre-select for a room: its only one, or none when it has 0 or 2+. */
