@@ -10,7 +10,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { addMonths, calendarEvents, covers, due, frozen, monthGrid, SOON_DAYS, type CalEvent, type Milestone } from '#lib/milestones';
@@ -56,7 +56,6 @@
 		}
 	}
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			let objs: Entry[][];

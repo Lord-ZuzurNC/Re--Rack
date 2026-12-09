@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { editMountFields, fitsSlot, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -109,4 +109,48 @@ describe('mountFormOf', () => {
 		const eq = { id: 4, name: 'e', parent_type: 'stock-area', parent_id: 1, u_position: null, size_u: 1, rail: null, mount_mode: null } as Item;
 		expect(mountFormOf({ kind: 'equipment', item: eq })).toEqual(newMountForm());
 	});
+});
+
+it('edits mounted hardware attributes without including placement or changing mounted depth', () => {
+	const form = { ...newMountForm(), size: 3, depth: 'full', rail: 'rear', uPosition: 12, mountMode: '0u' };
+	expect(editMountFields('server', form, true)).toEqual({ size: 3 });
+	expect(editMountFields('equipment', form, true)).toEqual({ size_u: 3 });
+	expect(editMountFields('server', form, false)).toEqual({ size: 3, depth: 'full' });
+	expect(editMountFields('power-supply', form, true)).toEqual({ size_u: 3, outlet_count: 8, socket_type: SOCKET_TYPES[0] });
+});
+
+it.each([
+	['', { u: 1, rail: 'front' }],
+	['u=12.5&rail=rear', { u: 12.5, rail: 'rear' }],
+	['u=0&rail=side', { u: 1, rail: 'front' }],
+	['u=0.5', { u: 1, rail: 'front' }],
+	['u=2.25', { u: 1, rail: 'front' }],
+	['u=Infinity', { u: 1, rail: 'front' }]
+])('reads a slot from query %s', (query, expected) => {
+	expect(slotFromQuery(new URLSearchParams(query))).toEqual(expected);
+});
+
+it('checks the full footprint of a slot against occupied rails and rack height', () => {
+	const occupied: Placed[] = [{ kind: 'equipment', item: item(1, { size_u: 2, depth: 'half', rail: 'rear', u_position: 3.5 }) }];
+	const fits = (u: number, size: number, rails: ('front' | 'rear')[]) => fitsSlot({ u, size, rails }, 6, occupied);
+	expect(fits(1, 2, ['rear'])).toBe(true);
+	expect(fits(2.5, 1, ['rear'])).toBe(true);
+	expect(fits(3, 1, ['rear'])).toBe(false);
+	expect(fits(3, 1, ['front'])).toBe(true);
+	expect(fits(3, 1, ['front', 'rear'])).toBe(false);
+	expect(fits(5, 1, ['rear'])).toBe(false);
+	expect(fits(5.5, 1, ['rear'])).toBe(true);
+	expect(fits(6, 1, ['rear'])).toBe(true);
+	expect(fits(6.5, 1, ['rear'])).toBe(false);
+	expect(fits(0.5, 1, ['front'])).toBe(false);
+});
+
+it('rejects a slot hit by one of several mounted items, including either rail of a full-depth item', () => {
+	const contents: Placed[] = [
+		{ kind: 'equipment', item: item(1, { size_u: 1, depth: 'full', u_position: 3 }) },
+		{ kind: 'equipment', item: item(2, { size_u: 1, depth: 'half', rail: 'front', u_position: 5 }) },
+		{ kind: 'power-supply', item: item(3, { size_u: 1, mount_mode: '0u' }) }
+	];
+	expect(fitsSlot({ u: 3, size: 1, rails: ['rear'] }, 6, contents)).toBe(false);
+	expect(fitsSlot({ u: 1, size: 1, rails: ['front'] }, 6, contents)).toBe(true);
 });

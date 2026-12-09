@@ -7,7 +7,7 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
@@ -55,7 +55,6 @@
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			let floors, rooms, stockAreas, rackSpaces, objs: Entry[][], me: Me, ms: Membership[];
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];

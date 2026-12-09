@@ -1,16 +1,12 @@
 <script lang="ts">
-	// Rack detail, /rack/?id=<rack>: its contents per rail, moving an item or the rack
-	// itself, and deleting the rack (SPEC §7). New items are created from Objects →
-	// Rackable (CreateObject), never here. The server holds the placement rules: the move
-	// form only keeps to what the inputs can say (U range, no rear rail or full depth on
-	// 2-posts) and shows the API's rejection as-is.
+	// Rack detail (SPEC §7): rack faces, contents, and move and reservation shortcuts.
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
-	import { columns, defaultStockArea, heightU, newMountForm, PATHS, placeFields, type Item, type Kind, type Placed } from '#lib/rack';
+	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, newMountForm, PATHS, placeFields, railsOf, type Item, type Kind, type Placed, type Rail, type RackSlot } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { COLORS, objectHref, type Obj } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
@@ -24,9 +20,10 @@
 	import { pendingSlots, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
-	import { say } from '#lib/notice.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
+	import { moveStakes } from '#lib/move';
 
 	interface Entity {
 		id: number;
@@ -59,13 +56,15 @@
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let rack = $state<Rack | null>(null);
 	let racks = $state<Rack[]>([]);
-	let contents = $state<Placed[]>([]);
+	let inventory = $state<Placed[]>([]);
+	const contents = $derived(inventory.filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id));
 	let rackSpaces = $state<InRoom[]>([]);
 	let stockAreas = $state<StockArea[]>([]);
 	let sockets = $state<Socket[]>([]);
 	let supplies = $state<Item[]>([]); // every power-supply, wherever it sits
 	let cables = $state<Cable[]>([]);
 	let projects = $state<Project[]>([]);
+	let fileable = $state<Project[]>([]);
 	let requests = $state<Request[]>([]);
 	let events = $state<Milestone[]>([]);
 	let error = $state('');
@@ -74,7 +73,11 @@
 	const live = $derived(events.filter((ev) => covers(ev, today)));
 	const on = $derived(breathing(events, today));
 	const pending = $derived(pendingSlots(requests, id));
-	let gapU = $state<number | null>(null);
+	let gap = $state<RackSlot | null>(null);
+	const reserveSlot = $derived(rack && slotReserveHref('rack', rack, fileable, gap ?? undefined));
+	function pickGap(u: number, rail: Rail) {
+		gap = rack && fitsSlot({ u, size: 1, rails: [rail] }, rack.height, contents) ? { u, rail } : null;
+	}
 	const reservedTo = (p: Placed) => (p.item as unknown as { reservation_to?: string | null }).reservation_to;
 
 	// Move forms: an item (selected by key), the rack.
@@ -106,6 +109,34 @@
 	const key = (p: Placed) => `${p.kind}:${p.item.id}`;
 	const selected = $derived(contents.find((p) => key(p) === moving));
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
+	const atDestination = $derived(inventory.filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === moveRack?.id && key(p) !== moving));
+
+	function moveSlot(p: Placed, u: number, rail: Rail) {
+		const item = { ...p.item, u_position: u, rail };
+		return { u, size: heightU(p), rails: railsOf({ kind: p.kind, item }) };
+	}
+
+	const proposedMove = $derived(selected && !(selected.kind === 'power-supply' && mv.mountMode === '0u') ? moveSlot(selected, mv.uPosition, mv.rail as Rail) : null);
+	const slotFits = (slot: NonNullable<typeof proposedMove>) =>
+		!!moveRack && !(moveRack.shape === '2-posts' && slot.rails.includes('rear')) && fitsSlot(slot, moveRack.height, atDestination);
+	const blocked = $derived(!!moveRack && !!proposedMove && !slotFits(proposedMove));
+	let gapError = $state('');
+
+	function pickMoveSlot(u: number, rail: Rail) {
+		if (!selected) return;
+		const slot = moveSlot(selected, u, rail);
+		if (!slot.rails.includes(rail) || !slotFits(slot)) {
+			gapError = 'This slot does not fit the item. Choose free space on the required rails.';
+			return;
+		}
+		[mv.uPosition, mv.rail, mv.mountMode, gapError] = [u, rail, 'rack-u', ''];
+	}
+
+	function pickMoveTarget(target: string) {
+		moveTo = target;
+		gapError = '';
+		if (moveRack?.shape === '2-posts') mv.rail = 'front';
+	}
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
 
 	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
@@ -120,13 +151,12 @@
 
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
-		const mine = (kind: Kind) => (l: Item[]) =>
-			l.filter((i) => i.parent_type === 'rack' && i.parent_id === id).map((item) => ({ kind, item }));
+		const placed = (kind: Kind) => (l: Item[]) => l.map((item) => ({ kind, item }));
 		const [r, rs, s, e, ps, sp, sa, so, pr, cb] = await Promise.all([
 			api<Rack>('GET', `racks/${id}`),
 			all<Rack>('racks'),
-			all<Item>('servers').then(mine('server')),
-			all<Item>('equipment').then(mine('equipment')),
+			all<Item>('servers').then(placed('server')),
+			all<Item>('equipment').then(placed('equipment')),
 			all<Item>('power-supplies'),
 			all<InRoom>('rack-spaces'),
 			all<StockArea>('stock-areas'),
@@ -134,30 +164,34 @@
 			all<Project>('projects'),
 			all<Cable>('power-cables')
 		]);
-		[me, memberships, requests, events] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships'), all<Request>('requests'), all<Milestone>('milestone-events')]);
-		[rack, racks, contents, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...mine('power-supply')(ps)], sp, sa, so, pr];
+		[me, memberships, requests, events, fileable] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships'), all<Request>('requests'), all<Milestone>('milestone-events'), all<Project>('me/projects')]);
+		[rack, racks, inventory, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...placed('power-supply')(ps)], sp, sa, so, pr];
+		gap = null;
 		[supplies, cables] = [ps, cb];
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(load);
 	});
 
 	function startMove(p: Placed) {
 		moving = key(p);
 		moveTo = '';
-		mv = { ...newMountForm(), size: heightU(p), depth: p.item.depth ?? 'half', rail: p.item.rail ?? 'front', mountMode: p.item.mount_mode ?? 'rack-u' };
+		gapError = '';
+		mv = mountFormOf(p);
 	}
 
-	function moveItem(e: SubmitEvent) {
+	async function moveItem(e: SubmitEvent) {
 		e.preventDefault();
-		if (!selected) return;
+		const item = selected;
+		if (!item || !moveTo || blocked) return;
 		const [parent_type, pid] = moveTo.split(':');
-		const mount = placeFields(selected.kind, parent_type === 'rack' ? mv : null);
-		const moved = selected.item.name;
+		const mount = placeFields(item.kind, parent_type === 'rack' ? mv : null);
+		const moved = item.item.name;
+		const stakes = moveStakes(item.kind, item.item, requests, events, projects.find((p) => p.id === item.item.project_id)?.project_name ?? 'Its project', today);
+		if (stakes.length && !(await ask(`Move ${moved}?`, stakes.join(' '), 'Move anyway'))) return;
 		run(async () => {
-			await api('PUT', `${PATHS[selected.kind]}/${selected.item.id}`, { ...selected.item, parent_type, parent_id: Number(pid), ...mount });
+			await api('PUT', `${PATHS[item.kind]}/${item.item.id}`, { ...item.item, parent_type, parent_id: Number(pid), ...mount });
 			moving = null;
 			await load();
 			say(`${moved} moved.`);
@@ -197,7 +231,7 @@
 
 <main>
 	{#if rack}
-		<PageHead {open} may={may(rack.project_id)} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={startDelete} reserve={slotReserveHref('rack', rack)} reserveLabel="Server position reservation">
+		<PageHead {open} may={may(rack.project_id)} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={startDelete} reserve={reserveSlot} reserveLabel="Server position reservation">
 			<h1>Rack <span class="mono">{rack.name}</span></h1>
 			<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
 		</PageHead>
@@ -275,15 +309,19 @@
 			</section>
 		{/snippet}
 		<section class="card faces" aria-label="Faces">
-			<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} proposed={pending} ongap={(u) => (gapU = u)} />
+			<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} proposed={pending} ongap={pickGap} />
 			<div class="aside">
 				<h2>Faces</h2>
-				<p class="hint">Click an empty U to mount something there.</p>
-				{#if gapU !== null}
+				<p class="hint">Click an empty U on either available face to pick a slot.</p>
+				{#if gap}
 					<p class="row" data-gap>
-						<span>U{gapU} is free.</span>
-						<a class="button primary" href="/device-list/?kind={OBJECT_KINDS.rackable}&new=rack:{rack.id}&u={gapU}" data-mount>Mount here</a>
+						<span><span class="mono tabular">U{gap.u}</span> on the {gap.rail} rail is free.</span>
+						<a class="button primary" href="/device-list/?kind={OBJECT_KINDS.rackable}&new=rack:{rack.id}&u={gap.u}&rail={gap.rail}" data-mount>Mount here</a>
+						{#if reserveSlot}<a class="button" href={reserveSlot}>Reserve this slot</a>{/if}
 					</p>
+				{/if}
+				{#if !reserveSlot}
+					<p class="hint">To reserve a slot, you need a project role for this rack's project or a project role on any project for an internal rack.</p>
 				{/if}
 				{#if pending.length}
 					<p data-pending>Dashed: {plural(pending.length, 'pending request')} for this rack, see <a href="/requests/">Requests</a>.</p>
@@ -302,12 +340,13 @@
 
 		{#if selected}
 			<Panel onclose={() => (moving = null)}><form class="card" onsubmit={moveItem} aria-label="Move item">
-				<h3>Move {selected.kind} {selected.item.name}</h3>
+				<h3>Move {selected.kind} <span class="mono">{selected.item.name}</span></h3>
 				<label>
 					To
-					<select required bind:value={moveTo}>
+					<select required bind:value={() => moveTo, pickMoveTarget}>
 						<option value="" disabled>pick a target</option>
 						<optgroup label="Racks">
+							<option value="rack:{id}">This rack ({rack.name})</option>
 							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">rack {r.name} ({r.height}U, {r.shape})</option>{/each}
 						</optgroup>
 						<optgroup label="Stock areas">
@@ -321,8 +360,16 @@
 					</select>
 				</label>
 				{#if moveRack}<MountFields kind={selected.kind} bind:form={mv} rack={moveRack} placeOnly />{/if}
-				<button>Move</button>
+				<button disabled={!moveTo || blocked}>Move</button>
 				<button type="button" onclick={() => (moving = null)}>Cancel</button>
+				{#if moveRack}
+					<div class="move-preview" data-move-preview>
+						<p class="hint">Click a free U on the destination rack, or enter the position above.</p>
+						{#if blocked || gapError}<p role="status">{gapError || 'The selected slot does not fit. Pick another position or rail.'}</p>{/if}
+						<RackFaces rack={moveRack as unknown as Obj} contents={atDestination} {projects} ongap={pickMoveSlot}
+							proposed={proposedMove ? [{ ...proposedMove, label: selected.item.name }] : []} />
+					</div>
+				{/if}
 			</form></Panel>
 		{/if}
 
@@ -332,6 +379,12 @@
 </main>
 
 <style>
+	.move-preview {
+		flex-basis: 100%;
+		min-width: 0;
+		overflow-x: auto;
+	}
+
 	.card > h2,
 	.slot > h3 {
 		margin-top: 0;

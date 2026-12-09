@@ -1,8 +1,8 @@
 <script lang="ts">
 	// The head of a rack's or an object's own page (SPEC §10): Back and its title on the
 	// left; top-right, Move (its form opens under the head, the page's own) and Delete as the
-	// app's red trash icon, and under them, for an internal rack or server, its reservation
-	// shortcut as a real button (slotReserveHref). `open` is which of the two forms is shown;
+	// app's red trash icon, and under them, its reservation shortcut if available.
+	// `open` is which of the two forms is shown;
 	// `may` false (lib/roles.ts canMove) leaves Move and Delete out for a reader who cannot.
 	import type { Snippet } from 'svelte';
 	import Back from '#lib/Back.svelte';

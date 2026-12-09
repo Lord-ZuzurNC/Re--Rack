@@ -6,24 +6,30 @@ the [README](../README.md).
 
 ## Accounts and login
 
-There are no passwords. Logging in exchanges a single-use login token, mailed to the
-account's email, for a session token:
+There are no passwords. Logging in exchanges a single-use login token mailed to the
+account's email for a session. The default exchange sets the HttpOnly
+`rerack_session` cookie and a readable `rerack_csrf` cookie. The JSON response contains
+`expires_at`. API clients can instead request `"client":"api"` to get a bearer token in the
+JSON response without setting cookies. Bearer credentials and browser cookies are issued
+separately.
 
 ```sh
 curl -X POST localhost:2463/api/v1/auth/request-link -d '{"email":"admin@example.com"}'
-curl -X POST localhost:2463/api/v1/auth/verify -d '{"token":"<login token>"}'
-# {"token":"<session token>","expires_at":"..."}
-curl -H 'Authorization: Bearer <session token>' localhost:2463/api/v1/buildings
+curl -X POST localhost:2463/api/v1/auth/verify -d '{"token":"<login token>","client":"api"}'
+# {"token":"<API bearer token>","expires_at":"..."}
+curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildings
 ```
 
 - `request-link` answers `200` `{"status"}` whether or not the email has an account (plus
   `"delivery":"log"` when no SMTP relay is set), and `429` with `Retry-After` when the same
   address asked less than a minute ago. The mail carries a link to
   `<PUBLIC_URL>/login/?token=…` (when `PUBLIC_URL` is set) and the token. A login token is
-  valid 15 minutes and works once; asking again revokes the earlier one. A session lasts 7
-  days from its last use (each request pushes `expires_at` forward, at most once an hour).
-- `POST /api/v1/auth/logout` with the bearer ends that session (`204`, also when there
-  was none).
+  valid 15 minutes and works once. Asking again revokes the earlier one. A session lasts 7
+  days from its last use. Renewal happens at most once an hour and refreshes the browser cookies.
+  Cookies are scoped to `/` with `SameSite=Lax` and are `Secure` over HTTPS. A TLS-terminating
+  proxy should set `X-Forwarded-Proto: https` and preserve the public Host.
+- `POST /api/v1/auth/logout` revokes the presented session and clears both cookies (`204`).
+  Cookie-authenticated logout requires the same CSRF checks as other writes.
 - A deactivated account cannot verify a token (`401`) and its sessions stop working.
 - Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one,
   messages go to the app log (`docker compose logs app`), login token included: anyone
@@ -40,8 +46,18 @@ curl -H 'Authorization: Bearer <session token>' localhost:2463/api/v1/buildings
     code is `422` and counts an attempt; the fifth wrong one, like expiry, drops the
     pending account (`404` thereafter): start over.
 
-Every `/api/v1/*` route except `/api/v1/auth/*` needs `Authorization: Bearer <session
-token>` (`401` without a valid one). The global role then decides (`403` when refused):
+Protected `/api/v1/*` routes require a valid session cookie or
+`Authorization: Bearer <API bearer token>` (`401` without either). `GET /api/v1/me`
+returns the signed-in account. When both credentials are sent, the session cookie takes
+precedence.
+
+Cookie-authenticated requests other than `GET`, `HEAD` and `OPTIONS` must echo the
+`rerack_csrf` cookie in `X-CSRF-Token`. They must also send a same-origin `Origin` header
+(or a same-origin `Referer` when `Origin` is absent). Missing or mismatched CSRF information
+returns `403`. The pre-session `request-link` and `verify` exchanges and bearer-only calls
+do not need a CSRF header.
+
+The global role then decides which routes the account can use (`403` when refused).
 
 | Global role | Entities (`GET`) | Entities (`POST`/`PUT`/`DELETE`) | `accounts`, `project-memberships` |
 | ----------- | ---------------- | -------------------------------- | --------------------------------- |
@@ -50,9 +66,15 @@ token>` (`401` without a valid one). The global role then decides (`403` when re
 | `admin`     | yes              | yes                              | yes                               |
 
 `POST /api/v1/buildings` (and applying a template) takes an `admin` (`403` otherwise); a
-building name already taken, case and surrounding spaces aside, is `409`.
+building name already taken, case and surrounding spaces aside, is `409` and the error
+names the building. This also applies to renames and concurrent writes. On upgrade, existing
+duplicates keep their IDs. The lowest ID keeps its name and later copies receive available
+suffixes such as ` (2)` and ` (3)`.
 `POST /api/v1/building-templates/{id}/apply` takes `{"name", "rack_prefix"}`: the new
 building's name, and an optional prefix put before each created rack's name.
+A template's `POST` and `PUT` validate the complete `layout` with the Apply checks before
+saving, with a named error for the first rejected entity. The library imports only `name`
+and `layout` from the portable file. Export metadata belongs to the file envelope (SPEC §15).
 `GET /api/v1/people` lists every account (`id`, `email`, `display_name`, `global_role`,
 `deactivated`) to any logged-in role, for naming people and teams.
 
@@ -91,7 +113,7 @@ Containers with a single possible parent reference it by id (`building_id`, `flo
 up to its building.
 
 ```sh
-AUTH='Authorization: Bearer <session token>'
+AUTH='Authorization: Bearer <API bearer token>'
 curl -H "$AUTH" -X POST localhost:2463/api/v1/buildings -d '{"name":"HQ"}'
 curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_id":1}'
 ```
@@ -406,7 +428,8 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 - An account is refused (`409`) while it holds a project role, or once it has history (a
   request filed or decided, a report, a schedule, a template): `PUT` it with
   `"deactivated": true` instead, which ends its logins and keeps it named in its history.
-  Deleting a fresh account ends its sessions and drops its notifications.
+  Deleting a fresh account ends its sessions and drops its notifications. Demoting,
+  deactivating or deleting the last active admin returns `409`, including concurrent attempts.
 
 ### View export (SPEC §14)
 

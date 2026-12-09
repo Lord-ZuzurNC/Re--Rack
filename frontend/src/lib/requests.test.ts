@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -222,7 +222,7 @@ describe('slotReserveHref', () => {
 		['equipment', ['internal'], null],
 		['power-supply', ['internal'], null]
 	])('%s tagged %j -> %j', (kind, tags, want) => {
-		expect(slotReserveHref(kind, { id: 4, tags })).toBe(want);
+		expect(slotReserveHref(kind, { id: 4, tags }, [{ id: 7 }])).toBe(want);
 	});
 });
 
@@ -249,4 +249,24 @@ describe('pendingSlots', () => {
 	it('skips another rack, a decided or other request, and a 0U one', () => {
 		expect(pendingSlots([r({ rack_id: 6 }), r({ status: 'approved' }), r({ type: 'vm' }), r({ item: { name: 'c', size_u: 1, u_position: null } }), r({ item: null })], 5)).toEqual([]);
 	});
+});
+
+it('only offers item reservations on unreserved objects of a fileable project', () => {
+	const item = { id: 4, project_id: 7 };
+	const fileable = [{ id: 7 }, { id: 8 }];
+	expect(itemReserveHref('equipment', item, fileable)).toBe('/requests/?type=item-reservation&kind=equipment&id=4');
+	expect(itemReserveHref('equipment', item, [{ id: 8 }])).toBeNull();
+	expect(itemReserveHref('equipment', { ...item, project_id: null }, fileable)).toBeNull();
+	expect(itemReserveHref('equipment', { ...item, reservation_from: '2020-01-01' }, fileable)).toBeNull();
+	expect(itemReserveHref('equipment', { ...item, reservation_to: '2020-01-01' }, fileable)).toBeNull();
+	expect(itemReserveHref('table', item, fileable)).toBeNull();
+});
+
+it('limits slot reservations to fileable projects and carries the chosen rail and U', () => {
+	const rack = { id: 4, tags: [], project_id: 7 };
+	expect(slotReserveHref('rack', rack, [{ id: 7 }], { u: 12.5, rail: 'rear' })).toBe('/requests/?type=rack-position&rack=4&u=12.5&rail=rear');
+	expect(slotReserveHref('rack', rack, [{ id: 8 }])).toBeNull();
+	expect(slotReserveHref('rack', { ...rack, tags: ['internal'] }, [])).toBeNull();
+	expect(slotReserveHref('server', { ...rack, tags: ['internal'] }, [])).toBeNull();
+	expect(slotReserveHref('rack', { ...rack, tags: ['internal'] }, [{ id: 8 }])).toBe('/requests/?type=rack-position&rack=4');
 });

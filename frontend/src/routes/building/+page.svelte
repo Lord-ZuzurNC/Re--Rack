@@ -15,7 +15,7 @@
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Back from '#lib/Back.svelte';
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
@@ -34,6 +34,7 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
+	import { canWriteTemplates, type Me } from '#lib/roles';
 	import { captureLayout, contentsText, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
 	import { rackColors } from '#lib/scope';
 	import { errorText } from '#lib/text';
@@ -101,6 +102,7 @@
 	let selectedShape = $state<{ path: 'tables' | 'stock-areas'; id: number } | null>(null); // picked from the details panel
 	let error = $state('');
 	let templateName = $state('');
+	let templateWriter = $state(false);
 	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
 	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
@@ -241,13 +243,14 @@
 	$effect(() => {
 		void id;
 		untrack(() => {
-			if (!getToken()) return void goto('/login/');
 			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
+			templateWriter = false;
 			const from = Number(page.url.searchParams.get('from'));
 			run(async () => {
-				await load();
+				const [, me] = await Promise.all([load(), api<Me>('GET', 'me')]);
+				templateWriter = canWriteTemplates(me.global_role);
 				if (from) landed = await api<BuildingTemplate>('GET', `building-templates/${from}`).then((t) => `Created from template ${t.name}: ${contentsText(t.layout)}.`, () => '');
 				admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
 			});
@@ -666,10 +669,10 @@
 			<Back />
 			<h1>{building?.name ?? ''}</h1>
 			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replaceState: true }))}</span>{/if}
-			<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
+			{#if building && templateWriter}<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
 				<label>Template name <input required placeholder="name" bind:value={templateName} /></label>
 				<button><Icon name="template" size={16} /> Save as template</button>
-			</form>
+			</form>{/if}
 		</div>
 		{#if landed}
 			<p class="landed" role="status" data-landed>

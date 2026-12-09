@@ -3,8 +3,12 @@ package db
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestDSN(t *testing.T) {
@@ -118,5 +122,35 @@ func TestRetryStopsOnCancel(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Errorf("err = %v, calls = %d; want context.Canceled, 1", err, calls)
+	}
+}
+
+func TestMigrateBuildingNames(t *testing.T) {
+	gdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{TranslateError: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"CREATE TABLE buildings (id integer primary key, name text NOT NULL)",
+		"INSERT INTO buildings VALUES (1, 'Lab'), (2, ' lab '), (3, 'LAB (2)'), (4, 'lab')",
+	} {
+		if err := gdb.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := MigrateBuildingNames(gdb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var names []string
+	if err := gdb.Table("buildings").Order("id").Pluck("name", &names).Error; err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Lab", "lab (3)", "LAB (2)", "lab (4)"}; !slices.Equal(names, want) {
+		t.Fatalf("names = %v, want %v", names, want)
+	}
+	if err := gdb.Exec("INSERT INTO buildings (name) VALUES (' lAb ')").Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+		t.Fatalf("duplicate insert = %v", err)
 	}
 }

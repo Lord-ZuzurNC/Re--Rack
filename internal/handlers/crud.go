@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -56,8 +57,8 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	mux.Handle("POST /api/v1/accounts", serve(au.requestAccount))
 	mux.Handle("POST /api/v1/accounts/confirm", serve(au.confirmAccount))
 	mux.Handle("POST /api/v1/auth/request-link", http.HandlerFunc(au.requestLink))
-	mux.Handle("POST /api/v1/auth/verify", serve(au.verify))
-	mux.Handle("POST /api/v1/auth/logout", serve(au.logout))
+	mux.Handle("POST /api/v1/auth/verify", http.HandlerFunc(au.verify))
+	mux.Handle("POST /api/v1/auth/logout", http.HandlerFunc(au.logout))
 }
 
 type entity[T any] interface {
@@ -172,7 +173,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				return err
 			}
 			if err := tx.Save(v).Error; err != nil {
-				return err
+				return buildingWriteError(v, err)
 			}
 			if err := models.WriteTags(tx, v); err != nil {
 				return err
@@ -223,13 +224,22 @@ func insert(tx *gorm.DB, a models.Account, m models.Model) error {
 		func() error { return checkTeam(tx, a, m) },
 		func() error { return checkTags(tx, a, m) },
 		func() error { return checkCreate(tx, a, m) },
-		func() error { return tx.Create(m).Error },
+		func() error { return buildingWriteError(m, tx.Create(m).Error) },
 	} {
 		if err := check(); err != nil {
 			return err
 		}
 	}
 	return models.WriteTags(tx, m)
+}
+
+// buildingWriteError names the proposed building if a concurrent write claimed
+// its name after the preflight check.
+func buildingWriteError(m models.Model, err error) error {
+	if b, ok := m.(*models.Building); ok && errors.Is(err, gorm.ErrDuplicatedKey) {
+		return fmt.Errorf("%w: a building named %q already exists", models.ErrConflict, strings.TrimSpace(b.Name))
+	}
+	return err
 }
 
 // emptyRack applies a rack DELETE's choice for its contents (SPEC §7):
@@ -485,7 +495,12 @@ func validate(tx *gorm.DB, m models.Model) error {
 		return err
 	}
 	if c, ok := m.(models.Checker); ok {
-		return c.Check(tx)
+		if err := c.Check(tx); err != nil {
+			return err
+		}
+	}
+	if t, ok := m.(*models.BuildingTemplate); ok {
+		return validateTemplateLayout(tx, t.Layout)
 	}
 	return nil
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMove, canPlan, leadsAny, type Membership } from './roles';
+import { canWriteTemplates, canMove, canPlan, leadsAny, type Membership } from './roles';
 
 const ms: Membership[] = [
 	{ id: 1, account_id: 7, project_id: 1, role: 'system-engineer' },
@@ -43,4 +43,10 @@ describe('canMove', () => {
 		expect(canMove({ id: 7, global_role: 'viewer' }, ms, 1)).toBe(false);
 		expect(canMove({ id: 9, global_role: 'admin' }, [], 4)).toBe(true);
 	});
+});
+
+it.each([
+	['admin', true], ['tech', true], ['viewer', false], ['unknown', false]
+])('template write policy for %s', (role, allowed) => {
+	expect(canWriteTemplates(role)).toBe(allowed);
 });

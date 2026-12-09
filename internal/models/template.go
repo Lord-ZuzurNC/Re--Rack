@@ -36,8 +36,8 @@ func (*BuildingTemplate) Kind() Kind      { return KindBuildingTemplate }
 func (t *BuildingTemplate) GetID() uint   { return t.ID }
 func (t *BuildingTemplate) SetID(id uint) { t.ID = id }
 
-// Validate requires a name. The layout is checked entity by entity when the
-// template is applied, by the rules every created entity goes through.
+// Validate requires a name. The handler checks the layout with the same
+// rules when saving and applying the template.
 func (t *BuildingTemplate) Validate() error { return required("name", t.Name) }
 
 // Check keeps Seeded, CreatedBy and CreatedAt the server's whatever a client

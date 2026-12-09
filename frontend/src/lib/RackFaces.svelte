@@ -7,7 +7,7 @@
 	// have no rear rails). A milestone today: the rack's frame breathes, its project's items carry a
 	// static ring, and the caption names it.
 	import type { Proposal } from '#lib/requests';
-	import { columns, heightU, railsOf, type Placed } from '#lib/rack';
+	import { columns, heightU, railsOf, type Placed, type Rail } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
 	import { freeU, gridRow, keyOf, objectHref, projectColor, projectFill, type Entry, type Obj } from '#lib/scope';
 	import { breathes, type Milestone } from '#lib/milestones';
@@ -31,7 +31,7 @@
 		breathing?: Set<number>; // projects in a milestone window: the rack breathes, their items are ringed
 		milestones?: Milestone[]; // those windows, named in the caption when the rack or an item is theirs
 		proposed?: Proposal[]; // slots being asked for: a dashed outline on their rails
-		ongap?: (u: number) => void; // a click on empty face: the U under the pointer
+		ongap?: (u: number, rail: Rail) => void; // a click on an empty face
 		onhover?: (e: Entry | null, ev: Event) => void; // ev: where, for a tooltip
 	} = $props();
 
@@ -42,10 +42,10 @@
 	const named = $derived(milestones.filter((m) => all.some((e) => e.item.project_id === m.project_id)));
 	const ghosts = (face: 'front' | 'rear') => (face === 'rear' && rack.shape === '2-posts' ? [] : contents.filter((p) => railsOf(p).length && !railsOf(p).includes(face)));
 	// The U under a click on the face itself (not on an item): 12px a U, under the face's 2px top border.
-	const gap = (ev: MouseEvent) => {
-		if (!ongap || ev.target !== ev.currentTarget) return;
+	const gap = (ev: MouseEvent, face: Rail) => {
+		if (!ongap || ev.target !== ev.currentTarget || (face === 'rear' && rack.shape === '2-posts')) return;
 		const top = (ev.currentTarget as HTMLElement).getBoundingClientRect().top + 2;
-		ongap(Math.min(height, Math.max(1, height - Math.floor((ev.clientY - top) / 12))));
+		ongap(Math.min(height, Math.max(1, height - Math.floor((ev.clientY - top) / 12))), face);
 	};
 	const hover = (e: Entry | null) => (ev: Event) => onhover?.(e, ev);
 </script>
@@ -95,7 +95,7 @@
 			<div>
 				<div class="side">{face === 'front' ? 'Front' : 'Rear'}</div>
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: a mouse shortcut; the form's Position field is the keyboard path -->
-				<div class="face" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)" onclick={gap}>
+				<div class="face" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)" onclick={(ev) => gap(ev, face)}>
 					{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
 					{#each ghosts(face) as p (keyOf(p))}
 						<span class="ghost" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
@@ -226,6 +226,9 @@
 		color: #555;
 		font-size: 9px;
 		white-space: nowrap;
+	}
+	.face.picking .ghost {
+		pointer-events: none;
 	}
 	.ghost span {
 		overflow: hidden;

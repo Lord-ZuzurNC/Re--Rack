@@ -9,15 +9,15 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
-	import { newMountForm, railsOf, SOCKET_TYPES, type Kind, type Placed } from '#lib/rack';
+	import { newMountForm, railsOf, slotFromQuery, SOCKET_TYPES, type Kind, type Placed, type Rail } from '#lib/rack';
 	import { OBJ_PATHS, projectColor, type Obj, type ObjKind } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import type { IconName } from '#lib/icons';
 	import { formatDate } from '#lib/dates';
-	import { clash, conflicts, decisions, itemReservationRequest, slotOf, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import { clash, conflicts, decisions, itemReservationRequest, itemReserveHref, rackFilingProjects, slotOf, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -59,7 +59,9 @@
 	let rackId = $state(0);
 	let kind = $state<Kind>('server');
 	let m = $state(newMountForm());
-	const rack = $derived(racks.find((r) => r.id === rackId));
+	const eligibleRacks = $derived(racks.filter((r) => rackFilingProjects(r, fileable).length));
+	const rack = $derived(eligibleRacks.find((r) => r.id === rackId));
+	const filingProjects = $derived(type === 'rack-position' && rack ? rackFilingProjects(rack, fileable) : fileable);
 	const twoPosts = $derived(rack?.shape === '2-posts');
 	// Picking a rack picks its project too, when it has one the filer may file for (not internal),
 	// and loads what it holds, to draw it with the slot asked for.
@@ -68,12 +70,18 @@
 		rackId = id;
 		const owner = rack ? rackProject(rack, fileable) : 0;
 		if (owner) filing.projectId = owner;
+		if (twoPosts) m.rail = 'front';
 		contents = [];
+		if (!rack) return;
 		run(async () => {
 			const kinds = ['server', 'equipment', 'power-supply'] as const;
 			const lists = await Promise.all(kinds.map((k) => api<Obj[]>('GET', OBJ_PATHS[k]).then((l) => l.map((item) => ({ kind: k, item }) as Placed))));
 			if (rackId === id) contents = lists.flat().filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id);
 		});
+	}
+	function pickSlot(u: number, rail: Rail) {
+		m.uPosition = u;
+		m.rail = rail;
 	}
 	// The slot the form asks for, as RackFaces draws it.
 	const proposed = $derived.by(() => {
@@ -120,18 +128,29 @@
 	// An object's "Make a reservation": that object and its project; without one, no item-reservation.
 	// An internal rack's or server's (slotReserveHref): that rack or server picked, `?rack=`/`?server=`.
 	async function prefill(q: URLSearchParams) {
-		if (type === 'rack-position') pickRack(pickedId(q, 'rack', racks));
+		if (type === 'rack-position') {
+			pickRack(pickedId(q, 'rack', eligibleRacks));
+			if (rack) {
+				const slot = slotFromQuery(q);
+				pickSlot(slot.u, twoPosts ? 'front' : slot.rail);
+			}
+		}
 		if (type === 'vm') serverId = pickedId(q, 'server', hosts);
 		if (type === 'rack-space') rackSpaceId = pickedId(q, 'rack_space', freeRackSpaces);
 		const k = q.get('kind') ?? '';
 		if (type !== 'item-reservation') return;
 		if (!Object.hasOwn(OBJ_PATHS, k)) return void (type = '');
 		const item = await api<Obj>('GET', `${OBJ_PATHS[k as ObjKind]}/${Number(q.get('id'))}`);
-		[target, filing.projectId] = [{ kind: k as ObjKind, item }, item.project_id ?? 0];
+		if (!itemReserveHref(k, item, fileable)) {
+			type = '';
+			error = 'This object cannot be reserved. It needs to belong to one of your projects and have no reservation window.';
+			return;
+		}
+		target = { kind: k as ObjKind, item };
+		filing.projectId = item.project_id!;
 	}
 
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			await load();
 			type = typeOf(page.url.searchParams);
@@ -266,7 +285,7 @@
 					Project
 					<select required bind:value={filing.projectId}>
 						<option value={0} disabled>pick a project</option>
-						{#each fileable as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
+						{#each filingProjects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 					</select>
 				</label>
 			{/snippet}
@@ -305,7 +324,7 @@
 						Rack
 						<select required bind:value={() => rackId, pickRack}>
 							<option value={0} disabled>pick a rack</option>
-							{#each racks as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+							{#each eligibleRacks as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
 						</select>
 					</label>
 					<label>
@@ -320,7 +339,7 @@
 				</div>
 				<div class="fields">
 					<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={m.size} /></label>
-					<label>Position <input type="number" required min="1" max={rack ? rack.height - m.size + 1 : undefined} step="0.5" disabled={kind === 'power-supply' && m.mountMode === '0u'} bind:value={m.uPosition} /></label>
+					<label>Position <input class="mono tabular" type="number" required min="1" max={rack ? rack.height - m.size + 1 : undefined} step="0.5" disabled={kind === 'power-supply' && m.mountMode === '0u'} bind:value={m.uPosition} /></label>
 					{#if kind === 'power-supply'}<label>Mount <select bind:value={m.mountMode}><option value="rack-u">rear rail, at a U position</option><option value="0u">0U, on the frame</option></select></label>{/if}
 				</div>
 				<div class="fields">
@@ -340,7 +359,7 @@
 				{@render dates()}
 				{#if rack}
 					<div class="preview" data-rack-preview>
-						<RackFaces rack={rack as unknown as Obj} {contents} {projects} proposed={proposed ? [proposed] : []} ongap={(u) => (m.uPosition = u)} />
+						<RackFaces rack={rack as unknown as Obj} {contents} {projects} proposed={proposed ? [proposed] : []} ongap={pickSlot} />
 						<p class="hint">The dashed slot is the one asked for. Click an empty U to put it there.</p>
 					</div>
 				{/if}
@@ -359,13 +378,13 @@
 				{@render dates()}
 				<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs; the window is the time that hosting is meant for, alerted on as it nears its end like any reservation.</p>
 			{:else if type === 'item-reservation'}
-				<div class="fields">{@render project()}</div>
+				<p>Project <span class="swatch" style="background: {projectColor(filing.projectId, projects)}"></span> {projectName(filing.projectId)}</p>
 				{@render dates()}
 				<p class="hint">Nothing is created or moved: approving it sets this window on the object itself.</p>
 			{/if}
 			{#if open && error}<p role="alert">{error}</p>{/if}
 			<p class="row actions">
-				<button disabled={!type}>File request</button>
+				<button disabled={!type || !filingProjects.some((p) => p.id === filing.projectId) || (type === 'rack-position' && !rack)}>File request</button>
 				<button type="button" onclick={() => dialog.close()}>Cancel</button>
 			</p>
 		</form>

@@ -10,11 +10,11 @@
 	// its rejection as-is.
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
-	import { slotReserveHref } from '#lib/requests';
-	import { mountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
+	import { itemReserveHref, slotReserveHref } from '#lib/requests';
+	import { editMountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
 	import { moveStakes, reservationOf } from '#lib/move';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { covers, type Milestone } from '#lib/milestones';
@@ -40,6 +40,7 @@
 	let racks = $state<Obj[]>([]);
 	let places = $state<Places>({});
 	let projects = $state<Project[]>([]);
+	let fileable = $state<Project[]>([]);
 	let supplies = $state<PowerItem[]>([]);
 	let cables = $state<Cable[]>([]);
 	let requests = $state<Request[]>([]);
@@ -100,7 +101,7 @@
 		const [sv, eq] = it.parent_type === 'rack' ? await Promise.all([api<Obj[]>('GET', 'servers'), api<Obj[]>('GET', 'equipment')]) : [[], []];
 		const inIt = (k: Kind, l: Obj[]) => l.filter((o) => o.parent_type === 'rack' && o.parent_id === it.parent_id).map((o) => ({ kind: k, item: o }) as unknown as Placed);
 		mounted = [...inIt('server', sv), ...inIt('equipment', eq), ...inIt('power-supply', sp as unknown as Obj[])];
-		[me, memberships] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships')]);
+		[me, memberships, fileable] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships'), api<Project[]>('GET', 'me/projects')]);
 		[item, racks, places, projects, supplies, cables, requests, events] = [it, rs, Object.fromEntries(pl), pr, sp, cb, rq, ev];
 		moveTo = '';
 		moveChecked = false;
@@ -112,7 +113,6 @@
 
 	// Another object's page is this same component with another query: load again.
 	$effect(() => {
-		if (!getToken()) return void goto('/login/');
 		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replaceState: true });
 		[item, editing, open] = [null, false, null];
 		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);
@@ -122,7 +122,7 @@
 	// The whole object as it is, with the edited fields over it: PUT replaces it in place.
 	function save(e: SubmitEvent) {
 		e.preventDefault();
-		const mount = kind === 'non-rack-equipment' ? {} : mountFields(kind as Kind, ed.mount, !!inRack);
+		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, item?.parent_type === 'rack');
 		run(async () => {
 			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, name: ed.name, ...mount, ...powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit) });
 			await load();
@@ -157,7 +157,7 @@
 
 <main>
 	{#if item && entry}
-		<PageHead {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item)} reserveLabel="VM hosting reservation">
+		<PageHead {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
 			<h1 class="mono">{item.name}</h1>
 			{#if held}
 				<p class="strip" data-reservation>
@@ -208,21 +208,21 @@
 				{#if editing}
 					<form onsubmit={save} aria-label="Edit">
 						<label>Name <input required bind:value={ed.name} /></label>
-						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={!!inRack} fixedPlace />{/if}
+						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace />{/if}
 						<label>Power input <select bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
 						<label>
 							{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
 							<input type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} />
 						</label>
 						<label>Unit <select bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
-						<p class="hint">To put it elsewhere, in this rack or another place, use Move at the top.</p>
+						<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth} To change depth, move the item out of the rack first.{/if}</p>
 						<p class="row">
 							<button class="primary">Save</button>
 							<button type="button" onclick={() => ((editing = false), run(load))}>Cancel</button>
 						</p>
 					</form>
 				{:else}
-					<ItemInfo {entry} {projects} {today} reserve />
+					<ItemInfo {entry} {projects} {today} reserve={itemReserveHref(kind, item, fileable)} />
 					<button type="button" data-edit onclick={() => (editing = true)}>Edit</button>
 				{/if}
 			</section>

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 
@@ -38,9 +39,27 @@ func Templates(mux *http.ServeMux, db *gorm.DB) {
 			if err := find(tx, &t, id); err != nil {
 				return err
 			}
-			return apply(tx, account(r), t.Layout, body.Name, body.RackPrefix, b)
+			if err := apply(tx, account(r), t.Layout, body.Name, body.RackPrefix, b); err != nil {
+				return err
+			}
+			return models.Annotate(tx, b)
 		})
 	}))
+}
+
+// validateTemplateLayout uses the same inserts as Apply, including checks
+// between entities in the layout. Their rows are rolled back before saving
+// the template. The admin role is used to validate the layout independently
+// of who saves it, since only an admin can apply it.
+func validateTemplateLayout(tx *gorm.DB, layout models.TemplateLayout) error {
+	if err := tx.Exec("SAVEPOINT template_layout").Error; err != nil {
+		return err
+	}
+	err := apply(tx, models.Account{GlobalRole: models.RoleAdmin}, layout, "Template validation "+rand.Text(), "", &models.Building{})
+	if rollback := tx.Exec("ROLLBACK TO SAVEPOINT template_layout").Error; rollback != nil {
+		return rollback
+	}
+	return err
 }
 
 // apply creates, for a, the building b named name and its whole subtree from
@@ -109,5 +128,5 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name, prefix 
 			}
 		}
 	}
-	return models.Annotate(tx, b)
+	return nil
 }

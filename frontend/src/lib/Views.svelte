@@ -5,7 +5,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import type { Project } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
@@ -43,7 +43,6 @@
 	const query = $derived(withFilter(new URLSearchParams(), filter).toString());
 
 	onMount(async () => {
-		if (!getToken()) return void goto('/login/');
 		try {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			const [objs, places, projects, evs, cables] = await Promise.all([
@@ -61,10 +60,10 @@
 		}
 	});
 
-	// The export needs the bearer token, so it is fetched, then saved from a blob URL.
+	// Fetch the export with the session cookie and save it from a blob URL.
 	async function exportAs(format: 'svg' | 'pdf') {
 		error = '';
-		const res = await fetch(`/api/v1/views/${view}/export?${exportQuery(page.url.searchParams, filter, format, extra)}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+		const res = await fetch(`/api/v1/views/${view}/export?${exportQuery(page.url.searchParams, filter, format, extra)}`, { credentials: 'same-origin' });
 		if (!res.ok) return void (error = errorText(new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `${res.status} ${res.statusText}`)));
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(await res.blob());

@@ -40,7 +40,7 @@
 	{#if !placeOnly}
 		<label>
 			Depth
-			<select bind:value={form.depth}>
+			<select bind:value={form.depth} disabled={mounted && fixedPlace}>
 				<option value="half">half (front or rear)</option>
 				<option value="full" disabled={twoPosts}>full (front and rear)</option>
 			</select>
@@ -51,5 +51,5 @@
 	{/if}
 {/if}
 {#if mounted && !fixedPlace && (kind !== 'power-supply' || form.mountMode === 'rack-u')}
-	<label>U position <input type="number" required min="1" max={rack ? rack.height - form.size + 1 : undefined} step="0.5" bind:value={form.uPosition} /></label>
+	<label>U position <input class="mono tabular" type="number" required min="1" max={rack ? rack.height - form.size + 1 : undefined} step="0.5" bind:value={form.uPosition} /></label>
 {/if}

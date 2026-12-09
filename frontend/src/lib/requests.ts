@@ -1,7 +1,7 @@
 // Reservation requests (SPEC §5, §9) as the API takes and returns them. Who may file or
 // decide is the server's call; `can_approve` carries it for the reader, a project-manager's
 // override of a system-engineer's decision included.
-import { mountFields, type Kind, type MountForm } from './rack';
+import { mountFields, type Kind, type MountForm, type RackSlot } from './rack';
 import { OBJ_PATHS, type ObjKind } from './scope';
 
 export interface Request {
@@ -110,19 +110,25 @@ export const typeOf = (q: URLSearchParams): Request['type'] | '' =>
 export const reserveHref = (kind: string, id: number): string | null =>
 	Object.hasOwn(OBJ_PATHS, kind) ? `/requests/?type=item-reservation&kind=${kind}&id=${id}` : null;
 
-/**
- * "Make a reservation" on an internal rack or server, reserving a slot on it rather than the
- * object itself: a server position in that rack, VM hosting on that server. Null for anything
- * else (a project's own keeps reserveHref).
- */
-export const slotReserveHref = (kind: string, item: { id: number; tags: string[] }): string | null =>
-	!item.tags.includes('internal')
-		? null
-		: kind === 'rack'
-			? `/requests/?type=rack-position&rack=${item.id}`
-			: kind === 'server'
-				? `/requests/?type=vm&server=${item.id}`
-				: null;
+type ReservationItem = { id: number; project_id?: number | null; reservation_from?: string | null; reservation_to?: string | null };
+
+/** Matches the server's item-reservation ownership and window checks. */
+export const itemReserveHref = (kind: string, item: ReservationItem, fileable: { id: number }[]): string | null =>
+	item.reservation_from == null && item.reservation_to == null && fileable.some((p) => p.id === item.project_id) ? reserveHref(kind, item.id) : null;
+
+/** Internal racks take every fileable project. Other racks take only their own. */
+export function rackFilingProjects<T extends { id: number }>(rack: ReservationItem & { tags: string[] }, fileable: T[]): T[] {
+	return rack.tags.includes('internal') ? fileable : fileable.filter((p) => p.id === rack.project_id);
+}
+
+/** A slot reservation on a rack or internal server, for a project the reader may file against. */
+export function slotReserveHref(kind: string, item: ReservationItem & { tags: string[] }, fileable: { id: number }[], slot?: RackSlot): string | null {
+	if (kind === 'rack') {
+		if (!rackFilingProjects(item, fileable).length) return null;
+		return `/requests/?type=rack-position&rack=${item.id}${slot ? `&u=${slot.u}&rail=${slot.rail}` : ''}`;
+	}
+	return kind === 'server' && item.tags.includes('internal') && fileable.length ? `/requests/?type=vm&server=${item.id}` : null;
+}
 
 /** The id a `/requests/?` query's `param` pre-picks, when it is one of `list`'s; else 0 (none picked). */
 export const pickedId = (q: URLSearchParams, param: string, list: { id: number }[]): number => {

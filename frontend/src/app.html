@@ -9,6 +9,7 @@
     <link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
     <script>
       // Before first paint, so the page never flashes the default flavor (Settings sets it).
+      localStorage.removeItem('rerack.session');
       document.documentElement.dataset.theme = localStorage.getItem('rerack.theme') || 'macchiato';
     </script>
     %sveltekit.head%

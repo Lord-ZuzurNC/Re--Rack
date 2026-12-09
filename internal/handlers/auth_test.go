@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -108,9 +109,12 @@ func TestLoginFlow(t *testing.T) {
 	if lastLogin("tech@example.com") != nil {
 		t.Error("a link sent is no login: last_login_at set")
 	}
-	r := a.as("", "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q}`, tok))
+	r := a.as("", "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q,"client":"api"}`, tok))
 	if r.code != 200 {
 		t.Fatalf("verify = %d %s", r.code, r.body)
+	}
+	if len(r.header.Values("Set-Cookie")) != 0 {
+		t.Error("API bearer login should not set cookies")
 	}
 	if at := lastLogin("tech@example.com"); at == nil || time.Since(*at) > time.Minute {
 		t.Errorf("last_login_at after verify = %v", at)
@@ -174,6 +178,164 @@ func TestLoginFlow(t *testing.T) {
 	a.gdb.Model(&models.LoginToken{}).Where("1 = 1").Update("expires_at", time.Now().Add(-time.Second))
 	if r := a.as("", "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q}`, tok)); r.code != 401 {
 		t.Errorf("expired token = %d %s", r.code, r.body)
+	}
+}
+
+func TestBrowserSession(t *testing.T) {
+	a := newAPI(t)
+	resetLinkLimit()
+	a.as("", "POST", "/api/v1/auth/request-link", `{"email":"admin@example.com"}`)
+	loginToken := a.lastToken("admin@example.com")
+	call := func(req *http.Request, code int) *http.Response {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		a.h.ServeHTTP(rec, req)
+		if rec.Code != code {
+			t.Fatalf("%s %s = %d %s, want %d", req.Method, req.URL, rec.Code, rec.Body, code)
+		}
+		if code == 403 && !strings.Contains(rec.Body.String(), "CSRF") {
+			t.Errorf("missing readable CSRF error: %s", rec.Body)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Error("session response must not be cached")
+		}
+		if strings.Contains(rec.Body.String(), `"token":`) {
+			t.Error("browser reply exposed a session token")
+		}
+		return rec.Result()
+	}
+	cookies := func(res *http.Response, maxAge int) map[string]*http.Cookie {
+		t.Helper()
+		out := map[string]*http.Cookie{}
+		for _, c := range res.Cookies() {
+			if c.Path != "/" || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.MaxAge != maxAge || c.Domain != "" {
+				t.Errorf("invalid cookie attributes: %v", c)
+			}
+			out[c.Name] = c
+		}
+		if len(out) != 2 || out["rerack_session"] == nil || out["rerack_csrf"] == nil {
+			t.Fatalf("want session and CSRF cookies, got %v", out)
+		}
+		if !out["rerack_session"].HttpOnly || out["rerack_csrf"].HttpOnly {
+			t.Error("only the session cookie should be HttpOnly")
+		}
+		return out
+	}
+	const origin = "https://rerack.example"
+	login := httptest.NewRequest("POST", "http://rerack.example/api/v1/auth/verify", strings.NewReader(fmt.Sprintf(`{"token":%q}`, loginToken)))
+	login.Header.Set("X-Forwarded-Proto", "https")
+	jar := cookies(call(login, 200), int(sessionTTL.Seconds()))
+	session, csrf := jar["rerack_session"], jar["rerack_csrf"]
+	if !tokenRe.MatchString(session.Value) || !tokenRe.MatchString(csrf.Value) || session.Value == csrf.Value {
+		t.Error("expected independent random credentials")
+	}
+	get := func() *http.Request {
+		req := httptest.NewRequest("GET", origin+"/api/v1/me", nil)
+		req.AddCookie(session)
+		req.AddCookie(csrf)
+		return req
+	}
+	bearer := httptest.NewRequest("GET", origin+"/api/v1/me", nil)
+	bearer.Header.Set("Authorization", "Bearer "+session.Value)
+	call(bearer, 401)
+	if got := call(get(), 200).Cookies(); len(got) != 0 {
+		t.Errorf("fresh cookies should not be renewed: %v", got)
+	}
+	if err := a.gdb.Model(&models.Session{}).Where("1 = 1").Update("expires_at", time.Now().Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	renewed := cookies(call(get(), 200), int(sessionTTL.Seconds()))
+	for name, c := range renewed {
+		if c.Value != jar[name].Value {
+			t.Errorf("renewal changed %s", name)
+		}
+	}
+	var saved models.Session
+	if err := a.gdb.Where("account_id = ?", 1).Order("expires_at DESC").First(&saved).Error; err != nil || time.Until(saved.ExpiresAt) < sessionTTL-time.Minute {
+		t.Errorf("database expiry was not renewed: %v, %v", saved.ExpiresAt, err)
+	}
+
+	write := func(path, source, referer, token string, withCSRF bool) *http.Request {
+		req := httptest.NewRequest("POST", origin+"/api/v1/"+path, strings.NewReader(`{"name":"HQ"}`))
+		req.AddCookie(session)
+		if withCSRF {
+			req.AddCookie(csrf)
+		}
+		if source != "" {
+			req.Header.Set("Origin", source)
+		}
+		req.Header.Set("Referer", referer)
+		req.Header.Set("X-CSRF-Token", token)
+		// If both credentials are present, the cookie still requires CSRF.
+		req.Header.Set("Authorization", "Bearer "+a.token)
+		return req
+	}
+	for _, tt := range []struct {
+		name, source, referer, token string
+		cookie                       bool
+	}{
+		{"missing header", origin, "", "", true},
+		{"missing cookie", origin, "", csrf.Value, false},
+		{"wrong token", origin, "", strings.Repeat("x", len(csrf.Value)), true},
+		{"null origin", "null", origin + "/building/", csrf.Value, true},
+		{"cross origin", origin + ".other", origin + "/building/", csrf.Value, true},
+		{"different scheme", "http://rerack.example", "", csrf.Value, true},
+		{"different port", origin + ":8443", "", csrf.Value, true},
+		{"missing origin and referer", "", "", csrf.Value, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			call(write("buildings", tt.source, tt.referer, tt.token, tt.cookie), 403)
+		})
+	}
+	proxied := write("buildings", "", origin+"/building/?id=1", csrf.Value, true)
+	proxied.TLS = nil
+	proxied.Header.Set("X-Forwarded-Proto", "https")
+	call(proxied, 201)
+	// A proxy that rewrites Host and drops X-Forwarded-Proto: PUBLIC_URL still matches the Origin.
+	rewritten := write("buildings", origin, "", csrf.Value, true)
+	rewritten.Host, rewritten.TLS = "rerack:2463", nil
+	rewritten.Body = io.NopCloser(strings.NewReader(`{"name":"Annex"}`))
+	call(rewritten, 403)
+	PublicURL = origin
+	t.Cleanup(func() { PublicURL = "" })
+	rewritten = write("buildings", origin, "", csrf.Value, true)
+	rewritten.Host, rewritten.TLS = "rerack:2463", nil
+	rewritten.Body = io.NopCloser(strings.NewReader(`{"name":"Annex"}`))
+	call(rewritten, 201)
+	rewritten = write("buildings", "https://evil.example", "", csrf.Value, true)
+	rewritten.Host = "rerack:2463"
+	call(rewritten, 403)
+	PublicURL = ""
+	call(write("auth/logout", origin, "", "", true), 403)
+	anonymousLogout := httptest.NewRequest("POST", origin+"/api/v1/auth/logout", nil)
+	if got := call(anonymousLogout, 204).Cookies(); len(got) != 0 {
+		t.Errorf("anonymous logout should not change browser cookies: %v", got)
+	}
+	call(get(), 200)
+	for _, c := range cookies(call(write("auth/logout", origin+":443", "", csrf.Value, true), 204), -1) {
+		if c.Value != "" {
+			t.Errorf("logout did not clear %s", c.Name)
+		}
+	}
+	call(get(), 401)
+}
+
+func TestSessionCookiesOverHTTP(t *testing.T) {
+	a := newAPI(t)
+	resetLinkLimit()
+	a.as("", "POST", "/api/v1/auth/request-link", `{"email":"admin@example.com"}`)
+	loginToken := a.lastToken("admin@example.com")
+	req := httptest.NewRequest("POST", "http://localhost:2463/api/v1/auth/verify", strings.NewReader(fmt.Sprintf(`{"token":%q}`, loginToken)))
+	rec := httptest.NewRecorder()
+	a.h.ServeHTTP(rec, req)
+	cookies := rec.Result().Cookies()
+	if rec.Code != 200 || len(cookies) != 2 {
+		t.Fatalf("HTTP verify = %d, want 200 with both cookies", rec.Code)
+	}
+	for _, c := range cookies {
+		if c.Secure {
+			t.Errorf("%s is Secure over HTTP", c.Name)
+		}
 	}
 }
 
@@ -244,7 +406,7 @@ func TestGlobalRoles(t *testing.T) {
 		{tech, "POST", "/api/v1/project-memberships", `{"account_id":3,"project_id":1,"role":"project-manager"}`, 403},
 		{tech, "PUT", one, `{"name":"Head office"}`, 200},
 		{tech, "POST", "/api/v1/buildings", `{"name":"Annex"}`, 403}, // admin only (SPEC §5)
-		{tech, "DELETE", one, "", 403},                                // a spatial container: admin only (SPEC §5)
+		{tech, "DELETE", one, "", 403},                               // a spatial container: admin only (SPEC §5)
 	} {
 		if r := a.as(tt.token, tt.method, tt.path, tt.body); r.code != tt.code {
 			t.Errorf("%s %s %s = %d %s, want %d", tt.token[:6], tt.method, tt.path, r.code, r.body, tt.code)

@@ -7,7 +7,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import { ask, say } from '#lib/notice.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
@@ -61,7 +61,6 @@
 		[accounts, memberships, projects] = await Promise.all([api<Account[]>('GET', 'accounts'), api<Membership[]>('GET', 'project-memberships'), api<Project[]>('GET', 'projects')]);
 	};
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(async () => {
 			me = await api<Account>('GET', 'me');
 			prefs = prefsOf(me);

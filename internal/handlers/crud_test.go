@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/db"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
@@ -38,6 +39,9 @@ func newAPI(t *testing.T) *api {
 	sqlDB, _ := gdb.DB()
 	sqlDB.SetMaxOpenConns(1) // every connection to :memory: is a separate database
 	if err := gdb.AutoMigrate(models.Tables()...); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MigrateBuildingNames(gdb); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

@@ -4,6 +4,13 @@ import type { PowerItem } from './power';
 
 export type Kind = 'server' | 'equipment' | 'power-supply';
 export type Rail = 'front' | 'rear';
+export type RackSlot = { u: number; rail: Rail };
+
+/** A rack-face shortcut's selection, with the same defaults as a blank mount form. */
+export function slotFromQuery(q: URLSearchParams): RackSlot {
+	const u = Number(q.get('u'));
+	return { u: u > 0.5 && u % 0.5 === 0 ? u : 1, rail: q.get('rail') === 'rear' ? 'rear' : 'front' };
+}
 
 /** A server, equipment or power-supply as the API returns it. */
 export interface Item extends PowerItem {
@@ -86,12 +93,26 @@ export function placeFields(kind: Kind, f: MountForm | null): Record<string, unk
 }
 
 /**
- * The API fields of a new `kind`, name and parent aside: its own attributes and, when
- * `mounted` in a rack, its place there. Only fields the server knows for that kind.
+ * Editable hardware attributes. Mounted depth also stays fixed: changing
+ * it would change which rails the item occupies.
  */
+export function editMountFields(kind: Kind, f: MountForm, mounted: boolean): Record<string, unknown> {
+	if (kind === 'power-supply') return { size_u: f.size, outlet_count: f.outlets, socket_type: f.socketType };
+	return { [kind === 'server' ? 'size' : 'size_u']: f.size, ...(!mounted && { depth: f.depth }) };
+}
+
+/** A new object's hardware and placement fields. */
 export function mountFields(kind: Kind, f: MountForm, mounted = true): Record<string, unknown> {
-	const own = kind === 'power-supply' ? { size_u: f.size, outlet_count: f.outlets, socket_type: f.socketType } : { [kind === 'server' ? 'size' : 'size_u']: f.size, depth: f.depth };
-	return { ...own, ...placeFields(kind, mounted ? f : null) };
+	return { ...editMountFields(kind, f, false), ...placeFields(kind, mounted ? f : null) };
+}
+
+/** Whether a candidate fits inside the grid without sharing a U interval on an occupied rail. */
+export function fitsSlot({ u, size, rails }: { u: number; size: number; rails: Rail[] }, height: number, contents: Placed[]): boolean {
+	const end = u + size;
+	return u >= 1 && end <= height + 1 && !contents.some((p) => {
+		const start = Number(p.item.u_position);
+		return start < end && u < start + heightU(p) && railsOf(p).some((rail) => rails.includes(rail));
+	});
 }
 
 /** A blank MountForm: 1U, half depth on the front rail, at U1. */

@@ -6,7 +6,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError, getToken } from '#lib/api';
+	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
@@ -53,7 +53,6 @@
 		loaded = true;
 	};
 	onMount(() => {
-		if (!getToken()) return void goto('/login/');
 		run(load);
 	});
 
@@ -68,10 +67,10 @@
 			},
 			project_id ? (msg) => (generateError = msg) : undefined
 		);
-	// The PDF needs the bearer token, so it is fetched, then opened from a blob URL.
+	// Fetch the PDF with the session cookie so the page can show any refusal.
 	const open = (r: Report) =>
 		run(async () => {
-			const res = await fetch(`/api/v1/reports/${r.id}/pdf`, { headers: { Authorization: `Bearer ${getToken()}` } });
+			const res = await fetch(`/api/v1/reports/${r.id}/pdf`, { credentials: 'same-origin' });
 			if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? res.statusText);
 			window.open(URL.createObjectURL(await res.blob()), '_blank');
 		});

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { VERSION } from './about';
 import { captureLayout, contentsOf, contentsText, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
@@ -101,9 +102,10 @@ describe('template files', () => {
 	it('are saved as .rrtmp', () => {
 		expect(TEMPLATE_EXT).toBe('.rrtmp');
 	});
-	it('hold the name and layout as JSON, nothing else', () => {
-		const text = templateFile({ id: 4, name: 'Lab', layout, seeded: true } as Parameters<typeof templateFile>[0]);
-		expect(JSON.parse(text)).toEqual({ name: 'Lab', layout });
+	it('hold the name, layout, format version and origin', () => {
+		const exported = new Date('2026-12-08T09:10:11Z');
+		const text = templateFile({ id: 4, name: 'Lab', layout, seeded: true } as Parameters<typeof templateFile>[0], exported);
+		expect(JSON.parse(text)).toEqual({ name: 'Lab', layout, format_version: 1, origin: { app_version: VERSION, exported_at: exported.toISOString() } });
 	});
 	it('read back to what was saved', () => {
 		expect(readTemplateFile(templateFile({ name: 'Lab', layout }))).toEqual({ name: 'Lab', layout });

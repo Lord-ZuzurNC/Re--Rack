@@ -1,4 +1,5 @@
 // Building templates (SPEC §15): what a template captures, as the API stores it.
+import { VERSION } from './about';
 import type { Point } from './geometry/grid';
 import { offset, rackQuad, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 import { plural } from './text';
@@ -107,8 +108,9 @@ export function captureLayout(
 /** The extension of a building template saved as a file (plain JSON inside). */
 export const TEMPLATE_EXT = '.rrtmp';
 
-/** A template as saved to a file: its name and layout, as JSON, nothing server-side (id, seeded). */
-export const templateFile = ({ name, layout }: Pick<BuildingTemplate, 'name' | 'layout'>): string => JSON.stringify({ name, layout });
+/** A portable template: layout and export metadata, without its server record. */
+export const templateFile = ({ name, layout }: Pick<BuildingTemplate, 'name' | 'layout'>, exportedAt = new Date()): string =>
+	JSON.stringify({ name, layout, format_version: 1, origin: { app_version: VERSION, exported_at: exportedAt.toISOString() } });
 
 /**
  * The `{name, layout}` of a template file's text, to POST as a new template. Throws when the

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -129,14 +130,14 @@ func (a *Account) Check(tx *gorm.DB) error {
 // lastAdmin refuses what (to demote, deactivate or delete) account id when it
 // is the one active admin left.
 func lastAdmin(tx *gorm.DB, id uint, what string) error {
-	var others, self int64
-	if err := errors.Join(
-		tx.Model(&Account{}).Where("global_role = ? AND deactivated = ? AND id <> ?", RoleAdmin, false, id).Count(&others).Error,
-		tx.Model(&Account{}).Where("global_role = ? AND deactivated = ? AND id = ?", RoleAdmin, false, id).Count(&self).Error,
-	); err != nil {
+	// Lock active admins in a consistent order until the enclosing write
+	// commits. A competing removal must observe the remaining admins.
+	var active []uint
+	if err := tx.Model(&Account{}).Where("global_role = ? AND deactivated = ?", RoleAdmin, false).
+		Order("id").Clauses(clause.Locking{Strength: "UPDATE"}).Pluck("id", &active).Error; err != nil {
 		return err
 	}
-	if self > 0 && others == 0 {
+	if len(active) == 1 && active[0] == id {
 		return fmt.Errorf("%w: this is the last active admin: make another account an admin before you %s it", ErrConflict, what)
 	}
 	return nil

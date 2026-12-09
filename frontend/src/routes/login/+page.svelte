@@ -4,7 +4,7 @@
 	// the address bar. Once in, back to the page that sent here, else home.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ApiError, getToken, login, requestLink, takeExpired, takeNext } from '#lib/api';
+	import { api, ApiError, login, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
 	import Logo from '#lib/Logo.svelte';
 
 	const EMAIL_KEY = 'rerack.email';
@@ -17,6 +17,7 @@
 	let logOnly = $state(false); // no mail server: the link is in the app log
 	let viaLink = $state(false); // reached from a login link, not this page's email form
 	let tokenInput = $state<HTMLInputElement>();
+	let nextPath: string | null = null;
 
 	// The server's refusal, readable: its "kind: " prefix dropped, a bad token explained.
 	function explain(err: unknown): string {
@@ -28,15 +29,27 @@
 		return text.charAt(0).toUpperCase() + text.slice(1);
 	}
 
-	onMount(() => {
+	const showExpiry = () => {
 		if (takeExpired()) notice = 'Your session expired. Log in again to continue where you were.';
-		const fromLink = new URLSearchParams(location.search).get('token');
+	};
+	onMount(() => {
+		showExpiry();
+		const params = new URLSearchParams(location.search);
+		nextPath = params.get('next');
+		if (nextPath !== null) rememberNext(nextPath); // a mailed link opened in this tab can return here
+		const fromLink = params.get('token');
 		if (fromLink) {
 			history.replaceState(history.state, '', '/login/'); // the token is used once: keep it out of history
 			[step, token, viaLink] = ['token', fromLink, true];
 			return void signIn();
 		}
-		if (getToken()) goto(takeNext(), { replaceState: true });
+		let current = true;
+		api('GET', 'me').then(() => {
+			if (current && !busy) void goto(takeNext(nextPath), { replaceState: true });
+		}, () => {
+			if (current) showExpiry();
+		});
+		return () => { current = false; };
 	});
 
 	async function request(e: SubmitEvent) {
@@ -61,7 +74,7 @@
 		error = '';
 		try {
 			await login(token.trim());
-			const next = takeNext();
+			const next = takeNext(nextPath);
 			// The one animated navigation (app.css): a browser without view transitions just goes.
 			if (document.startViewTransition) await document.startViewTransition(() => goto(next)).updateCallbackDone;
 			else await goto(next);
@@ -106,7 +119,7 @@
 			{#if viaLink}
 				<p class="hint">The link carries a login token, shown below. If it did not work, <button type="button" class="link" onclick={otherAddress}>ask for a new link</button>.</p>
 			{:else if logOnly}
-				<p class="hint">This Re::Rack has no mail server yet: the login token is in its log, on the line that reads <q>usable once</q>.</p>
+				<p class="hint">This Re::Rack has no mail server yet: the login token is in its log, after <q>paste this login token</q>.</p>
 			{:else}
 				<p class="hint">If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.</p>
 			{/if}

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -148,16 +149,25 @@ func TestApplyTemplateChecks(t *testing.T) {
 		t.Errorf("%d stock-areas on the floor, want 1", n)
 	}
 
-	bad := a.create("building-templates", `{"name":"bad","layout":{"floors":[{"name":"F","rooms":[`+room(`{"name":"RS","rack":{"name":"Huge","height":99,"shape":"4-posts"}}`)+`]}]}}`)
+	bad := `{"name":"bad","layout":{"floors":[{"name":"F","rooms":[` + room(`{"name":"RS","rack":{"name":"Huge","height":99,"shape":"4-posts"}}`) + `]}]}}`
 	before := a.count(&models.Building{}, "1 = 1")
-	if r := a.must(422, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":"X"}`); !strings.Contains(r.body, "rack Huge: invalid: height must be between 6 and 48") {
+	if r := a.must(422, "POST", "/api/v1/building-templates", bad); !strings.Contains(r.body, "rack Huge: invalid: height must be between 6 and 48") {
 		t.Errorf("bad rack = %s", r.body)
 	}
-	if n := a.count(&models.Building{}, "1 = 1"); n != before {
-		t.Errorf("a failed apply left a building behind")
+	a.asUser(tech, 422, "POST", "/api/v1/building-templates", bad)
+	a.asUser(tech, 422, "PUT", fmt.Sprintf("/api/v1/building-templates/%d", plain), bad)
+	if n := a.count(&models.BuildingTemplate{}, "1 = 1"); n != 1 {
+		t.Errorf("checks left %d templates, want 1", n)
 	}
-	a.must(422, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":""}`)
-	a.must(400, "POST", fmt.Sprintf("/api/v1/building-templates/%d/apply", bad), `{"name":"X","owner":1}`)
+	if n := a.count(&models.Building{}, "1 = 1"); n != before {
+		t.Errorf("validation changed the building count: got %d, want %d", n, before)
+	}
+	if n := a.count(&models.RackSpace{}, "1 = 1"); n != 1 {
+		t.Errorf("validation left %d rack-spaces, want 1", n)
+	}
+	path := fmt.Sprintf("/api/v1/building-templates/%d/apply", plain)
+	a.must(422, "POST", path, `{"name":""}`)
+	a.must(400, "POST", path, `{"name":"X","owner":1}`)
 }
 
 // TestApplyTemplatePolygons: a room and a table grown past 4 corners come out of an apply
@@ -229,5 +239,30 @@ func TestTemplateCreatorUpgrade(t *testing.T) {
 	}
 	if r := a.must(200, "GET", "/api/v1/building-templates", ""); !strings.Contains(r.body, `"name":"Old"`) || !strings.Contains(r.body, `"created_by":""`) {
 		t.Errorf("list = %s", r.body)
+	}
+}
+
+func TestTemplateRejectsOverlappingPowerSupplies(t *testing.T) {
+	a := newAPI(t)
+	layout := models.DefaultTemplate().Layout
+	rack := layout.Floors[0].Rooms[0].RackSpaces[0].Rack
+	pdu := rack.PowerSupplies[0]
+	mode, u := models.MountRackU, 2.0
+	pdu.MountMode, pdu.UPosition = &mode, &u
+	twin := pdu
+	twin.Name = "Clashing PDU"
+	rack.PowerSupplies = []models.TemplatePowerSupply{pdu, twin}
+	body, err := json.Marshal(models.BuildingTemplate{Name: "Conflict", Layout: layout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := a.must(409, "POST", "/api/v1/building-templates", string(body)); !strings.Contains(r.body, "power-supply Clashing PDU") || !strings.Contains(r.body, "overlap") {
+		t.Errorf("overlap = %s", r.body)
+	}
+	if n := a.count(&models.BuildingTemplate{}, "1 = 1"); n != 0 {
+		t.Errorf("invalid import saved %d templates", n)
+	}
+	if n := a.count(&models.PowerSupply{}, "1 = 1"); n != 0 {
+		t.Errorf("invalid import left %d power-supplies", n)
 	}
 }
