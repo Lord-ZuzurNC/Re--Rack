@@ -2,7 +2,7 @@
 	// The shell of the three views (SPEC §10): loads every object and container once,
 	// shows the shared filter bar and hands the view the in-scope set from scope(). The
 	// filter lives in the URL, so it carries over from one view to the next.
-	import { onMount, type Snippet } from 'svelte';
+	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
@@ -10,24 +10,30 @@
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
-	import { exportQuery, inScope, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
-	import { errorText, plural } from './text';
+	import { chips, countText, exportQuery, inScope, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { errorText } from './text';
 	import Callout from './Callout.svelte';
 
-	// `formats` the view exports in (SPEC §14), `extra` its own state the export needs (device-list's sort).
+	// `formats` the view exports in (SPEC §14), `extra` its own state the export needs (device-list's sort);
+	// `title` and `kinds` are device-list's kind lists: their own heading, and the kinds its rows (so the count) keep.
 	let {
 		view,
 		children,
 		formats = ['svg', 'pdf'],
-		extra = {}
+		extra = {},
+		title = '',
+		kinds = []
 	}: {
 		view: string;
 		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[] }]>;
 		formats?: ('svg' | 'pdf')[];
 		extra?: Record<string, string>;
+		title?: string;
+		kinds?: string[];
 	} = $props();
 
-	const VIEWS = { 'global-visual': 'Global visual', 'rack-view': 'Rack view', 'device-list': 'Device list' };
+	const VIEWS = { 'global-visual': 'Floor plan', 'rack-view': 'Rack view', 'device-list': 'Device list' };
+	const heading = $derived(title || VIEWS[view as keyof typeof VIEWS]);
 	const today = new Date().toISOString().slice(0, 10);
 
 	let inv = $state<Inventory | null>(null);
@@ -39,7 +45,8 @@
 	const filter = $derived(readFilter(page.url.searchParams));
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
-	const shown = $derived(inv && s ? inv.entries.filter((e) => inScope(e, s)) : []);
+	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
+	const active = $derived(inv ? chips(filter, inv.projects) : []);
 	const query = $derived(withFilter(new URLSearchParams(), filter).toString());
 
 	onMount(async () => {
@@ -71,43 +78,68 @@
 		a.click();
 	}
 
-	function apply(e: Event) {
-		e.preventDefault();
-		const form = (e.target as HTMLElement).closest('form') as HTMLFormElement;
-		const f = readFilter(new URLSearchParams(new FormData(form) as unknown as Record<string, string>));
-		goto(`?${withFilter(page.url.searchParams, f)}`, { replaceState: true, keepFocus: true, noScroll: true });
+	// The filters under "More filters": open from the start when the URL sets one.
+	let more = $state(['tag', 'free_u', 'power', 'reservation'].some((k) => page.url.searchParams.has(k)));
+	// One model, live: a select, Enter, Clear or a removed chip pushes a history entry, so Back
+	// undoes it; typing replaces the current one, after a pause.
+	let typing: ReturnType<typeof setTimeout> | undefined;
+	onDestroy(() => clearTimeout(typing)); // or it would write the filter into the next page's URL
+	function apply(form: HTMLFormElement, replace = false) {
+		clearTimeout(typing);
+		const q = withFilter(page.url.searchParams, readFilter(new URLSearchParams(new FormData(form) as unknown as Record<string, string>)));
+		if (`${q}` !== `${page.url.searchParams}`) goto(`?${q}`, { replace, reset: false }); // reset: false keeps the focus in the field and the scroll
 	}
+	const formOf = (e: Event) => (e.target as HTMLElement).closest('form') as HTMLFormElement;
+	const isSelect = (e: Event) => e.target instanceof HTMLSelectElement;
+	const submit = (e: Event) => (e.preventDefault(), apply(formOf(e)));
+	const change = (e: Event) => isSelect(e) && apply(formOf(e)); // a text field's change (on blur) was applied as typed
+	const input = (e: Event) => {
+		if (isSelect(e)) return;
+		const form = formOf(e);
+		clearTimeout(typing);
+		typing = setTimeout(() => apply(form, true), 300);
+	};
 	const clear = (e: Event) => {
-		const form = (e.target as HTMLElement).closest('form') as HTMLFormElement;
+		const form = formOf(e);
 		for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) el.value = '';
-		apply(e);
+		apply(form);
+	};
+	const without = (key: string) => {
+		const q = new URLSearchParams(page.url.searchParams);
+		q.delete(key);
+		return q.size ? `?${q}` : './';
 	};
 </script>
 
-<svelte:head><title>{VIEWS[view as keyof typeof VIEWS]} - Re::Rack</title></svelte:head>
+<svelte:head><title>{heading} - Re::Rack</title></svelte:head>
 
 <main>
 	<Bell />
-	<h1>{VIEWS[view as keyof typeof VIEWS]}</h1>
-	<nav aria-label="Views" class="tabs">
-		{#each Object.entries(VIEWS) as [v, label] (v)}
-			<a href="/{v}/{query ? `?${query}` : ''}" aria-current={v === view ? 'page' : undefined}>{label}</a>
-		{/each}
-	</nav>
+	<header class="head">
+		<h1>{heading}</h1>
+		<nav aria-label="Views" class="tabs">
+			{#each Object.entries(VIEWS) as [v, label] (v)}
+				<a href="/{v}/{query ? `?${query}` : ''}" aria-current={v === view ? 'page' : undefined}>{label}</a>
+			{/each}
+		</nav>
+	</header>
 
 	{#if inv && s}
-		<div class="card filters">
-			<form aria-label="Filter" onchange={apply} onsubmit={apply}>
-				<label>
-					Project
-					<select name="project" value={filter.project}>
-						<option value="">any</option>
-						{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
-					</select>
-				</label>
+		<form class="filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input}>
+			<label>
+				Project
+				<select name="project" value={filter.project}>
+					<option value="">any</option>
+					{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
+				</select>
+			</label>
+			<label>Name <input name="name" type="search" value={filter.name} /></label>
+			<button type="button" aria-expanded={more} aria-controls="more-filters" onclick={() => (more = !more)}>More filters</button>
+			<button type="button" onclick={clear}>Clear</button>
+			<!-- hidden, not removed: a filter set here stays in the form (and the URL) while folded -->
+			<div class="more" id="more-filters" hidden={!more}>
 				<label>Tag <input name="tag" list="filter-tags" value={filter.tag} /></label>
 				<datalist id="filter-tags">{#each tags as t (t)}<option value={t}></option>{/each}</datalist>
-				<label>Name <input name="name" type="search" value={filter.name} /></label>
 				<label>Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
 				<label>Power at least (W) <input name="power" type="number" min="0" step="any" value={filter.power ?? ''} /></label>
 				<label>
@@ -117,18 +149,23 @@
 						{#each RESERVATIONS as r (r)}<option>{r}</option>{/each}
 					</select>
 				</label>
-				<button>Apply</button>
-				<button type="button" onclick={clear}>Clear</button>
-			</form>
-			<div class="bar">
-				<p role="status" data-scope-count>
-					In scope: <span class="tabular">{plural(shown.filter((e) => e.kind === 'rack').length, 'rack')}</span>,
-					<span class="tabular">{plural(shown.length, 'object')}</span> in all.
-				</p>
-				<p class="row">
-					{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
-				</p>
 			</div>
+		</form>
+		<div class="bar">
+			<p role="status" data-scope-count>In scope: <span class="tabular">{countText(shown)}</span>.</p>
+			{#if kinds.length || active.length}
+				<ul class="chips" aria-label="Active filters">
+					{#if kinds.length}
+						<li data-kinds>Kind: {kinds.join(', ')} <a href={without('kind')} aria-label="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+					{/if}
+					{#each active as c (c.key)}
+						<li data-chip={c.key}>{c.label} <a href={without(c.key)} aria-label="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+					{/each}
+				</ul>
+			{/if}
+			<p class="row">
+				{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
+			</p>
 		</div>
 		{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live })}
 	{:else if !error}
@@ -138,10 +175,84 @@
 </main>
 
 <style>
+	/* One row: the view's name and the way to the other two. */
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-3) var(--space-5);
+		margin-bottom: var(--space-4);
+	}
+	.head > * {
+		margin-bottom: 0;
+	}
+	.filters {
+		margin-top: 0;
+	}
+	/* The rarer filters: a row of their own under the first, when asked for. */
+	.more {
+		flex-basis: 100%;
+		grid-column: 1 / -1;
+	}
+	.more:not([hidden]) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: var(--space-3) var(--space-4);
+	}
+	/* The head of the results: how many, under which filters, and their exports. */
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
+		margin-bottom: var(--space-3);
+	}
+	.bar p {
+		margin: 0;
+	}
+	.bar .row {
+		margin-left: auto;
+	}
+	[data-scope-count] {
+		padding: 0;
+		background: none;
+		border: none;
+		color: var(--muted);
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.chips li {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		padding-left: var(--space-2);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+		background: var(--surface-2);
+		font-size: 0.9em;
+	}
+	/* The ×: a 24px target. */
+	.chips a {
+		display: grid;
+		place-items: center;
+		min-width: 1.5rem;
+		min-height: 1.5rem;
+		color: var(--text);
+		font-weight: 700;
+		text-decoration: none;
+	}
 	/* The phone: the filters two to a row (project and reservation, the long ones, alone),
 	   so the results start half a screen sooner. */
 	@media (max-width: 45rem), (max-height: 30rem) {
-		.filters form {
+		.filters,
+		.more:not([hidden]) {
 			display: grid;
 			grid-template-columns: 1fr 1fr;
 		}
@@ -154,26 +265,5 @@
 		.filters input {
 			width: 100%;
 		}
-	}
-	.filters form {
-		margin-top: 0;
-	}
-	.bar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-3);
-		padding-top: var(--space-3);
-		border-top: 1px solid var(--border);
-	}
-	.bar p {
-		margin: 0;
-	}
-	[data-scope-count] {
-		padding: 0;
-		background: none;
-		border: none;
-		color: var(--muted);
 	}
 </style>

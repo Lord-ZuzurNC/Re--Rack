@@ -7,6 +7,7 @@ import type { Owned, Project, ProjectColor } from './ownership';
 import { watts, type Cable } from './power';
 import { OBJECT_KINDS } from './nav';
 import { formatDate } from './dates';
+import { plural } from './text';
 
 /** The five object kinds (SPEC §3), the rows of device-list. */
 export type ObjKind = 'rack' | Kind | 'non-rack-equipment';
@@ -101,6 +102,19 @@ export function withFilter(q: URLSearchParams, f: Filter): URLSearchParams {
 		else out.set(key, String(v));
 	}
 	return out;
+}
+
+/** The filters set, in the bar's order, each a chip to remove: its URL parameter and what it says. */
+export function chips(f: Filter, projects: Project[]): { key: string; label: string }[] {
+	const labels: Record<keyof Filter, string> = {
+		project: `Project: ${projects.find((p) => String(p.id) === f.project)?.project_name ?? f.project}`,
+		tag: `Tag: ${f.tag}`,
+		name: `Name: ${f.name}`,
+		freeU: `Free U ≥ ${f.freeU}`,
+		power: `Power ≥ ${f.power} W`,
+		reservation: `Reservation: ${f.reservation}`
+	};
+	return KEYS.filter(([field]) => f[field] !== '' && f[field] !== null).map(([field, key]) => ({ key, label: labels[field] }));
 }
 
 /**
@@ -198,6 +212,16 @@ export function scope(entries: Entry[], projects: Project[], f: Filter, today: s
  */
 export const inScope = (e: Entry, s: Scope): boolean => (e.kind === 'rack' ? s.racks.has(e.item.id) : s.items.has(keyOf(e)));
 
+/** `entries` of device-list's URL `kinds` (the sidebar's Racks, Rackable, Not-Rackable); all of them with none. */
+export const ofKinds = (entries: Entry[], kinds: string[]): Entry[] => (kinds.length ? entries.filter((e) => kinds.includes(e.kind)) : entries);
+
+/** The scope count over the rows a view shows: racks alone, objects alone, or the racks among them all. */
+export function countText(entries: Entry[]): string {
+	const racks = entries.filter((e) => e.kind === 'rack').length;
+	if (!racks) return plural(entries.length, 'object');
+	return racks === entries.length ? plural(racks, 'rack') : `${plural(racks, 'rack')}, ${plural(entries.length, 'object')} in all`;
+}
+
 /** A project's footprint on its card (SPEC §4), each a device-list link: its racks, what goes in a rack, what does not, and how many are reserved today. */
 export function footprint(entries: Entry[], today: string): { racks: number; rackable: number; other: number; reserved: number } {
 	const n = (f: (e: Entry) => boolean) => entries.filter(f).length;
@@ -212,6 +236,21 @@ export function footprint(entries: Entry[], today: string): { racks: number; rac
 /** "<parent_type>:<parent_id>" of everything in scope: the rack-spaces, tables and stock-areas to light on a plan. */
 export const litPlaces = (entries: Entry[], s: Scope): Set<string> =>
 	new Set(entries.filter((e) => inScope(e, s)).map((e) => `${e.item.parent_type}:${e.item.parent_id}`));
+
+/** A rack's line on the floor plan, by what the plan is asked to show. */
+export const RACK_NOTES = { free: 'Free U', power: 'Power', reservations: 'Reservations' } as const;
+export type RackNote = keyof typeof RACK_NOTES;
+/**
+ * That line for `rack`: its free U; the W its contents declare (not its power-supplies' load,
+ * which is that same draw again); or how many of it and its contents hold a reservation under
+ * way or to come.
+ */
+export function rackNote(rack: Entry, entries: Entry[], show: RackNote, today: string): string {
+	const inside: Entry[] = contentsOf(entries, rack.item.id);
+	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))} W`;
+	if (show === 'reservations') return plural([rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length, 'reservation');
+	return `${freeU(rack.item.height as number, inside as Placed[])}U free`;
+}
 
 /** Everything loaded for a view. */
 export interface Inventory {
@@ -243,6 +282,28 @@ export function locate(e: Entry, entries: Entry[], places: Places): Location {
 	const building = find('building', floor?.building_id);
 	return { rack, rackSpace: at.parent_type === 'rack-space' ? holder : undefined, holder, room, floor, building };
 }
+
+/** "HQ › Room 1": an object's building, then its room (its floor, outside any room); '' when it is on no plan. */
+export const placeLabel = (l: Location): string => [l.building?.name, (l.room ?? l.floor)?.name].filter(Boolean).join(' › ');
+
+/** `racks` by where they stand (placeLabel), the places in reading order; those on no plan under 'Not on a plan'. */
+export function groupRacks(racks: Entry[], entries: Entry[], places: Places): { label: string; racks: Entry[] }[] {
+	const groups = new Map<string, Entry[]>();
+	for (const r of racks) {
+		const label = placeLabel(locate(r, entries, places)) || 'Not on a plan';
+		groups.set(label, [...(groups.get(label) ?? []), r]);
+	}
+	return [...groups].map(([label, racks]) => ({ label, racks })).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+}
+
+/** Each kind as a sentence names it. */
+export const KIND_LABELS: Record<ObjKind, string> = {
+	rack: 'Rack',
+	server: 'Server',
+	equipment: 'Equipment',
+	'power-supply': 'Power supply',
+	'non-rack-equipment': 'Non-rack equipment'
+};
 
 /** An object's own page: the rack page for a rack, /object/ for any other kind. */
 export const objectHref = ({ kind, item }: { kind: ObjKind; item: { id: number } }): string =>

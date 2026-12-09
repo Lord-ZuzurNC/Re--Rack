@@ -20,3 +20,10 @@ export const formatUTC = (iso: string | null | undefined): string => (iso ? `${f
 /** A month, as YYYY-MM or any ISO day in it, by its English name and year: "December 2026". */
 export const formatMonth = (iso: string): string =>
 	new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** An ISO day in full, weekday first, as a screen reader should say it: "Monday 14 June 2027". */
+export const formatDay = (iso: string): string =>
+	`${new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleString('en', { weekday: 'long', timeZone: 'UTC' })} ${+iso.slice(8, 10)} ${formatMonth(iso)}`;
+
+/** The reader's own calendar day (YYYY-MM-DD): theirs, not UTC's, which is a day off around midnight. */
+export const localDay = (d = new Date()): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

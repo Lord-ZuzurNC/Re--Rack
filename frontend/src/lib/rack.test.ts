@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editMountFields, fitsSlot, nearestSlot, slotBlocker, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { editMountFields, itemLabel, fitsSlot, nearestSlot, slotBlocker, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -178,4 +178,17 @@ it('rejects a slot hit by one of several mounted items, including either rail of
 	];
 	expect(fitsSlot({ u: 3, size: 1, rails: ['rear'] }, 6, contents)).toBe(false);
 	expect(fitsSlot({ u: 1, size: 1, rails: ['front'] }, 6, contents)).toBe(true);
+});
+
+describe('itemLabel', () => {
+	it('names a full-depth item with its U, height, both rails and rack', () => {
+		expect(itemLabel(p('server', item(1, { name: 'lyra-db1', u_position: 12, size: 2, depth: 'full' })), 'R1')).toBe('lyra-db1, U12, 2U, front and rear rails, rack R1');
+	});
+	it('names the one rail of a half-depth item or a power-supply', () => {
+		expect(itemLabel(p('equipment', item(2, { name: 'sw1', u_position: 3.5, size_u: 1, depth: 'half', rail: 'front' })), 'R2')).toBe('sw1, U3.5, 1U, front rail, rack R2');
+		expect(itemLabel(p('power-supply', item(3, { name: 'pdu', u_position: 1, size_u: 1 })), 'R2')).toBe('pdu, U1, 1U, rear rail, rack R2');
+	});
+	it('says 0U for an item off the grid', () => {
+		expect(itemLabel(p('power-supply', item(4, { name: 'pdu0', u_position: null, size_u: 1 })), 'R3')).toBe('pdu0, 0U, rack R3');
+	});
 });

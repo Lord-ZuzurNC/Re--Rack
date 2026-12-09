@@ -298,7 +298,7 @@
 
 	const selectFloor = (f: number) => {
 		if (f !== floorId) select();
-		return goto(`?id=${id}&floor=${f}`, { keepFocus: true, noScroll: true });
+		return goto(`?id=${id}&floor=${f}`, { reset: false });
 	};
 
 	// Deletes a container, then `after` drops it from the page.
@@ -711,7 +711,7 @@
 		<div class="bar title">
 			<Back />
 			<h1>{building?.name ?? ''}</h1>
-			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replaceState: true }))}</span>{/if}
+			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replace: true }))}</span>{/if}
 			{#if building && templateWriter}<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
 				<label>Template name <input required placeholder="name" bind:value={templateName} /></label>
 				<button><Icon name="template" size={16} /> Save as template</button>
@@ -724,7 +724,7 @@
 					landed = '';
 					const u = new URL(page.url);
 					u.searchParams.delete('from');
-					goto(u, { replaceState: true, keepFocus: true, noScroll: true });
+					goto(u, { replace: true, reset: false });
 				}}>Dismiss</button>
 			</p>
 		{/if}
@@ -765,7 +765,7 @@
 					{@render del('floors', 'floor', f, () => {
 						floors = without(floors, f);
 						if (floors.length) selectFloor(floors[0].id);
-						else goto(`?id=${id}`, { keepFocus: true, noScroll: true });
+						else goto(`?id=${id}`, { reset: false });
 					})}
 				{/each}
 			</nav>

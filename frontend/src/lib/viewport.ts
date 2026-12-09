@@ -42,6 +42,15 @@ export const scrollBy = (scroll: Point, dx: number, dy: number): Point => ({ x: 
 export const isPan = (dx: number, dy: number): boolean => Math.hypot(dx, dy) > 3;
 
 /**
+ * Which sides of a sideways scroller hide content: scrolled `left` px, `view` px wide, over
+ * `content` px. A pixel of slack either side, for fractional widths.
+ */
+export const clipped = (left: number, view: number, content: number): { before: boolean; after: boolean } => ({
+	before: left > 1,
+	after: left + view < content - 1
+});
+
+/**
  * The plan's zoom, in px per mm. 100% is 10 px per 100 mm grid cell. Down to 50%: a cell is
  * still 5 px, its dots apart, and a 1920 px window then holds a 38 m plan, a whole floor;
  * further out the grid is a grey wash and a 600 mm rack-space is a speck. Up to 400%: a cell

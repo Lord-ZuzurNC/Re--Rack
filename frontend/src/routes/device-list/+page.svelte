@@ -3,15 +3,16 @@
 	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
 	// other kind, never the container it sits in. The
 	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
-	// only rows of those kinds; the export gets it too. The Racks, Rackable and Not-Rackable
+	// only rows of those kinds (Views counts them, titles the list and shows the kind as a
+	// removable chip); the export gets it too. The Racks, Rackable and Not-Rackable
 	// lists also create an object of their kinds (CreateObject), the only place one is created.
 	import { slotFromQuery } from '#lib/rack';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Views from '#lib/Views.svelte';
 	import CreateObject from '#lib/CreateObject.svelte';
-	import { OBJECT_KINDS } from '#lib/nav';
-	import { columnsFor, inScope, keyOf, locate, rowOf, sortRows, varying, type Column } from '#lib/scope';
+	import { kindTitle, OBJECT_KINDS } from '#lib/nav';
+	import { columnsFor, inScope, keyOf, locate, ofKinds, rowOf, sortRows, varying, type Column } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
 
 	const TITLES: Record<Column, string> = {
@@ -38,11 +39,6 @@
 	// lacks falls back to the name.
 	const columns = $derived(columnsFor(kind));
 	const sortCol = $derived(columns.includes(sortBy) ? sortBy : 'name');
-	const allKinds = $derived.by(() => {
-		const q = new URLSearchParams(page.url.searchParams);
-		q.delete('kind');
-		return q.size ? `?${q}` : './';
-	});
 	// "Mount here" from a rack's free U: /device-list/?kind=…&new=rack:<id>&u=<U> opens the creation on it.
 	const preset = $derived.by(() => {
 		const q = page.url.searchParams;
@@ -54,10 +50,10 @@
 	};
 </script>
 
-<Views view="device-list" formats={['pdf']} extra={{ sort: sortCol, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
+<Views view="device-list" title={kindTitle(kind)} {kinds} formats={['pdf']} extra={{ sort: sortCol, desc: desc ? '1' : '0', ...(kind && { kind }) }}>
 	{#snippet children({ entries, projects, places, scope, breathing })}
 		{@const rows = sortRows(
-			entries.filter((e) => inScope(e, scope) && (kinds.length === 0 || kinds.includes(e.kind))).map((e) => rowOf(e, locate(e, entries, places), projects, entries)),
+			ofKinds(entries.filter((e) => inScope(e, scope)), kinds).map((e) => rowOf(e, locate(e, entries, places), projects, entries)),
 			sortCol,
 			desc
 		)}
@@ -65,7 +61,6 @@
 		{@const shown = varying(rows, columns)}
 		<!-- A row of a project in a milestone window today breathes in its color (SPEC §10). -->
 		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
-		{#if kinds.length}<p data-kinds>Only: {kinds.join(', ')}. <a href={allKinds}>Every kind</a></p>{/if}
 		{#if kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
 			<p>
@@ -93,7 +88,7 @@
 				{#each rows as r (r.key)}
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the name cell's link is the keyboard path -->
 					<tr data-row={r.key} class:link={r.href} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}" onclick={() => r.href && goto(r.href)}>
-						<td class:mono={r.kind === 'rack'}>{#if r.href}<a href={r.href}>{r.name}</a>{:else}{r.name}{/if}</td>
+						<td>{#if r.href}<a href={r.href} class:mono={r.kind === 'rack'}>{r.name}</a>{:else}<span class:mono={r.kind === 'rack'}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</td>
 						{#each shown.cols.slice(1) as c (c)}<td class:num={NUMERIC.has(c)} class:mono={c === 'rack' || c === 'position'}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
@@ -131,7 +126,9 @@
 	tr.link {
 		cursor: pointer;
 	}
+	/* Under the milestone tint, not instead of it (app.css .tint): a hovered row still breathes. */
 	tr.link:hover {
-		background: var(--surface-2);
+		--tint-base: var(--surface-2);
+		--tint-cap: 15%;
 	}
 </style>

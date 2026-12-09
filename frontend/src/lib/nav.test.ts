@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOTTOM, current, navGroups, parentOf, returnTo } from './nav';
+import { BOTTOM, current, kindTitle, navGroups, OBJECT_KINDS, parentOf, returnTo } from './nav';
 
 const nav = navGroups([
 	{ id: 3, name: 'HQ' },
@@ -37,7 +37,7 @@ describe('navGroups', () => {
 			['/projects/', 'Projects', 'project'],
 			['/tags/', 'Tags', 'tag'],
 			['/templates/', 'Building', 'template'],
-			['/global-visual/', 'Global visual', 'map'],
+			['/global-visual/', 'Floor plan', 'map'],
 			['/rack-view/', 'Rack view', 'columns'],
 			['/device-list/', 'Device list', 'list'],
 			['/requests/', 'Requests', 'inbox'],
@@ -104,5 +104,14 @@ describe('returnTo', () => {
 		expect(returnTo(undefined, u('/rack/?id=4'))).toBe('/device-list/?kind=rack');
 		expect(returnTo(u('/building/?id=2&floor=3'), u('/building/?id=2'))).toBe('/');
 		expect(returnTo(u('/building?id=2'), u('/building/?id=2'))).toBe('/');
+	});
+});
+
+describe('kindTitle', () => {
+	it("is the sidebar's word for each of its three lists", () => {
+		expect([OBJECT_KINDS.rack, OBJECT_KINDS.rackable, OBJECT_KINDS.notRackable].map(kindTitle)).toEqual(['Racks', 'Rackable', 'Not-Rackable']);
+	});
+	it('is empty for no kind, another kind or part of one', () => {
+		expect(['', 'server', 'ack', 'equipment,power-supply'].map(kindTitle)).toEqual(['', '', '', '']);
 	});
 });

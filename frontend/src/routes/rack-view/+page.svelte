@@ -1,7 +1,9 @@
 <script lang="ts">
-	// rack-view (SPEC §10): every rack in scope side by side, front and rear, scrolling
-	// horizontally. Hovering (or focusing) an object shows its details in a tooltip that
-	// follows the pointer. A left-button press on a rack that moves past isPan drags the row
+	// rack-view (SPEC §10): every rack in scope side by side, front and rear, grouped by
+	// building and room, scrolling horizontally (a focusable region: the arrow keys scroll it,
+	// "Go to rack" jumps, a line says when racks are hidden either side). Hovering or focusing
+	// an item shows its details in a tooltip beside its rack, tied to it by aria-describedby;
+	// off a rack it follows the pointer. A left-button press on a rack that moves past isPan drags the row
 	// of racks sideways (drag right, view moves left), as the building plan pans (G3); the
 	// click the release would fire on an item link is swallowed. Under it, a plain click.
 	// Objects in scope outside any rack are listed below the racks.
@@ -9,14 +11,32 @@
 	import RackFaces from '#lib/RackFaces.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Tip from '#lib/Tip.svelte';
-	import { anchorOf } from '#lib/tip';
-	import { contentsOf, inScope, objectHref, type Entry } from '#lib/scope';
-	import { isPan } from '#lib/viewport';
+	import { anchorOf, besideOf } from '#lib/tip';
+	import { chips, contentsOf, groupRacks, inScope, KIND_LABELS, locate, objectHref, placeHref, type Entry } from '#lib/scope';
+	import { clipped, isPan } from '#lib/viewport';
 
-	let hovered = $state<{ entry: Entry; x: number; y: number } | null>(null);
-	const hover = (entry: Entry | null, ev: Event) => (hovered = entry && { entry, ...anchorOf(ev) });
+	let hovered = $state<{ entry: Entry; x: number; y: number; span: number; follow: boolean } | null>(null);
+	const hover = (entry: Entry | null, ev: Event) => {
+		const el = ev.currentTarget as Element;
+		const beside = besideOf(ev, '[data-rack]');
+		hovered = entry && { entry, span: 0, ...(beside ?? anchorOf(ev)), follow: !beside };
+		if (entry) el.setAttribute('aria-describedby', 'item-tip');
+		else el.removeAttribute('aria-describedby');
+	};
 
 	let racks = $state<HTMLElement>();
+	// What the frame hides either side, said above it.
+	let view = $state(0);
+	let content = $state(0);
+	let left = $state(0);
+	const edge = $derived(clipped(left, view, content));
+	const jump = (e: SubmitEvent) => {
+		e.preventDefault();
+		const id = new FormData(e.currentTarget as HTMLFormElement).get('rack');
+		const rack = racks?.querySelector(`[data-rack-id="${id}"]`);
+		rack?.scrollIntoView({ inline: 'start', block: 'nearest' });
+		rack?.querySelector('a')?.focus({ preventScroll: true });
+	};
 	let grab: { x: number; y: number; left: number; panning: boolean } | null = $state(null);
 	let dragged = false; // the press just released panned: swallow its click
 	const press = (e: MouseEvent) => {
@@ -49,52 +69,136 @@
 <svelte:window onmousemove={drag} onmouseup={release} />
 
 <Views view="rack-view">
-	{#snippet children({ entries, projects, scope, today, breathing, milestones })}
-		<div
-			class="racks card"
-			class:panning={grab?.panning}
-			data-racks
-			bind:this={racks}
-			onmousedown={press}
-			onclickcapture={swallow}
-			onselectstart={hold}
-			ondragstart={hold}
-			role="presentation"
-		>
-			{#each entries.filter((e) => e.kind === 'rack' && inScope(e, scope)) as r (r.item.id)}
-				<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} {milestones} onhover={hover} />
-			{:else}
-				<p>No rack in scope.</p>
-			{/each}
-		</div>
+	{#snippet children({ entries, projects, places, scope, filter, today, breathing, milestones })}
+		{@const shown = entries.filter((e) => e.kind === 'rack' && inScope(e, scope))}
 		<!-- No rack to draw them in, but in scope all the same: listed so every view shows the whole set. -->
-		<section class="card" aria-label="In scope outside any rack">
-			<h2>In scope outside any rack</h2>
-			<ul class="list">
-				{#each entries.filter((e) => e.kind !== 'rack' && e.item.parent_type !== 'rack' && inScope(e, scope)) as e (e.kind + e.item.id)}
-					<li data-scope={e.kind} onmouseenter={(ev) => hover(e, ev)} onmouseleave={(ev) => hover(null, ev)}>{e.kind} <a href={objectHref(e)}>{e.item.name}</a>, in {e.item.parent_type}</li>
+		{@const outside = entries.filter((e) => e.kind !== 'rack' && e.item.parent_type !== 'rack' && inScope(e, scope))}
+		{@const groups = groupRacks(shown, entries, places)}
+		{@const active = chips(filter, projects)}
+		{#if !shown.length && !outside.length}
+			<section class="card" data-empty>
+				{#if active.length}
+					<p>Nothing matches {active.map((c) => c.label).join(', ')}.</p>
+					<a class="button" href="./" data-sveltekit-reset="false">Clear filters</a>
 				{:else}
-					<li>nothing</li>
-				{/each}
-			</ul>
-		</section>
+					<p>No rack or object exists yet.</p>
+					<a class="button" href="/device-list/?kind=rack">Create a rack</a>
+				{/if}
+			</section>
+		{:else}
+			<div class="card">
+				<div class="row top">
+					<p class="hint">Hover or focus an item for its details.</p>
+					{#if shown.length > 1}
+						<form class="row" onsubmit={jump}>
+							<label>
+								Go to rack
+								<select name="rack">
+									{#each groups as g (g.label)}
+										<optgroup label={g.label}>
+											{#each g.racks as r (r.item.id)}<option value={r.item.id}>{r.item.name}</option>{/each}
+										</optgroup>
+									{/each}
+								</select>
+							</label>
+							<button>Go</button>
+						</form>
+					{/if}
+					<p class="hint more" data-more>{edge.before ? '← more racks' : ''}{edge.before && edge.after ? ' · ' : ''}{edge.after ? 'more racks →' : ''}</p>
+				</div>
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions: a region that scrolls takes the keyboard to scroll (no tab stop when it all fits); the press only drags it -->
+				<div
+					class="racks"
+					class:panning={grab?.panning}
+					data-racks
+					bind:this={racks}
+					bind:clientWidth={view}
+					onscroll={() => (left = racks?.scrollLeft ?? 0)}
+					onmousedown={press}
+					onclickcapture={swallow}
+					onselectstart={hold}
+					ondragstart={hold}
+					role="region"
+					aria-label="Racks in scope, by room. Scrolls sideways: arrow keys, or drag a rack."
+					tabindex={edge.before || edge.after ? 0 : undefined}
+				>
+					<div class="strip" bind:clientWidth={content}>
+						{#each groups as g (g.label)}
+							<section class="group" aria-label={g.label} data-group={g.label}>
+								<h2>{g.label}</h2>
+								<div class="strip">
+									{#each g.racks as r (r.item.id)}
+										<RackFaces {projects} rack={r.item} contents={contentsOf(entries, r.item.id)} lit={scope.items} {breathing} {milestones} onhover={hover} />
+									{/each}
+								</div>
+							</section>
+						{:else}
+							<p>No rack in scope.</p>
+						{/each}
+					</div>
+				</div>
+			</div>
+			<section class="card" aria-labelledby="outside-title">
+				<h2 id="outside-title">In scope outside any rack</h2>
+				<ul class="list">
+					{#each outside as e (e.kind + e.item.id)}
+						{@const l = locate(e, entries, places)}
+						<li data-scope={e.kind} onmouseenter={(ev) => hover(e, ev)} onmouseleave={(ev) => hover(null, ev)}>
+							{KIND_LABELS[e.kind]} <a href={objectHref(e)}>{e.item.name}</a>, in {e.item.parent_type}
+							{#if l.holder && placeHref(l)}<a href={placeHref(l)}>{l.holder.name}</a>{:else}{l.holder?.name ?? ''}{/if}{l.room ? `, ${l.room.name}` : ''}
+						</li>
+					{:else}
+						<li>Nothing in scope outside a rack.</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 		<p class="hint" data-legend>
-			Hover an object for its details. <span class="key ghost"></span> dashed: the free side of a half-depth item ·
-			<span class="key ringed"></span> ringed: its project has a milestone today (the rack breathes) · faded: out of scope.
+			<span class="key ghost"></span> dashed: the free side of a half-depth item ·
+			<span class="key ringed"></span> ringed: its project has a milestone today (the rack breathes) ·
+			<span class="key out"></span> hatched: out of scope.
 		</p>
 		{#if hovered}
-			<Tip x={hovered.x} y={hovered.y} aria-label="Hovered object" data-hover><ItemInfo entry={hovered.entry} {projects} {today} {milestones} /></Tip>
+			<Tip id="item-tip" x={hovered.x} y={hovered.y} span={hovered.span} follow={hovered.follow} data-hover>
+				<ItemInfo entry={hovered.entry} {projects} {today} {milestones} rack={hovered.entry.kind === 'rack' ? '' : locate(hovered.entry, entries, places).rack?.name} />
+			</Tip>
 		{/if}
 	{/snippet}
 </Views>
 
 <style>
+	.top {
+		justify-content: space-between;
+		margin-bottom: var(--space-3);
+	}
+	.top > * {
+		margin-block: 0;
+	}
 	.racks {
-		display: flex;
-		gap: var(--space-6);
 		overflow-x: auto;
 	}
-	.racks.panning {
+	/* The racks, and the groups of them, side by side at their own width. */
+	.strip {
+		display: flex;
+		gap: var(--space-6);
+		width: max-content;
+	}
+	.group + .group {
+		padding-left: var(--space-6);
+		border-left: 1px solid var(--border);
+	}
+	/* The place stays in sight while its racks scroll under it. */
+	.group h2 {
+		position: sticky;
+		left: 0;
+		width: fit-content;
+		margin: 0 0 var(--space-3);
+	}
+	/* A rack is the handle that drags the row (its links keep their own pointer). */
+	.racks :global([data-rack]) {
+		cursor: grab;
+	}
+	.racks.panning :global([data-rack]) {
 		cursor: grabbing;
 	}
 	h2 {
@@ -109,6 +213,9 @@
 	.key.ghost {
 		border: 1px dashed #888;
 		background: #ececec;
+	}
+	.key.out {
+		background: repeating-linear-gradient(135deg, var(--paper) 0 2px, var(--muted) 2px 6px);
 	}
 	.key.ringed {
 		background: var(--accent);

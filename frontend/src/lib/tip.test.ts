@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { anchorOf, tipPosition } from './tip';
+import { anchorOf, besideOf, tipPosition } from './tip';
 
 describe('tipPosition', () => {
 	it.each<[string, number, number, { left: number; top: number }]>([
@@ -17,6 +17,33 @@ describe('tipPosition', () => {
 	});
 	it('pins to the far edge for an anchor past it (a focused element scrolled off)', () => {
 		expect(tipPosition(1100, 900, 200, 100, 1000, 800)).toEqual({ left: 800, top: 700 });
+	});
+});
+
+describe('tipPosition beside an anchor `span` wide', () => {
+	it('goes past the anchor when there is room', () => {
+		expect(tipPosition(100, 100, 200, 100, 1000, 800, 16, 50)).toEqual({ left: 166, top: 116 });
+		expect(tipPosition(634, 100, 200, 100, 1000, 800, 16, 150)).toEqual({ left: 800, top: 116 }); // exactly fits
+	});
+	it('goes before the anchor without it, and never skips the span downwards', () => {
+		expect(tipPosition(635, 100, 200, 100, 1000, 800, 16, 150)).toEqual({ left: 419, top: 116 });
+	});
+});
+
+describe('besideOf', () => {
+	const on = (frame: { left: number; width: number } | null) => {
+		const el = { closest: (sel: string) => (sel === '[data-rack]' && frame ? { getBoundingClientRect: () => frame } : null), getBoundingClientRect: () => ({ left: 40, top: 300 }) };
+		const ev = new Event('focus');
+		Object.defineProperty(ev, 'currentTarget', { value: el });
+		return ev;
+	};
+	it("is the frame's left edge and width, a gap above the element", () => {
+		expect(besideOf(on({ left: 20, width: 380 }), '[data-rack]')).toEqual({ x: 20, y: 284, span: 380 });
+		expect(besideOf(on({ left: 20, width: 380 }), '[data-rack]', 10)).toEqual({ x: 20, y: 290, span: 380 });
+	});
+	it('is null outside any frame', () => {
+		expect(besideOf(on(null), '[data-rack]')).toBeNull();
+		expect(besideOf(on({ left: 20, width: 380 }), '.other')).toBeNull();
 	});
 });
 

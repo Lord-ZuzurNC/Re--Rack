@@ -245,7 +245,7 @@
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
 			say(`Rack ${rack?.name} deleted${!contents.length ? '' : deleteMode === 'cascade' ? ', with everything in it' : ': its items went to stock'}.`);
-			goto(returnTo(origin, page.url), { replaceState: true });
+			goto(returnTo(origin, page.url), { replace: true });
 		});
 	}
 </script>
