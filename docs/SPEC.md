@@ -397,7 +397,14 @@ identify the project using a duplicate code beside the code field.
   the Rackable list's creation dialog with the rack, U and rail preselected
   (`/device-list/?kind=…&new=rack:<id>&u=<U>&rail=<face>`). **Reserve this slot** carries
   the same U and rail into the request form when the reader can file for the rack's project,
-  or for any of the reader's projects if the rack is internal.
+  or for any of the reader's projects if the rack is internal. Beside the faces: a link to
+  rack-view filtered on the rack's name, and one power line for the whole rack (its
+  power-supplies' load and maximum summed, and which are over theirs). Its title is the
+  rack's name alone, its kind a badge under it, with its rack-space or stock-area as a link
+  to the plan it is drawn on. The contents list a full-depth item once, under Front, with
+  a one-line stub at its place under Rear; a third column, *On the frame (0U)*, holds what
+  takes no U. A card names its item's project only when it differs from the rack's. A
+  kind is never said twice: "Rack 1", not "rack Rack 1".
 
 ## 8. Power
 
@@ -479,7 +486,11 @@ the exports' color on paper (3:1 or more on the page, where Latte's own yellow i
 beside its Cables line; clicking it opens a picker under that line, every provider it may
 take as one button (power-supplies with their load once this one is on them, sockets
 with how many cables they already carry), disabled where the server would refuse it. One
-click plugs; Escape or the icon again closes it. No permanently visible dropdown.
+click plugs; Escape or the icon again closes it. No permanently visible dropdown. The
+power-supplies are grouped by where they are: *In this rack* first, then *Elsewhere:
+<rack>* per other rack, then *Not in a rack*. A power-supply's own rows also say what it
+*Feeds* (each consumer, linked, with its declared draw), and its maximum draw is changed
+from an *Edit* button there, nowhere else.
 
 ## 9. Reservations & Dates
 
@@ -579,20 +590,25 @@ or to the building plan on its room; a mounted one also shows its rack's faces, 
 item dimmed. While its reservation is on or ahead, a strip under its title says "Reserved
 until <date>" (or "from … to …" when it starts later), the approved request behind it with
 who filed and who approved it, and links to the calendar and to rack-view filtered on its
-name. Top-right beside its title (the rack page's too), *Move*
+name. Under its title: its kind as a badge, its project's swatch, *Copy name*, and links to
+the previous and next object (its rack's contents top U first, else its kind in the same
+container). Top-right beside its title (the rack page's too), *Move*
 (its form, opened under the title, moves it to another container; §5 move scope applies)
 and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
-becomes of its contents, §7). *Server position reservation* takes the reader to the request
+becomes of its contents, §7; an object's lists what goes with it, its reservation, power
+cables, what it feeds and the VMs it hosts, and then asks for a tick before it confirms). *Server position reservation* takes the reader to the request
 form with an eligible rack picked (§7). *VM hosting reservation* is available on an
 `internal` server when the reader holds a project role. On an object with no reservation
 window, *Make a reservation* is available to readers with a role on that object's project
 and preselects that project. A server carrying `<project tag>::vm` relations (§4) says so under
 its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
-and name, and a × that drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
-with those projects' swatches, and an edge in the badge's color. Its *Edit* button turns the attributes into a form with the fields a new
-object is given (name, size, depth, rail, U position, a power-supply's outlets, socket and
-mount, power input and declared power), saved where the object already is: no destination
-to pick. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
+and name, and a *Stop hosting* button that, once confirmed, drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
+with those projects' swatches. Its *Edit* button turns the attributes into a form with the fields a new
+object is given (name, size, depth, a power-supply's outlets and socket, power input and
+declared draw; a power-supply's maximum draw is edited in its Power card), saved where the
+object already is: no destination to pick; rail, U position and mount change only by *Move*.
+Every editor on the page works the same way: a button opens a form with *Save* and
+*Cancel*, focus goes into it, Escape closes it. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
 link above its title, to the page it hangs off: the list of its kind for an object (Racks,
 Rackable or Not-Rackable), All buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never

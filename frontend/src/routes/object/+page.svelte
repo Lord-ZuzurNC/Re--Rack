@@ -14,8 +14,8 @@
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { itemReserveHref, slotReserveHref } from '#lib/requests';
-	import { editMountFields, mountFormOf, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
-	import { moveStakes, reservationOf } from '#lib/move';
+	import { editMountFields, mountFormOf, neighbours, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
+	import { deleteStakes, moveStakes, reservationOf } from '#lib/move';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { covers, type Milestone } from '#lib/milestones';
 	import type { Request } from '#lib/requests';
@@ -23,12 +23,12 @@
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
-	import { dropVmHost, vmHosts, type Owned, type Project } from '#lib/ownership';
+	import { dropVmHost, ownerLabel, vmHosts, type Owned, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
-	import { COLORS, HOLDERS, keyOf, locate, OBJ_PATHS, PLACE_PATHS, placeHref, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
-	import { errorText } from '#lib/text';
+	import { COLORS, HOLDERS, keyOf, KIND_LABELS, locate, OBJ_PATHS, objectHref, PLACE_PATHS, placeHref, projectColor, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
+	import { errorText, named } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
-	import { say } from '#lib/notice.svelte';
+	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
 
@@ -46,6 +46,8 @@
 	let requests = $state<Request[]>([]);
 	let events = $state<Milestone[]>([]);
 	let mounted = $state<Placed[]>([]); // everything in its rack, for the rack slice
+	let around = $state<Entry[]>([]); // what it sits among (its rack's contents, else its kind in the same place): previous and next
+	let fedObjects = $state<Entry[]>([]); // a power-supply's possible consumers, for its Feeds row
 	let error = $state('');
 	let me = $state<Me | null>(null);
 	let memberships = $state<Membership[]>([]);
@@ -61,6 +63,7 @@
 	let moveTo = $state(''); // "<container kind>:<id>"
 	let mv = $state(newMountForm());
 	let moveChecked = $state(false); // the stakes read: move it anyway
+	let deleteChecked = $state(false);
 	const stakes = $derived(
 		item ? moveStakes(kind, item as Parameters<typeof moveStakes>[1], requests, events, projects.find((p) => p.id === item!.project_id)?.project_name ?? 'Its project', today) : []
 	);
@@ -74,6 +77,13 @@
 	const hosts = $derived(item ? vmHosts(item.tags, projects) : []); // a server's `<project>::vm`, SPEC §4
 	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
 	const held = $derived(item ? reservationOf(kind, item as Parameters<typeof reservationOf>[1], requests, today) : null);
+	const near = $derived(neighbours(around, `${kind}:${id}`));
+	// What goes with it when it is deleted (lib/move.ts): said in the Delete form.
+	const goes = $derived(
+		item
+			? deleteStakes(kind, item as Parameters<typeof deleteStakes>[1], requests, today, cables.filter((c) => c.consumer_kind === kind && c.consumer_id === id).length, kind === 'power-supply' ? cables.filter((c) => c.provider_kind === kind && c.provider_id === id).length : 0, hosts.map((p) => p.project_name))
+			: []
+	);
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 
 	async function run(fn: () => Promise<void>) {
@@ -97,14 +107,19 @@
 			api<Request[]>('GET', 'requests'),
 			api<Milestone[]>('GET', 'milestone-events')
 		]);
-		// The rack slice (SPEC §10): what shares its rack, by kind.
-		const [sv, eq] = it.parent_type === 'rack' ? await Promise.all([api<Obj[]>('GET', 'servers'), api<Obj[]>('GET', 'equipment')]) : [[], []];
-		const inIt = (k: Kind, l: Obj[]) => l.filter((o) => o.parent_type === 'rack' && o.parent_id === it.parent_id).map((o) => ({ kind: k, item: o }) as unknown as Placed);
-		mounted = [...inIt('server', sv), ...inIt('equipment', eq), ...inIt('power-supply', sp as unknown as Obj[])];
+		// The rack slice (SPEC §10): what shares its rack, by kind. A power-supply's Feeds row names any consumer.
+		const all = (k: ObjKind) => (k === 'power-supply' ? (sp as unknown as Obj[]) : api<Obj[]>('GET', OBJ_PATHS[k]));
+		const feeder = kind === 'power-supply';
+		const [sv, eq, nr] = await Promise.all([it.parent_type === 'rack' || feeder ? all('server') : [], it.parent_type === 'rack' || feeder ? all('equipment') : [], feeder ? all('non-rack-equipment') : []]);
+		const beside = (k: ObjKind, l: Obj[]) => l.filter((o) => o.parent_type === it.parent_type && o.parent_id === it.parent_id).map((o) => ({ kind: k, item: o }) as Entry);
+		const inRack = it.parent_type === 'rack' ? [...beside('server', sv), ...beside('equipment', eq), ...beside('power-supply', sp as unknown as Obj[])] : [];
+		mounted = inRack as unknown as Placed[];
+		around = it.parent_type === 'rack' ? inRack : beside(kind, await all(kind));
+		fedObjects = [...sv.map((o) => ({ kind: 'server', item: o })), ...eq.map((o) => ({ kind: 'equipment', item: o })), ...nr.map((o) => ({ kind: 'non-rack-equipment', item: o }))] as Entry[];
 		[me, memberships, fileable] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships'), api<Project[]>('GET', 'me/projects')]);
 		[item, racks, places, projects, supplies, cables, requests, events] = [it, rs, Object.fromEntries(pl), pr, sp, cb, rq, ev];
 		moveTo = '';
-		moveChecked = false;
+		moveChecked = deleteChecked = false;
 		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
 		const declared = kind === 'power-supply' ? it.maximum_draw : it.power_usage;
 		mv = { ...mount };
@@ -143,6 +158,23 @@
 		});
 	}
 
+	// Leaving the Edit form drops what was typed: its fields are the saved ones again.
+	const stopEdit = () => ((editing = false), run(load));
+
+	const copyName = () => run(async () => {
+		await navigator.clipboard.writeText(item!.name);
+		say('Name copied.');
+	});
+
+	async function stopHosting(p: Project) {
+		if (!(await ask(`Stop hosting VMs for ${p.project_name}?`, `${item!.name} loses its ${p.tag}::vm relation. Hosting again takes a new approved request.`, 'Stop hosting'))) return;
+		run(async () => {
+			await dropVmHost(item as Owned, p);
+			await load();
+			say(`${item!.name} no longer hosts VMs for ${p.project_name}.`);
+		});
+	}
+
 	function remove(e: SubmitEvent) {
 		e.preventDefault();
 		run(async () => {
@@ -159,6 +191,18 @@
 	{#if item && entry}
 		<PageHead {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
 			<h1 class="mono">{item.name}</h1>
+			<p class="row muted">
+				<span class="badge" data-kind>{KIND_LABELS[kind]}</span>
+				<!-- Its project's colour, as on the rack faces; the name is in the Project card. -->
+				<span class="swatch" role="img" aria-label="Project: {ownerLabel(item.project_id ?? null, projects)}" title="Project: {ownerLabel(item.project_id ?? null, projects)}" style="background: {projectColor(item.project_id, projects)}"></span>
+				<button type="button" class="small" onclick={copyName}>Copy name</button>
+			</p>
+			{#if near.prev || near.next}
+				<nav class="row" aria-label="Neighbouring objects" data-neighbours>
+					{#if near.prev}<a href={objectHref(near.prev)} aria-label="Previous: {near.prev.item.name}">← <span class="mono">{near.prev.item.name}</span></a>{/if}
+					{#if near.next}<a href={objectHref(near.next)} aria-label="Next: {near.next.item.name}"><span class="mono">{near.next.item.name}</span> →</a>{/if}
+				</nav>
+			{/if}
 			{#if held}
 				<p class="strip" data-reservation>
 					<strong>{held.window}</strong>
@@ -170,15 +214,15 @@
 		</PageHead>
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={move} aria-label="Move">
-				<h2>Move {kind} {item.name}</h2>
+				<h2>Move <span class="mono">{item.name}</span></h2>
 				<label>
 					Move to
-					<select required bind:value={moveTo}>
+					<select required aria-label="Move to" bind:value={moveTo}>
 						<option value="" disabled>pick a target</option>
 						{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
-							<optgroup label={h}>
+							<optgroup label={h.replace('-', ' ')}>
 								{#each h === 'rack' ? racks : (places[h] ?? []) as c (c.id)}
-									<option value="{h}:{c.id}">{h} {c.name}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
+									<option value="{h}:{c.id}">{named(h, c.name)}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
 								{/each}
 							</optgroup>
 						{/each}
@@ -197,7 +241,14 @@
 			</form></Panel>
 		{:else if open === 'delete'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={remove} aria-label="Delete">
-				<h2>Delete {kind} {item.name}</h2>
+				<h2>Delete <span class="mono">{item.name}</span></h2>
+				{#if goes.length}
+					<div class="stakes" data-delete-stakes>
+						<p>Deleting {item.name} cannot be undone:</p>
+						<ul>{#each goes as line (line)}<li>{line}</li>{/each}</ul>
+						<label class="check"><input type="checkbox" required bind:checked={deleteChecked} /> I have read this: delete it anyway</label>
+					</div>
+				{/if}
 				<button class="danger">Confirm delete</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
@@ -205,38 +256,42 @@
 		<div class="grid">
 			<section class="card" aria-label="Details">
 				<h2>Details</h2>
+				<!-- Stays in place while its form is open: closing gives it the focus back. -->
+				<p><button type="button" class="small" data-edit aria-expanded={editing} onclick={() => (editing ? stopEdit() : (editing = true))}>Edit</button></p>
 				{#if editing}
-					<form onsubmit={save} aria-label="Edit">
+					<Panel onclose={stopEdit}><form onsubmit={save} aria-label="Edit">
 						<label>Name <input required bind:value={ed.name} /></label>
 						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace />{/if}
-						<label>Power input <select bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
-						<label>
-							{kind === 'power-supply' ? 'Maximum draw' : 'Power usage'}
-							<input type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} />
-						</label>
-						<label>Unit <select bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
+						<label>Power input <select aria-label="Power input" bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
+						<!-- A power-supply's maximum draw has one place: its Power card. -->
+						{#if kind !== 'power-supply'}
+							<div class="draw">
+								<label>Power draw <input type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} /></label>
+								<select aria-label="Unit" bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
+							</div>
+						{/if}
 						<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth} To change depth, move the item out of the rack first.{/if}</p>
 						<p class="row">
 							<button class="primary">Save</button>
-							<button type="button" onclick={() => ((editing = false), run(load))}>Cancel</button>
+							<button type="button" onclick={stopEdit}>Cancel</button>
 						</p>
-					</form>
+					</form></Panel>
 				{:else}
-					<ItemInfo {entry} {projects} {today} reserve={itemReserveHref(kind, item, fileable)} />
-					<button type="button" data-edit onclick={() => (editing = true)}>Edit</button>
+					<ItemInfo own {entry} {projects} {today} reserve={itemReserveHref(kind, item, fileable)} />
 				{/if}
 			</section>
 
-			<section class="card" aria-label="Location">
+			<section class="card tall" class:more={hosts.length} aria-label="Location">
 				<h2>Location</h2>
 				<p data-location>
 					{#if loc.rack}
-						Mounted in <a href={placeHref(loc)}>rack {loc.rack.name}</a>{#if loc.room}, room {loc.room.name}{/if}{#if loc.building}, {loc.building.name}{/if}.
+						Mounted in <a href={placeHref(loc)}>{named('rack', loc.rack.name)}</a>,
+						{#if item.u_position != null}<span class="mono">U{item.u_position}</span>, {item.rail ? `${item.rail} rail` : kind === 'power-supply' ? 'rear rail' : 'both rails'}{:else}{item.mount_mode === '0u' ? 'on the frame (0U)' : 'not placed'}{/if}{#if loc.room}, {named('room', loc.room.name)}{/if}{#if loc.building}, {loc.building.name}{/if}.
 					{:else if placeHref(loc)}
 						{kind === 'non-rack-equipment' && item.parent_type === 'table' ? 'On' : 'In'}
-						<a href={placeHref(loc)}>{item.parent_type} {loc.holder?.name}</a>{#if loc.room}, room {loc.room.name}{/if}, {loc.floor?.name}, {loc.building?.name}.
+						<a href={placeHref(loc)}>{named(item.parent_type, loc.holder?.name ?? '')}</a>{#if loc.room}, {named('room', loc.room.name)}{/if}, {loc.floor?.name}, {loc.building?.name}.
 					{:else}
-						In {item.parent_type} {loc.holder?.name ?? item.parent_id}.
+						In {named(item.parent_type, loc.holder?.name ?? String(item.parent_id))}.
 					{/if}
 				</p>
 				{#if inRack}
@@ -257,16 +312,16 @@
 						{#each hosts as p (p.id)}
 							<li>
 								<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>
-								<button class="danger" onclick={() => run(async () => { await dropVmHost(item as Owned, p); await load(); })} aria-label="Stop hosting VMs for {p.project_name}" title="Stop hosting VMs for {p.project_name}">×</button>
+								<button class="small" onclick={() => stopHosting(p)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>
 							</li>
 						{/each}
 					</ul>
 				</section>
 			{/if}
 
-			<section class="card" aria-label="Power">
+			<section class="card wide" aria-label="Power">
 				<h2>Power</h2>
-				<p><Cables {kind} {item} {cables} {supplies} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} /></p>
+				<Cables {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
 			</section>
 		</div>
 	{/if}
@@ -277,6 +332,32 @@
 <style>
 	p {
 		margin: 0 0 var(--space-3);
+	}
+	/* Two columns: the location (its rack drawn) beside the cards stacked on the left, power
+	   across both, so no card sits beside an empty cell. One column on a phone (app.css). */
+	@media (min-width: 45.01rem) and (min-height: 30.01rem) {
+		.grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.tall {
+			grid-row: span 2;
+		}
+		.tall.more {
+			grid-row: span 3;
+		}
+		.wide {
+			grid-column: 1 / -1;
+		}
+	}
+	h1 + .row,
+	nav.row {
+		margin: var(--space-2) 0 0;
+	}
+	/* Value and unit side by side, the unit under no label of its own. */
+	.draw {
+		display: flex;
+		align-items: flex-end;
+		gap: var(--space-2);
 	}
 	/* Project, shared tags and relation tags each on their own line here (other pages keep them inline). */
 	.owner-card :global(:is([data-owner], [data-tags], [data-relations])) {
