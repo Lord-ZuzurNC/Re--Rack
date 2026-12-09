@@ -136,7 +136,7 @@
 												onfocus={() => (focusedSpace = rs.id)} onblur={() => (focusedSpace = null)}>{rack ? rack.item.name : 'Request a rack'}</a></td>
 											<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.name}{:else}—{/if}</td>
 											<td class="tabular">{rack ? capacity(rack) : '—'}</td>
-											<td>{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)} · Milestone today{/if}</td>
+											<td>{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)}{' · Milestone today'}{/if}</td>
 											<td>
 												{#if onPlan}
 													<button class="small" aria-label="Show {rs.name} on plan" aria-controls="floor-plan"
