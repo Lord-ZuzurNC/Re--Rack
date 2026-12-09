@@ -49,3 +49,12 @@ export function buildingCounts(d: Lists): (id: number) => Counts {
 		return { floors: n(owners.floors), rooms: n(owners.rooms), stock: n(owners.stock), racks: n(owners.racks), spaces: n(owners.spaces), free };
 	};
 }
+
+/** A sorted copy of `rows` on `key`: a count by its value, a name with its numbers in order (B2 before B10); `desc` the other way. */
+export function sortBy<T>(rows: T[], key: keyof T, desc: boolean): T[] {
+	const up = [...rows].sort((a, b) => {
+		const [x, y] = [a[key], b[key]];
+		return typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y), undefined, { numeric: true });
+	});
+	return desc ? up.reverse() : up;
+}

@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Home: a "Today" strip of what needs a look (requests to decide, for whoever leads a
 	// project; reservations under way and ending soon; power alerts), then every building with
-	// its counts and free U. An admin creates one here (SPEC §5): from a
+	// its counts and free U, sortable, and filtered by name past 8 of them; with none yet, what
+	// to do next instead. An admin creates one here (SPEC §5): from a
 	// template by default, or empty. /?new=<template id> opens that form with the template
 	// picked (Templates' Use).
 	import { onMount, tick } from 'svelte';
@@ -11,7 +12,8 @@
 	import Bell from '#lib/Bell.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { loadBuildings } from '#lib/buildings.svelte';
-	import { buildingCounts, type Lists } from '#lib/inventory';
+	import { buildingCounts, sortBy, type Lists } from '#lib/inventory';
+	import Logo from '#lib/Logo.svelte';
 	import { contentsText, type BuildingTemplate } from '#lib/templates';
 	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText } from '#lib/text';
@@ -29,6 +31,22 @@
 	const racks = $derived(entries.filter((e) => e.kind === 'rack').map(({ item }) => ({ parent_type: item.parent_type, parent_id: item.parent_id as number, free: freeU(item.height as number, contentsOf(entries, item.id)) })));
 	let lists = $state<Omit<Lists, 'racks'>>({ floors: [], rooms: [], stockAreas: [], rackSpaces: [] });
 	const counts = $derived(buildingCounts({ ...lists, racks }));
+	const COLS = [
+		['name', 'Name'],
+		['floors', 'Floors'],
+		['rooms', 'Rooms'],
+		['stock', 'Stock areas'],
+		['racks', 'Racks placed'],
+		['free', 'Free U']
+	] as const;
+	let sortCol = $state<(typeof COLS)[number][0]>('name');
+	let desc = $state(false);
+	let filter = $state(''); // on the name, offered past 8 buildings
+	const rows = $derived(sortBy(buildings.filter((b) => b.name.toLowerCase().includes(filter.trim().toLowerCase())).map((b) => ({ ...b, ...counts(b.id) })), sortCol, desc));
+	const sort = (c: typeof sortCol) => {
+		desc = sortCol === c && !desc;
+		sortCol = c;
+	};
 	const t = $derived(todayCounts(requests, entries, new Date().toISOString().slice(0, 10)));
 	let name = $state('');
 	let admin = $state(false);
@@ -91,7 +109,7 @@
 		nameInput?.focus();
 	}
 
-	// From a template, the whole layout at once, then its editor; empty, just its row.
+	// From a template, the whole layout at once; empty, just its row. Then its editor, either way.
 	const create = (e: SubmitEvent) => {
 		e.preventDefault();
 		if (busy) return;
@@ -104,18 +122,17 @@
 				dialog.close();
 				say(`Building ${b.name} created.`);
 				await loadBuildings(); // the sidebar links it too
-				if (start === 'template') return void (await goto(`/building/?id=${b.id}&from=${templateId}`));
-				buildings.push(b);
+				await goto(`/building/?id=${b.id}` + (start === 'template' ? `&from=${templateId}` : ''));
 			},
 			(msg) => (newError = msg)
 		).finally(() => (busy = false));
 	};
 </script>
 
-<svelte:head><title>Re::Rack</title></svelte:head>
+<svelte:head><title>Buildings - Re::Rack</title></svelte:head>
 
 <main>
-	<h1>Inventory</h1>
+	<h1>Buildings</h1>
 	<Bell />
 	<!-- Today: what needs a look now, each a link to where it is dealt with. -->
 	<section class="today" aria-label="Today">
@@ -127,34 +144,59 @@
 		{@render tile(t.expiring, 'released within 7 days', '/calendar/', 'expiring', true)}
 		{@render tile(t.power, t.power === 1 ? 'power alert' : 'power alerts', '/device-list/?kind=power-supply', 'power', true)}
 	</section>
-	<div class="grid">
-		<section class="card" aria-label="Buildings">
-			<h2>Buildings</h2>
-			{#if admin}
+	<section class="buildings" aria-label="Buildings">
+		{#snippet newBuilding()}
+			<button type="button" class="primary" data-new onclick={() => openNew()}><Icon name="plus" size={16} /> New building</button>
+		{/snippet}
+		{#if !loaded}
+			<p class="muted" role="status">Loading…</p>
+		{:else if !buildings.length}
+			<!-- The first run: what the app is for, and the one next step this role has. -->
+			<div class="empty" data-empty>
+				<span class="motif"><Logo size={48} /></span>
+				<h2>No buildings yet</h2>
+				<p class="muted">Plan. Reserve. Deploy.</p>
+				{#if admin}
+					<p>Start from a template to get rooms, rack-spaces and racks at once, or draw an empty plan.</p>
+					<p>{@render newBuilding()}</p>
+				{:else}
+					<p>Buildings appear here once an admin creates one. Ask a Re::Rack admin to add the first.</p>
+				{/if}
+			</div>
+		{:else}
+			{#if admin || buildings.length > 8}
 				<p class="row">
-					<button type="button" class="primary" data-new onclick={() => openNew()}><Icon name="plus" size={16} /> New building</button>
+					{#if admin}{@render newBuilding()}{/if}
+					{#if buildings.length > 8}<label>Filter <input type="search" bind:value={filter} /></label>{/if}
 				</p>
 			{/if}
 			<div class="table-wrap"><table>
-				<thead><tr><th>Name</th><th class="num">Floors</th><th class="num">Rooms</th><th class="num">Stock</th><th class="num">Racks</th><th class="num">Free U</th></tr></thead>
+				<thead>
+					<tr>
+						{#each COLS as [c, label] (c)}
+							<th class:num={c !== 'name'} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
+								<button type="button" onclick={() => sort(c)}>{label}<span aria-hidden="true">{sortCol === c ? (desc ? ' ▼' : ' ▲') : ''}</span></button>
+							</th>
+						{/each}
+					</tr>
+				</thead>
 				<tbody>
-					{#each buildings as b (b.id)}
-						{@const c = counts(b.id)}
+					{#each rows as b (b.id)}
 						<tr>
-							<td><a href="/building/?id={b.id}">{b.name}</a></td>
-							<td class="num">{c.floors}</td>
-							<td class="num">{c.rooms}</td>
-							<td class="num">{c.stock}</td>
-							<td class="num" title="{c.racks} racks placed, {c.spaces} rack-spaces">{c.racks}/{c.spaces}</td>
-							<td class="num" data-free>{c.free}</td>
+							<td><a class="name" href="/building/?id={b.id}" title={b.name}>{b.name}</a></td>
+							<td class="num">{b.floors}</td>
+							<td class="num">{b.rooms}</td>
+							<td class="num">{b.stock}</td>
+							<td class="num">{b.racks} of {b.spaces}<span class="sr-only"> rack-spaces</span></td>
+							<td class="num" data-free>{b.free}</td>
 						</tr>
 					{:else}
-						<tr><td colspan="6" class="muted">{loaded ? 'No building yet.' : 'Loading…'}</td></tr>
+						<tr><td colspan={COLS.length} class="muted">No building matches “{filter.trim()}”.</td></tr>
 					{/each}
 				</tbody>
 			</table></div>
-		</section>
-	</div>
+		{/if}
+	</section>
 	<dialog bind:this={dialog} aria-labelledby="new-building-title">
 		<form onsubmit={create} aria-label="New building">
 			<h2 id="new-building-title">New building</h2>
@@ -202,8 +244,40 @@
 	.preview p {
 		margin: 0;
 	}
-	.grid {
+	.buildings {
 		margin-bottom: var(--space-5);
+	}
+	.empty {
+		max-width: 34rem;
+	}
+	.motif {
+		color: var(--accent);
+	}
+	.empty h2 {
+		margin-top: var(--space-3);
+	}
+	th button {
+		font: inherit;
+		text-transform: inherit;
+		letter-spacing: inherit;
+		color: inherit;
+		background: none;
+		border: none;
+		box-shadow: none;
+		padding: 0;
+	}
+	th[aria-sort='ascending'] button,
+	th[aria-sort='descending'] button {
+		color: var(--accent-text);
+	}
+	/* A long name: one line, cut short, whole in its title. */
+	.name {
+		display: inline-block;
+		max-width: 28rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		vertical-align: bottom;
 	}
 	/* The Today strip: one row of equal tiles, two per row on a phone; a big count over its label.
 	   A tile with something to act on takes the warning hue; a zero stays quiet. */
