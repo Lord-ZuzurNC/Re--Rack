@@ -5,6 +5,48 @@
 export type Changes = { new?: string[]; changed?: string[]; fixed?: string[]; removed?: string[] };
 export type Release = { version: string; date: string; summary: string; changes?: Changes };
 
+const numbers = (v: string): number[] => (v.match(/\d+/g) ?? []).map(Number);
+
+/**
+ * Orders two versions by their MAJOR.MINOR.PATCH numbers, the stage suffix aside: negative
+ * when `a` is older, 0 when equal, positive when newer (0.9.10b is above 0.9.9b).
+ */
+export function compareVersions(a: string, b: string): number {
+	const other = numbers(b);
+	return numbers(a).map((n, i) => n - other[i]).find((d) => d !== 0) ?? 0;
+}
+
+/** The versions released after `seen`, the one this reader last saw: none on a first visit. */
+export const newSince = (changelog: Release[], seen: string | null): string[] =>
+	seen === null ? [] : changelog.filter((r) => compareVersions(r.version, seen) > 0).map((r) => r.version);
+
+/** How many releases About shows before folding the rest: three, or all that are new to the reader. */
+export const foldAt = (changelog: Release[], seen: string | null): number => Math.min(changelog.length, Math.max(3, newSince(changelog, seen).length));
+
+// `s` cut at each `sep` outside parentheses, its words untouched.
+function cut(s: string, sep: string): string[] {
+	const out: string[] = [];
+	let [depth, start] = [0, 0];
+	s.split('').forEach((c, i) => {
+		if (c === '(') depth++;
+		else if (c === ')') depth--;
+		else if (depth === 0 && s.startsWith(sep, i)) {
+			out.push(s.slice(start, i));
+			start = i + sep.length;
+		}
+	});
+	return [...out, s.slice(start)];
+}
+
+/**
+ * An early release's one-line summary as the items it chains: cut at its semicolons, or with
+ * none at its commas, never inside parentheses. Presentation only: the text is not rewritten.
+ */
+export function clauses(summary: string): string[] {
+	const parts = cut(summary, '; ');
+	return parts.length > 1 ? parts : cut(summary, ', ');
+}
+
 export const CHANGELOG: Release[] = [
 	{
 		version: '0.9.11b',

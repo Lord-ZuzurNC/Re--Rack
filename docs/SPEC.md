@@ -893,20 +893,28 @@ sidebar's foot, flush with it, below the groups above it however short those are
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
   grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
-- **About** (a single link below the theme, no heading): tool name, link to the GitHub repo, and the running version. Version string
-  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
-  its `v`, then `commit <hash>` smaller and muted, the short hash of the commit built, e.g.
-  `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
+- **About** (a single link below the theme, no heading): the symbol, tool name and signature,
+  then a left-aligned sheet: the running version, the day it was built, the GitHub repo and
+  its MIT license, the credits (fonts and palette, each with its license) and support. A
+  link that opens a new tab says so. Version string
+  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta, said under it), e.g. `0.1.1b`: the git tag without
+  its `v`, then `commit <hash>`, the short hash of the commit built, e.g.
+  `0.1.1b, commit 0aa8898`. Both are injected at build time, with the build's date (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
   itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
   on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
   line offers *Report a problem*: a new GitHub issue, its body holding the version and what
-  happened / what was expected to fill in, nothing personal. The page is centered; below
-  comes a **Changelog**, one entry per tagged release, newest first: its version (linked to
-  that tag's GitHub release, where the developer detail is), date and one-sentence summary,
+  happened / what was expected to fill in, nothing personal. Below
+  comes a **Changelog**, one entry per tagged release, newest first: its version (a heading,
+  linked to that tag's GitHub release, where the developer detail is; `#v<version>` links to
+  the entry), date and one-sentence summary,
   then, from 0.9.0b on, what changed for users in plain words under *New*, *Changed*,
-  *Fixed* and *Removed*. Its one source is `frontend/src/lib/changelog.ts`: append new
+  *Fixed* and *Removed*; an earlier release's summary is listed item by item, its words
+  unchanged. The running release is marked *Running*; the browser remembers the newest
+  release it has shown, and marks those above it *New since your last visit*. Three releases
+  show (more when more are new), the rest fold under *Earlier releases*. A test checks that
+  the running version has its entry. Its one source is `frontend/src/lib/changelog.ts`: append new
   releases to the TOP of that array when tagging. The release notes themselves are built by
   the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
   scoped (`feat(rack): …`) or not.
