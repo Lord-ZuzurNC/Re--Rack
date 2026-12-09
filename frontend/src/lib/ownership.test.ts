@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, dropVmHost, splitTags, tagOf, tagRefusal, tagRows, takeTags, vmHosts } from './ownership';
+import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, dropVmHost, splitTags, nearTag, tagOf, tagRefusal, tagRows, takeTags, vmHosts } from './ownership';
 
 const projects = [
 	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
@@ -106,6 +106,34 @@ describe('tagRows', () => {
 	});
 	it('is empty with no tag and no project', () => {
 		expect(tagRows([], [])).toEqual([]);
+	});
+});
+
+describe('nearTag', () => {
+	it.each([
+		['NOC', ['noc'], 'noc'],
+		['devops', ['dev_ops'], 'dev_ops'],
+		['DEV-OPS', ['dev_ops'], 'dev_ops'],
+		['power   sw', ['power_sw'], 'power_sw'],
+		['batteries', ['battery'], 'battery'],
+		['boxes', ['box'], 'box'],
+		['switches', ['switch'], 'switch'],
+		['noc', ['nocs'], 'nocs'],
+		['nocc', ['noc'], 'noc'],
+		['nocx', ['noc'], 'noc'],
+		['noc', ['nooc'], 'nooc'],
+		['noc', ['nox'], 'nox'],
+		['network', ['netxork'], 'netxork'],
+		['network', ['netwwork'], 'netwwork'],
+		['edge🔥rack', ['edgerack'], 'edgerack'],
+		['policies-config', ['policy-config'], undefined],
+		['switches-config', ['switch-config'], undefined],
+		['noc', ['nocc', 'noc'], undefined],
+		['noc', ['abc', 'note', 'noox'], undefined],
+		['n', ['nocs'], undefined],
+		['', ['a'], undefined]
+	])('suggests a near match for %j among %j', (word, known, want) => {
+		expect(nearTag(word, known)).toBe(want);
 	});
 });
 

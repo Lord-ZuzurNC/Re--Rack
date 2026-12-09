@@ -114,10 +114,14 @@ any item in stock:             stock-area (own project or internal, no inheritan
     the approval that wrote it anyway; dropping only, never adding. Renaming a
     project renames the relation tags naming it; deleting a project drops them.
   - A rack/server may carry relation tags from more than one project at once.
-- An item/container can carry multiple tags (its owning project + any shared tags), except
-  `internal`, which excludes an owning project by definition.
-- A tag never contains whitespace: a space separates two tags. A tag field turns each
-  typed word into its own tag; the server refuses a tag with a space in it.
+- Objects, projects and containers can carry multiple shared tags. A project's own tag
+  identifies the project. Its shared tags also match devices it owns in the views (§10).
+  Tags on a container describe that container and do not pass to the objects in it.
+- Tags are free text. Whitespace and commas separate tags in the editor. The server refuses
+  a tag containing whitespace. The editor suggests existing tags and warns about similar
+  spellings, including case, spacing, common English plurals and single-character edits.
+  A warning leaves the entered text available to save. See **Tags** (§13) for discovery
+  and admin rename or merge.
 
 ## 5. Accounts & Permissions
 
@@ -185,12 +189,16 @@ any item in stock:             stock-area (own project or internal, no inheritan
   unless another approved request of the same project still targets that rack or server;
   deleting a request undoes nothing, its relation included.
 - A request names who filed it (**requester**) and who approved or rejected it
-  (**approver**). These are part of the request record itself, not a change history (§1).
+  (**approver**). After an override, it also records and shows the system engineer's
+  original decision, decider and time. Both decisions belong to the same request (§1).
 
 **Project management:** renaming, recolouring or deleting a project, and granting,
 changing or removing roles on it (its team), take an `admin` or a `project manager` of
 that project. Everyone else reads them; any `tech` creates a project. An account holds at
-most one role per project.
+most one role per project. Projects shows why deletion is unavailable while
+inventory, memberships, milestones, requests, reports or schedules refer to it.
+Removing or reassigning these references clears the block. The create and edit forms
+identify the project using a duplicate code beside the code field.
 
 **Account management:**
 - Only `admin` creates/manages accounts.
@@ -284,7 +292,11 @@ most one role per project.
   of the drag stops where the room's side meets the box of everything placed in it (a
   rack-space by its drawn outline; power-sockets do not count). Dragging the first corner carries the contents (they
   are relative to it), so they stop it at the far sides. A side with nothing in the way
-  shrinks freely, and contents already out of the room never hold it back.
+  shrinks freely, and contents already out of the room never hold it back. When saving
+  changed building walls with a positive-area bounding box, every drawn room on every
+  floor must fit inside it, including along the edges. This applies to open and closed
+  walls. Clearing the walls or drawing a line without area leaves the plan unbounded.
+  A refused save names the room and floor and keeps the saved walls.
   Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
   a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
   whatever is parked in a `stock-area` has no position at all.
@@ -471,8 +483,8 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
 
 ## 9. Reservations & Dates
 
-- `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if
-  `from` is set**).
+- `reservation date` (`from`, optional, today or later in UTC on a new request) and
+  `release date` (`to`, **mandatory if `from` is set**).
 - Applies to rack, server, equipment, non-rack-equipment, and power-supply.
 - A request carries the window of what it asks for. A rack-space or rack-position request
   hands it to the placeholder item it creates. A **VM-hosting** request creates no item, so
@@ -483,9 +495,12 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   stays until a `project manager` overrides the approval or the request is deleted.
 - An **item-reservation** request asks for a window on an existing object (§5):
   approving it sets that window on the object itself.
-- Requests are filed from one *Make a reservation* modal above the request tables: its
-  first step picks the type (rack space, server position, VM hosting), then that type's
-  fields follow. An object (server, equipment, power-supply, non-rack-equipment) whose
+- Requests are filed from one *Make a reservation* modal above the request list. The
+  form starts fresh each time, with the type and target from the link when supplied.
+  It selects the project automatically when only one applies. The type picker links
+  to the floor plan when there are no empty rack-spaces. The rack picker offers
+  racks owned by the filer's projects and internal racks. An object (server,
+  equipment, power-supply, non-rack-equipment) whose
   reservation is `none` links to it from its own page, opened on an item-reservation
   request for that very object: no type picker, the object named, its project
   pre-picked, only the window left to fill (the release date required). That type is not
@@ -494,9 +509,13 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   A server-position request draws the picked rack, front and rear, with the slot asked
   for as a dashed outline over what is there; clicking an empty U there sets the
   position. An empty rack-space's click on global-visual opens a rack-space request on it.
-- The request tables name each target (rack, rack-space, server, reserved object; its id
-  once deleted) and, for a rack-position or rack-space request, where its item goes ("U30,
-  2U, front rail") or the rack it makes ("42U, 4-posts").
+- One paginated request list has **To decide**, **Mine** and **All requests** scopes
+  with counts, status and project filters, and pending-first, newest or oldest sorting.
+  Each entry names its target and, for a rack-position or rack-space request, where
+  the item goes ("U30, 2U, front rail") or the rack it makes ("42U, 4-posts"). The entry
+  explains who can decide it when the reader cannot and shows overrides next to the
+  current decision. A release-only window shows its end date. A request without dates
+  reads "No window."
 - **Overlapping requests** may both stay pending: two rack-position requests sharing a
   half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
   object, whose windows meet (no start: from now; no end: for good). Filing one asks first,
@@ -523,7 +542,9 @@ one view to the next.
 
 - **project**: the object is owned by it, or carries its relation tag
   (`<tag>::srv`/`::vm`, §4).
-- **tag**: on the object, or the tag (or one of the tags) of its owning project.
+- **tag**: an exact tag on the object, the own or shared tag of its owning project, or
+  the project tag named by a VM-host or shared-rack relation. A full relation tag such as
+  `acme::vm` matches devices carrying that exact tag.
 - **name**: case-insensitive substring.
 - **free-U** (at least `n`): the object's rack has at least `n` free U. For a rack, that is
   itself; for a mounted item, the rack it is in. Nothing outside a rack passes. A free U
@@ -765,10 +786,22 @@ viewing one is not enough.
   the document and its page number. The faces are the PDF built-ins (Helvetica, and Courier
   for the wordmark and project codes), so nothing is embedded.
 - **A schedule** has one scope (global, or one project) and bundles that scope's report
-  (`global-report` or `project-report`) with its alert window. Cadences run at midnight UTC:
-  `daily` every day, `weekly` on Sunday, `monthly` on the 1st. Each run stores a
-  `scheduled` report, created by whoever scheduled it, and mails each recipient where to
-  fetch it. A schedule is removed under the rule that created it.
+  (`global-report` or `project-report`) with one alert window: the alerts fired **since its
+  previous run** (since its creation, for the first; the default, which never goes stale),
+  the last `n` (1 to 1000), or a fixed `from`-`to` range, which every run then repeats.
+  Cadences run at midnight UTC: `daily` every day, `weekly` on Sunday, `monthly` on the 1st;
+  the Reports page spells that out and shows each schedule's next run. Each run stores a
+  `scheduled` report, created by whoever scheduled it, and mails each recipient a link to
+  it on the Reports page (`<PUBLIC_URL>/reports/?report=<id>`, which puts the focus on that
+  report). Whoever may create a schedule may also **edit** it (cadence and alert window,
+  never its scope), **pause** and resume it (a paused one skips its cadence), **run it
+  now** (paused or not), and remove it.
+- **Run state.** A schedule keeps its last run, scheduled or asked for: when, a result,
+  and a sentence on it. The result is `sent` (stored and mailed to every recipient),
+  `not-mailed` (stored, nobody mailed: no SMTP is configured, or no recipient yet) or
+  `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
+  and says so beforehand when the server has no mail set up. The times of the Reports page
+  are UTC and labelled so, as in the PDFs.
 - **Recipients** are computed, never picked: the accounts allowed to view that scope's
   report (every `admin`; for a project, every holder of a role on it) that have **logged
   in at least once**: a completed MagicLink/OTP login, not a link sent.
@@ -807,14 +840,18 @@ the groups above them however short those are:
   other items, those reserved today), then its **Team** read on the card (each person and
   role), managed under a *Manage the team* fold by whoever manages the project (§5), and
   links to global-visual and rack-view filtered on it;
-  Settings only sums up each account's roles. Then **Tags**: every project's own tag, even
-  one nothing carries yet, and every tag on any item (§4), one row per word, with what
-  carries the word itself per kind ("3 servers · 1 building"), how many servers carry
-  `<word>::vm`, how many racks `<word>::srv`, and the project whose tag the word is (name
-  and color), a dash for a plain tag like `noc`. A word on objects links to them in
-  device-list (`?tag=`). An `admin` renames a free tag (no project's, not `internal`, no
-  `::`) on every item, after a preview of how many items it changes; renaming onto a tag
-  in use merges the two, an item carrying both keeping one.
+  Settings only sums up each account's roles. Each card labels its own tag and shared
+  tags and links to the Tags directory.
+- **Tags** (`/tags/`): a standalone, searchable directory sorted by tag name or matching
+  device count. Includes unused project tags, shared tags and tags on all object and
+  container kinds (§4). Each row links to device-list (`?tag=`) and shows counts by kind
+  for directly tagged items, matching devices, VM hosts and shared racks. Matching devices
+  are counted once across direct, project and relation matches. The device list can also
+  show racks containing a match. Relation counts link to the exact relation filter. Project
+  names identify where the tag is an own or shared tag and link to that project's devices.
+  An `admin` can rename a free tag or merge it into another free tag after previewing
+  replacements and duplicate removals by kind. `internal`, project own tags and relation
+  tags are reserved.
 - **Templates**: **Building**, the building templates page (§15). One kind of template so
   far; other kinds may join it in this group later.
 - **Planning**: requests (§5/§6) and the calendar (§11).

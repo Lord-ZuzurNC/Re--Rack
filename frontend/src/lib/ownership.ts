@@ -111,6 +111,28 @@ export function takeTags(input: string): { tags: string[]; rest: string } {
 	return { tags: parts.filter((t) => t !== ''), rest };
 }
 
+const compactTag = (tag: string) => tag.toLowerCase().replace(/[\s_-]/g, '');
+const singularTag = (tag: string) => tag.replace(/ies$/, 'y').replace(/(ch|sh|[sxz])es$/, '$1');
+
+function oneEdit(a: string, b: string): boolean {
+	const [short, long] = [Array.from(a), Array.from(b)].sort((x, y) => x.length - y.length);
+	if (long.length - short.length > 1) return false;
+	const at = short.findIndex((char, i) => char !== long[i]);
+	if (at === -1) return true; // the only difference is an appended character
+	const skip = Number(short.length === long.length);
+	return short.slice(at + skip).join('') === long.slice(at + 1).join('');
+}
+
+/** The first close spelling, unless this word already exists verbatim. */
+export function nearTag(word: string, known: string[]): string | undefined {
+	if (!word || known.includes(word)) return undefined;
+	const normalized = compactTag(word);
+	return known.find((candidate) => {
+		const other = compactTag(candidate);
+		return singularTag(normalized) === singularTag(other) || oneEdit(normalized, other);
+	});
+}
+
 /** A project tag from a name (SPEC §2), as the server derives it: lowercase, each whitespace → `_`. */
 export const tagOf = (name: string): string => name.trim().toLowerCase().replace(/\s/g, '_');
 

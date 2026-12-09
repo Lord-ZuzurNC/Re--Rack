@@ -49,7 +49,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.ProjectMembership](mux, db, "project-memberships")
 	Requests(mux, db)
 	Notifications(mux, db)
-	Reports(mux, db, time.Now)
+	Reports(mux, db, m, time.Now)
 	Views(mux, db, time.Now)
 	Tags(mux, db)
 
@@ -98,7 +98,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 						return err
 					}
 				}
-				return models.Annotate(tx, v)
+				return annotate(tx, account(r), v)
 			})
 		}))
 	}
@@ -117,7 +117,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		for i := range list {
 			ms[i] = P(&list[i])
 		}
-		return http.StatusOK, list, models.Annotate(db, ms...)
+		return http.StatusOK, list, annotate(db, account(r), ms...)
 	}))
 
 	mux.Handle("GET "+base+"/{id}", serve(func(r *http.Request) (int, any, error) {
@@ -129,7 +129,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		if err := find(db, v, id); err != nil {
 			return 0, nil, err
 		}
-		return http.StatusOK, v, models.Annotate(db, v)
+		return http.StatusOK, v, annotate(db, account(r), v)
 	}))
 
 	mux.Handle("PUT "+base+"/{id}", serve(func(r *http.Request) (int, any, error) {
@@ -178,7 +178,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if err := models.WriteTags(tx, v); err != nil {
 				return err
 			}
-			return models.Annotate(tx, v)
+			return annotate(tx, account(r), v)
 		})
 	}))
 
@@ -199,19 +199,41 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				return err
 			}
 			if !authz.CanDeleteContainer(account(r), v.Kind()) {
-				return fmt.Errorf("%w: only an admin may delete a %s", errForbidden, v.Kind())
+				return fmt.Errorf("%w: ask an admin to delete %s", errForbidden, models.Label(v))
 			}
-			if err := mayTouch(tx, account(r), models.ProjectOf(v), fmt.Sprintf("delete %s %d", v.Kind(), id)); err != nil {
+			if err := mayTouch(tx, account(r), models.ProjectOf(v), "delete "+models.Label(v)); err != nil {
 				return err
 			}
-			if _, ok := any(v).(*models.Rack); ok {
-				if err := emptyRack(tx, r, id); err != nil {
+			if rack, ok := any(v).(*models.Rack); ok {
+				if err := emptyRack(tx, r, rack); err != nil {
 					return err
 				}
 			}
 			return models.Delete(tx, v)
 		})
 	}))
+}
+
+// Project deletion preflight has report and schedule counts. Only expose it on
+// projects the reader can manage.
+func annotate(tx *gorm.DB, a models.Account, ms ...models.Model) error {
+	err := models.Annotate(tx, ms...)
+	if err != nil || len(ms) == 0 || ms[0].Kind() != models.KindProject {
+		return err
+	}
+	roles, err := memberships(tx, a)
+	if err != nil {
+		return err
+	}
+	projects := make([]*models.Project, 0, len(ms))
+	for _, m := range ms {
+		p := m.(*models.Project)
+		p.DeleteBlockers = nil
+		if authz.CanManageProject(a, roles, p.ID) {
+			projects = append(projects, p)
+		}
+	}
+	return models.LoadProjectDeleteBlockers(tx, projects...)
 }
 
 // insert creates m for a, as any POST does: validated, then refused unless a
@@ -246,7 +268,7 @@ func buildingWriteError(m models.Model, err error) error {
 // ?to_stock_area=<id> moves them to that stock-area, unmounted; ?cascade=true
 // deletes them. With neither, they stay and the delete is refused as for any
 // non-empty container.
-func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
+func emptyRack(tx *gorm.DB, r *http.Request, rack *models.Rack) error {
 	q := r.URL.Query()
 	to, cascade := q.Get("to_stock_area"), q.Get("cascade")
 	if to != "" && cascade != "" {
@@ -258,10 +280,10 @@ func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
 			return fmt.Errorf("%w: invalid to_stock_area %q", errBadRequest, to)
 		}
 		u := uint(sa)
-		if err := mayEmpty(tx, account(r), id); err != nil {
+		if err := mayEmpty(tx, account(r), rack); err != nil {
 			return err
 		}
-		return models.EmptyRack(tx, id, &u)
+		return models.EmptyRack(tx, rack.ID, &u)
 	}
 	if cascade == "" {
 		return nil
@@ -269,22 +291,22 @@ func emptyRack(tx *gorm.DB, r *http.Request, id uint) error {
 	if cascade != "true" {
 		return fmt.Errorf("%w: cascade must be true, got %q", errBadRequest, cascade)
 	}
-	if err := mayEmpty(tx, account(r), id); err != nil {
+	if err := mayEmpty(tx, account(r), rack); err != nil {
 		return err
 	}
-	return models.EmptyRack(tx, id, nil)
+	return models.EmptyRack(tx, rack.ID, nil)
 }
 
 // mayEmpty refuses emptying rack id, moving its contents out or deleting them,
 // unless a may move or delete each of them (mayTouch on their projects).
-func mayEmpty(tx *gorm.DB, a models.Account, id uint) error {
+func mayEmpty(tx *gorm.DB, a models.Account, rack *models.Rack) error {
 	for _, m := range []models.Model{&models.Server{}, &models.Equipment{}, &models.PowerSupply{}} {
 		var projects []uint // 0: an internal one
-		if err := tx.Model(m).Distinct("COALESCE(project_id, 0)").Where("parent_type = ? AND parent_id = ?", models.KindRack, id).Pluck("COALESCE(project_id, 0)", &projects).Error; err != nil {
+		if err := tx.Model(m).Distinct("COALESCE(project_id, 0)").Where("parent_type = ? AND parent_id = ?", models.KindRack, rack.ID).Pluck("COALESCE(project_id, 0)", &projects).Error; err != nil {
 			return err
 		}
 		for _, p := range projects {
-			if err := mayTouch(tx, a, p, fmt.Sprintf("empty rack %d of its %s", id, m.Kind())); err != nil {
+			if err := mayTouch(tx, a, p, fmt.Sprintf("empty %s of its %s", models.Label(rack), m.Kind())); err != nil {
 				return err
 			}
 		}
@@ -404,7 +426,7 @@ func checkMove(tx *gorm.DB, a models.Account, old, m models.Model) error {
 		return nil
 	}
 	project := models.ProjectOf(old)
-	if err := mayTouch(tx, a, project, fmt.Sprintf("move %s %d", m.Kind(), m.GetID())); err != nil {
+	if err := mayTouch(tx, a, project, "move "+models.Label(old)); err != nil {
 		return err
 	}
 	k, id := m.(models.Child).ParentRef()
@@ -436,9 +458,23 @@ func mayTouch(tx *gorm.DB, a models.Account, project uint, what string) error {
 	if err != nil || authz.CanMove(a, ms, project) {
 		return err
 	}
+	name, err := projectLabel(tx, project)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: only a system-engineer or project-manager of %s may %s", errForbidden, name, what)
+}
+
+func projectLabel(tx *gorm.DB, id uint) (string, error) {
 	var p models.Project
-	tx.First(&p, project) // only names it in the refusal: a failed lookup leaves the name blank
-	return fmt.Errorf("%w: only a system-engineer or project-manager of project %d %q may %s", errForbidden, project, p.ProjectName, what)
+	err := tx.Select("id", "project_name").Where("id = ?", id).Limit(1).Find(&p).Error
+	if err != nil {
+		return "", err
+	}
+	if p.ID == 0 {
+		return "the selected project", nil
+	}
+	return fmt.Sprintf("project %q", p.ProjectName), nil
 }
 
 // checkLanding refuses putting m, an item of project, into its container when
@@ -467,18 +503,16 @@ func checkLanding(tx *gorm.DB, a models.Account, project uint, m models.Model) e
 	if authz.CanLand(item, k, destProject, tags) {
 		return nil
 	}
-	where := "no project"
+	where := "has no project"
 	if destProject != 0 {
-		var owner models.Project
-		tx.First(&owner, destProject) // only names it in the refusal
-		where = fmt.Sprintf("project %d %q", destProject, owner.ProjectName)
+		owner, err := projectLabel(tx, destProject)
+		if err != nil {
+			return err
+		}
+		where = "belongs to " + owner
 	}
-	subject := fmt.Sprintf("%s %d", m.Kind(), m.GetID())
-	if m.GetID() == 0 {
-		subject = "a new " + string(m.Kind())
-	}
-	return fmt.Errorf("%w: %s of project %d %q may not move into %s %d of %s: only into a rack of project %d, or one tagged %q and %q",
-		errForbidden, subject, project, item.ProjectName, k, id, where, project, models.TagInternal, item.Tag+"::srv")
+	return fmt.Errorf("%w: %s %s and cannot hold %s from project %q. Choose a rack of project %q or a rack tagged %q and %q",
+		errForbidden, models.Label(dest), where, models.Label(m), item.ProjectName, item.ProjectName, models.TagInternal, models.RelationTag(models.KindRack, item.Tag))
 }
 
 // ponytail: validation and write share a transaction but no row lock, so two
@@ -543,7 +577,8 @@ func serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		code, body, err := h(r)
 		if err != nil {
-			code, body = errorStatus(err), map[string]string{"error": err.Error()}
+			code = errorStatus(err)
+			body = map[string]string{"error": err.Error()}
 			// A constraint the checks missed (a race, a rule kept only in the
 			// schema): never show its SQLSTATE text.
 			switch {
@@ -553,6 +588,12 @@ func serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
 			case errors.Is(err, gorm.ErrForeignKeyViolated):
 				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 				body = map[string]string{"error": "conflict: something else still refers to this, or what it refers to is gone: reload the page and try again"}
+			}
+			if conflict, ok := errors.AsType[*models.ContainerDeleteConflict](err); ok {
+				body = map[string]any{"error": err.Error(), "blockers": conflict.Blockers}
+			}
+			if conflict, ok := errors.AsType[*models.ProjectDeleteConflict](err); ok {
+				body = map[string]any{"error": err.Error(), "delete_blockers": conflict.Project.DeleteBlockers}
 			}
 			if code == http.StatusInternalServerError {
 				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)

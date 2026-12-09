@@ -63,6 +63,16 @@ describe('api', () => {
 		expect(takeExpired()).toBe(false);
 	});
 
+	it('carries structured delete blockers through a conflict', async () => {
+		const details = {
+			error: 'conflict: it still has contents',
+			blockers: [{ id: 2, kind: 'floor', name: 'Upper' }],
+			delete_blockers: [{ kind: 'rack', count: 1 }]
+		};
+		fetchMock.mockResolvedValue(reply(409, details));
+		await expect(api('DELETE', 'buildings/1')).rejects.toMatchObject({ status: 409, message: details.error, details });
+	});
+
 	it('falls back to the status line when the error body is not JSON', async () => {
 		fetchMock.mockResolvedValue(new Response('boom', { status: 502, statusText: 'Bad Gateway' }));
 		await expect(api('GET', 'rooms')).rejects.toThrow('502 Bad Gateway');

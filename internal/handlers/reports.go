@@ -3,11 +3,13 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 )
@@ -21,11 +23,18 @@ import (
 //   - DELETE reports/{id} removes one (authz.CanDeleteReport, narrower than
 //     viewing it); each listed report says whether the reader may.
 //   - GET reports/allowed: the project ids (0: global) the account may report
-//     on and schedule, so the UI only offers those.
-//   - GET, POST scheduled-reports and DELETE scheduled-reports/{id}
-//     (authz.CanSchedule to write, CanReport to see). Recipients are computed,
-//     never given (report.Recipients).
-func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
+//     on and schedule, so the UI only offers those, and whether mail is on.
+//   - GET, POST scheduled-reports, PUT and DELETE scheduled-reports/{id}
+//     (authz.CanSchedule to write, CanReport to see). PUT edits the cadence,
+//     the alert window and paused, never the scope. Recipients and the next
+//     run are computed, never given (report.Recipients, Runner.Next).
+//   - POST scheduled-reports/{id}/run runs one now (authz.CanSchedule) and
+//     answers the schedule with how it went.
+func Reports(mux *http.ServeMux, db *gorm.DB, m mail.Mailer, now func() time.Time) {
+	// Built per call: PublicURL is set after the routes are.
+	runner := func() report.Runner {
+		return report.Runner{DB: db, Mailer: m, Now: now, Specs: report.Specs(os.Getenv), PublicURL: PublicURL}
+	}
 	mux.Handle("POST /api/v1/reports", serve(func(r *http.Request) (int, any, error) {
 		var in struct {
 			Type      string `json:"type"`
@@ -118,16 +127,16 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		if err := db.Model(&models.Project{}).Order("id").Pluck("id", &ids).Error; err != nil {
 			return 0, nil, err
 		}
-		out := map[string][]uint{"report": {}, "schedule": {}}
+		rep, sched := []uint{}, []uint{}
 		for _, id := range append([]uint{0}, ids...) {
 			if authz.CanReport(a, ms, id) {
-				out["report"] = append(out["report"], id)
+				rep = append(rep, id)
 			}
 			if authz.CanSchedule(a, ms, id) {
-				out["schedule"] = append(out["schedule"], id)
+				sched = append(sched, id)
 			}
 		}
-		return http.StatusOK, out, nil
+		return http.StatusOK, map[string]any{"report": rep, "schedule": sched, "mail": mail.On(m)}, nil
 	}))
 
 	mux.Handle("GET /api/v1/scheduled-reports", serve(func(r *http.Request) (int, any, error) {
@@ -136,7 +145,7 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 			return 0, nil, err
 		}
 		for i := range all {
-			if err := recipients(db, &all[i]); err != nil {
+			if err := computed(runner(), &all[i]); err != nil {
 				return 0, nil, err
 			}
 		}
@@ -149,7 +158,8 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 			return 0, nil, err
 		}
 		a := account(r)
-		s = models.ScheduledReport{ProjectID: s.ProjectID, Cadence: s.Cadence, LastAlerts: s.LastAlerts, AlertsFrom: s.AlertsFrom, AlertsTo: s.AlertsTo, CreatedBy: a.Email}
+		s = models.ScheduledReport{ProjectID: s.ProjectID, Cadence: s.Cadence, Paused: s.Paused, SincePrevious: s.SincePrevious,
+			LastAlerts: s.LastAlerts, AlertsFrom: s.AlertsFrom, AlertsTo: s.AlertsTo, CreatedBy: a.Email}
 		if err := validate(db, &s); err != nil {
 			return 0, nil, err
 		}
@@ -159,19 +169,58 @@ func Reports(mux *http.ServeMux, db *gorm.DB, now func() time.Time) {
 		if err := db.Create(&s).Error; err != nil {
 			return 0, nil, err
 		}
-		return http.StatusCreated, &s, recipients(db, &s)
+		return http.StatusCreated, &s, computed(runner(), &s)
 	}))
 
-	mux.Handle("DELETE /api/v1/scheduled-reports/{id}", serve(func(r *http.Request) (int, any, error) {
+	// schedule is the schedule of the path, for an account that may write it.
+	schedule := func(r *http.Request) (models.ScheduledReport, error) {
+		var s models.ScheduledReport
 		id, err := pathID(r)
+		if err == nil {
+			err = find(db, &s, id)
+		}
+		if err == nil {
+			err = maySchedule(db, account(r), deref(s.ProjectID))
+		}
+		return s, err
+	}
+
+	mux.Handle("PUT /api/v1/scheduled-reports/{id}", serve(func(r *http.Request) (int, any, error) {
+		var in models.ScheduledReport
+		if err := decode(r, &in); err != nil {
+			return 0, nil, err
+		}
+		s, err := schedule(r)
 		if err != nil {
 			return 0, nil, err
 		}
-		var s models.ScheduledReport
-		if err := find(db, &s, id); err != nil {
+		s.Cadence, s.Paused, s.SincePrevious, s.LastAlerts, s.AlertsFrom, s.AlertsTo = in.Cadence, in.Paused, in.SincePrevious, in.LastAlerts, in.AlertsFrom, in.AlertsTo
+		if err := validate(db, &s); err != nil {
 			return 0, nil, err
 		}
-		if err := maySchedule(db, account(r), deref(s.ProjectID)); err != nil {
+		// These columns alone: the scope, who made it and its run state stay.
+		if err := db.Model(&s).Select("cadence", "paused", "since_previous", "last_alerts", "alerts_from", "alerts_to").Updates(&s).Error; err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, &s, computed(runner(), &s)
+	}))
+
+	mux.Handle("POST /api/v1/scheduled-reports/{id}/run", serve(func(r *http.Request) (int, any, error) {
+		s, err := schedule(r)
+		if err != nil {
+			return 0, nil, err
+		}
+		rn := runner()
+		// A run that failed is the answer (last_run_status), not an error of this call.
+		if err := rn.RunOne(r.Context(), &s); err != nil && s.LastRunStatus != models.RunFailed {
+			return 0, nil, err
+		}
+		return http.StatusOK, &s, computed(rn, &s)
+	}))
+
+	mux.Handle("DELETE /api/v1/scheduled-reports/{id}", serve(func(r *http.Request) (int, any, error) {
+		s, err := schedule(r)
+		if err != nil {
 			return 0, nil, err
 		}
 		return http.StatusNoContent, nil, db.Delete(&s).Error
@@ -218,11 +267,13 @@ func visible[T any](db *gorm.DB, a models.Account, all []T, project func(T) *uin
 	return http.StatusOK, out, err
 }
 
-func recipients(db *gorm.DB, s *models.ScheduledReport) error {
-	to, err := report.Recipients(db, deref(s.ProjectID))
+// computed fills the read-only fields of s: its recipients and its next run.
+func computed(rn report.Runner, s *models.ScheduledReport) error {
+	to, err := report.Recipients(rn.DB, deref(s.ProjectID))
 	s.Recipients = []string{}
 	for _, a := range to {
 		s.Recipients = append(s.Recipients, a.Email)
 	}
+	s.NextRun = rn.Next(*s)
 	return err
 }

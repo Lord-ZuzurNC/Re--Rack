@@ -206,6 +206,13 @@ describe('matches', () => {
 		['own tag', e('server', obj(2, { project_id: 2, tags: ['noc'] })), 'noc', true],
 		["its project's tag", mine, 'acme', true],
 		["a tag of its project", mine, 'noc', true],
+		['VM host by project tag', e('server', obj(2, { project_id: null, tags: ['internal', 'acme::vm'] })), 'acme', true],
+		['shared rack by project tag', e('rack', obj(2, { project_id: null, tags: ['internal', 'acme::srv'] })), 'acme', true],
+		['exact relation tag', e('server', obj(2, { project_id: null, tags: ['internal', 'acme::vm'] })), 'acme::vm', true],
+		['relation on wrong kind', e('server', obj(2, { project_id: null, tags: ['acme::srv'] })), 'acme', false],
+		['VM relation on a rack', e('rack', obj(2, { project_id: null, tags: ['acme::vm'] })), 'acme', false],
+		['unrelated kind', e('equipment', obj(2, { project_id: null, tags: ['acme::vm'] })), 'acme', false],
+		['unknown project prefix', e('server', obj(2, { project_id: null, tags: ['ghost::vm'] })), 'ghost', false],
 		['neither', mine, 'vega', false],
 		['project without tags', e('server', obj(2, { project_id: 2 })), 'noc', false],
 		['no project', e('server', obj(2, { project_id: null, tags: ['internal'] })), 'noc', false]

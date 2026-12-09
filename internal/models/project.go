@@ -26,6 +26,7 @@ type Project struct {
 	// The default only fills rows that predate the column; Validate requires a color.
 	Color string `gorm:"not null;default:red" json:"color"`
 	Tagged
+	DeleteBlockers []ProjectDeleteBlocker `gorm:"-" json:"delete_blockers"`
 }
 
 func (*Project) Kind() Kind      { return KindProject }
@@ -87,7 +88,7 @@ func (p *Project) BeforeSave(tx *gorm.DB) error {
 // code a report/UI treats as their identifier.
 func (p *Project) checkUnique(tx *gorm.DB) error {
 	var other Project
-	err := tx.Select("id", "project_code", "tag").Where("(project_code = ? OR tag = ?) AND id != ?", p.ProjectCode, p.Tag, p.ID).First(&other).Error
+	err := tx.Select("project_code", "project_name", "tag").Where("(project_code = ? OR tag = ?) AND id != ?", p.ProjectCode, p.Tag, p.ID).First(&other).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -95,9 +96,9 @@ func (p *Project) checkUnique(tx *gorm.DB) error {
 		return err
 	}
 	if other.ProjectCode == p.ProjectCode {
-		return fmt.Errorf("%w: project code %q is already used by project %d", ErrConflict, p.ProjectCode, other.ID)
+		return fmt.Errorf("%w: project code %q is already used by project %q. Choose another code.", ErrConflict, p.ProjectCode, other.ProjectName)
 	}
-	return fmt.Errorf("%w: tag %q is already used by project %d", ErrConflict, p.Tag, other.ID)
+	return fmt.Errorf("%w: tag %q is already used by project %q. Choose another tag.", ErrConflict, p.Tag, other.ProjectName)
 }
 
 // TagOf derives a project tag: the trimmed, lowercase name with every whitespace

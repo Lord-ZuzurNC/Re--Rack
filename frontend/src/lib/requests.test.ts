@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, type Request } from './requests';
+import { itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, filterRequests, filingProject, requestPage, requestWindow, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -167,6 +167,61 @@ describe('splitRequests', () => {
 		const list = [r(1, 5, false), r(2, 6, true), r(3, 5, true), r(4, 6, false)];
 		expect(splitRequests(list, 5)).toEqual({ mine: [list[0], list[2]], toDecide: [list[1], list[2]] });
 	});
+});
+
+describe('filterRequests', () => {
+	const r = (id: number, status: Request['status'], project_id: number, created_at = '2027-01-02T00:00:00Z') =>
+		({ id, status, project_id, created_at }) as Request;
+	const list = [r(1, 'approved', 3), r(2, 'pending', 3, '2027-01-01T00:00:00Z'), r(3, 'pending', 7), r(4, 'rejected', 7)];
+	const ids = (rows: Request[]) => rows.map((row) => row.id);
+
+	it('puts pending requests first, and sorts each group newest first, without changing its input', () => {
+		expect(ids(filterRequests(list, '', '', 'pending-first'))).toEqual([3, 2, 4, 1]);
+		expect(ids(list)).toEqual([1, 2, 3, 4]);
+	});
+	it('can sort the entire list by filing date either way, breaking timestamp ties by request number', () => {
+		expect(ids(filterRequests(list, '', '', 'newest'))).toEqual([4, 3, 1, 2]);
+		expect(ids(filterRequests(list, '', '', 'oldest'))).toEqual([2, 1, 3, 4]);
+	});
+	it('applies the status and project independently or together', () => {
+		expect(ids(filterRequests(list, 'pending', '', 'newest'))).toEqual([3, 2]);
+		expect(ids(filterRequests(list, '', 7, 'newest'))).toEqual([4, 3]);
+		expect(ids(filterRequests(list, 'pending', 7, 'newest'))).toEqual([3]);
+		expect(filterRequests(list, 'approved', 7, 'newest')).toEqual([]);
+	});
+});
+
+describe('requestPage', () => {
+	const list = Array.from({ length: 31 }, (_, i) => ({ id: i + 1 }) as Request);
+	it('slices the first, interior and final pages', () => {
+		expect(requestPage(list, 1)).toEqual({ page: 1, pages: 3, rows: list.slice(0, 15) });
+		expect(requestPage(list, 2)).toEqual({ page: 2, pages: 3, rows: list.slice(15, 30) });
+		expect(requestPage(list, 3)).toEqual({ page: 3, pages: 3, rows: list.slice(30) });
+	});
+	it('clamps the page when results shrink or are absent', () => {
+		expect(requestPage(list.slice(0, 16), 3)).toEqual({ page: 2, pages: 2, rows: [list[15]] });
+		expect(requestPage([], 3)).toEqual({ page: 1, pages: 1, rows: [] });
+		expect(requestPage(list, 0).page).toBe(1);
+	});
+});
+
+it('preserves a fileable project, selects a sole choice, and otherwise leaves the project empty', () => {
+	const projects = [{ id: 3 }, { id: 7 }];
+	expect(filingProject('', projects)).toBe('');
+	expect(filingProject(5, projects)).toBe('');
+	expect(filingProject(7, projects)).toBe(7);
+	expect(filingProject(7, [])).toBe('');
+	expect(filingProject(7, [{ id: 3 }])).toBe(3);
+	expect(filingProject('', [{ id: 7 }])).toBe(7);
+});
+
+it('renders complete, one-sided and absent reservation windows without placeholder dates', () => {
+	const from = '2027-04-06T00:00:00Z';
+	const to = '2027-05-01T00:00:00Z';
+	expect(requestWindow({ reservation_from: from, reservation_to: to })).toBe('6 Apr 2027 – 1 May 2027');
+	expect(requestWindow({ reservation_from: null, reservation_to: to })).toBe('Until 1 May 2027');
+	expect(requestWindow({ reservation_from: from, reservation_to: null })).toBe('From 6 Apr 2027');
+	expect(requestWindow({ reservation_from: null, reservation_to: null })).toBe('No window');
 });
 
 describe('decisions', () => {

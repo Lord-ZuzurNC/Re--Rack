@@ -75,15 +75,15 @@ func main() {
 	}
 	alerter := scheduler.Alerter{DB: gdb, Mailer: mailer, Now: time.Now}
 	go scheduler.Run(ctx, interval, alerter.Tick)
-	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now}, report.Specs(os.Getenv)); err != nil {
-		log.Fatal(err)
-	}
-
 	if u := strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"); u != "" {
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
 			log.Fatalf("PUBLIC_URL must be an http(s) address such as https://rerack.example.com, got %q", u)
 		}
 		handlers.PublicURL = u
+	}
+
+	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now, PublicURL: handlers.PublicURL}, report.Specs(os.Getenv)); err != nil {
+		log.Fatal(err)
 	}
 
 	mux := http.NewServeMux()

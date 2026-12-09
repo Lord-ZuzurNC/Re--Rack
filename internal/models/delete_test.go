@@ -43,7 +43,7 @@ func TestAccountDeleteHooks(t *testing.T) {
 		t.Errorf("an account without history: %v", err)
 	}
 
-	if err := db.Delete(&admin).Error; err == nil || !strings.Contains(err.Error(), "last active admin") {
+	if err := db.Delete(&admin).Error; err == nil || !strings.Contains(err.Error(), "root@x.io is the last active admin. Make another account an admin") {
 		t.Errorf("last admin delete = %v", err)
 	}
 	for _, change := range []Account{{ID: admin.ID, GlobalRole: RoleTech}, {ID: admin.ID, GlobalRole: RoleAdmin, Deactivated: true}} {

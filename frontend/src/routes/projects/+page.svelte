@@ -5,22 +5,34 @@
 	import Icon from '#lib/Icon.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, ApiError } from '#lib/api';
+	import { api, ApiError, type ProjectDeleteBlocker } from '#lib/api';
 	import { freeColor, tagOf, type Project, type ProjectColor } from '#lib/ownership';
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
 	import TagInput from '#lib/TagInput.svelte';
 	import { COLORS, footprint, inScope, OBJ_PATHS, readFilter, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import { OBJECT_KINDS } from '#lib/nav';
-	import { plural } from '#lib/text';
-	import { errorText } from '#lib/text';
+	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
 
-	let projects = $state<(Project & { project_code: string; tags: string[] })[]>([]);
+	type ProjectCard = Project & { project_code: string; tags: string[]; delete_blockers: ProjectDeleteBlocker[] | null };
+	let projects = $state<ProjectCard[]>([]);
 	interface Person { id: number; email: string; display_name: string; global_role: string; deactivated: boolean }
 	interface Membership { id: number; account_id: number; project_id: number; role: string }
 	const ROLES = ['engineer', 'system-engineer', 'project-manager'];
+	const BLOCKER_INFO: Record<string, { name: string; many?: string; href?: string }> = {
+		rack: { name: 'rack' },
+		server: { name: 'server' },
+		equipment: { name: 'equipment item' },
+		'non-rack-equipment': { name: 'non-rack equipment item' },
+		'power-supply': { name: 'power supply', many: 'power supplies' },
+		'project-membership': { name: 'project role' },
+		'milestone-event': { name: 'milestone event', href: '/calendar/' },
+		request: { name: 'request', href: '/requests/' },
+		report: { name: 'report', href: '/reports/' },
+		'scheduled-report': { name: 'scheduled report', href: '/reports/' }
+	};
 	let me = $state<{ id: number; global_role: string } | null>(null);
 	let people = $state<Person[]>([]);
 	let memberships = $state<Membership[]>([]);
@@ -44,6 +56,8 @@
 	let newError = $state(''); // the modal's own, shown inside it
 	let newDialog: HTMLDialogElement;
 	let entries = $state<Entry[]>([]);
+	const usingCode = (code: string, except?: number) => projects.find((p) => p.project_code === code && p.id !== except);
+	const newCodeOwner = $derived(usingCode(project.code));
 	// A project's footprint is what its links open: the device-list rows under its project filter.
 	const today = new Date().toISOString().slice(0, 10);
 	const footprintOf = (id: number) => {
@@ -83,6 +97,7 @@
 	// objects only, never a project).
 	const createProject = (e: SubmitEvent) => {
 		e.preventDefault();
+		if (newCodeOwner) return;
 		const body = { project_code: project.code, project_name: project.name, tag: project.tag || undefined, color: projectColor, tags: project.tags };
 		run(
 			async () => {
@@ -104,9 +119,10 @@
 	// naming its old tag in the same save. A tag left as it was keeps following the name if it
 	// did; a cleared one goes back to the name's.
 	let dialog: HTMLDialogElement;
-	let editing = $state<(Project & { project_code: string; tags: string[] }) | null>(null);
+	let editing = $state<ProjectCard | null>(null);
 	// Only main's callout clears itself: a refusal in the edit form stays next to it.
 	let edit = $state({ code: '', name: '', tag: '' });
+	const editCodeOwner = $derived(usingCode(edit.code, editing?.id));
 	const openEdit = (p: (typeof projects)[number]) => {
 		editing = p;
 		edit = { code: p.project_code, name: p.project_name, tag: p.tag };
@@ -115,6 +131,7 @@
 	};
 	const saveEdit = (e: SubmitEvent) => {
 		e.preventDefault();
+		if (editCodeOwner) return;
 		const p = editing!;
 		run(async () => {
 			Object.assign(p, await api('PUT', `projects/${p.id}`, { ...p, project_code: edit.code, project_name: edit.name, tag: edit.tag }));
@@ -130,18 +147,27 @@
 			say(`${p.project_name}'s colour changed.`);
 		});
 
-	// The server refuses while anything still names the project, and says what.
-	async function deleteProject(p: Project) {
-		if (!(await ask(`Delete project ${p.project_name}?`, `Its team, alerts and ${p.tag}::vm / ${p.tag}::srv tags go with it. While an item, request or report still names it, the server refuses and says which.`))) return;
+	// If another writer adds a reference after the card loaded, its refusal
+	// refreshes the same reasons used to disable Delete.
+	async function deleteProject(p: ProjectCard) {
+		if (!(await ask(`Delete project ${p.project_name}?`, 'This also removes its alert history and relation tags.'))) return;
 		run(async () => {
-			await api('DELETE', `projects/${p.id}`);
+			try {
+				await api('DELETE', `projects/${p.id}`);
+			} catch (err) {
+				if (!(err instanceof ApiError) || !err.details?.delete_blockers) throw err;
+				p.delete_blockers = err.details.delete_blockers;
+				return;
+			}
 			projects = projects.filter((x) => x.id !== p.id);
 			say(`Project ${p.project_name} deleted.`);
 		});
 	}
 
 	// A project's team: who holds which role on it.
-	const reloadTeam = async () => (memberships = await api<Membership[]>('GET', 'project-memberships'));
+	async function reloadTeam() {
+		[memberships, projects] = await Promise.all([api<Membership[]>('GET', 'project-memberships'), api<ProjectCard[]>('GET', 'projects')]);
+	}
 	const addMember = (e: SubmitEvent, projectId: number) => {
 		e.preventDefault();
 		const j = joining[projectId];
@@ -177,23 +203,48 @@
 <main>
 	<h1>Projects</h1>
 	<Bell />
-	<p class="projects"><button type="button" class="primary" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New project</button></p>
+	<p class="projects"><button type="button" class="primary" data-new onclick={() => { newError = ''; newDialog.showModal(); }}><Icon name="plus" size={16} /> New project</button></p>
 	<ul class="grid cards" aria-label="Projects">
 		{#each projects as p (p.id)}
 			{@const f = footprintOf(p.id)}
 			{@const list = `/device-list/?project=${p.id}`}
 			{@const members = team(p.id)}
+			{@const blocks = p.delete_blockers ?? []}
 			<li class="card" style="border-top-color: {COLORS[p.color]}">
 				<div class="head">
 					<h3><span class="code">{p.project_code}</span> <span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</h3>
 					{#if canManage(p.id)}
 						<span class="row">
 							<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
-							<button class="danger icon" onclick={() => deleteProject(p)} aria-label="Delete {p.project_name}" title="Delete"><Icon name="trash" /></button>
+							<button class="danger icon" onclick={() => deleteProject(p)} aria-label="Delete {p.project_name}" title="Delete" disabled={blocks.length > 0}
+								aria-describedby={blocks.length ? `delete-blockers-${p.id}` : undefined}><Icon name="trash" /></button>
 						</span>
 					{/if}
 				</div>
-				<p class="tags"><code>{p.tag}</code>{#each p.tags as t (t)}<code>{t}</code>{/each}</p>
+				{#if canManage(p.id) && blocks.length}
+					<div id="delete-blockers-{p.id}" class="delete-blockers">
+						<p role="status">To delete this project, remove or reassign these references first.</p>
+						<ul>
+							{#each blocks as b (b.kind)}
+								{@const info = BLOCKER_INFO[b.kind] ?? { name: b.kind }}
+								<li>
+									{#if b.kind === 'project-membership'}
+										{plural(b.count, info.name, info.many)} (Manage the team)
+									{:else}
+										<a href={info.href ?? list}>{plural(b.count, info.name, info.many)}</a>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+				<div class="tags">
+					<p><span class="muted">Own tag</span> <code class="mono">{p.tag}</code></p>
+					{#if p.tags.length}
+						<p><span class="muted">Shared tags</span> {#each p.tags as t (t)}<code class="mono">{t}</code>{/each}</p>
+					{/if}
+					<a href="/tags/?q={encodeURIComponent(p.tag)}">Browse tags</a>
+				</div>
 				<p class="footprint tabular" data-footprint>
 					<a href="{list}&kind={OBJECT_KINDS.rack}">in {plural(f.racks, 'rack')}</a>,
 					<a href="{list}&kind={OBJECT_KINDS.rackable}">{f.rackable} rackable</a>,
@@ -246,13 +297,14 @@
 	<dialog bind:this={dialog} aria-labelledby="edit-title" onclose={() => (editing = null)}>
 		<form onsubmit={saveEdit} aria-label="Edit project">
 			<h2 id="edit-title">Edit {editing?.project_name}</h2>
-			<label>Code <input required bind:value={edit.code} /></label>
+			<label>Code <input required bind:value={edit.code} aria-invalid={!!editCodeOwner} aria-describedby={editCodeOwner ? 'edit-code-error' : undefined} /></label>
+			{#if editCodeOwner}<p id="edit-code-error" role="alert">This code is used by {editCodeOwner.project_name}. Choose another code.</p>{/if}
 			<label>Name <input required bind:value={edit.name} /></label>
 			<label>Tag <input class="tag-preview" value={edit.tag} oninput={(e) => (edit.tag = typedTag(e))} placeholder={tagOf(edit.name)} /></label>
 			<p class="hint">Changing the tag renames its <code>::vm</code> and <code>::srv</code> relation tags too. Left empty, it follows the name.</p>
 			{#if editing && error}<p role="alert">{error}</p>{/if}
 			<p class="row actions">
-				<button>Save</button>
+				<button disabled={!!editCodeOwner}>Save</button>
 				<button type="button" onclick={() => dialog.close()}>Cancel</button>
 			</p>
 		</form>
@@ -260,7 +312,8 @@
 	<dialog bind:this={newDialog} aria-labelledby="new-project-title">
 		<form onsubmit={createProject} aria-label="New project">
 			<h2 id="new-project-title">New project</h2>
-			<label>Code <input required bind:value={project.code} /></label>
+			<label>Code <input required bind:value={project.code} aria-invalid={!!newCodeOwner} aria-describedby={newCodeOwner ? 'new-code-error' : undefined} /></label>
+			{#if newCodeOwner}<p id="new-code-error" role="alert">This code is used by {newCodeOwner.project_name}. Choose another code.</p>{/if}
 			<label>Name <input required bind:value={project.name} /></label>
 			<label>
 				Tag
@@ -269,11 +322,11 @@
 			<span id="tag-source" class="hint">
 				{#if project.tag}edited <button type="button" class="small" onclick={() => (project.tag = '')}>Back to the name's</button>{:else}from the name{/if}
 			</span>
-			<TagInput bind:tags={project.tags} placeholder="acme, projet1" />
+			<TagInput bind:tags={project.tags} label="Shared tags" projectTags={projects.map((p) => p.tag)} placeholder="network storage" />
 			<span class="field"><span class="caption">Color</span> <ColorPicker label="Color" value={projectColor} pick={(c) => (project.color = c)} /></span>
 			{#if newError}<p role="alert">{newError}</p>{/if}
 			<p class="row actions">
-				<button>Add project</button>
+				<button disabled={!!newCodeOwner}>Add project</button>
 				<button type="button" onclick={() => newDialog.close()}>Cancel</button>
 			</p>
 		</form>
@@ -282,6 +335,13 @@
 </main>
 
 <style>
+	.delete-blockers p {
+		margin: 0;
+	}
+	.delete-blockers ul {
+		margin: var(--space-1) 0;
+		padding-left: var(--space-5);
+	}
 	.projects {
 		margin-bottom: var(--space-5);
 	}
@@ -321,10 +381,18 @@
 		color: var(--muted);
 	}
 	.tags {
-		margin: 0;
+		min-width: 0;
+	}
+	.tags p {
+		margin: 0 0 var(--space-1);
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-1);
+	}
+	.tags code {
+		min-width: 0;
+		max-width: 100%;
+		overflow-wrap: anywhere;
 	}
 	/* Its counts, each a link to its rows, then who holds a role on it. */
 	.footprint {

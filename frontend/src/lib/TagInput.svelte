@@ -2,19 +2,46 @@
 	// A free-form tag field (SPEC §4): each tag is a chip. A space (or comma, Enter,
 	// leaving the field) ends the word being typed and makes it a chip, so no tag ever holds
 	// a space; Backspace on an empty field takes the last chip back for editing.
-	import { takeTags } from '#lib/ownership';
+	import { api } from '#lib/api';
+	import { nearTag, takeTags, type TagUse } from '#lib/ownership';
 
 	let {
 		tags = $bindable([]),
 		label = 'Tags',
 		placeholder = '',
-		describedby
-	}: { tags: string[]; label?: string; placeholder?: string; describedby?: string } = $props();
+		describedby,
+		projectTags = [],
+		allowInternal = false
+	}: { tags: string[]; label?: string; placeholder?: string; describedby?: string; projectTags?: string[]; allowInternal?: boolean } = $props();
 
 	const id = $props.id();
+	let input: HTMLInputElement;
 	let draft = $state('');
+	let known = $state<string[]>([]);
+	let requested = false;
+	const catalog = $derived([...new Set([...known, ...projectTags])].sort());
+	const suggestions = $derived(catalog.filter((tag) => !tags.includes(tag) && (allowInternal || tag !== 'internal')));
+	const warnings = $derived([...new Set([...tags, draft])].flatMap((word) => {
+		const match = nearTag(word, catalog);
+		return match ? [{ word, match }] : [];
+	}));
 
-	const add = (more: string[]) => (tags = [...tags, ...more.filter((t) => !tags.includes(t))]);
+	async function discover() {
+		if (requested) return;
+		requested = true;
+		try {
+			const uses = await api<TagUse[]>('GET', 'tags');
+			known = uses.map(({ tag }) => tag).filter((tag) => !tag.includes('::') && !tag.includes(','));
+		} catch {
+			requested = false; // suggestions are optional and can retry on focus
+		}
+	}
+
+	const add = (more: string[]) => (tags = [...new Set([...tags, ...more])]);
+	function remove(tag: string) {
+		tags = tags.filter((t) => t !== tag);
+		input.focus();
+	}
 	function take(text: string) {
 		const { tags: done, rest } = takeTags(text);
 		add(done);
@@ -36,9 +63,19 @@
 	<label for={id}>{label}</label>
 	<span class="chips">
 		{#each tags as t (t)}
-			<span class="chip"><code>{t}</code><button type="button" aria-label="Remove tag {t}" onclick={() => (tags = tags.filter((x) => x !== t))}>×</button></span>
+			<span class="chip"><code class="mono">{t}</code><button type="button" aria-label="Remove tag {t}" title="Remove tag {t}" onclick={() => remove(t)}>×</button></span>
 		{/each}
-		<input {id} {placeholder} aria-describedby={describedby} autocomplete="off" bind:value={draft} oninput={() => take(draft)} onkeydown={key} onblur={() => take(`${draft} `)} />
+		<input {id} {placeholder} list="{id}-suggestions" aria-describedby={[describedby, `${id}-warning`].filter(Boolean).join(' ')}
+			autocomplete="off" spellcheck="false" autocapitalize="off" bind:this={input} value={draft} onfocus={discover}
+			oninput={(e) => { take(e.currentTarget.value); e.currentTarget.value = draft; }} onkeydown={key} onblur={() => take(`${draft} `)} />
+	</span>
+	<datalist id="{id}-suggestions">
+		{#each suggestions as tag (tag)}<option value={tag}></option>{/each}
+	</datalist>
+	<span class="warnings" id="{id}-warning" role="status">
+		{#each warnings as { word, match } (word)}
+			<span><code class="mono">{word}</code> is similar to <code class="mono">{match}</code>.</span>
+		{/each}
 	</span>
 </span>
 
@@ -47,7 +84,11 @@
 	.tag-input {
 		display: inline-flex;
 		flex-direction: column;
-		gap: var(--space-1);
+		min-width: 0;
+		max-width: 100%;
+	}
+	.tag-input label {
+		margin-bottom: var(--space-1);
 	}
 	.chips {
 		display: inline-flex;
@@ -71,6 +112,8 @@
 	.chip {
 		display: inline-flex;
 		align-items: center;
+		max-width: 100%;
+		min-width: 0;
 		border: 1px solid var(--border);
 		border-radius: 999px;
 		padding: 0 0 0 0.2em;
@@ -80,13 +123,31 @@
 		border: none;
 		background: none;
 		padding: 0 0.2em;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.chip button {
 		border: none;
 		background: none;
 		box-shadow: none;
-		padding: 0 0.45em;
+		padding: 0;
+		flex: none;
+		min-width: 24px;
+		min-height: 24px;
 		color: var(--muted);
+	}
+	@media (pointer: coarse) {
+		.chip button {
+			min-width: 44px;
+			min-height: 44px;
+		}
+	}
+	.warnings {
+		display: grid;
+		overflow-wrap: anywhere;
+	}
+	.warnings:not(:empty) {
+		margin-top: var(--space-1);
 	}
 	.chip button:hover {
 		color: var(--danger);

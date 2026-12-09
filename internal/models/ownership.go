@@ -343,30 +343,79 @@ func (p *Project) BeforeUpdate(tx *gorm.DB) error {
 	return nil
 }
 
-// BeforeDelete refuses deleting a project still referenced: set as the project
-// of any object, request, report or schedule. Relation tags naming it go with
-// it (AfterDelete): nothing of it can be placed anywhere any more.
-func (p *Project) BeforeDelete(tx *gorm.DB) error {
-	refs := []struct {
-		name string
-		m    any
-	}{{"request", &Request{}}, {"report", &Report{}}, {"scheduled-report", &ScheduledReport{}}}
+type ProjectDeleteBlocker struct {
+	Kind  Kind  `json:"kind"`
+	Count int64 `json:"count"`
+}
+
+// LoadProjectDeleteBlockers batches each reference type across the project list.
+// The delete hook uses the same queries as preflight.
+func LoadProjectDeleteBlockers(tx *gorm.DB, projects ...*Project) error {
+	if len(projects) == 0 {
+		return nil
+	}
+	byID := make(map[uint]*Project, len(projects))
+	for _, p := range projects {
+		p.DeleteBlockers = []ProjectDeleteBlocker{}
+		byID[p.ID] = p
+	}
+	ids := slices.Collect(maps.Keys(byID))
+	type reference struct {
+		kind  Kind
+		model any
+	}
+	var refs []reference
 	for _, m := range All {
-		if _, ok := m.(owned); ok {
-			refs = append(refs, struct {
-				name string
-				m    any
-			}{string(m.(Model).Kind()), m})
+		if object, ok := m.(owned); ok {
+			refs = append(refs, reference{object.Kind(), object})
 		}
 	}
-	for _, r := range refs {
-		n, err := count(tx.Model(r.m).Where("project_id = ?", p.ID))
-		if err != nil {
+	refs = append(refs, reference{KindProjectMembership, &ProjectMembership{}}, reference{KindMilestoneEvent, &MilestoneEvent{}},
+		reference{KindRequest, &Request{}}, reference{"report", &Report{}}, reference{KindScheduledReport, &ScheduledReport{}})
+	for _, ref := range refs {
+		var rows []struct {
+			ProjectID uint
+			Count     int64
+		}
+		if err := tx.Model(ref.model).Where("project_id IN ?", ids).
+			Select("project_id, COUNT(*) AS count").Group("project_id").Scan(&rows).Error; err != nil {
 			return err
 		}
-		if n > 0 {
-			return fmt.Errorf("%w: project %s is still set on %s", ErrConflict, p.ProjectName, Plural(n, r.name))
+		for _, row := range rows {
+			p := byID[row.ProjectID]
+			p.DeleteBlockers = append(p.DeleteBlockers, ProjectDeleteBlocker{Kind: ref.kind, Count: row.Count})
 		}
+	}
+	return nil
+}
+
+type ProjectDeleteConflict struct {
+	Project *Project
+}
+
+func (e *ProjectDeleteConflict) Error() string {
+	names := make([]string, len(e.Project.DeleteBlockers))
+	for i, b := range e.Project.DeleteBlockers {
+		kind := string(b.Kind)
+		switch b.Kind {
+		case KindProjectMembership, KindMilestoneEvent, KindScheduledReport:
+			kind = strings.ReplaceAll(kind, "-", " ")
+		}
+		names[i] = Plural(b.Count, kind)
+	}
+	return fmt.Sprintf("%s: project %q is still set on %s. Remove or reassign these references first", ErrConflict, e.Project.ProjectName, strings.Join(names, ", "))
+}
+
+func (*ProjectDeleteConflict) Unwrap() error { return ErrConflict }
+
+// BeforeDelete refuses deleting a project with blockers. Relation tags naming
+// it are removed by AfterDelete.
+func (p *Project) BeforeDelete(tx *gorm.DB) error {
+	if err := LoadProjectDeleteBlockers(tx, p); err != nil {
+		return err
+	}
+	if len(p.DeleteBlockers) > 0 {
+		return &ProjectDeleteConflict{Project: p}
 	}
 	return nil
 }
@@ -398,13 +447,53 @@ func TagUses(tx *gorm.DB) ([]TagUse, error) {
 	return uses, tx.Model(&Tag{}).Select("tag, kind, COUNT(*) AS count").Group("tag, kind").Order("tag, kind").Scan(&uses).Error
 }
 
+// TagMatches counts objects that pass the tag filter. UNION deduplicates
+// direct, project and relation matches for the same object and tag.
+func TagMatches(tx *gorm.DB) ([]TagUse, error) {
+	var queries []string
+	var objects []any
+	for _, model := range All {
+		if object, ok := model.(owned); ok {
+			queries = append(queries, "?")
+			objects = append(objects, tx.Model(object).Select("CAST(? AS text) AS kind, id, project_id", string(object.Kind())))
+		}
+	}
+	matches := []TagUse{}
+	err := tx.Raw(`
+		WITH objects AS (`+strings.Join(queries, " UNION ALL ")+`),
+		object_tags AS (
+			SELECT t.tag, o.kind, o.id
+			FROM objects o JOIN tags t ON t.kind = o.kind AND t.item_id = o.id
+			UNION
+			SELECT p.tag, o.kind, o.id
+			FROM objects o JOIN projects p ON p.id = o.project_id
+			UNION
+			SELECT t.tag, o.kind, o.id
+			FROM objects o JOIN tags t ON t.kind = 'project' AND t.item_id = o.project_id
+			UNION
+			SELECT p.tag, o.kind, o.id
+			FROM objects o JOIN tags t ON t.kind = o.kind AND t.item_id = o.id
+			JOIN projects p ON t.tag = p.tag ||
+				CASE o.kind WHEN 'rack' THEN '::srv' WHEN 'server' THEN '::vm' END
+		)
+		SELECT tag, kind, COUNT(*) AS count FROM object_tags GROUP BY tag, kind ORDER BY tag, kind
+	`, objects...).Scan(&matches).Error
+	return matches, err
+}
+
+// TagChanges counts replacements and duplicate removals.
+type TagChanges struct {
+	Renamed int64 `json:"renamed"`
+	Merged  int64 `json:"merged"`
+}
+
 // TagRename is what renaming tag From to To does: Renamed items get To in
 // its place, Merged ones already carry To and just lose From.
 type TagRename struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Renamed int64  `json:"renamed"`
-	Merged  int64  `json:"merged"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	TagChanges
+	ByKind map[Kind]TagChanges `json:"by_kind"`
 }
 
 // freeTag refuses a tag that is not a free word: blank, holding a space or
@@ -443,17 +532,29 @@ func RenameTag(tx *gorm.DB, from, to string, apply bool) (TagRename, error) {
 		return r, invalid("from and to are the same tag")
 	}
 	both := "tag = ? AND EXISTS (SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?)"
-	total, err := count(tx.Model(&Tag{}).Where("tag = ?", from))
-	if err == nil {
-		r.Merged, err = count(tx.Model(&Tag{}).Where(both, from, to))
+	var changes []struct {
+		Kind   Kind
+		Total  int64
+		Merged int64
 	}
+	err := tx.Model(&Tag{}).Where("tag = ?", from).
+		Select(`kind, COUNT(*) AS total, SUM(CASE WHEN EXISTS (
+			SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?
+		) THEN 1 ELSE 0 END) AS merged`, to).
+		Group("kind").Scan(&changes).Error
 	if err != nil {
 		return r, err
 	}
-	if total == 0 {
+	if len(changes) == 0 {
 		return r, fmt.Errorf("%w: no item carries the tag %q", ErrInvalid, from)
 	}
-	r.Renamed = total - r.Merged
+	r.ByKind = make(map[Kind]TagChanges, len(changes))
+	for _, c := range changes {
+		renamed := c.Total - c.Merged
+		r.ByKind[c.Kind] = TagChanges{Renamed: renamed, Merged: c.Merged}
+		r.Renamed += renamed
+		r.Merged += c.Merged
+	}
 	if !apply {
 		return r, nil
 	}

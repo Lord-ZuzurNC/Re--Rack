@@ -42,55 +42,109 @@ func Recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 }
 
 // Runner generates the scheduled reports of a cadence when it comes round.
+// Specs (see Specs) tells when a schedule runs next; PublicURL, the address
+// users open the app at, is where the mails link to.
 type Runner struct {
-	DB     *gorm.DB
-	Mailer mail.Mailer
-	Now    func() time.Time
+	DB        *gorm.DB
+	Mailer    mail.Mailer
+	Now       func() time.Time
+	Specs     map[string]string
+	PublicURL string
 }
 
-// Run generates every schedule of cadence: its report, stored as a scheduled
-// one created by whoever scheduled it, then a mail to each recipient saying
-// where to fetch it. A failed schedule or mail does not stop the others.
+// Run generates every schedule of cadence that is not paused (see RunOne).
+// A failed schedule or mail does not stop the others.
 func (r Runner) Run(ctx context.Context, cadence string) error {
 	var list []models.ScheduledReport
-	if err := r.DB.Where("cadence = ?", cadence).Order("id").Find(&list).Error; err != nil {
+	if err := r.DB.Where("cadence = ? AND NOT paused", cadence).Order("id").Find(&list).Error; err != nil {
 		return err
 	}
 	var errs []error
-	for _, s := range list {
-		errs = append(errs, r.one(ctx, s))
+	for i := range list {
+		errs = append(errs, r.RunOne(ctx, &list[i]))
 	}
 	return errors.Join(errs...)
 }
 
-func (r Runner) one(ctx context.Context, s models.ScheduledReport) error {
+// RunOne generates s now, paused or not: its report, stored as a scheduled
+// one created by whoever scheduled it, then a mail to each recipient linking
+// to it. When, how it went and a sentence on it are kept on s and its row,
+// those columns alone so an edit made meanwhile stays.
+func (r Runner) RunOne(ctx context.Context, s *models.ScheduledReport) error {
+	now := r.Now()
+	status, detail, err := r.one(ctx, *s, now)
+	if err != nil {
+		status, detail = models.RunFailed, err.Error()
+	}
+	s.LastRunAt, s.LastRunStatus, s.LastRunDetail = &now, status, detail
+	return errors.Join(err, r.DB.Model(&models.ScheduledReport{}).Where("id = ?", s.ID).
+		Updates(map[string]any{"last_run_at": now, "last_run_status": status, "last_run_detail": detail}).Error)
+}
+
+// Next is when s runs next, in UTC: nil while it is paused.
+func (r Runner) Next(s models.ScheduledReport) *time.Time {
+	sched, err := cron.ParseStandard(r.Specs[s.Cadence])
+	if err != nil || s.Paused {
+		return nil
+	}
+	t := sched.Next(r.Now().UTC())
+	return &t
+}
+
+// window is the alert window of a run of s at now: its last n, its fixed
+// range, or from its previous run (its creation before the first) to now.
+func window(s models.ScheduledReport, now time.Time) Window {
 	w := Window{Last: s.LastAlerts}
-	if s.LastAlerts == 0 {
+	switch {
+	case s.SincePrevious:
+		w.From, w.To = s.CreatedAt, now
+		if s.LastRunAt != nil {
+			w.From = *s.LastRunAt
+		}
+	case s.LastAlerts == 0:
 		w.From, w.To = *s.AlertsFrom, *s.AlertsTo
 	}
+	return w
+}
+
+func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time) (status, detail string, err error) {
+	w := window(s, now)
 	project := deref(s.ProjectID)
 	names, err := models.Labels(r.DB, s.CreatedBy)
 	if err != nil {
-		return fmt.Errorf("schedule %d: %w", s.ID, err)
+		return "", "", fmt.Errorf("schedule %d: %w", s.ID, err)
 	}
-	b, err := Generate(r.DB, r.Now(), project, &w, fmt.Sprintf("%s (%s schedule %d)", names[s.CreatedBy], s.Cadence, s.ID))
+	b, err := Generate(r.DB, now, project, &w, fmt.Sprintf("%s (%s schedule %d)", names[s.CreatedBy], s.Cadence, s.ID))
 	if err != nil {
-		return fmt.Errorf("schedule %d: %w", s.ID, err)
+		return "", "", fmt.Errorf("schedule %d: %w", s.ID, err)
 	}
 	rep := models.Report{Type: models.ReportScheduled, ProjectID: s.ProjectID, ScheduleID: &s.ID, CreatedBy: s.CreatedBy, PDF: b}
 	if err := r.DB.Create(&rep).Error; err != nil {
-		return err
+		return "", "", err
 	}
 	to, err := Recipients(r.DB, project)
 	if err != nil {
-		return err
+		return "", "", err
+	}
+	// Without a PublicURL there is no address to link to, as for a login mail.
+	where := fmt.Sprintf("report %d on the Reports page", rep.ID)
+	if r.PublicURL != "" {
+		where = fmt.Sprintf("%s/reports/?report=%d", r.PublicURL, rep.ID)
 	}
 	var errs []error
 	for _, a := range to {
-		body := fmt.Sprintf("Your %s scheduled report (schedule %d) is ready as report %d: GET /api/v1/reports/%d/pdf, or the Reports page.", s.Cadence, s.ID, rep.ID, rep.ID)
+		body := fmt.Sprintf("Your %s scheduled report (schedule %d) is ready: %s", s.Cadence, s.ID, where)
 		errs = append(errs, r.Mailer.Send(ctx, a.Email, "Re::Rack report", body))
 	}
-	return errors.Join(errs...)
+	switch err := errors.Join(errs...); {
+	case err != nil:
+		return "", "", fmt.Errorf("report %d stored, but not mailed to everyone: %w", rep.ID, err)
+	case !mail.On(r.Mailer):
+		return models.RunNotMailed, fmt.Sprintf("report %d stored; mail is off (SMTP_HOST unset), nobody was mailed", rep.ID), nil
+	case len(to) == 0:
+		return models.RunNotMailed, fmt.Sprintf("report %d stored; no recipient has logged in yet", rep.ID), nil
+	}
+	return models.RunSent, fmt.Sprintf("report %d mailed to %s", rep.ID, models.Plural(int64(len(to)), "recipient")), nil
 }
 
 // Start runs r on each cadence of specs, in UTC, until ctx ends. It sits

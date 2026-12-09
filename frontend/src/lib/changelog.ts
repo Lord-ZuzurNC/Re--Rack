@@ -7,6 +7,36 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.9b',
+		date: '2026-12-09',
+		summary: 'Requests, reports, tags and floor plans you can work through.',
+		changes: {
+			new: [
+				'Requests are one queue with To decide, Mine and All, filters by status and project, and sorting.',
+				'After an override, a request still shows the first decision, who made it and when.',
+				'Scheduled reports show when they last ran, whether it worked, and when they run next, in UTC.',
+				'A scheduled report can be edited, paused, resumed or run now, instead of deleted and made again.',
+				'A schedule can bundle the alerts since its previous run.',
+				'The Tags page links each tag to the devices that carry it, with search and sorting.',
+				'Tag fields suggest existing tags and warn when you type a near copy ("NOC" next to "noc").',
+				'Admins can rename or merge a tag after a preview of what changes.',
+				'Floor plans work from the keyboard: arrows pan, + and − zoom, 0 resets.',
+				'The global view lists each room\'s rack-spaces with their free U, and shows any of them on the plan.'
+			],
+			changed: [
+				'Request types, statuses and roles read as words.',
+				'Every shape in the building editor, tables and stock areas included, opens one details panel and is outlined when picked.',
+				'Plan labels stay readable when their shape is dimmed.'
+			],
+			fixed: [
+				'A building or project that cannot be deleted now names what is still in it.',
+				'Moving an item names what is in the way and offers the nearest U that fits.',
+				'Walls that would leave a room outside them are refused, naming the room.',
+				'Warning text in the Latte theme is easier to read.'
+			]
+		}
+	},
+	{
 		version: '0.9.8b',
 		date: '2026-12-09',
 		summary: 'Safer sign-in, and moves that show where things land.',

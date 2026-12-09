@@ -25,6 +25,20 @@ export function resized<T extends readonly Point[]>(corners: T, w: number, d: nu
 export const modifierOf = (e: { ctrlKey: boolean; shiftKey: boolean }): DragModifier =>
 	e.ctrlKey ? 'ctrl' : e.shiftKey ? 'shift' : 'none';
 
+/** Pan delta in px, zoom factor, or zoom reset for a focused plan. */
+export function planKey(key: string): Point | number | 'reset' | undefined {
+	switch (key) {
+		case 'ArrowLeft': return { x: -40, y: 0 };
+		case 'ArrowRight': return { x: 40, y: 0 };
+		case 'ArrowUp': return { x: 0, y: -40 };
+		case 'ArrowDown': return { x: 0, y: 40 };
+		case '+':
+		case '=': return 1.25;
+		case '-': return 0.8;
+		case '0': return 'reset';
+	}
+}
+
 /** An axis-aligned quad with its first corner at `origin`, corners in drawing order. */
 export const rectQuad = ({ x, y }: Point, w: number, h: number): Quad => [
 	{ x, y },

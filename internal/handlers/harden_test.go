@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -184,7 +185,7 @@ func TestRenameTag(t *testing.T) {
 	tech := a.user("tech@example.com", models.RoleTech, nil)
 	b := a.create("buildings", `{"name":"HQ","tags":["lab","Lab"]}`)
 	a.create("buildings", `{"name":"Annex","tags":["Lab"]}`)
-	a.create("projects", `{"project_code":"OR","project_name":"Orion","color":"red"}`)
+	a.create("projects", `{"project_code":"OR","project_name":"Orion","color":"red","tags":["lab"]}`)
 
 	list := a.asUser(tech, 200, "GET", "/api/v1/tags", "").body
 	if !strings.Contains(list, `{"tag":"Lab","kind":"building","count":2}`) {
@@ -192,14 +193,16 @@ func TestRenameTag(t *testing.T) {
 	}
 	a.asUser(tech, 403, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab"}`)
 	preview := a.must(200, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab"}`)
-	if preview.json["renamed"] != 0.0 || preview.json["merged"] != 1.0 || a.count(&models.Tag{}, "tag = ?", "lab") != 1 {
+	if preview.json["renamed"] != 1.0 || preview.json["merged"] != 1.0 || a.count(&models.Tag{}, "tag = ?", "lab") != 2 ||
+		!strings.Contains(preview.body, `"building":{"renamed":0,"merged":1}`) ||
+		!strings.Contains(preview.body, `"project":{"renamed":1,"merged":0}`) {
 		t.Errorf("preview = %s, and it wrote", preview.body)
 	}
 	a.must(200, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab","apply":true}`)
-	if a.count(&models.Tag{}, "tag = ?", "lab") != 0 || a.count(&models.Tag{}, "tag = ? AND item_id = ?", "Lab", b) != 1 {
+	if a.count(&models.Tag{}, "tag = ?", "lab") != 0 || a.count(&models.Tag{}, "tag = ? AND kind = ? AND item_id = ?", "Lab", models.KindBuilding, b) != 1 {
 		t.Error("merge left the old tag, or doubled the new one")
 	}
-	if r := a.must(200, "POST", "/api/v1/tags/rename", `{"from":"Lab","to":"lab-2","apply":true}`); r.json["renamed"] != 2.0 {
+	if r := a.must(200, "POST", "/api/v1/tags/rename", `{"from":"Lab","to":"lab-2","apply":true}`); r.json["renamed"] != 3.0 {
 		t.Errorf("rename = %s", r.body)
 	}
 	for body, want := range map[string]string{
@@ -269,5 +272,50 @@ func TestLastAdminAfterDeactivation(t *testing.T) {
 	r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/accounts/%d", admin.ID), "")
 	if !strings.Contains(r.body, "last active admin") {
 		t.Errorf("last admin delete = %s", r.body)
+	}
+}
+
+func TestTagDiscoveryCounts(t *testing.T) {
+	a := newAPI(t)
+	tech := a.user("tech@example.com", models.RoleTech, nil)
+	project := a.create("projects", `{"project_code":"OR","project_name":"Orion","color":"red","tags":["lab","project-only"]}`)
+	b := a.create("buildings", `{"name":"HQ","tags":["container-only","lab"]}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F","building_id":%d}`, b))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"Stock","parent_type":"floor","parent_id":%d}`, f))
+	a.create("servers", fmt.Sprintf(`{"name":"Owned","parent_type":"stock-area","parent_id":%d,"project_id":%d,"size":1,"depth":"half","tags":["lab"]}`, stock, project))
+	host := a.create("servers", fmt.Sprintf(`{"name":"Host","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"half","tags":["internal","orion"]}`, stock))
+	related := a.create("servers", fmt.Sprintf(`{"name":"Relation only","parent_type":"stock-area","parent_id":%d,"size":1,"depth":"half","tags":["internal"]}`, stock))
+	for _, id := range []int{host, related} {
+		if err := models.AddRelation(a.gdb, models.KindServer, uint(id), "orion::vm"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var catalog struct {
+		Uses    []models.TagUse
+		Matches []models.TagUse
+	}
+	body := a.asUser(tech, 200, "GET", "/api/v1/tags?matches=1", "").body
+	if err := json.Unmarshal([]byte(body), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	contains := func(rows []models.TagUse, tag string, kind models.Kind, count int64) {
+		t.Helper()
+		for _, row := range rows {
+			if row.Tag == tag && row.Kind == kind && row.Count == count {
+				return
+			}
+		}
+		t.Errorf("missing %s / %s / %d in %+v", tag, kind, count, rows)
+	}
+	contains(catalog.Uses, "lab", models.KindProject, 1)
+	contains(catalog.Uses, "container-only", models.KindBuilding, 1)
+	contains(catalog.Matches, "lab", models.KindServer, 1)
+	contains(catalog.Matches, "project-only", models.KindServer, 1)
+	contains(catalog.Matches, "orion", models.KindServer, 3)
+	contains(catalog.Matches, "orion::vm", models.KindServer, 2)
+	for _, row := range catalog.Matches {
+		if row.Tag == "container-only" {
+			t.Errorf("container tags should not be inherited: %+v", row)
+		}
 	}
 }

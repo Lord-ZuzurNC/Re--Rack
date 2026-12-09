@@ -42,7 +42,7 @@ func CheckParent(child, parent Kind, parentID uint, exists func(Kind, uint) (boo
 		return err
 	}
 	if !ok {
-		return invalid("%s %d does not exist", parent, parentID)
+		return invalid("the selected %s could not be found. Choose an existing %s", parent, parent)
 	}
 	return nil
 }
@@ -63,51 +63,98 @@ func ValidateParent(tx *gorm.DB, m Model) error {
 	if err != nil || kind != KindRackSpace {
 		return err
 	}
-	var n int64
-	err = tx.Model(&Rack{}).
+	var rack Rack
+	err = tx.Select("id", "name").
 		Where("parent_type = ? AND parent_id = ? AND id <> ?", KindRackSpace, id, m.GetID()).
-		Count(&n).Error
-	if err == nil && n > 0 {
-		err = fmt.Errorf("%w: rack-space %d already holds a rack", ErrConflict, id)
+		Order("id").Limit(1).Find(&rack).Error
+	if err != nil || rack.ID == 0 {
+		return err
 	}
-	return err
+	var space RackSpace
+	if err := tx.Select("name").First(&space, id).Error; err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s already holds %s. Choose an empty rack-space", ErrConflict, Label(&space), Label(&rack))
+}
+
+func (b *Base) name() string { return b.Name }
+
+// Label gives the kind and name of a named entity for a refusal message.
+func Label(m Model) string {
+	if named, ok := m.(interface{ name() string }); ok && named.name() != "" {
+		return fmt.Sprintf("%s %q", m.Kind(), named.name())
+	}
+	return string(m.Kind())
+}
+
+func childrenOf(tx *gorm.DB, k Kind, id uint, child Model) *gorm.DB {
+	if len(parents[child.Kind()]) == 1 {
+		return tx.Model(child).Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id)
+	}
+	return tx.Model(child).Where("parent_type = ? AND parent_id = ?", k, id)
 }
 
 // FirstChild returns the kind of one row contained in the container (k, id),
 // or "" when it is empty.
 func FirstChild(tx *gorm.DB, k Kind, id uint) (Kind, error) {
 	for _, m := range All {
-		child := m.(Model).Kind()
-		allowed := parents[child]
-		if !slices.Contains(allowed, k) {
+		child := m.(Model)
+		if !slices.Contains(parents[child.Kind()], k) {
 			continue
 		}
-		q := tx.Model(m)
-		if len(allowed) == 1 {
-			q = q.Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id)
-		} else {
-			q = q.Where("parent_type = ? AND parent_id = ?", k, id)
-		}
-		var n int64
-		if err := q.Count(&n).Error; err != nil {
+		n, err := count(childrenOf(tx, k, id, child))
+		if err != nil {
 			return "", err
 		}
 		if n > 0 {
-			return child, nil
+			return child.Kind(), nil
 		}
 	}
 	return "", nil
 }
 
+// ContainerBlocker identifies a direct child the operator can move or delete.
+type ContainerBlocker struct {
+	Kind Kind   `json:"kind"`
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+type ContainerDeleteConflict struct {
+	Container Model
+	Blockers  []ContainerBlocker
+}
+
+func (e *ContainerDeleteConflict) Error() string {
+	names := make([]string, len(e.Blockers))
+	for i, child := range e.Blockers {
+		names[i] = fmt.Sprintf("%s %q", child.Kind, child.Name)
+	}
+	return fmt.Sprintf("%s: %s still contains %s. Move or delete its contents first", ErrConflict, Label(e.Container), strings.Join(names, ", "))
+}
+
+func (*ContainerDeleteConflict) Unwrap() error { return ErrConflict }
+
 // Delete deletes m, already loaded, its tags and its power cables, refusing
 // while it still contains anything.
 func Delete(tx *gorm.DB, m Model) error {
-	child, err := FirstChild(tx, m.Kind(), m.GetID())
-	if err != nil {
-		return err
+	conflict := &ContainerDeleteConflict{Container: m}
+	for _, row := range All {
+		child := row.(Model)
+		if !slices.Contains(parents[child.Kind()], m.Kind()) {
+			continue
+		}
+		var blockers []ContainerBlocker
+		if err := childrenOf(tx, m.Kind(), m.GetID(), child).Select("id", "name").Order("id").Find(&blockers).Error; err != nil {
+			return err
+		}
+		for _, blocker := range blockers {
+			blocker.Kind = child.Kind()
+			conflict.Blockers = append(conflict.Blockers, blocker)
+		}
 	}
-	if child != "" {
-		return fmt.Errorf("%w: %s %d still contains a %s", ErrConflict, m.Kind(), m.GetID(), child)
+	if len(conflict.Blockers) > 0 {
+		return conflict
 	}
 	if err := tx.Delete(m).Error; err != nil {
 		return err

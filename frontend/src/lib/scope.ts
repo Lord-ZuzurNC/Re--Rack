@@ -156,7 +156,7 @@ export interface Ctx {
 /**
  * Whether one object passes `f`. Project: owned by it, or carrying its relation tag
  * (`<tag>::srv`/`::vm`, shared infrastructure it uses). Tag: on the object, or the tag or
- * a tag of its owning project. Name: a case-insensitive substring. Free U: its rack (itself
+ * a shared tag of its owning project, or a project tag named by a relation. Name: a case-insensitive substring. Free U: its rack (itself
  * or the one it is mounted in) has that many; nothing outside a rack passes. Power: wattsOf
  * at least that. Reservation: reservationStatus equal.
  */
@@ -165,9 +165,13 @@ export function matches(e: Entry, f: Filter, ctx: Ctx): boolean {
 	const own = ctx.projects.find((p) => p.id === item.project_id);
 	const wanted = ctx.projects.find((p) => String(p.id) === f.project);
 	const w = wattsOf(e);
+	const related = (
+		(e.kind === 'server' && item.tags.includes(`${f.tag}::vm`)) ||
+		(e.kind === 'rack' && item.tags.includes(`${f.tag}::srv`))
+	) && ctx.projects.some((p) => p.tag === f.tag);
 	return (
 		(!f.project || (!!wanted && (own === wanted || item.tags.some((t) => t.startsWith(`${wanted.tag}::`))))) &&
-		(!f.tag || item.tags.includes(f.tag) || own?.tag === f.tag || !!own?.tags?.includes(f.tag)) &&
+		(!f.tag || item.tags.includes(f.tag) || own?.tag === f.tag || !!own?.tags?.includes(f.tag) || related) &&
 		item.name.toLowerCase().includes(f.name.toLowerCase()) &&
 		(f.freeU === null || (ctx.free.get(rackOf(e) as number) ?? -Infinity) >= f.freeU) &&
 		(f.power === null || (w !== null && w >= f.power)) &&

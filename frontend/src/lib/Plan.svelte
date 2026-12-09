@@ -7,7 +7,8 @@
 	import type { KonvaEventObject, Node } from 'konva/lib/Node';
 	import type { Point } from '#lib/geometry/grid';
 	import { SCALE, clampScale, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
-	import { flat, powerLines, roomOrigin, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { flat, planKey, powerLines, roomOrigin, RACK_FOOTPRINT, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { extent } from '#lib/geometry/containment';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { CLOSE_RADIUS_MM } from '#lib/geometry/wall';
 	import type { PowerLink } from '#lib/power';
@@ -21,9 +22,10 @@
 		stockAreas,
 		rackSpaces,
 		sockets,
+		label,
+		summary,
 		editable = false,
 		selected = null,
-		selectedSocket = null,
 		marker = null,
 		preview = null,
 		closable = false,
@@ -44,6 +46,7 @@
 		oncornermove,
 		onsidemove,
 		onshapeend,
+		onshapeclick,
 		onbodymove,
 		onrackmove,
 		onrackend,
@@ -60,9 +63,10 @@
 		stockAreas: StockArea[];
 		rackSpaces: RackSpace[];
 		sockets: Socket[];
+		label: string;
+		summary: string;
 		editable?: boolean; // drag bodies, corners, rack-spaces and power-sockets
-		selected?: number | null; // rack-space id
-		selectedSocket?: number | null; // power-socket id
+		selected?: string | null; // "<kind>:<id>" from the editor picker or focused floor contents
 		marker?: Point | null; // floor-plan point to circle
 		preview?: readonly Point[] | null; // a dashed segment: where the next wall would go, or the socket line being drawn
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
@@ -83,6 +87,7 @@
 		oncornermove?: (item: { corners: Polygon | null }, i: number, e: Ev<DragEvent>) => void;
 		onsidemove?: (item: { corners: Polygon | null }, side: number, e: Ev<DragEvent>) => void; // a side's midpoint handle dragged: adds a corner there
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
+		onshapeclick?: (kind: string, id: number) => void;
 		onbodymove?: (item: { corners: Polygon | null }, e: Ev<DragEvent>) => void;
 		onrackmove?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
@@ -107,6 +112,9 @@
 	// A power-socket: a black disc with a yellow lightning bolt, unlike any shape's handle.
 	const BOLT = $derived([0.15, -0.75, -0.4, 0.1, -0.02, 0.1, -0.15, 0.75, 0.4, -0.1, 0.02, -0.1].map((v) => v * HANDLE));
 	const STOCK_COLOR = '#b8860b';
+	const uid = $props.id();
+	const rackBox = extent(RACK_FOOTPRINT);
+	let frame: HTMLDivElement;
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
 	let scroll = $state<Point>({ x: 0, y: 0 });
 	const width = $derived(inset ? box.w : WIDTH);
@@ -121,6 +129,21 @@
 		const p = zoomAt(pan, scale, next, at);
 		scroll = { x: inset.x - p.x, y: inset.y - p.y };
 		scale = next;
+	}
+	/** Bring a point in the floor frame into view from the DOM counterpart. */
+	export function showPoint(at: Point) {
+		if (!inset) return;
+		scroll = { x: inset.x + at.x * scale - width / 2, y: inset.y + at.y * scale - height / 2 };
+		frame.focus();
+	}
+	function onKey(e: KeyboardEvent) {
+		if (!inset || e.altKey || e.ctrlKey || e.metaKey) return;
+		const action = planKey(e.key);
+		if (action === undefined) return;
+		e.preventDefault();
+		if (action === 'reset') zoomTo(SCALE);
+		else if (typeof action === 'number') zoomTo(scale * action);
+		else scroll = scrollBy(scroll, action.x, action.y);
 	}
 	const grid = $derived(gridPoints(view));
 	// Mouse and finger alike go through pointer events (a finger's button is 0 too).
@@ -177,12 +200,12 @@
 
 	// The plan's neutral colors, from the Catppuccin flavor's tokens (app.css), read again
 	// whenever Settings switches flavor (data-theme on <html>). Colors that mean something
-	// (projects, selection, sockets, scope) stay the same in every flavor, but the power
-	// line's yellow: lighter on the dark flavors, darker on Latte (--power-line).
+	// (projects, sockets, scope) stay the same in every flavor, but the power line's yellow:
+	// lighter on the dark flavors, darker on Latte (--power-line).
 	const readInk = () => {
 		const css = getComputedStyle(document.documentElement);
 		const v = (name: string) => css.getPropertyValue(name).trim();
-		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted'), power: v('--power-line') };
+		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted'), power: v('--power-line'), accent: v('--accent'), mono: v('--mono') };
 	};
 	let ink = $state(readInk());
 	$effect(() => {
@@ -194,40 +217,81 @@
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
 	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Polygon } => r.corners !== null));
 	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
-	const roomShapes = (r: Room) => [
-		...inRoom(tables, r).map((item) => ({ path: 'tables', kind: 'table', item, color: '#2e8b57' })),
-		...stockIn(stockAreas, 'room', r.id).map((item) => ({ path: 'stock-areas', kind: 'stock-area', item, color: STOCK_COLOR }))
-	];
+	const placed = <T extends { x: number | null; y: number | null }>(list: T[]) =>
+		list.filter((item): item is T & Point => item.x !== null && item.y !== null);
+	const floorStock = $derived(stockIn(stockAreas, 'floor', floorId));
+	const contents = $derived(placedRooms.map((room) => ({
+		room,
+		origin: roomOrigin(room.corners),
+		tables: inRoom(tables, room),
+		stock: stockIn(stockAreas, 'room', room.id),
+		racks: placed(inRoom(rackSpaces, room)),
+		sockets: placed(inRoom(sockets, room))
+	})));
 	const lines = $derived(powerLines(powerLinks, rackSpaces, sockets, placedRooms));
 	// An empty rack-space is free space, in every scope: never dimmed.
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) && !(kind === 'rack-space' && free?.has(id)) ? 0.25 : 1);
 
-	// The "breathing" level (a place's outline opacity, a rack's glow), cycled while anything breathes; still with reduced motion.
+	const glow = (kind: string, id: number) => {
+		const key = `${kind}:${id}`;
+		return (!lit || lit.has(key)) ? breathing.get(key) : undefined;
+	};
+	const hasGlow = $derived(
+		floorStock.some((s) => s.corners && glow('stock-area', s.id)) ||
+		contents.some((c) => c.tables.some((t) => t.corners && glow('table', t.id)) ||
+			c.stock.some((s) => s.corners && glow('stock-area', s.id)) ||
+			c.racks.some((r) => glow('rack-space', r.id)))
+	);
+
+	// Only the non-listening milestone layer redraws on a frame. Reduced motion holds at peak.
 	let pulse = $state(1);
 	$effect(() => {
-		if (!breathing.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-		let frame = requestAnimationFrame(function tick(t) {
-			pulse = 0.5 + 0.5 * Math.sin((t / 2400) * 2 * Math.PI);
-			frame = requestAnimationFrame(tick);
-		});
-		return () => cancelAnimationFrame(frame);
+		if (!hasGlow) return;
+		const motion = matchMedia('(prefers-reduced-motion: reduce)');
+		let animation: number;
+		function tick(t: number) {
+			pulse = 0.5 + 0.5 * Math.cos((t / 2400) * 2 * Math.PI);
+			animation = requestAnimationFrame(tick);
+		}
+		function syncMotion() {
+			cancelAnimationFrame(animation);
+			pulse = 1;
+			if (!motion.matches) animation = requestAnimationFrame(tick);
+		}
+		syncMotion();
+		motion.addEventListener('change', syncMotion);
+		return () => {
+			cancelAnimationFrame(animation);
+			motion.removeEventListener('change', syncMotion);
+		};
 	});
 </script>
 
 <!-- Released anywhere, after Konva's own handlers on its canvas (the click among them). -->
 <svelte:window onpointermove={drag} onpointerup={() => (grab = null)} />
 
+<!-- A focusable region, as a scrolling one is: its keys pan and zoom the plan (planKey). -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
 	class="plan"
 	class:fill={inset}
+	role="region"
+	aria-label={label}
+	aria-describedby="{uid}-keys"
+	tabindex={inset ? 0 : undefined}
+	onkeydown={onKey}
+	bind:this={frame}
 	style:width={inset ? null : `${WIDTH}px`}
 	bind:clientWidth={box.w}
 	bind:clientHeight={box.h}
 	data-pan="{pan.x},{pan.y}"
 	data-scale={scale}
+	data-selected={selected}
 	data-breathing={[...breathing.keys()].join(' ')}
 	data-power-lines={lines.map((l) => l.rackSpace).join(' ')}
 >
+	<span id="{uid}-keys" class="sr-only">Use arrow keys to pan, plus and minus to zoom, or 0 to reset zoom.</span>
+	<div role="img" aria-label={summary}>
 	{#if width && height}
 	<Stage
 		{width}
@@ -283,29 +347,60 @@
 				<Line points={flat(preview)} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
 			{/if}
 			<!-- The ring is where a click closes the loop, in mm, so it matches at any zoom. -->
-				{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
+			{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
 			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
 		</Layer>
+		<!-- A name in neutral ink, never dimmed; over a shape's tint, a paper halo keeps it apart from what it crosses. -->
+		{#snippet nameplate(name: string, x: number, y: number, w: number, h: number, mono = false, fill = ink.text)}
+			<Text
+				{x} {y} text={name} width={w} height={h}
+				wrap="none" ellipsis fontSize={12 / scale} lineHeight={1.3}
+				fontFamily={mono ? ink.mono : undefined}
+				fontStyle={mono ? '600' : undefined}
+				{fill} stroke={mono ? undefined : ink.paper} strokeWidth={3}
+				strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false}
+			/>
+		{/snippet}
+		{#snippet outline(points: number[])}
+			<!-- The solid keyline and dashed accent distinguish selection independently of hue. -->
+			<Line {points} closed stroke={ink.text} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
+			<Line {points} closed stroke={ink.accent} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
+		{/snippet}
 		<Layer>
-			{#snippet quad(path: string, kind: string | null, item: { id: number; name: string; corners: Polygon | null }, color: string)}
+			{#snippet quad(kind: string, item: { id: number; name: string; corners: Polygon | null }, color: string)}
 				{#if item.corners}
-					<Group opacity={kind ? opacity(kind, item.id) : 1}>
+					{@const b = extent(item.corners)}
+					{@const corners = item.corners}
+					{@const points = flat(corners)}
+					{@const pad = 5 / scale}
+					<Group onpointerclick={(e) => {
+						if (!editable || !onshapeclick || !solo(e)) return;
+						e.cancelBubble = true;
+						onshapeclick(kind, item.id);
+					}}>
 						<Line
-							points={flat(item.corners)}
+							{points}
 							closed
 							fill={color + '33'}
 							stroke={color}
 							strokeWidth={2}
 							strokeScaleEnabled={false}
+							opacity={kind === 'room' ? 1 : opacity(kind, item.id)}
 							draggable={editable}
 							ondragmove={(e) => onbodymove?.(item, e)}
-							ondragend={() => onshapeend?.(path, item)}
+							ondragend={() => onshapeend?.(`${kind}s`, item)}
 						/>
-						<Text x={item.corners[0].x + 50} y={item.corners[0].y + 50} text={item.name} fontSize={14 / scale} fill={color} listening={false} />
-						{#if kind && breathing.has(`${kind}:${item.id}`)}
-							<Line points={flat(item.corners)} closed stroke={breathing.get(`${kind}:${item.id}`)} strokeWidth={6} strokeScaleEnabled={false} opacity={pulse} listening={false} />
+						{#if selected === `${kind}:${item.id}`}{@render outline(points)}{/if}
+						{#if b.maxX - b.minX > 2 * pad && b.maxY - b.minY > 2 * pad}
+							<Group listening={false} clipFunc={(ctx) => {
+								ctx.beginPath();
+								ctx.moveTo(corners[0].x, corners[0].y);
+								for (const c of corners.slice(1)) ctx.lineTo(c.x, c.y);
+								ctx.closePath();
+							}}>
+								{@render nameplate(item.name, b.minX + pad, b.minY + pad, b.maxX - b.minX - 2 * pad, b.maxY - b.minY - 2 * pad)}
+							</Group>
 						{/if}
-					</Group>
 					{#if editable}
 						{#each item.corners as c, i (i)}
 							<Circle
@@ -315,7 +410,7 @@
 								fill={color}
 								draggable
 								ondragmove={(e) => oncornermove?.(item, i, e)}
-								ondragend={() => onshapeend?.(path, item)}
+								ondragend={() => onshapeend?.(`${kind}s`, item)}
 							/>
 						{/each}
 						<!-- A smaller hollow handle mid-side: dragging it adds a corner there. -->
@@ -330,30 +425,31 @@
 								strokeScaleEnabled={false}
 								draggable
 								ondragmove={(e) => onsidemove?.(item, i, e)}
-								ondragend={() => onshapeend?.(path, item)}
+								ondragend={() => onshapeend?.(`${kind}s`, item)}
 							/>
 						{/each}
 					{/if}
+					</Group>
 				{/if}
 			{/snippet}
 			<!-- Every room first, so no room is drawn over another room's contents. -->
-			{#each rooms as r (r.id)}{@render quad('rooms', null, r, ROOM_COLOR)}{/each}
-			{#each stockIn(stockAreas, 'floor', floorId) as s (s.id)}{@render quad('stock-areas', 'stock-area', s, STOCK_COLOR)}{/each}
-			{#each placedRooms as room (room.id)}
-				{@const o = roomOrigin(room.corners)}
-				<Group x={o.x} y={o.y}>
-					{#each roomShapes(room) as { path, kind, item, color } (path + item.id)}{@render quad(path, kind, item, color)}{/each}
-					{#each inRoom(rackSpaces, room).filter((r) => r.x !== null && r.y !== null) as r (r.id)}
+			{#each placedRooms as r (r.id)}{@render quad('room', r, ROOM_COLOR)}{/each}
+			{#each floorStock as s (s.id)}{@render quad('stock-area', s, STOCK_COLOR)}{/each}
+			{#each contents as c (c.room.id)}
+				<Group {...c.origin}>
+					{#each c.tables as t (t.id)}{@render quad('table', t, '#2e8b57')}{/each}
+					{#each c.stock as s (s.id)}{@render quad('stock-area', s, STOCK_COLOR)}{/each}
+					{#each c.racks as r (r.id)}
 						<Group
-							x={r.x!}
-							y={r.y!}
+							x={r.x}
+							y={r.y}
 							rotation={r.orientation}
-							opacity={opacity('rack-space', r.id)}
 							draggable={editable}
 							staticConfig
 							ondragmove={(e) => onrackmove?.(r, e)}
 							ondragend={(e) => onrackend?.(r, e)}
 							onpointerclick={(e) => {
+								if (!solo(e)) return;
 								// A finger cannot hover: its tap shows what hovering would.
 								if (e.evt.pointerType === 'touch' && !editable && onrackhover) {
 									e.cancelBubble = true;
@@ -367,17 +463,13 @@
 							onmouseenter={(e) => onrackhover?.(r, e)}
 							onmouseleave={(e) => onrackhover?.(null, e)}
 						>
-							<!-- Its rack breathes (SPEC §10): a soft halo swelling and fading around it, like
-							     app.css's .breathing glow. Its fill is hidden under the rack-space's, so only the
-							     shadow shows; Konva scales shadowBlur with the stage, hence / scale. -->
-							{#if breathing.has(`rack-space:${r.id}`)}
-								{@const glow = breathing.get(`rack-space:${r.id}`)}
-								<Rect x={-300} y={-500} width={600} height={1000} fill={glow} shadowColor={glow} shadowBlur={(28 * pulse) / scale} shadowOpacity={pulse} listening={false} />
-							{/if}
-							<Rect x={-300} y={-500} width={600} height={1000} fill={lit?.has(`rack-space:${r.id}`) ? '#c4c9cf' : ink.shape} stroke={r.id === selected ? '#c00' : ink.edge} strokeWidth={2} strokeScaleEnabled={false} dash={free?.has(r.id) ? [6, 4] : undefined} />
+							{@const dim = opacity('rack-space', r.id)}
+							{@const inScope = lit?.has(`rack-space:${r.id}`)}
+							<Rect x={rackBox.minX} y={rackBox.minY} width={rackBox.maxX - rackBox.minX} height={rackBox.maxY - rackBox.minY} fill={inScope ? '#c4c9cf' : ink.shape} stroke={ink.edge} strokeWidth={2} strokeScaleEnabled={false} dash={free?.has(r.id) ? [6, 4] : undefined} opacity={dim} />
 							<!-- Thick edge = front of the rack-space. -->
-							<Line points={[-300, -500, 300, -500]} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} />
-							<Text x={-250} y={-420} text={r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : '')} width={500} wrap="none" ellipsis fontSize={12 / scale} lineHeight={1.3} fill={lit?.has(`rack-space:${r.id}`) ? '#333' : ink.text} />
+							<Line points={flat(RACK_FOOTPRINT.slice(0, 2))} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} opacity={dim} />
+							{#if selected === `rack-space:${r.id}`}{@render outline(flat(RACK_FOOTPRINT))}{/if}
+							{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, inScope ? '#333' : ink.text)}
 						</Group>
 					{/each}
 				</Group>
@@ -386,33 +478,62 @@
 			{#each lines as l, i (i)}
 				<Line points={flat(l.points)} stroke={ink.power} strokeWidth={3} strokeScaleEnabled={false} lineCap="round" opacity={opacity('rack-space', l.rackSpace)} listening={false} />
 			{/each}
-			{#each placedRooms as room (room.id)}
-				<Group {...roomOrigin(room.corners)}>
-					{#each inRoom(sockets, room).filter((s) => s.x !== null && s.y !== null) as s (s.id)}
+			{#each contents as c (c.room.id)}
+				<Group {...c.origin}>
+					{#each c.sockets as s (s.id)}
 						<Group
-							x={s.x!}
-							y={s.y!}
+							x={s.x}
+							y={s.y}
 							staticConfig
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
 							ondragend={(e) => onsocketend?.(s, e)}
 							onpointerclick={(e) => {
-								if (!editable || !onsocketclick) return;
+								if (!editable || !onsocketclick || !solo(e)) return;
 								e.cancelBubble = true;
 								onsocketclick(s);
 							}}
 						>
-							{#if s.id === selectedSocket}<Circle radius={1.8 * HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} listening={false} />{/if}
+							{#if selected === `power-socket:${s.id}`}
+								<Circle radius={1.8 * HANDLE} stroke={ink.text} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
+								<Circle radius={1.8 * HANDLE} stroke={ink.accent} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
+							{/if}
 							<Circle radius={HANDLE} fill="#000" stroke={s.shared_socket ? '#f33' : '#000'} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
 							<Line points={BOLT} closed fill="#ffd400" listening={false} />
 						</Group>
-						{#if s.shared_socket}<Text x={s.x! + HANDLE} y={s.y! - 2 * HANDLE} text="Y" fontSize={12 / scale} fill="#f33" listening={false} />{/if}
+						{#if s.shared_socket}{@render nameplate('Y', s.x + HANDLE, s.y - 2 * HANDLE, 14 / scale, 16 / scale)}{/if}
 					{/each}
 				</Group>
 			{/each}
 		</Layer>
+		{#if hasGlow}
+			<Layer listening={false}>
+				<Group opacity={pulse}>
+					{#snippet milestoneShape(kind: string, item: Shaped | StockArea)}
+						{@const color = glow(kind, item.id)}
+						{#if color && item.corners}
+							<Line points={flat(item.corners)} closed stroke={color} strokeWidth={4} strokeScaleEnabled={false} />
+						{/if}
+					{/snippet}
+					{#each floorStock as s (s.id)}{@render milestoneShape('stock-area', s)}{/each}
+					{#each contents as c (c.room.id)}
+						<Group {...c.origin}>
+							{#each c.tables as t (t.id)}{@render milestoneShape('table', t)}{/each}
+							{#each c.stock as s (s.id)}{@render milestoneShape('stock-area', s)}{/each}
+							{#each c.racks as r (r.id)}
+								{@const color = glow('rack-space', r.id)}
+								{#if color}
+									<Line x={r.x} y={r.y} rotation={r.orientation} points={flat(RACK_FOOTPRINT)} closed stroke={color} strokeWidth={3} strokeScaleEnabled={false} shadowColor={color} shadowBlur={14 / scale} />
+								{/if}
+							{/each}
+						</Group>
+					{/each}
+				</Group>
+			</Layer>
+		{/if}
 	</Stage>
 	{/if}
+	</div>
 </div>
 
 <style>
@@ -423,6 +544,10 @@
 		border-radius: var(--radius);
 		box-shadow: var(--shadow);
 		background: var(--surface);
+	}
+	.plan:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -3px;
 	}
 	/* The whole of its parent, which draws any frame itself. */
 	.plan.fill {

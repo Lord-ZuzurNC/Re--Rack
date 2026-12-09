@@ -27,6 +27,12 @@ func TestLogMailerSend(t *testing.T) {
 	}
 }
 
+func TestOn(t *testing.T) {
+	if On(LogMailer{}) || !On(SMTP{}) {
+		t.Error("only the LogMailer is off")
+	}
+}
+
 func TestFromEnv(t *testing.T) {
 	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
 

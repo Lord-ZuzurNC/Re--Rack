@@ -15,7 +15,7 @@
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
-	import { api, ApiError } from '#lib/api';
+	import { api, ApiError, type ContainerBlocker } from '#lib/api';
 	import Back from '#lib/Back.svelte';
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
@@ -36,7 +36,7 @@
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
 	import { canWriteTemplates, type Me } from '#lib/roles';
 	import { captureLayout, contentsText, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
-	import { rackColors } from '#lib/scope';
+	import { OBJ_PATHS, objectHref, rackColors, type ObjKind } from '#lib/scope';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -99,8 +99,9 @@
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls, a socket line or a shape
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
-	let selectedShape = $state<{ path: 'tables' | 'stock-areas'; id: number } | null>(null); // picked from the details panel
+	let selectedShape = $state<{ path: 'rooms' | 'tables' | 'stock-areas'; id: number } | null>(null);
 	let error = $state('');
+	let deleteIssue = $state<{ title: string; blockers: ContainerBlocker[] } | null>(null);
 	let templateName = $state('');
 	let templateWriter = $state(false);
 	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
@@ -122,7 +123,6 @@
 	const sharedSockets = $derived(sockets.filter((s) => s.shared_socket && floorRooms.some((r) => r.id === s.room_id)));
 	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
-	const roomTables = $derived(currentRoom ? inRoom(tables, currentRoom) : []);
 	const wallIssues = $derived(validatePlan(walls));
 	const wallsClosed = $derived(isClosed(walls));
 	// Where a click would put the next wall point: the first one when it closes the loop.
@@ -140,12 +140,24 @@
 		wallPreview ? [walls.at(-1)!, wallPreview] : lineStart && cursor ? [lineStart.at, lineEnd(lineStart.room, cursor)].map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : rectPreview
 	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
+	const wallRoomIssue = $derived.by(() => {
+		if (!wallsDirty || wallIssues.length) return '';
+		const footprint = bbox(walls);
+		if (!footprint) return '';
+		for (const room of rooms) {
+			const floor = floors.find((f) => f.id === room.floor_id);
+			if (floor && room.corners?.some(({ x, y }) => x < footprint.minX || x > footprint.maxX || y < footprint.minY || y > footprint.maxY)) {
+				return `The walls would leave room “${room.name}” on floor “${floor.name}” outside their footprint. Extend the walls around the room, or move the room before saving.`;
+			}
+		}
+		return '';
+	});
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
-	const floorStock = $derived(admin ? stockIn(stockAreas, 'floor', floorId) : []);
-	const shape = $derived(selectedShape && (selectedShape.path === 'tables' ? tables : stockAreas).find((x) => x.id === selectedShape!.id));
-	// Selecting a rack-space, power-socket, table or stock-area opens the details, deselecting folds them.
+	const shape = $derived(selectedShape &&
+		({ rooms, tables, 'stock-areas': stockAreas })[selectedShape.path].find((x) => x.id === selectedShape!.id));
+	// Selecting a shape opens the details, and deselecting folds them.
 	function select(s: { rack?: number; socket?: number; shape?: typeof selectedShape } = {}) {
 		[selectedRack, selectedSocket, selectedShape] = [s.rack ?? null, s.socket ?? null, s.shape ?? null];
 		details = selectedRack !== null || selectedSocket !== null || selectedShape !== null;
@@ -156,7 +168,7 @@
 	const target = $derived<Target | null>(
 		rack ? { path: 'rack-spaces', kind: 'rack-space', item: rack }
 		: socket ? { path: 'power-sockets', kind: 'power-socket', item: socket }
-		: shape ? { path: selectedShape!.path, kind: selectedShape!.path === 'tables' ? 'table' : 'stock-area', item: shape }
+		: shape ? { path: selectedShape!.path, kind: selectedShape!.path.slice(0, -1), item: shape }
 		: currentRoom ? { path: 'rooms', kind: 'room', item: currentRoom } : null
 	);
 	// Every shape on this floor, for the details panel's picker (B7): "kind:id" values.
@@ -179,8 +191,8 @@
 		const [kind, n] = v.split(':');
 		const id = Number(n);
 		if (kind === 'room') {
-			select();
-			[roomId, details] = [id, true];
+			select({ shape: { path: 'rooms', id } });
+			roomId = id;
 		} else if (kind === 'rack-space') {
 			select({ rack: id });
 			roomId = rackSpaces.find((r) => r.id === id)!.room_id;
@@ -247,6 +259,7 @@
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
 			templateWriter = false;
+			deleteIssue = null;
 			const from = Number(page.url.searchParams.get('from'));
 			run(async () => {
 				const [, me] = await Promise.all([load(), api<Me>('GET', 'me')]);
@@ -283,22 +296,50 @@
 		});
 	};
 
-	const selectFloor = (f: number) =>
-		goto(`?id=${id}&floor=${f}`, { keepFocus: true, noScroll: true });
+	const selectFloor = (f: number) => {
+		if (f !== floorId) select();
+		return goto(`?id=${id}&floor=${f}`, { keepFocus: true, noScroll: true });
+	};
 
-	// Deletes a container, then `after` drops it from the page. The server
-	// refuses one that still holds anything and says what: run shows that as the error.
+	// Deletes a container, then `after` drops it from the page.
 	async function remove(path: string, kind: string, item: Entity, after: () => void) {
-		const name = ` ${item.name}`;
-		const holder = ['building', 'floor', 'room', 'rack-space'].includes(kind);
-		if (!(await ask(`Delete ${kind}${name}?`, holder ? `While it still holds anything, the server refuses and says what.` : ''))) return;
+		const title = `${kind} ${item.name}`;
+		if (!(await ask(`Delete ${title}?`, ''))) return;
+		deleteIssue = null;
 		run(async () => {
-			await api('DELETE', `${path}/${item.id}`);
+			try {
+				await api('DELETE', `${path}/${item.id}`);
+			} catch (err) {
+				if (!(err instanceof ApiError) || !err.details?.blockers?.length) throw err;
+				deleteIssue = { title, blockers: err.details.blockers };
+				return;
+			}
 			after();
-			say(`${kind.charAt(0).toUpperCase() + kind.slice(1)}${name} deleted.`);
+			say(`${title.charAt(0).toUpperCase() + title.slice(1)} deleted.`);
+		});
+	}
+
+	function inspectBlocker(blocker: ContainerBlocker) {
+		run(async () => {
+			await load();
+			if (pickable.some((group) => group.kind === blocker.kind && group.items.some((item) => item.id === blocker.id))) {
+				pick(`${blocker.kind}:${blocker.id}`);
+			} else {
+				error = `${blocker.name} is no longer on this floor.`;
+			}
 		});
 	}
 	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
+	function dropTarget(t: Target) {
+		if (picked === `${t.kind}:${t.item.id}`) select();
+		switch (t.path) {
+			case 'rooms': rooms = without(rooms, t.item); break;
+			case 'tables': tables = without(tables, t.item); break;
+			case 'stock-areas': stockAreas = without(stockAreas, t.item); break;
+			case 'rack-spaces': rackSpaces = without(rackSpaces, t.item); break;
+			case 'power-sockets': sockets = without(sockets, t.item); break;
+		}
+	}
 
 	// The box an item is kept inside, snapped first then clamped (SPEC §6, Containment): a
 	// room, or a stock-area on the floor outside any room, in the building's walls; a table,
@@ -612,7 +653,7 @@
 
 <main>
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
-		{#if admin}<button class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
+		{#if admin}<button type="button" class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
@@ -622,6 +663,8 @@
 		<Plan
 			bind:this={plan}
 			bind:scale={zoom}
+			label="Building editor plan"
+			summary="{building?.name ?? 'Building'}{floorId ? `, ${floors.find((f) => f.id === floorId)?.name ?? 'floor'}` : ''}. Use Select in Details to choose and edit floor contents."
 			inset={{ x: 16, y: ribbonHeight + 32 }}
 			{walls}
 			{floorId}
@@ -633,8 +676,7 @@
 			rackColors={rackColors(racks, projects)}
 			powerLinks={powerLinks(racks, supplies, cables)}
 			editable={mode === 'edit'}
-			selected={selectedRack}
-			{selectedSocket}
+			selected={picked && (rack || socket || shape || details) ? picked : null}
 			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
 			{preview}
 			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
@@ -652,13 +694,14 @@
 			oncornermove={onCornerMove}
 			onsidemove={onSideMove}
 			onshapeend={onCornerEnd}
+			onshapeclick={(kind, id) => pick(`${kind}:${id}`)}
 			onbodymove={onBodyMove}
 			onrackmove={onPointMove}
 			onrackend={onRackEnd}
 			onsocketmove={onPointMove}
 			onsocketend={onSocketEnd}
-			onrackclick={mode === 'edit' ? (r) => select({ rack: r.id }) : undefined}
-			onsocketclick={(s) => select({ socket: s.id })}
+			onrackclick={mode === 'edit' ? (r) => pick(`rack-space:${r.id}`) : undefined}
+			onsocketclick={(s) => pick(`power-socket:${s.id}`)}
 		/>
 	</div>
 
@@ -684,6 +727,25 @@
 					goto(u, { replaceState: true, keepFocus: true, noScroll: true });
 				}}>Dismiss</button>
 			</p>
+		{/if}
+		{#if deleteIssue}
+			<div class="delete-issue">
+				<p role="alert">Cannot delete {deleteIssue.title}. Move or delete its contents first.</p>
+				<ul>
+					{#each deleteIssue.blockers as child (`${child.kind}:${child.id}`)}
+						<li>
+							{#if child.kind === 'floor'}
+								<a href="?id={id}&floor={child.id}">{child.kind} {child.name}</a>
+							{:else if child.kind in OBJ_PATHS}
+								<a href={objectHref({ kind: child.kind as ObjKind, item: child })}>{child.kind} {child.name}</a>
+							{:else}
+								<button type="button" class="small" onclick={() => inspectBlocker(child)}>{child.kind} {child.name}</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				<button type="button" class="small" onclick={() => (deleteIssue = null)}>Dismiss</button>
+			</div>
 		{/if}
 		<div class="toolbar">
 			<div class="bar">
@@ -736,6 +798,9 @@
 		{/if}
 
 		{#if mode === 'walls'}
+			{#if wallRoomIssue}
+				<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
+			{/if}
 			<p class="hintbar">
 				{@render howToButton()}
 				<span class="say">
@@ -749,7 +814,7 @@
 				</span>
 				<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
 				<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
-				<button class="primary" onclick={saveWalls} disabled={!wallsDirty || (walls.length > 0 && wallIssues.length > 0)}>
+				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={!wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>
 					Save walls
 				</button>
 				{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
@@ -759,7 +824,7 @@
 			<p class="hintbar">
 				{@render howToButton()}
 				<span class="say">Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. Drag a rack-space or a power-socket to move it, {click} one to select it (a power-socket's details can delete it), {click} elsewhere to deselect.</span>
+				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. {Click} any shape or use Select in Details to edit it. {Click} empty plan to deselect.</span>
 			</p>
 		{:else}
 			<p class="hintbar">
@@ -785,7 +850,8 @@
 
 	</div>
 
-	{#if rack || socket || currentRoom || floorStock.length}
+	<div class="sr-only" aria-live="polite" aria-atomic="true">{details && target ? `Selected ${target.kind} ${target.item.name}.` : ''}</div>
+	{#if pickable.some((g) => g.items.length)}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
 				<h2>{target ? `${target.kind[0].toUpperCase()}${target.kind.slice(1)} ${target.item.name}` : 'This floor'}</h2>
@@ -798,7 +864,7 @@
 				<section>
 				<form class="fields" onsubmit={(e) => e.preventDefault()} aria-label="Selected shape">
 					<label class="wide">Select
-						<select value={picked} onchange={(e) => pick(e.currentTarget.value)} data-pick>
+						<select aria-label="Select from floor contents" value={picked} onchange={(e) => pick(e.currentTarget.value)} data-pick>
 							{#if !picked}<option value="" disabled>Pick a shape</option>{/if}
 							{#each pickable as g (g.kind)}
 								{#if g.items.length}
@@ -837,68 +903,40 @@
 										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; })} /></label>
 										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; })} /></label>
 									{:else}
-										<p class="hint" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall; drag its corners to reshape.</p>
+										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall. Drag its corners to reshape.</p>
 									{/if}
 								{/if}
 							{/if}
 						{/key}
+						<div class="wide">{@render del(t.path, t.kind, t.item, () => dropTarget(t))}</div>
 					{/if}
 				</form>
 				</section>
 				{/if}
 				{#if socket}
-				{@const ps = socket}
 				<section>
-				<p>Power-socket {ps.name}, {ps.type}. {@render del('power-sockets', 'power-socket', ps, () => {
-					sockets = without(sockets, ps);
-					select();
-				})}</p>
+				<p>Type {socket.type}.</p>
 				</section>
 				{/if}
 				{#if rack}
-				{@const space = rack}
 				<section>
-				<p>Rack-space {rack.name}: {@render owned('rack-spaces', rack)} {@render del('rack-spaces', 'rack-space', space, () => {
-					rackSpaces = without(rackSpaces, space);
-					if (selectedRack === space.id) select();
-				})}</p>
+				<p>{@render owned('rack-spaces', rack)}</p>
 				<p class="row">
 					<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>
 					<button onclick={() => rotate(15)}>Rotate +15&deg;</button>
 					<button onclick={() => rotate(90)}>Rotate +90&deg;</button>
 				</p>
 				{#if rackIn}
-					<p>Holds <a href="/rack/?id={rackIn.id}">rack {rackIn.name}</a>.</p>
+					<p>Holds rack <a class="mono" href="/rack/?id={rackIn.id}">{rackIn.name}</a>.</p>
 				{:else}
 					<p class="hint">Empty: create a rack from Objects → <a href="/device-list/?kind=rack">Racks</a>, picking this rack-space.</p>
 				{/if}
 				</section>
 				{/if}
 				{#if currentRoom}
-				{@const room = currentRoom}
 				<section>
-				<p>
-					Room {room.name}: {@render owned('rooms', currentRoom)} {@render del('rooms', 'room', room, () => (rooms = without(rooms, room)))}</p>
-				{#if admin}
-					<ul class="list" aria-label="Tables and stock-areas in {currentRoom.name}">
-						{#each roomTables as t (t.id)}
-							<li>table {t.name} {@render del('tables', 'table', t, () => (tables = without(tables, t)))}</li>
-						{/each}
-						{#each stockIn(stockAreas, 'room', currentRoom.id) as sa (sa.id)}
-							<li>stock-area {sa.name} {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
-						{/each}
-					</ul>
-				{/if}
+				<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)}</p>
 				</section>
-				{/if}
-				{#if floorStock.length}
-					<section>
-						<ul class="list" aria-label="Stock-areas on this floor, outside any room">
-							{#each floorStock as sa (sa.id)}
-								<li>stock-area {sa.name} (on the floor) {@render del('stock-areas', 'stock-area', sa, () => (stockAreas = without(stockAreas, sa)))}</li>
-							{/each}
-						</ul>
-					</section>
 				{/if}
 			</div>
 		</aside>
@@ -908,6 +946,19 @@
 </main>
 
 <style>
+	.delete-issue {
+		padding: 0 var(--space-3) var(--space-2);
+	}
+	.delete-issue ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		max-height: 7rem;
+		overflow: auto;
+		margin: var(--space-2) 0;
+		padding: 0;
+		list-style: none;
+	}
 	/* The plan is the page: main is the viewport, and a grid laid over the plan that lets
 	   the pointer through wherever nothing floats. The error stays main's last child, as on
 	   every page (alerts.test.ts), fixed at the top centre by app.css. */
