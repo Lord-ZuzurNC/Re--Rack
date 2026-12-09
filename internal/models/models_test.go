@@ -2,7 +2,6 @@ package models
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -452,7 +451,7 @@ func TestDeleteAndNew(t *testing.T) {
 	gdb.Create(&Server{Base: named("s"), Parent: inRack(full.ID)})
 	gdb.Create(&Tag{KindRack, empty.ID, "x"})
 	gdb.Create(&Tag{KindRack, full.ID, "x"})
-	if err := Delete(gdb, full); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), fmt.Sprintf("rack %d still contains a server", full.ID)) {
+	if err := Delete(gdb, full); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), `rack "full" still contains server "s"`) {
 		t.Errorf("deleting a non-empty rack = %v", err)
 	}
 	if err := Delete(gdb, empty); err != nil {

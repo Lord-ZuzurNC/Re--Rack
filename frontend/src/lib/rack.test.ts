@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editMountFields, fitsSlot, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
+import { editMountFields, fitsSlot, nearestSlot, slotBlocker, slotFromQuery, columns, defaultStockArea, heightU, mountFields, mountFormOf, newMountForm, placeFields, PATHS, railsOf, SOCKET_TYPES, type Item, type Kind, type MountForm, type Placed } from './rack';
 
 const item = (id: number, fields: Partial<Item>): Item => ({
 	id,
@@ -10,6 +10,31 @@ const item = (id: number, fields: Partial<Item>): Item => ({
 	...fields
 });
 const p = (kind: Kind, i: Item): Placed => ({ kind, item: i });
+
+describe('move guidance', () => {
+	const placed = p('server', item(1, { u_position: 3, size: 2, depth: 'half', rail: 'front' }));
+
+	it('finds the named occupant on the proposed rail and ignores touching edges', () => {
+		const slot = { u: 2.5, size: 1, rails: ['front'] as const };
+		expect(slotBlocker(slot, [placed])).toBe(placed);
+		expect(slotBlocker({ ...slot, u: 2 }, [placed])).toBeUndefined();
+		expect(slotBlocker({ ...slot, u: 5 }, [placed])).toBeUndefined();
+		expect(slotBlocker({ ...slot, rails: ['rear'] }, [placed])).toBeUndefined();
+	});
+
+	it('finds the closest free half-U on the selected rails, preferring the lower start in a tie', () => {
+		const slot = { u: 3.5, size: 1, rails: ['front'] as const };
+		expect(nearestSlot(slot, 9, [placed])).toBe(2);
+		expect(nearestSlot({ ...slot, u: 4 }, 9, [placed])).toBe(5);
+		expect(nearestSlot({ ...slot, u: 1.5 }, 9, [placed])).toBe(1.5);
+		expect(nearestSlot({ ...slot, u: 9.5 }, 9, [placed])).toBe(9);
+		expect(nearestSlot({ ...slot, u: 4.5, size: 2 }, 9, [p('server', item(2, { u_position: 4.5, size: 1, depth: 'half', rail: 'front' }))])).toBe(5.5);
+		expect(nearestSlot({ ...slot, rails: ['front', 'rear'], size: 1 }, 4, [
+			p('server', item(1, { u_position: 1, size: 2, depth: 'half', rail: 'front' })),
+			p('server', item(2, { u_position: 3, size: 2, depth: 'half', rail: 'rear' }))
+		])).toBeUndefined();
+	});
+});
 
 describe('PATHS', () => {
 	it('maps kinds to API resources', () => {

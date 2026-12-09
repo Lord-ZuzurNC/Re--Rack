@@ -15,7 +15,7 @@
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
-	import { api, ApiError } from '#lib/api';
+	import { api, ApiError, type ContainerBlocker } from '#lib/api';
 	import Back from '#lib/Back.svelte';
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
@@ -36,7 +36,7 @@
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
 	import { canWriteTemplates, type Me } from '#lib/roles';
 	import { captureLayout, contentsText, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
-	import { rackColors } from '#lib/scope';
+	import { OBJ_PATHS, objectHref, rackColors, type ObjKind } from '#lib/scope';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -101,6 +101,7 @@
 	let selectedSocket = $state<number | null>(null);
 	let selectedShape = $state<{ path: 'tables' | 'stock-areas'; id: number } | null>(null); // picked from the details panel
 	let error = $state('');
+	let deleteIssue = $state<{ title: string; blockers: ContainerBlocker[] } | null>(null);
 	let templateName = $state('');
 	let templateWriter = $state(false);
 	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
@@ -140,6 +141,18 @@
 		wallPreview ? [walls.at(-1)!, wallPreview] : lineStart && cursor ? [lineStart.at, lineEnd(lineStart.room, cursor)].map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : rectPreview
 	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
+	const wallRoomIssue = $derived.by(() => {
+		if (!wallsDirty || wallIssues.length) return '';
+		const footprint = bbox(walls);
+		if (!footprint) return '';
+		for (const room of rooms) {
+			const floor = floors.find((f) => f.id === room.floor_id);
+			if (floor && room.corners?.some(({ x, y }) => x < footprint.minX || x > footprint.maxX || y < footprint.minY || y > footprint.maxY)) {
+				return `The walls would leave room “${room.name}” on floor “${floor.name}” outside their footprint. Extend the walls around the room, or move the room before saving.`;
+			}
+		}
+		return '';
+	});
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
@@ -247,6 +260,7 @@
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
 			templateWriter = false;
+			deleteIssue = null;
 			const from = Number(page.url.searchParams.get('from'));
 			run(async () => {
 				const [, me] = await Promise.all([load(), api<Me>('GET', 'me')]);
@@ -286,16 +300,32 @@
 	const selectFloor = (f: number) =>
 		goto(`?id=${id}&floor=${f}`, { keepFocus: true, noScroll: true });
 
-	// Deletes a container, then `after` drops it from the page. The server
-	// refuses one that still holds anything and says what: run shows that as the error.
+	// Deletes a container, then `after` drops it from the page.
 	async function remove(path: string, kind: string, item: Entity, after: () => void) {
-		const name = ` ${item.name}`;
-		const holder = ['building', 'floor', 'room', 'rack-space'].includes(kind);
-		if (!(await ask(`Delete ${kind}${name}?`, holder ? `While it still holds anything, the server refuses and says what.` : ''))) return;
+		const title = `${kind} ${item.name}`;
+		if (!(await ask(`Delete ${title}?`, ''))) return;
+		deleteIssue = null;
 		run(async () => {
-			await api('DELETE', `${path}/${item.id}`);
+			try {
+				await api('DELETE', `${path}/${item.id}`);
+			} catch (err) {
+				if (!(err instanceof ApiError) || !err.details?.blockers?.length) throw err;
+				deleteIssue = { title, blockers: err.details.blockers };
+				return;
+			}
 			after();
-			say(`${kind.charAt(0).toUpperCase() + kind.slice(1)}${name} deleted.`);
+			say(`${title.charAt(0).toUpperCase() + title.slice(1)} deleted.`);
+		});
+	}
+
+	function inspectBlocker(blocker: ContainerBlocker) {
+		run(async () => {
+			await load();
+			if (pickable.some((group) => group.kind === blocker.kind && group.items.some((item) => item.id === blocker.id))) {
+				pick(`${blocker.kind}:${blocker.id}`);
+			} else {
+				error = `${blocker.name} is no longer on this floor.`;
+			}
 		});
 	}
 	const without = <T extends Entity>(list: T[], item: Entity) => list.filter((x) => x.id !== item.id);
@@ -685,6 +715,25 @@
 				}}>Dismiss</button>
 			</p>
 		{/if}
+		{#if deleteIssue}
+			<div class="delete-issue">
+				<p role="alert">Cannot delete {deleteIssue.title}. Move or delete its contents first.</p>
+				<ul>
+					{#each deleteIssue.blockers as child (`${child.kind}:${child.id}`)}
+						<li>
+							{#if child.kind === 'floor'}
+								<a href="?id={id}&floor={child.id}">{child.kind} {child.name}</a>
+							{:else if child.kind in OBJ_PATHS}
+								<a href={objectHref({ kind: child.kind as ObjKind, item: child })}>{child.kind} {child.name}</a>
+							{:else}
+								<button type="button" class="small" onclick={() => inspectBlocker(child)}>{child.kind} {child.name}</button>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				<button type="button" class="small" onclick={() => (deleteIssue = null)}>Dismiss</button>
+			</div>
+		{/if}
 		<div class="toolbar">
 			<div class="bar">
 			<nav aria-label="Floors" class="floors">
@@ -736,6 +785,9 @@
 		{/if}
 
 		{#if mode === 'walls'}
+			{#if wallRoomIssue}
+				<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
+			{/if}
 			<p class="hintbar">
 				{@render howToButton()}
 				<span class="say">
@@ -749,7 +801,7 @@
 				</span>
 				<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
 				<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
-				<button class="primary" onclick={saveWalls} disabled={!wallsDirty || (walls.length > 0 && wallIssues.length > 0)}>
+				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={!wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>
 					Save walls
 				</button>
 				{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
@@ -908,6 +960,19 @@
 </main>
 
 <style>
+	.delete-issue {
+		padding: 0 var(--space-3) var(--space-2);
+	}
+	.delete-issue ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		max-height: 7rem;
+		overflow: auto;
+		margin: var(--space-2) 0;
+		padding: 0;
+		list-style: none;
+	}
 	/* The plan is the page: main is the viewport, and a grid laid over the plan that lets
 	   the pointer through wherever nothing floats. The error stays main's last child, as on
 	   every page (alerts.test.ts), fixed at the top centre by app.css. */

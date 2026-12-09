@@ -111,7 +111,7 @@ func TestWithdrawRequest(t *testing.T) {
 		}
 	}
 	for _, u := range []user{eng2, pmB} {
-		if r := a.asUser(u, 403, "DELETE", url(id), ""); !strings.Contains(r.body, fmt.Sprintf("only its filer, an admin, or a system-engineer or project-manager of project %d may delete request %v", A, id)) {
+		if r := a.asUser(u, 403, "DELETE", url(id), ""); !strings.Contains(fmt.Sprint(r.json["error"]), fmt.Sprintf(`ask the filer, an admin, or a system engineer or project manager of project "A" to delete request #%v`, id)) {
 			t.Errorf("refusal = %s", r.body)
 		}
 	}
@@ -292,7 +292,7 @@ func TestDeleteLeavesNothing(t *testing.T) {
 	for _, ref := range []struct{ name, url string }{
 		{"request", fmt.Sprintf("/api/v1/requests/%v", req)},
 		{"report", fmt.Sprintf("/api/v1/reports/%v", rep)},
-		{"scheduled-report", fmt.Sprintf("/api/v1/scheduled-reports/%v", sched)},
+		{"scheduled report", fmt.Sprintf("/api/v1/scheduled-reports/%v", sched)},
 	} {
 		if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/projects/%d", p), ""); !strings.Contains(r.body, fmt.Sprintf(" is still set on 1 %s", ref.name)) {
 			t.Errorf("project delete refusal = %s, want the %s named", r.body, ref.name)

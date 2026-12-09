@@ -185,12 +185,16 @@ any item in stock:             stock-area (own project or internal, no inheritan
   unless another approved request of the same project still targets that rack or server;
   deleting a request undoes nothing, its relation included.
 - A request names who filed it (**requester**) and who approved or rejected it
-  (**approver**). These are part of the request record itself, not a change history (§1).
+  (**approver**). After an override, it also records and shows the system engineer's
+  original decision, decider and time. Both decisions belong to the same request (§1).
 
 **Project management:** renaming, recolouring or deleting a project, and granting,
 changing or removing roles on it (its team), take an `admin` or a `project manager` of
 that project. Everyone else reads them; any `tech` creates a project. An account holds at
-most one role per project.
+most one role per project. Projects shows why deletion is unavailable while
+inventory, memberships, milestones, requests, reports or schedules refer to it.
+Removing or reassigning these references clears the block. The create and edit forms
+identify the project using a duplicate code beside the code field.
 
 **Account management:**
 - Only `admin` creates/manages accounts.
@@ -284,7 +288,11 @@ most one role per project.
   of the drag stops where the room's side meets the box of everything placed in it (a
   rack-space by its drawn outline; power-sockets do not count). Dragging the first corner carries the contents (they
   are relative to it), so they stop it at the far sides. A side with nothing in the way
-  shrinks freely, and contents already out of the room never hold it back.
+  shrinks freely, and contents already out of the room never hold it back. When saving
+  changed building walls with a positive-area bounding box, every drawn room on every
+  floor must fit inside it, including along the edges. This applies to open and closed
+  walls. Clearing the walls or drawing a line without area leaves the plan unbounded.
+  A refused save names the room and floor and keeps the saved walls.
   Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
   a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
   whatever is parked in a `stock-area` has no position at all.
@@ -471,8 +479,8 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
 
 ## 9. Reservations & Dates
 
-- `reservation date` (`from`, optional, future) and `release date` (`to`, **mandatory if
-  `from` is set**).
+- `reservation date` (`from`, optional, today or later in UTC on a new request) and
+  `release date` (`to`, **mandatory if `from` is set**).
 - Applies to rack, server, equipment, non-rack-equipment, and power-supply.
 - A request carries the window of what it asks for. A rack-space or rack-position request
   hands it to the placeholder item it creates. A **VM-hosting** request creates no item, so
@@ -483,9 +491,12 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   stays until a `project manager` overrides the approval or the request is deleted.
 - An **item-reservation** request asks for a window on an existing object (§5):
   approving it sets that window on the object itself.
-- Requests are filed from one *Make a reservation* modal above the request tables: its
-  first step picks the type (rack space, server position, VM hosting), then that type's
-  fields follow. An object (server, equipment, power-supply, non-rack-equipment) whose
+- Requests are filed from one *Make a reservation* modal above the request list. The
+  form starts fresh each time, with the type and target from the link when supplied.
+  It selects the project automatically when only one applies. The type picker links
+  to the floor plan when there are no empty rack-spaces. The rack picker offers
+  racks owned by the filer's projects and internal racks. An object (server,
+  equipment, power-supply, non-rack-equipment) whose
   reservation is `none` links to it from its own page, opened on an item-reservation
   request for that very object: no type picker, the object named, its project
   pre-picked, only the window left to fill (the release date required). That type is not
@@ -494,9 +505,13 @@ click plugs; Escape or the icon again closes it. No permanently visible dropdown
   A server-position request draws the picked rack, front and rear, with the slot asked
   for as a dashed outline over what is there; clicking an empty U there sets the
   position. An empty rack-space's click on global-visual opens a rack-space request on it.
-- The request tables name each target (rack, rack-space, server, reserved object; its id
-  once deleted) and, for a rack-position or rack-space request, where its item goes ("U30,
-  2U, front rail") or the rack it makes ("42U, 4-posts").
+- One paginated request list has **To decide**, **Mine** and **All requests** scopes
+  with counts, status and project filters, and pending-first, newest or oldest sorting.
+  Each entry names its target and, for a rack-position or rack-space request, where
+  the item goes ("U30, 2U, front rail") or the rack it makes ("42U, 4-posts"). The entry
+  explains who can decide it when the reader cannot and shows overrides next to the
+  current decision. A release-only window shows its end date. A request without dates
+  reads "No window."
 - **Overlapping requests** may both stay pending: two rack-position requests sharing a
   half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
   object, whose windows meet (no start: from now; no end: for good). Filing one asks first,

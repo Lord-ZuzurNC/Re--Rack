@@ -343,30 +343,79 @@ func (p *Project) BeforeUpdate(tx *gorm.DB) error {
 	return nil
 }
 
-// BeforeDelete refuses deleting a project still referenced: set as the project
-// of any object, request, report or schedule. Relation tags naming it go with
-// it (AfterDelete): nothing of it can be placed anywhere any more.
-func (p *Project) BeforeDelete(tx *gorm.DB) error {
-	refs := []struct {
-		name string
-		m    any
-	}{{"request", &Request{}}, {"report", &Report{}}, {"scheduled-report", &ScheduledReport{}}}
+type ProjectDeleteBlocker struct {
+	Kind  Kind  `json:"kind"`
+	Count int64 `json:"count"`
+}
+
+// LoadProjectDeleteBlockers batches each reference type across the project list.
+// The delete hook uses the same queries as preflight.
+func LoadProjectDeleteBlockers(tx *gorm.DB, projects ...*Project) error {
+	if len(projects) == 0 {
+		return nil
+	}
+	byID := make(map[uint]*Project, len(projects))
+	for _, p := range projects {
+		p.DeleteBlockers = []ProjectDeleteBlocker{}
+		byID[p.ID] = p
+	}
+	ids := slices.Collect(maps.Keys(byID))
+	type reference struct {
+		kind  Kind
+		model any
+	}
+	var refs []reference
 	for _, m := range All {
-		if _, ok := m.(owned); ok {
-			refs = append(refs, struct {
-				name string
-				m    any
-			}{string(m.(Model).Kind()), m})
+		if object, ok := m.(owned); ok {
+			refs = append(refs, reference{object.Kind(), object})
 		}
 	}
-	for _, r := range refs {
-		n, err := count(tx.Model(r.m).Where("project_id = ?", p.ID))
-		if err != nil {
+	refs = append(refs, reference{KindProjectMembership, &ProjectMembership{}}, reference{KindMilestoneEvent, &MilestoneEvent{}},
+		reference{KindRequest, &Request{}}, reference{"report", &Report{}}, reference{KindScheduledReport, &ScheduledReport{}})
+	for _, ref := range refs {
+		var rows []struct {
+			ProjectID uint
+			Count     int64
+		}
+		if err := tx.Model(ref.model).Where("project_id IN ?", ids).
+			Select("project_id, COUNT(*) AS count").Group("project_id").Scan(&rows).Error; err != nil {
 			return err
 		}
-		if n > 0 {
-			return fmt.Errorf("%w: project %s is still set on %s", ErrConflict, p.ProjectName, Plural(n, r.name))
+		for _, row := range rows {
+			p := byID[row.ProjectID]
+			p.DeleteBlockers = append(p.DeleteBlockers, ProjectDeleteBlocker{Kind: ref.kind, Count: row.Count})
 		}
+	}
+	return nil
+}
+
+type ProjectDeleteConflict struct {
+	Project *Project
+}
+
+func (e *ProjectDeleteConflict) Error() string {
+	names := make([]string, len(e.Project.DeleteBlockers))
+	for i, b := range e.Project.DeleteBlockers {
+		kind := string(b.Kind)
+		switch b.Kind {
+		case KindProjectMembership, KindMilestoneEvent, KindScheduledReport:
+			kind = strings.ReplaceAll(kind, "-", " ")
+		}
+		names[i] = Plural(b.Count, kind)
+	}
+	return fmt.Sprintf("%s: project %q is still set on %s. Remove or reassign these references first", ErrConflict, e.Project.ProjectName, strings.Join(names, ", "))
+}
+
+func (*ProjectDeleteConflict) Unwrap() error { return ErrConflict }
+
+// BeforeDelete refuses deleting a project with blockers. Relation tags naming
+// it are removed by AfterDelete.
+func (p *Project) BeforeDelete(tx *gorm.DB) error {
+	if err := LoadProjectDeleteBlockers(tx, p); err != nil {
+		return err
+	}
+	if len(p.DeleteBlockers) > 0 {
+		return &ProjectDeleteConflict{Project: p}
 	}
 	return nil
 }

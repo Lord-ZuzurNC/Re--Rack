@@ -1,12 +1,12 @@
 <script lang="ts">
 	// Rack detail (SPEC §7): rack faces, contents, and move and reservation shortcuts.
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
-	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, newMountForm, PATHS, placeFields, railsOf, type Item, type Kind, type Placed, type Rail, type RackSlot } from '#lib/rack';
+	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, nearestSlot, newMountForm, PATHS, placeFields, railsOf, slotBlocker, type Item, type Kind, type Placed, type Rail, type RackSlot } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { COLORS, objectHref, type Obj } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
@@ -119,22 +119,35 @@
 	const proposedMove = $derived(selected && !(selected.kind === 'power-supply' && mv.mountMode === '0u') ? moveSlot(selected, mv.uPosition, mv.rail as Rail) : null);
 	const slotFits = (slot: NonNullable<typeof proposedMove>) =>
 		!!moveRack && !(moveRack.shape === '2-posts' && slot.rails.includes('rear')) && fitsSlot(slot, moveRack.height, atDestination);
+	const missingRail = $derived(moveRack?.shape === '2-posts' && proposedMove?.rails.includes('rear'));
 	const blocked = $derived(!!moveRack && !!proposedMove && !slotFits(proposedMove));
+	const blocker = $derived(blocked && proposedMove ? slotBlocker(proposedMove, atDestination) : undefined);
+	const suggestedU = $derived(blocked && moveRack && proposedMove && !missingRail ? nearestSlot(proposedMove, moveRack.height, atDestination) : undefined);
 	let gapError = $state('');
+	let itemMoveError = $state('');
+	let rackMoveError = $state('');
+	let moveSubmit = $state<HTMLButtonElement>();
 
 	function pickMoveSlot(u: number, rail: Rail) {
 		if (!selected) return;
 		const slot = moveSlot(selected, u, rail);
-		if (!slot.rails.includes(rail) || !slotFits(slot)) {
-			gapError = 'This slot does not fit the item. Choose free space on the required rails.';
+		if (!slot.rails.includes(rail)) {
+			gapError = 'A U-mounted power supply needs the rear rail. Choose a rear position.';
 			return;
 		}
-		[mv.uPosition, mv.rail, mv.mountMode, gapError] = [u, rail, 'rack-u', ''];
+		[mv.uPosition, mv.rail, mv.mountMode, gapError, itemMoveError] = [u, rail, 'rack-u', '', ''];
+	}
+
+	async function useSuggestedU(u: number) {
+		mv.uPosition = u;
+		gapError = itemMoveError = '';
+		await tick();
+		moveSubmit?.focus();
 	}
 
 	function pickMoveTarget(target: string) {
 		moveTo = target;
-		gapError = '';
+		gapError = itemMoveError = '';
 		if (moveRack?.shape === '2-posts') mv.rail = 'front';
 	}
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
@@ -177,8 +190,18 @@
 	function startMove(p: Placed) {
 		moving = key(p);
 		moveTo = '';
-		gapError = '';
+		gapError = itemMoveError = '';
 		mv = mountFormOf(p);
+	}
+
+	async function saveMove<T>(path: string, fields: object) {
+		try {
+			return await api<T>('PUT', path, fields);
+		} catch (err) {
+			// A conflict can mean the destination changed after this form loaded.
+			if (err instanceof ApiError && err.status === 409) await load().catch(() => undefined);
+			throw err;
+		}
 	}
 
 	async function moveItem(e: SubmitEvent) {
@@ -191,22 +214,22 @@
 		const stakes = moveStakes(item.kind, item.item, requests, events, projects.find((p) => p.id === item.item.project_id)?.project_name ?? 'Its project', today);
 		if (stakes.length && !(await ask(`Move ${moved}?`, stakes.join(' '), 'Move anyway'))) return;
 		run(async () => {
-			await api('PUT', `${PATHS[item.kind]}/${item.item.id}`, { ...item.item, parent_type, parent_id: Number(pid), ...mount });
+			await saveMove(`${PATHS[item.kind]}/${item.item.id}`, { ...item.item, parent_type, parent_id: Number(pid), ...mount });
 			moving = null;
 			await load();
 			say(`${moved} moved.`);
-		});
+		}, (msg) => (itemMoveError = msg));
 	}
 
 	function moveRackTo(e: SubmitEvent) {
 		e.preventDefault();
 		const [parent_type, pid] = rackTo.split(':');
 		run(async () => {
-			rack = await api<Rack>('PUT', `racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
+			rack = await saveMove<Rack>(`racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
 			[rackTo, open] = ['', null];
 			await load();
 			say(`Rack ${rack.name} moved.`);
-		});
+		}, (msg) => (rackMoveError = msg));
 	}
 
 	function startDelete() {
@@ -231,14 +254,14 @@
 
 <main>
 	{#if rack}
-		<PageHead {open} may={may(rack.project_id)} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={startDelete} reserve={reserveSlot} reserveLabel="Server position reservation">
+		<PageHead {open} may={may(rack.project_id)} onmove={() => { rackMoveError = ''; open = open === 'move' ? null : 'move'; }} ondelete={startDelete} reserve={reserveSlot} reserveLabel="Server position reservation">
 			<h1>Rack <span class="mono">{rack.name}</span></h1>
 			<p class="muted"><span class="badge tabular">{rack.height}U</span> <span class="badge">{rack.shape}</span> in {where}.</p>
 		</PageHead>
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={moveRackTo} aria-label="Move the rack">
 				<h2>Move the rack</h2>
-				<select required bind:value={rackTo}>
+				<select required bind:value={rackTo} onchange={() => (rackMoveError = '')}>
 					<option value="" disabled>pick a target</option>
 					<optgroup label="Empty rack-spaces">
 						{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">rack-space {s.name}</option>{/each}
@@ -247,6 +270,7 @@
 						{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">stock-area {s.name}</option>{/each}
 					</optgroup>
 				</select>
+				{#if rackMoveError}<p class="move-refusal" role="alert">{rackMoveError}</p>{/if}
 				<button>Move rack</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
@@ -339,7 +363,7 @@
 		</section>
 
 		{#if selected}
-			<Panel onclose={() => (moving = null)}><form class="card" onsubmit={moveItem} aria-label="Move item">
+			<Panel onclose={() => (moving = null)}><form class="card" onsubmit={moveItem} oninput={() => (gapError = itemMoveError = '')} aria-label="Move item">
 				<h3>Move {selected.kind} <span class="mono">{selected.item.name}</span></h3>
 				<label>
 					To
@@ -360,12 +384,27 @@
 					</select>
 				</label>
 				{#if moveRack}<MountFields kind={selected.kind} bind:form={mv} rack={moveRack} placeOnly />{/if}
-				<button disabled={!moveTo || blocked}>Move</button>
+				{#if itemMoveError}<p class="move-refusal" role="alert">{itemMoveError}</p>{/if}
+				{#if gapError || blocked}
+					<p class="move-refusal" role="status">
+						{#if gapError}{gapError}
+						{:else if missingRail}
+							Rack {moveRack?.name} has no rear rail.
+							{selected.kind === 'power-supply' ? 'Choose a 0U mount or a 4-posts rack.' : 'Choose a 4-posts rack.'}
+						{:else if blocker}This position overlaps <a href={objectHref(blocker)}>{blocker.kind} {blocker.item.name}</a>.
+						{:else}This position is outside rack {moveRack?.name}.
+						{/if}
+						{#if suggestedU === undefined && blocked && !gapError && !missingRail}
+							Choose another rack.
+						{/if}
+					</p>
+					{#if suggestedU !== undefined}<button type="button" class="small" onclick={() => useSuggestedU(suggestedU!)}>Use U{suggestedU}</button>{/if}
+				{/if}
+				<button bind:this={moveSubmit} disabled={!moveTo || blocked}>Move</button>
 				<button type="button" onclick={() => (moving = null)}>Cancel</button>
 				{#if moveRack}
 					<div class="move-preview" data-move-preview>
 						<p class="hint">Click a free U on the destination rack, or enter the position above.</p>
-						{#if blocked || gapError}<p role="status">{gapError || 'The selected slot does not fit. Pick another position or rail.'}</p>{/if}
 						<RackFaces rack={moveRack as unknown as Obj} contents={atDestination} {projects} ongap={pickMoveSlot}
 							proposed={proposedMove ? [{ ...proposedMove, label: selected.item.name }] : []} />
 					</div>
@@ -379,6 +418,10 @@
 </main>
 
 <style>
+	.move-refusal {
+		flex-basis: 100%;
+		margin: 0;
+	}
 	.move-preview {
 		flex-basis: 100%;
 		min-width: 0;

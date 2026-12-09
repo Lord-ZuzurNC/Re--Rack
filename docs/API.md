@@ -126,6 +126,12 @@ on a floor, relative to its room's first corner when in a room, as a table's), a
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.
 
+A `PUT /api/v1/buildings/{id}` changing walls with a positive-area bounding box must
+keep every drawn room on every floor inside that box. Open walls use the same bounds,
+and rooms may touch the edges. Clearing walls (`null`) or saving a line without area
+leaves the plan unbounded. A refused save returns `409` naming the room and floor and
+preserves the saved building.
+
 ### Rack mounting (SPEC §7)
 
 A `server` has a `size` (1-5 U); `equipment` and `power-supply` have a `size_u` (at least
@@ -176,6 +182,10 @@ no project), anywhere. Other edits only need `tech`.
 A rack-space holding a rack is emptied by moving or deleting that rack first. Every other
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
 refuses deletion while it holds anything, and ignores these parameters.
+The `409` response includes `blockers`, an array of direct contents with `kind`,
+`id` and `name`, alongside `error` with recovery instructions. A mounted item
+overlapping another returns `409` naming both the destination rack and the blocker
+and suggests the nearest position on the selected rail when one fits.
 
 ### Power (SPEC §8)
 
@@ -236,6 +246,10 @@ re-derives it). Either way it is trimmed and lowercased, each whitespace charact
 into `_`; one containing `::` is refused (`422`). A `PUT` changing a project's `tag`
 renames the `<tag>::srv` / `<tag>::vm` relation tags naming it in the same transaction;
 `project_code` and `project_name` are stored nowhere else (everything holds `project_id`).
+A duplicate project code or tag returns `409` naming the project that uses it and
+asking for a different value. Under `/api/v1/projects`, admins and the project's
+managers receive a read-only `delete_blockers` array of `{kind, count}` entries.
+An empty array means no references block deletion. Other readers receive `null`.
 
 No tag ever contains whitespace: a space separates tags, so a tag holding one is refused
 (`422`).
@@ -306,8 +320,9 @@ request's window (`item-reservation` instead puts the window on an existing item
   approval clears the item's window unless its `reservation_to` changed since. Deleting
   the item deletes the requests naming it.
 
-All take `project_id`, `reservation_from` (not in the past) and `reservation_to`. `item` cannot set the parent, project, window, id or tags: the request
-does.
+All take `project_id`, `reservation_from` (today or later in UTC for a new request)
+and `reservation_to`. An omitted or zero project id returns `422`. `item` cannot set
+the parent, project, window, id or tags: the request does.
 
 Approving writes the relation tag of the request's project on an `internal` target that
 lacks it: `<project tag>::srv` on the rack of a `rack-position` request,
@@ -319,7 +334,7 @@ server. Deleting a server deletes the `vm` requests targeting it.
 | Route | Who |
 | ----- | --- |
 | `POST /api/v1/requests` | a `tech` / `admin` holding any role on the target project, no exception |
-| `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now (an override included) |
+| `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now (an override included), and `decision_reason` explains when they cannot |
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `DELETE /api/v1/requests/{id}` | its filer, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` says whether the reader may. An approved request's item stays |
 | `GET /api/v1/me` | everyone: the logged-in account |
@@ -339,10 +354,16 @@ pending, `(deleted account)` once that account is gone), by the account's `displ
 else its email. It names its target too, `target_name`: the rack, rack-space, server or
 reserved object's name, `""` once that is deleted. A `project-manager` of the project may
 redo a decision whose `decided_by_role` is `system-engineer`: rejecting an approved request
-deletes its placeholder (a `409` if anything was placed in it since, and nothing changes),
-approving a rejected one creates it as a first approval would. Any other decision on a
-request that is not pending is a `409`, a project-manager's decision being final. Moving
-the resulting item is the ordinary move of any item.
+deletes its placeholder (a `409` with `blockers` if it now contains anything), and
+approving a rejected one creates it as a first approval would. An otherwise authorized decider
+gets `409` for repeating a decision or attempting to change a final decision. Moving the
+resulting item is the ordinary move of any item.
+
+After an override, the read-only `previous_decision` object records the system
+engineer's `status`, `decided_by`, `decided_at` and `approver`. It is `null` when no
+original decision was retained, including overrides made before this field existed.
+Approve and reject return the annotated request, with the same fields as a read.
+An account's earlier decision still counts as history for account deletion.
 
 ### Milestones and alerts (SPEC §11)
 
@@ -423,11 +444,13 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
   takes along its tags, its power cables, its in-app notifications and alert history,
   and the requests that created it or target it.
 - A project is refused (`409`) while an object, a membership, a milestone-event, a
-  request, a report or a schedule names it, or a relation tag does; deleting it drops the
-  alert history still naming it.
-- An account is refused (`409`) while it holds a project role, or once it has history (a
-  request filed or decided, a report, a schedule, a template): `PUT` it with
-  `"deactivated": true` instead, which ends its logins and keeps it named in its history.
+  request, a report or a schedule names it. The response includes the current
+  `delete_blockers` alongside `error`. Deleting the project drops its relation
+  tags and the alert history still naming it.
+- An account is refused (`409`) while it holds a project role or once it has history
+  (a request filed or decided, a report, a schedule, a template). Remove its project
+  roles before deleting an account without history. For an account with history, use a
+  `PUT` with `"deactivated": true` to end its logins and keep it named in its history.
   Deleting a fresh account ends its sessions and drops its notifications. Demoting,
   deactivating or deleting the last active admin returns `409`, including concurrent attempts.
 
@@ -446,7 +469,7 @@ URL does: the filter (`project`, `tag`, `name`, `free_u`, `power`, `reservation`
 | `rack-view` | `svg`: the racks in scope side by side; `pdf`: what is in scope outside any rack, then the racks two to a page |
 | `device-list` | `pdf` only: the rows in scope, sorted, as a native table (`svg` is `422`) |
 
-Errors return `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
+Errors include `{"error": "..."}` with `400` (malformed request), `404` (unknown id), `422`
 (invalid field, container, placement, project or tag) or `409` (rack-space already holds a
 rack, an overlapping placement, deleting a container that still holds something or a
 project still referenced, or a duplicate).

@@ -138,7 +138,11 @@ func lastAdmin(tx *gorm.DB, id uint, what string) error {
 		return err
 	}
 	if len(active) == 1 && active[0] == id {
-		return fmt.Errorf("%w: this is the last active admin: make another account an admin before you %s it", ErrConflict, what)
+		var a Account
+		if err := tx.Select("email", "display_name").First(&a, id).Error; err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s is the last active admin. Make another account an admin before you %s this account", ErrConflict, a.Label(), what)
 	}
 	return nil
 }
@@ -160,17 +164,16 @@ func Plural(n int64, thing string) string {
 // before deleting an account with history was refused (see BeforeDelete).
 const DeletedAccount = "(deleted account)"
 
-// BeforeDelete refuses deleting the last active admin, and an account with
-// history: requests it filed or decided, reports, schedules or templates it
-// created. Such an account is deactivated instead, which keeps who did what
-// (SPEC §5). Its sessions, login tokens, notifications and alert log go by
-// foreign key.
+// BeforeDelete refuses deleting the last active admin or an account with
+// project roles or history. Deactivation retains the account's activity
+// (SPEC §5). A deletion also removes sessions, login tokens, notifications
+// and the alert log by foreign key.
 func (a *Account) BeforeDelete(tx *gorm.DB) error {
 	if err := lastAdmin(tx, a.ID, "delete"); err != nil {
 		return err
 	}
-	var email string
-	if err := tx.Model(&Account{}).Select("email").Where("id = ?", a.ID).Scan(&email).Error; err != nil {
+	var stored Account
+	if err := tx.Select("email", "display_name").Where("id = ?", a.ID).Find(&stored).Error; err != nil {
 		return err
 	}
 	var history []string
@@ -179,10 +182,10 @@ func (a *Account) BeforeDelete(tx *gorm.DB) error {
 		thing string
 	}{
 		{tx.Model(&Request{}).Where("account_id = ?", a.ID), "filed request"},
-		{tx.Model(&Request{}).Where("decided_by = ?", a.ID), "decided request"},
-		{tx.Model(&Report{}).Where("created_by = ?", email), "report"},
-		{tx.Model(&ScheduledReport{}).Where("created_by = ?", email), "scheduled report"},
-		{tx.Model(&BuildingTemplate{}).Where("created_by = ?", email), "template"},
+		{tx.Model(&Request{}).Where("decided_by = ? OR previous_decided_by = ?", a.ID, a.ID), "decided request"},
+		{tx.Model(&Report{}).Where("created_by = ?", stored.Email), "report"},
+		{tx.Model(&ScheduledReport{}).Where("created_by = ?", stored.Email), "scheduled report"},
+		{tx.Model(&BuildingTemplate{}).Where("created_by = ?", stored.Email), "template"},
 	} {
 		n, err := count(h.q)
 		if err != nil {
@@ -193,7 +196,18 @@ func (a *Account) BeforeDelete(tx *gorm.DB) error {
 		}
 	}
 	if len(history) > 0 {
-		return fmt.Errorf("%w: this account has history (%s): deactivate it instead, which keeps who did what", ErrConflict, strings.Join(history, ", "))
+		return fmt.Errorf("%w: %s has history (%s): deactivate it instead, which keeps who did what", ErrConflict, stored.Label(), strings.Join(history, ", "))
+	}
+	var projects []string
+	roles := tx.Model(&ProjectMembership{}).Select("project_id").Where("account_id = ?", a.ID)
+	if err := tx.Model(&Project{}).Where("id IN (?)", roles).Order("project_name, id").Pluck("project_name", &projects).Error; err != nil {
+		return err
+	}
+	if len(projects) > 0 {
+		for i, name := range projects {
+			projects[i] = fmt.Sprintf("%q", name)
+		}
+		return fmt.Errorf("%w: %s holds a project role on %s. Remove their project roles before deleting this account", ErrConflict, stored.Label(), strings.Join(projects, ", "))
 	}
 	return nil
 }
@@ -219,20 +233,20 @@ func (m *ProjectMembership) Check(tx *gorm.DB) error {
 	var a Account
 	err := tx.First(&a, m.AccountID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return invalid("account %d does not exist", m.AccountID)
+		return invalid("the selected account no longer exists. Choose an active account")
 	}
 	if err != nil {
 		return err
 	}
 	if a.GlobalRole == RoleViewer {
-		return invalid("%s is a viewer and cannot hold a project role", a.Label())
+		return invalid("%s is a viewer. Choose a tech or admin account for this project role", a.Label())
 	}
 	var p Project
 	if err := tx.Limit(1).Find(&p, m.ProjectID).Error; err != nil {
 		return err
 	}
 	if p.ID == 0 {
-		return invalid("project %d does not exist", m.ProjectID)
+		return invalid("the selected project no longer exists. Choose an existing project")
 	}
 	var held ProjectMembership
 	if err := tx.Where("account_id = ? AND project_id = ? AND id <> ?", m.AccountID, m.ProjectID, m.ID).Limit(1).Find(&held).Error; err != nil {

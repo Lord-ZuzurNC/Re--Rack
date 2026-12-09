@@ -187,10 +187,7 @@ type mounted interface {
 	Model
 	Child
 	occupant() *placement.Occupant
-	label() string
 }
-
-func (b *Base) label() string { return fmt.Sprintf("%d %q", b.ID, b.Name) }
 
 func (s *Server) Check(tx *gorm.DB) error { return errors.Join(checkMount(tx, s), checkCables(tx, s)) }
 func (e *Equipment) Check(tx *gorm.DB) error {
@@ -228,10 +225,40 @@ func checkMount(tx *gorm.DB, m mounted) error {
 	}
 	err = placement.CanPlace(rack.halfUHeight(), rack.shape(), existing, *o)
 	if ce, ok := errors.AsType[*placement.ConflictError](err); ok {
-		c := others[ce.Index]
-		return fmt.Errorf("%w: U%v-U%v overlaps %s %s", ErrConflict, o.Start.Float(), (o.Start + o.Span).Float(), c.Kind(), c.label())
+		return fmt.Errorf("%w: U%v-U%v overlaps %s in %s. %s", ErrConflict, o.Start.Float(), (o.Start + o.Span).Float(),
+			Label(others[ce.Index]), Label(&rack), slotRecovery(rack, existing, *o))
+	}
+	if errors.Is(err, placement.ErrOutOfBounds) {
+		return fmt.Errorf("%w: %v. %s", ErrInvalid, err, slotRecovery(rack, existing, *o))
 	}
 	return rejected(err)
+}
+
+// slotRecovery finds the nearest open position on the proposed rails.
+func slotRecovery(rack Rack, existing []placement.Occupant, candidate placement.Occupant) string {
+	height, shape := rack.halfUHeight(), rack.shape()
+	nearest, distance := placement.HalfU(0), height+candidate.Start+placement.U
+	for u := placement.U; u <= height+placement.U-candidate.Span; u++ {
+		d := max(u-candidate.Start, candidate.Start-u)
+		if d >= distance {
+			continue
+		}
+		test := candidate
+		test.Start = u
+		if placement.CanPlace(height, shape, existing, test) == nil {
+			nearest, distance = u, d
+		}
+	}
+	if nearest == 0 {
+		return "Choose another rack"
+	}
+	rail := "the front rail"
+	if candidate.Depth == placement.DepthFull {
+		rail = "both rails"
+	} else if candidate.Rail == placement.RailRear {
+		rail = "the rear rail"
+	}
+	return fmt.Sprintf("Try U%v on %s", nearest.Float(), rail)
 }
 
 // Check refuses a rack change (height, shape) that would leave any of its
@@ -244,7 +271,7 @@ func (r *Rack) Check(tx *gorm.DB) error {
 	}
 	for _, c := range contents {
 		if err := placement.CanPlace(r.halfUHeight(), r.shape(), nil, *c.occupant()); err != nil {
-			return fmt.Errorf("%w: rack %d still holds %s %s: %v", ErrConflict, r.ID, c.Kind(), c.label(), err)
+			return fmt.Errorf("%w: %s still holds %s: %v. Move it before changing the rack", ErrConflict, Label(r), Label(c), err)
 		}
 	}
 	return nil

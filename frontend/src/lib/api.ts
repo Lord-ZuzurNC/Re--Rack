@@ -1,9 +1,26 @@
 // Thin client for the Re::Rack JSON API. The browser sends the session cookie.
 
+export interface ContainerBlocker {
+	kind: string;
+	id: number;
+	name: string;
+}
+
+export interface ProjectDeleteBlocker {
+	kind: string;
+	count: number;
+}
+
+interface ErrorDetails {
+	blockers?: ContainerBlocker[];
+	delete_blockers?: ProjectDeleteBlocker[];
+}
+
 export class ApiError extends Error {
 	constructor(
 		readonly status: number,
-		message: string
+		message: string,
+		readonly details?: ErrorDetails
 	) {
 		super(message);
 	}
@@ -51,7 +68,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 	if (res.status === 401 && csrf && !path.startsWith('auth/')) sessionStorage.setItem(EXPIRED_KEY, '1');
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({}));
-		throw new ApiError(res.status, err.error ?? `${res.status} ${res.statusText}`);
+		throw new ApiError(res.status, err.error ?? `${res.status} ${res.statusText}`, err);
 	}
 	return res.status === 204 ? (undefined as T) : res.json();
 }

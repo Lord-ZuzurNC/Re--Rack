@@ -241,18 +241,26 @@ func TestContainerChain(t *testing.T) {
 	a.must(422, "PUT", fmt.Sprintf("/api/v1/floors/%d", f), `{"name":"F1","building_id":99}`)
 
 	// Containers with content cannot be deleted; empty ones can.
+	tech := a.user("tech@example.com", models.RoleTech, nil)
+	if r := a.asUser(tech, 403, "DELETE", fmt.Sprintf("/api/v1/buildings/%d", b), ""); r.json["error"] != `forbidden: ask an admin to delete building "HQ"` {
+		t.Errorf("container delete permission refusal = %s", r.body)
+	}
 	a.must(409, "DELETE", fmt.Sprintf("/api/v1/buildings/%d", b), "")
 	a.must(409, "DELETE", fmt.Sprintf("/api/v1/floors/%d", f), "")
 	r = a.must(409, "DELETE", fmt.Sprintf("/api/v1/rooms/%d", room), "")
-	if !strings.Contains(r.json["error"].(string), "still contains") {
+	if !strings.Contains(r.json["error"].(string), `room "R1" still contains`) ||
+		!strings.Contains(r.json["error"].(string), "Move or delete its contents first") {
 		t.Errorf("conflict body = %s", r.body)
+	}
+	if got, _ := json.Marshal(r.json["blockers"]); string(got) != `[{"id":1,"kind":"rack-space","name":"x"},{"id":1,"kind":"table","name":"x"},{"id":1,"kind":"stock-area","name":"x"},{"id":1,"kind":"power-socket","name":"S1"}]` {
+		t.Errorf("room blockers = %s, want only its direct contents with names and IDs", got)
 	}
 	for _, p := range []string{"rack-spaces/1", "tables/1", "stock-areas/1", "power-sockets/1"} {
 		a.must(204, "DELETE", "/api/v1/"+p, "")
 	}
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/rooms/%d", room), "")
 	// The hallway's stock-area still holds the floor.
-	if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/floors/%d", f), ""); !strings.Contains(r.body, "still contains a stock-area") {
+	if r := a.must(409, "DELETE", fmt.Sprintf("/api/v1/floors/%d", f), ""); !strings.Contains(r.json["error"].(string), `floor "F1" still contains stock-area "hallway"`) {
 		t.Errorf("floor with a stock-area on it = %s", r.body)
 	}
 	a.must(204, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d", hall), "")
@@ -382,7 +390,7 @@ func TestInvalidChains(t *testing.T) {
 func TestProjectTag(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-001","project_name":"Network Ops","color":"red"}`)
-	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","color":"red","tags":[]}`+"\n" {
+	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","color":"red","tags":[],"delete_blockers":[]}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
 	// A tag sent is kept (SPEC §2: the user may override the derived one), normalized.
@@ -590,7 +598,7 @@ func TestRackMounting(t *testing.T) {
 		{"full on 4-posts", "servers", srv(four, "full", `,"u_position":1,"rail":"rear"`), 201, ""},
 		{"front at U3", "servers", srv(four, "half", `,"u_position":3,"rail":"front"`), 201, ""},
 		{"rear at U3, same range", "servers", srv(four, "half", `,"u_position":3,"rail":"rear"`), 201, ""},
-		{"front overlapping U3", "servers", srv(four, "half", `,"u_position":4.5,"rail":"front"`), 409, `conflict: U4.5-U6.5 overlaps server 2 "s"`},
+		{"front overlapping U3", "servers", srv(four, "half", `,"u_position":4.5,"rail":"front"`), 409, `conflict: U4.5-U6.5 overlaps server "s" in rack "R". Try U5 on the front rail`},
 		{"rack-u psu", "power-supplies", psu("rack", four, `,"mount_mode":"rack-u","u_position":5`), 201, ""},
 		{"rack-u psu over it", "power-supplies", psu("rack", four, `,"mount_mode":"rack-u","u_position":5.5`), 409, "overlaps power-supply"},
 		{"0u psu on 2-posts", "power-supplies", psu("rack", two, `,"mount_mode":"0u","u_position":5`), 201, ""},
@@ -660,6 +668,74 @@ func TestRackMounting(t *testing.T) {
 	empty := rack(rs1, "2-posts")
 	del(204, empty, "")
 	a.must(409, "DELETE", fmt.Sprintf("/api/v1/stock-areas/%d?cascade=true", stock), "")
+}
+
+func TestProjectDeletePreflight(t *testing.T) {
+	a := newAPI(t)
+	makeProject := func(code, name string) int {
+		return a.create("projects", fmt.Sprintf(`{"project_code":%q,"project_name":%q,"color":"red"}`, code, name))
+	}
+	p := makeProject("OR", "Orion")
+	free := makeProject("EM", "Empty")
+	path := fmt.Sprintf("/api/v1/projects/%d", p)
+	duplicate := a.must(409, "POST", "/api/v1/projects", `{"project_code":"OR","project_name":"Lyra","color":"red"}`)
+	if got := duplicate.json["error"]; got != `conflict: project code "OR" is already used by project "Orion". Choose another code.` {
+		t.Errorf("duplicate code refusal = %q", got)
+	}
+	duplicate = a.must(409, "PUT", fmt.Sprintf("/api/v1/projects/%d", free), `{"project_code":"EM","project_name":"Orion","color":"red"}`)
+	if got := duplicate.json["error"]; got != `conflict: tag "orion" is already used by project "Orion". Choose another tag.` {
+		t.Errorf("duplicate tag refusal = %q", got)
+	}
+	projectID := uint(p)
+	pm := a.user("manager@example.com", models.RoleTech, nil)
+	stored := []any{
+		&models.Rack{Base: models.Base{Name: "North"}, Owned: models.Owned{ProjectID: &projectID}},
+		&models.ProjectMembership{AccountID: pm.acc.ID, ProjectID: projectID, Role: models.RoleProjectManager},
+		&models.MilestoneEvent{ProjectID: projectID, Name: "Switch-over"},
+		&models.Request{ProjectID: projectID, Type: models.RequestRackSpace, Status: models.StatusPending, ItemKind: models.KindRack},
+		&models.Report{ProjectID: &projectID, Type: models.ReportProject, CreatedBy: "manager@example.com", PDF: []byte("x")},
+		&models.ScheduledReport{ProjectID: &projectID, Cadence: "daily", LastAlerts: 1, CreatedBy: "manager@example.com"},
+	}
+	for _, row := range stored {
+		if err := a.gdb.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = `[{"count":1,"kind":"rack"},{"count":1,"kind":"project-membership"},{"count":1,"kind":"milestone-event"},{"count":1,"kind":"request"},{"count":1,"kind":"report"},{"count":1,"kind":"scheduled-report"}]`
+	viewer := a.user("viewer@example.com", models.RoleViewer, nil)
+	r := a.asUser(viewer, 200, "GET", path, "")
+	if r.json["delete_blockers"] != nil {
+		t.Errorf("viewer sees blockers for a project they cannot delete: %s", r.body)
+	}
+	r = a.asUser(pm, 200, "GET", path, "")
+	if got, _ := json.Marshal(r.json["delete_blockers"]); string(got) != want {
+		t.Errorf("project manager's GET blockers = %s, want %s", got, want)
+	}
+	r = a.asUser(pm, 200, "GET", "/api/v1/projects", "")
+	if !strings.Contains(r.body, `"project_name":"Empty","tag":"empty","color":"red","tags":[],"delete_blockers":null`) ||
+		!strings.Contains(r.body, `{"kind":"scheduled-report","count":1}`) {
+		t.Errorf("project manager should see blockers only for their own project: %s", r.body)
+	}
+	r = a.must(200, "GET", "/api/v1/projects", "")
+	if !strings.Contains(r.body, `"project_name":"Empty"`) || !strings.Contains(r.body, `"delete_blockers":[]`) ||
+		!strings.Contains(r.body, `{"kind":"milestone-event","count":1}`) {
+		t.Errorf("list should report blockers individually for both projects: %s", r.body)
+	}
+	r = a.must(409, "DELETE", path, "")
+	if got, _ := json.Marshal(r.json["delete_blockers"]); string(got) != want {
+		t.Errorf("DELETE blockers = %s, want %s", got, want)
+	}
+	for _, phrase := range []string{"Orion", "1 rack", "1 project membership", "1 milestone event", "1 request", "1 report", "1 scheduled report"} {
+		if !strings.Contains(r.json["error"].(string), phrase) {
+			t.Errorf("refusal %s should mention %q", r.body, phrase)
+		}
+	}
+	for _, row := range stored {
+		if err := a.gdb.Delete(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.must(204, "DELETE", path, "")
 }
 
 // TestOwnershipAndTags (SPEC §3-4): a project only on an object, mandatory
@@ -855,7 +931,7 @@ func TestInternalAndRelationTags(t *testing.T) {
 	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, tags(`["noc","internal"]`)), onlyAdmin)
 	ownA := func(t string) string { return fmt.Sprintf(`,"project_id":%d,"tags":%s`, A, t) }
 	expect(tech, 422, "POST", "/api/v1/racks", rack(rs1, tags(`["noc"]`)), `a rack needs a project_id, or the tag \"internal\"`)
-	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), `of project 1 \"A\" may create a rack`) // A's: a lead's to create
+	expect(tech, 403, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), `of project \"A\" may create a rack`) // A's: a lead's to create
 	id := int(expect(se, 201, "POST", "/api/v1/racks", rack(rs1, ownA(`["noc"]`)), "").json["id"].(float64))
 	path := fmt.Sprint("/api/v1/racks/", id)
 	expect(se, 403, "PUT", path, rack(rs1, `,"project_id":null`+tags(`["noc","internal"]`)), onlyAdmin)

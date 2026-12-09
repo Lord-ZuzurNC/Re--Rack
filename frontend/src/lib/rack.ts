@@ -106,13 +106,38 @@ export function mountFields(kind: Kind, f: MountForm, mounted = true): Record<st
 	return { ...editMountFields(kind, f, false), ...placeFields(kind, mounted ? f : null) };
 }
 
-/** Whether a candidate fits inside the grid without sharing a U interval on an occupied rail. */
-export function fitsSlot({ u, size, rails }: { u: number; size: number; rails: Rail[] }, height: number, contents: Placed[]): boolean {
+interface MountSlot {
+	u: number;
+	size: number;
+	rails: readonly Rail[];
+}
+
+/** The first item that shares the proposed U interval and rail. */
+export function slotBlocker({ u, size, rails }: MountSlot, contents: Placed[]): Placed | undefined {
 	const end = u + size;
-	return u >= 1 && end <= height + 1 && !contents.some((p) => {
+	return contents.find((p) => {
 		const start = Number(p.item.u_position);
 		return start < end && u < start + heightU(p) && railsOf(p).some((rail) => rails.includes(rail));
 	});
+}
+
+/** Whether a candidate fits inside the grid without sharing a U interval on an occupied rail. */
+export function fitsSlot(slot: MountSlot, height: number, contents: Placed[]): boolean {
+	return slot.u >= 1 && slot.u + slot.size <= height + 1 && !slotBlocker(slot, contents);
+}
+
+/** Closest free half-U position on the given rails. Ties use the lower position. */
+export function nearestSlot(slot: MountSlot, height: number, contents: Placed[]): number | undefined {
+	let nearest: number | undefined;
+	let distance = Infinity;
+	for (let u = 1; u <= height + 1 - slot.size; u += 0.5) {
+		const d = Math.abs(u - slot.u);
+		if (d < distance && !slotBlocker({ ...slot, u }, contents)) {
+			nearest = u;
+			distance = d;
+		}
+	}
+	return nearest;
 }
 
 /** A blank MountForm: 1U, half depth on the front rail, at U1. */

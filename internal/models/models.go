@@ -124,15 +124,18 @@ func (b *Building) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Check refuses a name another building already has, ignoring case and
-// surrounding spaces: two "Paris DC1" links in the sidebar cannot be told apart.
+// Check enforces unique building names, ignoring case and surrounding spaces.
+// A wall change also has to keep drawn rooms inside the footprint.
 func (b *Building) Check(tx *gorm.DB) error {
 	var other Building
 	err := tx.Select("id", "name").Where("lower(trim(name)) = lower(trim(?)) AND id <> ?", b.Name, b.ID).Limit(1).Find(&other).Error
-	if err != nil || other.ID == 0 {
+	if err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: a building named %q already exists", ErrConflict, other.Name)
+	if other.ID != 0 {
+		return fmt.Errorf("%w: a building named %q already exists", ErrConflict, other.Name)
+	}
+	return b.checkWalls(tx)
 }
 
 // Shape holds the corners of a deformable polygon (4 or more: drawn as a rectangle,
