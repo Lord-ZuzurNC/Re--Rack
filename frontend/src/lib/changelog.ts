@@ -7,6 +7,40 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.10b',
+		date: '2026-12-09',
+		summary: 'Views, racks and the calendar that read at a glance and work from the keyboard.',
+		changes: {
+			new: [
+				'Filters on the views apply as you type, and Back undoes them.',
+				'Rack view groups racks by building and room, with Go to rack.',
+				'The floor plan can show free U, power or reservations on each rack.',
+				'The calendar has a legend, Today, a month picker and a project filter.',
+				'Milestones can be edited.',
+				'The calendar works from the keyboard: arrows move between days, Enter opens a day, Escape closes it.'
+			],
+			changed: [
+				'"Global visual" is now "Floor plan".',
+				'Filters sit on one row, with what is active shown as removable chips.',
+				'The Racks, Rackable and Not-Rackable lists are titled as such, and their count matches the rows shown.',
+				'Rack faces are wider; long names wrap, and nothing in a rack is smaller than 10px.',
+				'Items without a U (0U) sit on their own strip, and what is out of scope is hatched instead of faded.',
+				'Building and floor tabs say how many racks they hold.',
+				'A milestone that spans several days keeps one row through the week.',
+				'Older milestones fold under "Past".',
+				'Each milestone says whether it is past, under way or soon.',
+				'A first tap on a rack previews it; a second opens it.'
+			],
+			fixed: [
+				'Links on a row whose milestone is today stay readable while it glows.',
+				'Screen readers hear each rack item\'s U, rails and rack, and each rack item only once.',
+				'Picking a tab in Settings, the building editor or the floor plan no longer loses your place on the page.',
+				'The floor contents table shows project names again.',
+				'A mistyped month in the calendar address opens the current month.'
+			]
+		}
+	},
+	{
 		version: '0.9.9b',
 		date: '2026-12-09',
 		summary: 'Requests, reports, tags and floor plans you can work through.',
