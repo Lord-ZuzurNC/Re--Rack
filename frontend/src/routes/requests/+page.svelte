@@ -1,10 +1,4 @@
 <script lang="ts">
-	// Reservation requests (SPEC §5, §9): the tables, and "Make a reservation" above them, a
-	// modal whose first step picks the type (rack-space, rack position, VM hosting) and then
-	// shows that type's fields. `?type=` opens it on a type (`&rack=`/`&server=` picking that
-	// rack-position's rack or vm's server: slotReserveHref). An object's "Make a reservation"
-	// (reserveHref) opens it on `?type=item-reservation&kind=&id=`: no picker, that object
-	// named and its project pre-picked, only the window left to fill.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -12,263 +6,470 @@
 	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
 	import type { Project } from '#lib/ownership';
-	import { newMountForm, railsOf, slotFromQuery, SOCKET_TYPES, type Kind, type Placed, type Rail } from '#lib/rack';
+	import { newMountForm, railsOf, slotFromQuery, SOCKET_TYPES, type Item, type Kind, type Placed, type Rail } from '#lib/rack';
+	import { leadsAny, type Me, type Membership } from '#lib/roles';
 	import { OBJ_PATHS, projectColor, type Obj, type ObjKind } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import type { IconName } from '#lib/icons';
 	import { formatDate } from '#lib/dates';
-	import { clash, conflicts, decisions, itemReservationRequest, itemReserveHref, rackFilingProjects, slotOf, pickedId, rackPositionRequest, rackProject, releaseOn, rackSpaceRequest, splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request } from '#lib/requests';
+	import {
+		clash, conflicts, decisions, filingProject, filterRequests, itemReservationRequest, itemReserveHref, pickedId,
+		rackFilingProjects, rackPositionRequest, rackSpaceRequest, releaseOn, requestPage, requestWindow, slotOf,
+		splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request, type RequestSort
+	} from '#lib/requests';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
 
-	type Rack = { id: number; name: string; height: number; shape: string; parent_type: string; parent_id: number; project_id: number | null; tags: string[] };
+	type Choice = number | '';
+	type Rack = Obj & { height: number; shape: string };
+	type NamedPlace = { id: number; name: string };
+	type Action = 'approve' | 'reject' | 'withdraw' | 'delete';
+
+	const scopes = { toDecide: 'To decide', mine: 'Mine', all: 'All' } as const;
+	const statuses = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' } as const;
+	const actionLabels = { approve: 'Approve', reject: 'Reject', withdraw: 'Withdraw', delete: 'Delete' } as const;
+	const actionProgress = { approve: 'Approving…', reject: 'Rejecting…', withdraw: 'Withdrawing…', delete: 'Deleting…' } as const;
+	const typeLabels: Record<Request['type'], string> = {
+		'rack-space': 'Rack space reservation',
+		'rack-position': 'Server position reservation',
+		vm: 'VM hosting reservation',
+		'item-reservation': 'Existing object reservation'
+	};
+	const typeIcons: Record<(typeof TYPES)[number], IconName> = { 'rack-space': 'rack', 'rack-position': 'server', vm: 'vm' };
 
 	let me = $state(0);
+	let leadsProjects = $state(false);
 	let requests = $state<Request[]>([]);
-	let projects = $state<Project[]>([]); // every project, to name a request's
-	let fileable = $state<Project[]>([]); // the ones the reader holds a role on, the only ones to file against
+	let projects = $state<Project[]>([]);
+	let fileable = $state<Project[]>([]);
 	let racks = $state<Rack[]>([]);
-	let rackSpaces = $state<{ id: number; name: string }[]>([]);
-	let hosts = $state<{ id: number; name: string }[]>([]); // internal servers, the ones a vm request may target
+	let rackSpaces = $state<NamedPlace[]>([]);
+	let hosts = $state<NamedPlace[]>([]);
 	let error = $state('');
-	let loaded = $state(false); // the first load came back: an empty list is truly empty
+	let loaded = $state(false);
+	let loadFailed = $state(false);
+	let scope = $state<keyof typeof scopes>('all');
+	let status = $state<Request['status'] | ''>('');
+	let project = $state<Choice>('');
+	let sort = $state<RequestSort>('pending-first');
+	let pageNumber = $state(1);
+	let rowErrors = $state<Partial<Record<number, string>>>({});
+	let rowActions = $state<Partial<Record<number, Action>>>({});
+	let requestsLoad = 0;
 
-	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
-	const split = $derived(splitRequests(requests, me));
+	const scoped = $derived({ ...splitRequests(requests, me), all: requests });
+	const filtered = $derived(filterRequests(scoped[scope], status, project, sort));
+	const results = $derived(requestPage(filtered, pageNumber));
 	const clashes = $derived(conflicts(requests));
-	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `project ${id}`;
+	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `Project ${id}`;
+	const projectFilters = $derived.by(() => {
+		const ids = new Set(requests.map((r) => r.project_id));
+		if (project !== '') ids.add(project);
+		return [...ids].sort((a, b) => projectName(a).localeCompare(projectName(b)));
+	});
 
-	const PICKER: Record<(typeof TYPES)[number], { icon: IconName; label: string }> = {
-		'rack-space': { icon: 'rack', label: 'Rack space reservation' },
-		'rack-position': { icon: 'server', label: 'Server position reservation' },
-		vm: { icon: 'vm', label: 'VM hosting reservation' }
-	};
+	function chooseScope(next: keyof typeof scopes) {
+		scope = next;
+		pageNumber = 1;
+	}
+	function clearFilters() {
+		status = '';
+		project = '';
+		pageNumber = 1;
+	}
+	function emptyMessage() {
+		if (status || project) return 'No requests match these filters.';
+		if (scope === 'mine') return 'You haven’t filed any requests.';
+		if (scope === 'toDecide') {
+			return leadsProjects ? 'You have no requests to decide.' : 'System engineers and project managers decide requests for their own projects.';
+		}
+		return 'No requests have been filed yet.';
+	}
+
 	let dialog: HTMLDialogElement;
-	let open = $state(false); // the modal is: its refusals show in it, not behind it
-	// Only main's callout clears itself: a refusal in the open modal stays next to its form.
 	let type = $state<Request['type'] | ''>('');
-
-	// Shared by every type.
-	let filing = $state<Filing>({ projectId: 0, name: '', from: '', to: '' });
-	// rack-space form
-	let rackSpaceId = $state(0);
+	let filing = $state<Omit<Filing, 'projectId'> & { projectId: Choice }>({ projectId: '', name: '', from: '', to: '' });
+	let filingError = $state('');
+	let filingBusy = $state(false);
+	let opening = $state(false);
+	let today = $state('');
+	let rackSpaceId = $state<Choice>('');
 	let height = $state(42);
 	let shape = $state('4-posts');
-	// rack-position form
-	let rackId = $state(0);
+	let rackId = $state<Choice>('');
 	let kind = $state<Kind>('server');
 	let m = $state(newMountForm());
+	let contents = $state<Placed[]>([]);
+	let rackLoad = 0;
+	let serverId = $state<Choice>('');
+	let target = $state<{ kind: ObjKind; item: Obj } | null>(null);
+
+	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
 	const eligibleRacks = $derived(racks.filter((r) => rackFilingProjects(r, fileable).length));
+	const internalRacks = $derived(eligibleRacks.filter((r) => r.tags.includes('internal')));
+	const projectRacks = $derived(eligibleRacks.filter((r) => !r.tags.includes('internal')));
 	const rack = $derived(eligibleRacks.find((r) => r.id === rackId));
 	const filingProjects = $derived(type === 'rack-position' && rack ? rackFilingProjects(rack, fileable) : fileable);
 	const twoPosts = $derived(rack?.shape === '2-posts');
-	// Picking a rack picks its project too, when it has one the filer may file for (not internal),
-	// and loads what it holds, to draw it with the slot asked for.
-	let contents = $state<Placed[]>([]);
-	function pickRack(id: number) {
-		rackId = id;
-		const owner = rack ? rackProject(rack, fileable) : 0;
-		if (owner) filing.projectId = owner;
-		if (twoPosts) m.rail = 'front';
-		contents = [];
-		if (!rack) return;
-		run(async () => {
-			const kinds = ['server', 'equipment', 'power-supply'] as const;
-			const lists = await Promise.all(kinds.map((k) => api<Obj[]>('GET', OBJ_PATHS[k]).then((l) => l.map((item) => ({ kind: k, item }) as Placed))));
-			if (rackId === id) contents = lists.flat().filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id);
-		});
-	}
-	function pickSlot(u: number, rail: Rail) {
-		m.uPosition = u;
-		m.rail = rail;
-	}
-	// The slot the form asks for, as RackFaces draws it.
 	const proposed = $derived.by(() => {
 		const u = kind === 'power-supply' && m.mountMode === '0u' ? null : m.uPosition;
 		if (u == null) return null;
 		const item = { kind, item: { u_position: u, depth: m.depth, rail: m.rail } } as unknown as Placed;
 		return { u, size: m.size, rails: railsOf(item), label: filing.name || 'new' };
 	});
-	// vm form
-	let serverId = $state(0);
-	// item-reservation: the object it reserves, set from the query only
-	let target = $state<{ kind: ObjKind; item: Obj } | null>(null);
-	// A "Release on" the new "Reserve from" now passes is cleared, to be picked again. On a
-	// "Reserve from" change only: typing a year into "Release on" passes through 0002, 0020...
-	// (an earlier day typed there is the input's own min refusal).
+
+	// A project rack limits the filing project. A sole project is selected for any request type.
+	$effect(() => {
+		const choices = filingProjects;
+		untrack(() => (filing.projectId = filingProject(filing.projectId, choices)));
+	});
+	// Only clear the release date when the start changes. The release input's own minimum
+	// handles partially typed dates.
 	$effect(() => {
 		const from = filing.from;
 		untrack(() => (filing.to = releaseOn(from, filing.to)));
 	});
 
-	async function run(fn: () => Promise<void>) {
+	function reportError(err: unknown, show: (message: string) => void) {
+		if (err instanceof ApiError && err.status === 401) void goto('/login/');
+		else show(errorText(err));
+	}
+
+	function pickRack(id: Choice) {
+		rackId = id;
+		if (twoPosts) {
+			m.depth = 'half';
+			m.rail = 'front';
+		}
+		contents = [];
+		const load = ++rackLoad;
+		if (!id) return;
+		const kinds = ['server', 'equipment', 'power-supply'] as const;
+		Promise.all(kinds.map((k) => api<Item[]>('GET', OBJ_PATHS[k]).then((items) => items.map((item) => ({ kind: k, item })))))
+			.then((lists) => {
+				if (load === rackLoad) contents = lists.flat().filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id);
+			})
+			.catch((err) => {
+				if (load === rackLoad) reportError(err, (message) => (filingError = message));
+			});
+	}
+	function pickSlot(u: number, rail: Rail) {
+		m.uPosition = u;
+		m.rail = rail;
+	}
+
+	async function loadTargets() {
+		[racks, rackSpaces, hosts] = await Promise.all([
+			api<Rack[]>('GET', 'racks'),
+			api<NamedPlace[]>('GET', 'rack-spaces'),
+			api<NamedPlace[]>('GET', 'servers?tag=internal')
+		]);
+	}
+	async function refreshRequests() {
+		// A later write may finish while this snapshot is in flight. Its refresh takes priority.
+		const load = ++requestsLoad;
 		try {
-			error = '';
-			await fn();
+			const list = await api<Request[]>('GET', 'requests');
+			if (load === requestsLoad) requests = list;
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) return goto('/login/');
-			error = errorText(err);
+			if (load === requestsLoad) reportError(err, (message) => (error = message));
 		}
 	}
 
 	async function load() {
-		[{ id: me }, requests, projects, fileable, racks, rackSpaces, hosts] = await Promise.all([
-			api<{ id: number }>('GET', 'me'),
+		let account: Me, memberships: Membership[];
+		[account, memberships, requests, projects, fileable] = await Promise.all([
+			api<Me>('GET', 'me'),
+			api<Membership[]>('GET', 'project-memberships'),
 			api<Request[]>('GET', 'requests'),
 			api<Project[]>('GET', 'projects'),
 			api<Project[]>('GET', 'me/projects'),
-			api<Rack[]>('GET', 'racks'),
-			api<{ id: number; name: string }[]>('GET', 'rack-spaces'),
-			api<{ id: number; name: string }[]>('GET', 'servers?tag=internal')
+			loadTargets()
 		]);
+		me = account.id;
+		leadsProjects = leadsAny(account, memberships);
+		chooseScope(leadsProjects || scoped.toDecide.length ? 'toDecide' : scoped.mine.length ? 'mine' : 'all');
 		loaded = true;
 	}
 
-	// An object's "Make a reservation": that object and its project; without one, no item-reservation.
-	// An internal rack's or server's (slotReserveHref): that rack or server picked, `?rack=`/`?server=`.
-	async function prefill(q: URLSearchParams) {
+	function resetForm() {
+		type = '';
+		filing = { projectId: filingProject('', fileable), name: '', from: '', to: '' };
+		filingError = '';
+		today = new Date().toISOString().slice(0, 10);
+		rackSpaceId = '';
+		height = 42;
+		shape = '4-posts';
+		rackId = '';
+		kind = 'server';
+		m = newMountForm();
+		contents = [];
+		rackLoad++;
+		serverId = '';
+		target = null;
+	}
+
+	async function openFiling(q?: URLSearchParams) {
+		if (opening) return;
+		opening = true;
+		resetForm();
+		try {
+			if (q) {
+				if (!await prefill(q)) return;
+			} else await loadTargets();
+			dialog.showModal();
+		} catch (err) {
+			reportError(err, (message) => (error = message));
+		} finally {
+			opening = false;
+		}
+	}
+
+	async function prefill(q: URLSearchParams): Promise<boolean> {
+		type = typeOf(q);
+		if (!type) return false;
+		if (!fileable.length) {
+			error = 'You need a project role to file a request.';
+			return false;
+		}
 		if (type === 'rack-position') {
-			pickRack(pickedId(q, 'rack', eligibleRacks));
+			pickRack(pickedId(q, 'rack', eligibleRacks) || '');
 			if (rack) {
 				const slot = slotFromQuery(q);
 				pickSlot(slot.u, twoPosts ? 'front' : slot.rail);
 			}
 		}
-		if (type === 'vm') serverId = pickedId(q, 'server', hosts);
-		if (type === 'rack-space') rackSpaceId = pickedId(q, 'rack_space', freeRackSpaces);
-		const k = q.get('kind') ?? '';
-		if (type !== 'item-reservation') return;
-		if (!Object.hasOwn(OBJ_PATHS, k)) return void (type = '');
-		const item = await api<Obj>('GET', `${OBJ_PATHS[k as ObjKind]}/${Number(q.get('id'))}`);
-		if (!itemReserveHref(k, item, fileable)) {
-			type = '';
-			error = 'This object cannot be reserved. It needs to belong to one of your projects and have no reservation window.';
-			return;
+		if (type === 'vm') serverId = pickedId(q, 'server', hosts) || '';
+		if (type === 'rack-space') {
+			if (freeRackSpaces.length) rackSpaceId = pickedId(q, 'rack_space', freeRackSpaces) || '';
+			else type = '';
 		}
-		target = { kind: k as ObjKind, item };
-		filing.projectId = item.project_id!;
+		if (type === 'item-reservation') {
+			const k = q.get('kind') ?? '';
+			if (!Object.hasOwn(OBJ_PATHS, k)) return false;
+			const item = await api<Obj>('GET', `${OBJ_PATHS[k as ObjKind]}/${Number(q.get('id'))}`);
+			if (!itemReserveHref(k, item, fileable)) {
+				error = 'This object needs to belong to one of your projects and have no reservation window.';
+				return false;
+			}
+			target = { kind: k as ObjKind, item };
+			filing.projectId = item.project_id!;
+		}
+		return true;
 	}
 
 	onMount(() => {
-		run(async () => {
-			await load();
-			type = typeOf(page.url.searchParams);
-			if (!type) return;
-			await prefill(page.url.searchParams);
-			if (!type) return;
-			dialog.showModal();
-			open = true;
+		load().then(() => openFiling(new URLSearchParams(page.url.search))).catch((err) => {
+			loadFailed = !loaded;
+			reportError(err, (message) => (error = message));
 		});
 	});
 
-	async function file(e: SubmitEvent) {
-		e.preventDefault();
-		const body =
-			type === 'rack-space'
-				? rackSpaceRequest(filing, rackSpaceId, height, shape)
-				: type === 'vm'
-					? vmRequest(filing, serverId)
-					: type === 'item-reservation' && target
-						? itemReservationRequest(filing, target.kind, target.item.id)
-						: rackPositionRequest(filing, rackId, kind, m);
-		// Overlapping pending requests may both be filed (SPEC §5): the filer is told, and both rows say so.
-		const over = requests.filter((r) => r.status === 'pending' && clash(body as unknown as Request, r)).map((r) => `#${r.id}`);
-		if (over.length && !(await ask(`This overlaps pending request ${over.join(', ')}`, 'Both stay pending, each marked as conflicting: whoever decides picks one. File it anyway?', 'File anyway'))) return;
-		run(async () => {
-			const made = await api<Request>('POST', 'requests', body);
-			[filing.name, type] = ['', ''];
-			dialog.close();
-			await load();
-			say(`Request #${made.id} filed: it waits for a system engineer or project manager of its project.`);
-		});
+	function requestBody() {
+		if (filing.projectId === '') return null;
+		const draft = { ...filing, projectId: filing.projectId };
+		switch (type) {
+			case 'rack-space': return rackSpaceId === '' ? null : rackSpaceRequest(draft, rackSpaceId, height, shape);
+			case 'rack-position': return rack ? rackPositionRequest(draft, rack.id, kind, m) : null;
+			case 'vm': return serverId === '' ? null : vmRequest(draft, serverId);
+			case 'item-reservation': return target ? itemReservationRequest(draft, target.kind, target.item.id) : null;
+			default: return null;
+		}
 	}
 
-	// An override undoes the other lead's decision: asked first, naming what follows.
+	async function file(e: SubmitEvent) {
+		e.preventDefault();
+		if (filingBusy) return;
+		const body = requestBody();
+		if (!body) return;
+		filingBusy = true;
+		filingError = '';
+		try {
+			// Pending requests can overlap. They are marked in the queue, and approval checks live occupancy.
+			const over = requests.filter((r) => r.status === 'pending' && clash(body as unknown as Request, r)).map((r) => `#${r.id}`);
+			if (over.length && !(await ask(`This overlaps pending request ${over.join(', ')}`, 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'File anyway'))) return;
+			const made = await api<Request>('POST', 'requests', body);
+			requests = [...requests, made];
+			dialog.close();
+			clearFilters();
+			chooseScope('mine');
+			say(`Request #${made.id} filed. A system engineer or project manager of ${projectName(made.project_id)} can decide it.`);
+			void refreshRequests();
+		} catch (err) {
+			reportError(err, (message) => (filingError = message));
+		} finally {
+			filingBusy = false;
+		}
+	}
+
 	async function decide(r: Request, verb: 'approve' | 'reject') {
-		const what = `request #${r.id}`;
-		if (r.status !== 'pending') {
-			const follows =
-				verb === 'approve'
+		if (rowActions[r.id]) return;
+		rowActions[r.id] = verb;
+		delete rowErrors[r.id];
+		try {
+			if (r.status !== 'pending') {
+				const follows = verb === 'approve'
 					? 'The earlier rejection is replaced, and the request is carried out as filed.'
 					: r.type === 'vm'
-						? 'The earlier approval is replaced: the server no longer hosts the project’s VMs.'
+						? 'The earlier approval is replaced and the server stops hosting the project’s VMs unless another approval still applies.'
 						: r.type === 'item-reservation'
-							? 'The earlier approval is replaced: the reservation window comes off the object.'
-							: `The earlier approval is replaced: the ${r.item_kind}${r.item?.name ? ` ${r.item.name}` : ''} it placed is deleted.`;
-			if (!(await ask(`Override: ${verb} ${what}?`, follows, verb === 'reject' ? 'Override: reject' : 'Override: approve'))) return;
+							? 'The earlier approval is replaced and this reservation window is removed from the object.'
+							: `The earlier approval is replaced and the item it placed${r.item?.name ? ` (${r.item.name})` : ''} is deleted.`;
+				if (!(await ask(`Override and ${verb} request #${r.id}?`, follows, `Override and ${verb}`))) return;
+			}
+			const updated = await api<Request>('POST', `requests/${r.id}/${verb}`);
+			requests = requests.map((current) => current.id === r.id ? updated : current);
+			say(`Request #${r.id} ${statuses[updated.status].toLowerCase()}.`);
+			// An override that removes a placeholder may also remove requests targeting it.
+			await refreshRequests();
+		} catch (err) {
+			reportError(err, (message) => (rowErrors[r.id] = message));
+		} finally {
+			delete rowActions[r.id];
 		}
-		run(async () => {
-			await api('POST', `requests/${r.id}/${verb}`);
-			await load();
-			say(`Request #${r.id} ${verb === 'approve' ? 'approved' : 'rejected'}.`);
-		});
 	}
-	// Deleting a request undoes nothing: an approved one's item stays where it is.
+
 	async function withdraw(r: Request) {
-		const body = r.status === 'approved' ? 'Its item stays where it is, reserved as approved: deleting the request moves nothing.' : r.status === 'pending' ? 'Nobody can approve it any more.' : '';
-		if (!(await ask(`Delete request #${r.id}?`, body))) return;
-		run(async () => {
+		if (rowActions[r.id]) return;
+		const action = r.status === 'pending' ? 'withdraw' : 'delete';
+		rowActions[r.id] = action;
+		delete rowErrors[r.id];
+		try {
+			const body = r.status === 'approved' ? 'The approval stays in effect.' : r.status === 'pending' ? 'This request will be removed from the approval queue.' : '';
+			if (!(await ask(`${actionLabels[action]} request #${r.id}?`, body, actionLabels[action]))) return;
 			await api('DELETE', `requests/${r.id}`);
-			await load();
-			say(`Request #${r.id} deleted.`);
-		});
+			requests = requests.filter((current) => current.id !== r.id);
+			say(`Request #${r.id} ${action === 'withdraw' ? 'withdrawn' : 'deleted'}.`);
+			await refreshRequests();
+		} catch (err) {
+			reportError(err, (message) => (rowErrors[r.id] = message));
+		} finally {
+			delete rowActions[r.id];
+		}
 	}
 </script>
 
 <svelte:head><title>Requests · Re::Rack</title></svelte:head>
 
-{#snippet table(label: string, list: Request[])}
-	<section class="card" aria-label={label}>
-		<h2>{label}</h2>
-		{#if list.length}
-			<div class="table-wrap"><table>
-				<thead><tr><th>#</th><th>Type</th><th>For</th><th>Target</th><th>Item</th><th>Window</th><th>Status</th><th>Requester</th><th>Approver</th><th></th></tr></thead>
-				<tbody>
-					{#each list as r (r.id)}
-						<tr>
-							<td class="mono nowrap">#{r.id}</td>
-							<td class="nowrap">{r.type}</td>
-							<td><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {projectName(r.project_id)}</td>
-							<td data-target>{targetOf(r)}</td>
-							<td data-item>
-								{#if r.type === 'vm'}VMs{#if r.item?.name}&nbsp;{r.item.name}{/if}, no item{:else if r.type === 'item-reservation'}the existing {r.item_kind}{:else}{r.item_kind} {r.item?.name}{#if r.item_id}&nbsp;(id {r.item_id}){/if}{/if}
-								{#if slotOf(r)}<br /><span class="muted tabular" data-slot>{slotOf(r)}</span>{/if}
-							</td>
-							<td class="tabular window">{#if r.reservation_from || r.reservation_to}{formatDate(r.reservation_from) || 'now'} → {formatDate(r.reservation_to) || '–'}{:else}<span class="muted">No window</span>{/if}</td>
-							<td>
-								<span class="badge" data-status={r.status}>{r.status}</span>
-								{#if clashes.has(r.id)}<br /><span class="clash" data-conflicts>Conflicts with {clashes.get(r.id)!.map((n) => `#${n}`).join(', ')}</span>{/if}
-							</td>
-							<td data-requester>{r.requester}</td>
-							<td data-approver>{#if r.approver}{r.approver}{#if r.decided_by_role}&nbsp;<span class="muted">({r.decided_by_role})</span>{/if}{:else}–{/if}</td>
-							<td class="actions">
-								{#each decisions(r) as verb (verb)}
-									<button class:primary={verb === 'approve'} class:danger={verb === 'reject'} class="small" onclick={() => decide(r, verb)}>
-										{r.status === 'pending' ? '' : 'Override: '}{verb === 'approve' ? 'Approve' : 'Reject'}
-									</button>
-								{/each}
-								{#if r.can_delete}<button class="danger icon" onclick={() => withdraw(r)} aria-label="Delete request #{r.id}" title="Delete"><Icon name="trash" /></button>{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table></div>
-		{:else}
-			<p class="muted">{loaded ? 'None.' : 'Loading…'}</p>
-		{/if}
-	</section>
-{/snippet}
-
 <main>
 	<Bell />
 	<h1>Requests</h1>
-	<p><button type="button" class="primary" data-new onclick={() => ((type = type === 'item-reservation' ? '' : type), (open = true), dialog.showModal())}><Icon name="plus" size={16} /> Make a reservation</button></p>
-	{@render table('To decide', split.toDecide)}
-	{@render table('Mine', split.mine)}
-	{@render table('All requests', requests)}
+	<p>
+		{#if fileable.length}
+			<button type="button" class="primary" data-new disabled={opening} onclick={() => openFiling()}><Icon name="plus" size={16} /> {opening ? 'Checking availability…' : 'Make a reservation'}</button>
+		{:else if loaded}
+			<span class="muted">A project role is required to file a request.</span>
+		{/if}
+	</p>
 
-	<dialog bind:this={dialog} aria-labelledby="reserve-title" onclose={() => (open = false)}>
+	<section class="card queue" aria-label="Reservation requests">
+		{#if loaded}
+			<nav class="tabs" aria-label="Request scope">
+				{#each Object.entries(scopes) as [key, label] (key)}
+					{@const tab = key as keyof typeof scopes}
+					<button type="button" aria-current={scope === tab ? 'page' : undefined} onclick={() => chooseScope(tab)}>
+						{label} <span class="tabular muted">({scoped[tab].length})</span>
+					</button>
+				{/each}
+			</nav>
+			<div class="list-filters" role="group" aria-label="Filter and sort requests">
+				<label>Status
+					<select bind:value={status} onchange={() => (pageNumber = 1)}>
+						<option value="">All statuses</option>
+						{#each Object.entries(statuses) as [value, label] (value)}<option {value}>{label}</option>{/each}
+					</select>
+				</label>
+				<label>Project
+					<select bind:value={project} onchange={() => (pageNumber = 1)}>
+						<option value="">All projects</option>
+						{#each projectFilters as id (id)}<option value={id}>{projectName(id)}</option>{/each}
+					</select>
+				</label>
+				<label>Sort
+					<select bind:value={sort} onchange={() => (pageNumber = 1)}>
+						<option value="pending-first">Pending first</option>
+						<option value="newest">Newest filed</option>
+						<option value="oldest">Oldest filed</option>
+					</select>
+				</label>
+			</div>
+
+			{#if results.rows.length}
+				<ul class="requests" role="list" aria-label={scopes[scope]}>
+					{#each results.rows as r (r.id)}
+						{@const slot = slotOf(r)}
+						{@const action = rowActions[r.id]}
+						{@const remove = r.status === 'pending' ? 'withdraw' : 'delete'}
+						<li class="request-record" aria-busy={!!action}>
+							<div class="request-summary">
+								<h2 class="request-title"><span class="mono muted">#{r.id}</span> {typeLabels[r.type]}</h2>
+								<p data-target>{targetOf(r)}</p>
+								{#if r.item?.name || slot}
+									<p data-item>
+										{#if r.item?.name}<span>{r.type === 'vm' ? 'VMs' : r.item_kind.replaceAll('-', ' ')} <span class="mono">{r.item.name}</span></span>{/if}
+										{#if slot}<span class="muted tabular" data-slot>{slot}</span>{/if}
+									</p>
+								{/if}
+							</div>
+							<div class="request-project">
+								<p><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> <strong>{projectName(r.project_id)}</strong></p>
+								<p class="muted" data-requester>Filed by {r.requester}</p>
+								<p class="muted tabular window">{requestWindow(r)}</p>
+							</div>
+							<div class="request-decision">
+								<p><span class="badge" data-status={r.status}>{statuses[r.status]}</span></p>
+								{#if clashes.has(r.id)}
+									<p class="clash" data-conflicts>Conflicts with {clashes.get(r.id)!.map((n) => `#${n}`).join(', ')}</p>
+								{/if}
+								{#if r.approver}
+									<p data-approver>{r.approver} <span class="muted">({r.decided_by_role.replaceAll('-', ' ')})</span>{#if r.decided_at}<span class="muted tabular"> · {formatDate(r.decided_at)}</span>{/if}</p>
+								{/if}
+								{#if r.previous_decision}
+									<p class="muted" data-previous-decision>Previously {r.previous_decision.status} by {r.previous_decision.approver} (system engineer){#if r.previous_decision.decided_at}<span class="tabular"> · {formatDate(r.previous_decision.decided_at)}</span>{/if}</p>
+								{/if}
+								{#if !r.can_approve && r.decision_reason}<p class="muted">{r.decision_reason}</p>{/if}
+								{#if r.can_approve || r.can_delete}
+									<div class="row-actions">
+										{#each decisions(r) as verb (verb)}
+											{@const label = r.status === 'pending' ? actionLabels[verb] : `Override and ${verb}`}
+											<button type="button" class:primary={verb === 'approve'} class:danger={verb === 'reject'} class="small" disabled={!!action} aria-label={`${action === verb ? actionProgress[verb] : label} request #${r.id}`} onclick={() => decide(r, verb)}>
+												{action === verb ? actionProgress[verb] : label}
+											</button>
+										{/each}
+										{#if r.can_delete}
+											<button type="button" class="danger small" disabled={!!action} aria-label={`${action === remove ? actionProgress[remove] : actionLabels[remove]} request #${r.id}`} onclick={() => withdraw(r)}>
+												{action === remove ? actionProgress[remove] : actionLabels[remove]}
+											</button>
+										{/if}
+									</div>
+								{/if}
+								{#if rowErrors[r.id]}<p class="row-error" role="alert">{rowErrors[r.id]}</p>{/if}
+							</div>
+						</li>
+					{/each}
+				</ul>
+				{#if results.pages > 1}
+					<nav class="pagination" aria-label="Request pages">
+						<button type="button" class="small" disabled={results.page === 1} onclick={() => (pageNumber = results.page - 1)}>Previous</button>
+						<span class="tabular muted" role="status">Page {results.page} of {results.pages}</span>
+						<button type="button" class="small" disabled={results.page === results.pages} onclick={() => (pageNumber = results.page + 1)}>Next</button>
+					</nav>
+				{/if}
+			{:else}
+				<div class="queue-empty">
+					<p class="muted" role="status">{emptyMessage()}</p>
+					{#if status || project}<button type="button" class="small" onclick={clearFilters}>Clear filters</button>{/if}
+				</div>
+			{/if}
+		{:else if loadFailed}
+			<p class="muted">Requests couldn’t be loaded.</p>
+		{:else}
+			<p class="muted" role="status">Loading requests…</p>
+		{/if}
+	</section>
+
+	<dialog bind:this={dialog} aria-labelledby="reserve-title" oncancel={(event) => { if (filingBusy) event.preventDefault(); }} onclose={() => rackLoad++}>
 		<form onsubmit={file} aria-label="Make a reservation">
 			<h2 id="reserve-title">Make a reservation</h2>
 			{#if type === 'item-reservation'}
@@ -276,15 +477,17 @@
 			{:else}
 				<fieldset class="types" aria-label="Type">
 					{#each TYPES as t (t)}
-						<label><input type="radio" name="type" value={t} bind:group={type} /><Icon name={PICKER[t].icon} size={28} />{PICKER[t].label}</label>
+						{@const unavailable = t === 'rack-space' && !freeRackSpaces.length}
+						<label><input type="radio" name="type" value={t} bind:group={type} disabled={unavailable} aria-describedby={unavailable ? 'no-rack-space' : undefined} /><Icon name={typeIcons[t]} size={28} />{typeLabels[t]}</label>
 					{/each}
 				</fieldset>
+				{#if !freeRackSpaces.length}<p class="hint" id="no-rack-space">No empty rack spaces are available. <a href="/global-visual/">View the floor plan</a>.</p>{/if}
 			{/if}
-			{#snippet project()}
+			{#snippet projectField()}
 				<label>
 					Project
 					<select required bind:value={filing.projectId}>
-						<option value={0} disabled>pick a project</option>
+						<option value="" disabled>Choose a project</option>
 						{#each filingProjects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}
 					</select>
 				</label>
@@ -294,7 +497,7 @@
 			{/snippet}
 			{#snippet dates()}
 				<div class="fields">
-					<label>Reserve from <input type="date" bind:value={filing.from} /></label>
+					<label>Reserve from <input type="date" min={today} bind:value={filing.from} /></label>
 					<label>Release on <input type="date" min={filing.from || undefined} required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
 				</div>
 			{/snippet}
@@ -304,11 +507,11 @@
 					<label>
 						Rack-space
 						<select required bind:value={rackSpaceId}>
-							<option value={0} disabled>pick an empty rack-space</option>
+							<option value="" disabled>Choose an empty rack space</option>
 							{#each freeRackSpaces as s (s.id)}<option value={s.id}>{s.name}</option>{/each}
 						</select>
 					</label>
-					{@render project()}
+					{@render projectField()}
 				</div>
 				<div class="fields">
 					<label>Rack height (U) <input type="number" required min="6" max="48" bind:value={height} /></label>
@@ -323,20 +526,30 @@
 					<label>
 						Rack
 						<select required bind:value={() => rackId, pickRack}>
-							<option value={0} disabled>pick a rack</option>
-							{#each eligibleRacks as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+							<option value="" disabled>Choose a rack</option>
+							{#if projectRacks.length}
+								<optgroup label="Your projects">
+									{#each projectRacks as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+								</optgroup>
+							{/if}
+							{#if internalRacks.length}
+								<optgroup label="Internal racks">
+									{#each internalRacks as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
+								</optgroup>
+							{/if}
 						</select>
 					</label>
 					<label>
 						Kind
 						<select bind:value={kind}>
-							<option value="server">server</option>
-							<option value="equipment">equipment</option>
-							<option value="power-supply">power-supply</option>
+							<option value="server">Server</option>
+							<option value="equipment">Equipment</option>
+							<option value="power-supply">Power supply</option>
 						</select>
 					</label>
-					{@render project()}
+					{@render projectField()}
 				</div>
+				{#if !eligibleRacks.length}<p class="hint">There are no internal racks or racks belonging to your projects.</p>{/if}
 				<div class="fields">
 					<label>Height (U) <input type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={m.size} /></label>
 					<label>Position <input class="mono tabular" type="number" required min="1" max={rack ? rack.height - m.size + 1 : undefined} step="0.5" disabled={kind === 'power-supply' && m.mountMode === '0u'} bind:value={m.uPosition} /></label>
@@ -359,7 +572,7 @@
 				{@render dates()}
 				{#if rack}
 					<div class="preview" data-rack-preview>
-						<RackFaces rack={rack as unknown as Obj} {contents} {projects} proposed={proposed ? [proposed] : []} ongap={pickSlot} />
+						<RackFaces {rack} {contents} {projects} proposed={proposed ? [proposed] : []} ongap={pickSlot} />
 						<p class="hint">The dashed slot is the one asked for. Click an empty U to put it there.</p>
 					</div>
 				{/if}
@@ -369,53 +582,135 @@
 					<label>
 						Server
 						<select required bind:value={serverId}>
-							<option value={0} disabled>pick an internal server</option>
+							<option value="" disabled>Choose an internal server</option>
 							{#each hosts as h (h.id)}<option value={h.id}>{h.name}</option>{/each}
 						</select>
 					</label>
-					{@render project()}
+					{@render projectField()}
 				</div>
+				{#if !hosts.length}<p class="hint">No internal servers are available for VM hosting.</p>{/if}
 				{@render dates()}
 				<p class="hint">The project's workload runs as VMs on that server: nothing is placed. Approving it marks the server as hosting the project's VMs; the window is the time that hosting is meant for, alerted on as it nears its end like any reservation.</p>
-			{:else if type === 'item-reservation'}
+			{:else if type === 'item-reservation' && filing.projectId !== ''}
 				<p>Project <span class="swatch" style="background: {projectColor(filing.projectId, projects)}"></span> {projectName(filing.projectId)}</p>
 				{@render dates()}
 				<p class="hint">Nothing is created or moved: approving it sets this window on the object itself.</p>
 			{/if}
-			{#if open && error}<p role="alert">{error}</p>{/if}
+			{#if filingError}<p class="row-error" role="alert">{filingError}</p>{/if}
 			<p class="row actions">
-				<button disabled={!type || !filingProjects.some((p) => p.id === filing.projectId) || (type === 'rack-position' && !rack)}>File request</button>
-				<button type="button" onclick={() => dialog.close()}>Cancel</button>
+				<button disabled={!type || filingBusy}>{filingBusy ? 'Filing…' : 'File request'}</button>
+				<button type="button" disabled={filingBusy} onclick={() => dialog.close()}>Cancel</button>
 			</p>
 		</form>
 	</dialog>
 
-	{#if !open}<Callout bind:text={error} />{/if}
+	<Callout bind:text={error} />
 </main>
 
 <style>
+	.queue {
+		container-type: inline-size;
+	}
+	.list-filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2) var(--space-4);
+		margin-block-end: var(--space-4);
+	}
+	.list-filters label {
+		min-width: 0;
+		max-width: 100%;
+	}
+	.list-filters select {
+		max-width: 16rem;
+		width: 100%;
+	}
+	.requests {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		border-block: 1px solid var(--border);
+	}
+	.request-record {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.9fr) minmax(0, 1.2fr);
+		gap: var(--space-3) var(--space-4);
+		padding-block: var(--space-4);
+		overflow-wrap: anywhere;
+	}
+	.request-record + .request-record {
+		border-top: 1px solid var(--border);
+	}
+	.request-title {
+		margin: 0;
+		font-size: 0.95rem;
+		text-wrap: initial;
+	}
+	.request-title > span {
+		margin-inline-end: var(--space-1);
+	}
+	.request-record p {
+		margin: 0;
+	}
+	.request-record p + p,
+	.request-title + p,
+	.row-actions {
+		margin-block-start: var(--space-1);
+	}
+	[data-item] {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+	}
 	.window {
 		white-space: nowrap;
 	}
-	.nowrap {
-		white-space: nowrap;
+	.row-actions,
+	.pagination,
+	.queue-empty {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.pagination {
+		justify-content: flex-end;
+		margin-top: var(--space-4);
+	}
+	.queue-empty p {
+		margin: 0;
 	}
 	.clash {
 		color: var(--warning);
 		font-weight: 600;
 		font-size: 0.85em;
-		white-space: nowrap;
+	}
+	.row-error {
+		color: var(--danger);
+	}
+	.request-record .row-error {
+		margin-block-start: var(--space-2);
+	}
+	@container (max-width: 40rem) {
+		.request-record {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.request-project {
+			display: flex;
+			flex-wrap: wrap;
+			gap: var(--space-1) var(--space-3);
+		}
+		.request-project p + p {
+			margin: 0;
+		}
+		.window {
+			white-space: normal;
+		}
 	}
 	.preview {
 		flex-basis: 100%;
 		max-height: 24rem;
 		overflow: auto;
-	}
-	section h2 {
-		margin-top: 0;
-	}
-	.actions {
-		white-space: nowrap;
 	}
 	/* The modal's fields, one row each as the type lays them out, the row's fields evenly wide. */
 	.fields {
@@ -433,9 +728,6 @@
 		.fields {
 			grid-auto-flow: row;
 		}
-	}
-	.actions button + button {
-		margin-left: var(--space-1);
 	}
 	/* The type picker: one segmented control, three zones of icon and label, a radio each. */
 	.types {
@@ -460,7 +752,11 @@
 	.types label + label {
 		border-left: 1px solid var(--border);
 	}
-	.types label:hover {
+	.types label:has(:disabled) {
+		opacity: 0.65;
+		cursor: default;
+	}
+	.types label:not(:has(:disabled)):hover {
 		color: var(--text);
 		background: var(--surface-2);
 	}

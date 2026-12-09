@@ -3,6 +3,7 @@
 // override of a system-engineer's decision included.
 import { mountFields, type Kind, type MountForm, type RackSlot } from './rack';
 import { OBJ_PATHS, type ObjKind } from './scope';
+import { formatDate } from './dates';
 
 export interface Request {
 	id: number;
@@ -18,10 +19,14 @@ export interface Request {
 	item: { name?: string; size?: number; size_u?: number; depth?: string; rail?: string | null; u_position?: number | null; height?: number; shape?: string } | null;
 	item_id: number | null; // the item created on approval, or the one an item-reservation request reserves
 	decided_by: number | null;
+	decided_at: string | null;
 	decided_by_role: '' | 'system-engineer' | 'project-manager';
+	previous_decision: { status: 'approved' | 'rejected'; decided_by: number | null; decided_at: string | null; approver: string } | null;
+	created_at: string;
 	reservation_from: string | null;
 	reservation_to: string | null;
 	can_approve: boolean;
+	decision_reason: string; // why the reader cannot decide, empty when they can
 	can_delete: boolean;
 	requester: string; // who filed it, by display name (else email)
 	approver: string; // who approved or rejected it, the same way; '' while pending
@@ -41,6 +46,20 @@ export const toTimestamp = (date: string): string | null => (date ? `${date}T00:
 
 /** "Released on" kept only while not before "Reserved from" (yyyy-mm-dd compares as text), else cleared. */
 export const releaseOn = (from: string, to: string): string => (to < from ? '' : to);
+
+/** Keep an eligible choice, preselect the only option, or leave the required field empty. */
+export const filingProject = (selected: number | '', projects: { id: number }[]): number | '' =>
+	projects.some((p) => p.id === selected) ? selected : projects.length === 1 ? projects[0].id : '';
+
+/** Display a reservation window with whichever bounds apply, using the shared UTC format. */
+export function requestWindow(r: Pick<Request, 'reservation_from' | 'reservation_to'>): string {
+	const from = formatDate(r.reservation_from);
+	const to = formatDate(r.reservation_to);
+	if (from && to) return `${from} – ${to}`;
+	if (from) return `From ${from}`;
+	if (to) return `Until ${to}`;
+	return 'No window';
+}
 
 /**
  * The project a server-position request into `rack` is for, when the rack tells: its owner,
@@ -200,6 +219,25 @@ export const splitRequests = (list: Request[], me: number) => ({
 	mine: list.filter((r) => r.account_id === me),
 	toDecide: list.filter((r) => r.can_approve)
 });
+
+export type RequestSort = 'pending-first' | 'newest' | 'oldest';
+
+/** Filter one scope, then sort by filing time, with an optional pending group at the top. */
+export function filterRequests(list: Request[], status: Request['status'] | '', project: number | '', sort: RequestSort): Request[] {
+	return list.filter((r) => (status === '' || r.status === status) && (project === '' || r.project_id === project)).sort((a, b) => {
+		if (sort === 'pending-first' && (a.status === 'pending') !== (b.status === 'pending')) return a.status === 'pending' ? -1 : 1;
+		const newest = Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id;
+		return sort === 'oldest' ? -newest : newest;
+	});
+}
+
+/** Use the nearest available page when requests leave the scope or filter. */
+export function requestPage(list: Request[], wantedPage: number) {
+	const size = 15;
+	const pages = Math.max(1, Math.ceil(list.length / size));
+	const page = Math.min(pages, Math.max(wantedPage, 1));
+	return { page, pages, rows: list.slice((page - 1) * size, page * size) };
+}
 
 /** The verbs the reader may use on `r` now: both while pending, the other outcome when overriding. */
 export const decisions = (r: Request): ('approve' | 'reject')[] => {

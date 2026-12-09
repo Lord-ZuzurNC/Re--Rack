@@ -99,7 +99,11 @@ func (rq requests) withdraw(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	if !authz.CanWithdraw(a, ms, &req) {
-		return 0, nil, fmt.Errorf("%w: only its filer, an admin, or a system-engineer or project-manager of project %d may delete request %d", errForbidden, req.ProjectID, id)
+		project, err := projectLabel(rq.db, req.ProjectID)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 0, nil, fmt.Errorf("%w: ask the filer, an admin, or a system engineer or project manager of %s to delete request #%d", errForbidden, project, id)
 	}
 	return http.StatusNoContent, nil, rq.db.Delete(&req).Error
 }
@@ -127,12 +131,19 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 		req.ItemID = in.ItemID // the item it reserves; any other type's is set on approval
 	}
 	return http.StatusCreated, &req, rq.db.Transaction(func(tx *gorm.DB) error {
+		if req.ProjectID == 0 {
+			return fmt.Errorf("%w: Choose a project for this reservation", models.ErrInvalid)
+		}
 		ms, err := memberships(tx, a)
 		if err != nil {
 			return err
 		}
 		if !authz.CanFile(a, ms, req.ProjectID) {
-			return fmt.Errorf("%w: a request may only be filed against a project you hold a role on", errForbidden)
+			project, err := projectLabel(tx, req.ProjectID)
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: a request may only be filed against a project you hold a role on. Choose one of your projects or ask a project manager of %s for a role", errForbidden, project)
 		}
 		if err := req.Validate(rq.now()); err != nil {
 			return err
@@ -173,18 +184,18 @@ func placeholder(tx *gorm.DB, req *models.Request) (models.Model, error) {
 // internal: a project's VMs on its own server need no request.
 func vmHost(tx *gorm.DB, req *models.Request) error {
 	_, id := req.Target()
-	var n int64
-	if err := tx.Model(&models.Server{}).Where("id = ?", id).Count(&n).Error; err != nil {
+	var server models.Server
+	switch err := find(tx, &server, id); {
+	case errors.Is(err, errNotFound):
+		return fmt.Errorf("%w: the selected server no longer exists. Choose an internal server", models.ErrInvalid)
+	case err != nil:
 		return err
-	}
-	if n == 0 {
-		return fmt.Errorf("%w: server %d does not exist", models.ErrInvalid, id)
 	}
 	tags, err := tagsOf(tx, models.KindServer, id)
 	if err != nil || slices.Contains(tags, models.TagInternal) {
 		return err
 	}
-	return fmt.Errorf("%w: a vm request targets a server tagged %q; server %d is not", models.ErrInvalid, models.TagInternal, id)
+	return fmt.Errorf("%w: server %q is unavailable for VM hosting requests. Choose a server tagged %q", models.ErrInvalid, server.Name, models.TagInternal)
 }
 
 // reservable refuses an item-reservation request whose item does not exist,
@@ -195,15 +206,20 @@ func reservable(tx *gorm.DB, req *models.Request) error {
 	item := models.New(k)
 	switch err := find(tx, item, id); {
 	case errors.Is(err, errNotFound):
-		return fmt.Errorf("%w: %s %d does not exist", models.ErrInvalid, k, id)
+		return fmt.Errorf("%w: the selected %s no longer exists. Open another object to reserve it", models.ErrInvalid, k)
 	case err != nil:
 		return err
 	}
-	if p := models.ProjectOf(item); p != req.ProjectID {
-		return fmt.Errorf("%w: a request of project %d may only reserve an item of that project; %s %d is of project %d", errForbidden, req.ProjectID, k, id, p)
+	itemLabel := models.Label(item)
+	if models.ProjectOf(item) != req.ProjectID {
+		project, err := projectLabel(tx, req.ProjectID)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s is unavailable to %s. Choose an object owned by that project", errForbidden, itemLabel, project)
 	}
 	if w := item.(interface{ Window() *models.Reservation }).Window(); w.ReservationFrom != nil || w.ReservationTo != nil {
-		return fmt.Errorf("%w: %s %d already carries a reservation window", models.ErrConflict, k, id)
+		return fmt.Errorf("%w: %s already has a reservation window. Choose another object or clear its existing window first", models.ErrConflict, itemLabel)
 	}
 	return nil
 }
@@ -223,16 +239,17 @@ func mayLand(tx *gorm.DB, req *models.Request) error {
 	}
 	var rack models.Rack
 	var p models.Project
-	var tags []string
-	if err := errors.Join(tx.First(&rack, *req.RackID).Error, tx.First(&p, req.ProjectID).Error,
-		tx.Model(&models.Tag{}).Where("kind = ? AND item_id = ?", models.KindRack, rack.ID).Pluck("tag", &tags).Error); err != nil {
+	if err := errors.Join(tx.First(&rack, *req.RackID).Error, tx.First(&p, req.ProjectID).Error); err != nil {
+		return err
+	}
+	tags, err := tagsOf(tx, models.KindRack, rack.ID)
+	if err != nil {
 		return err
 	}
 	if authz.CanTarget(p, models.ProjectOf(&rack), tags) {
 		return nil
 	}
-	return fmt.Errorf("%w: a request of project %d %q may only target a rack of that project, or one tagged %q; rack %d is not",
-		errForbidden, p.ID, p.ProjectName, models.TagInternal, rack.ID)
+	return fmt.Errorf("%w: rack %q is unavailable to project %q. Pick one of that project's racks or an internal rack", errForbidden, rack.Name, p.ProjectName)
 }
 
 func (rq requests) list(r *http.Request) (int, any, error) {
@@ -263,11 +280,17 @@ func (rq requests) get(r *http.Request) (int, any, error) {
 // names its requester and decider.
 func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Request) error {
 	ms, err := memberships(tx, a)
+	if err != nil {
+		return err
+	}
 	for _, req := range reqs {
 		req.CanApprove = authz.CanDecide(a, ms, req)
 		req.CanDelete = authz.CanWithdraw(a, ms, req)
+		if !req.CanApprove {
+			_, req.DecisionReason = decisionRefusal(a, ms, req, "this project")
+		}
 	}
-	return errors.Join(err, name(tx, reqs))
+	return name(tx, reqs)
 }
 
 // name sets each request's TargetName, and its Requester and Approver to the Label of the account
@@ -282,6 +305,9 @@ func name(tx *gorm.DB, reqs []*models.Request) error {
 		ids = append(ids, req.AccountID)
 		if req.DecidedBy != nil {
 			ids = append(ids, *req.DecidedBy)
+		}
+		if p := req.PreviousDecision; p != nil && p.DecidedBy != nil {
+			ids = append(ids, *p.DecidedBy)
 		}
 	}
 	var accs []models.Account
@@ -303,14 +329,23 @@ func name(tx *gorm.DB, reqs []*models.Request) error {
 			}
 		}
 		req.Requester = labels[req.AccountID]
-		switch {
-		case req.DecidedBy != nil:
-			req.Approver = labels[*req.DecidedBy]
-		case req.Status != models.StatusPending:
-			req.Approver = models.DeletedAccount
+		if req.Status != models.StatusPending {
+			req.Approver = deciderLabel(labels, req.DecidedBy)
+		}
+		if p := req.PreviousDecision; p != nil && p.Status != "" {
+			p.Approver = deciderLabel(labels, p.DecidedBy)
+		} else {
+			req.PreviousDecision = nil
 		}
 	}
 	return nil
+}
+
+func deciderLabel(labels map[uint]string, id *uint) string {
+	if id != nil && labels[*id] != "" {
+		return labels[*id]
+	}
+	return models.DeletedAccount
 }
 
 func memberships(tx *gorm.DB, a models.Account) ([]models.ProjectMembership, error) {
@@ -340,7 +375,12 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				return err
 			}
 			if !authz.CanDecide(a, ms, &req) {
-				return refusal(a, ms, &req)
+				project, err := projectLabel(tx, req.ProjectID)
+				if err != nil {
+					return err
+				}
+				code, reason := decisionRefusal(a, ms, &req, project)
+				return fmt.Errorf("%w: request #%d. %s", code, id, reason)
 			}
 			if req.Status == status {
 				return fmt.Errorf("%w: request %d is already %s", models.ErrConflict, id, status)
@@ -353,26 +393,39 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			if err != nil {
 				return fmt.Errorf("request %d cannot be %s: %w", id, status, err)
 			}
-			// CanApprove stays false: the decider cannot override their own decision.
-			now := rq.now()
+			if req.Status != models.StatusPending {
+				req.PreviousDecision = &models.PreviousDecision{
+					Status: req.Status, DecidedBy: req.DecidedBy, DecidedAt: req.DecidedAt,
+				}
+			}
+			now := rq.now().UTC()
 			req.Status, req.DecidedBy, req.DecidedAt = status, &a.ID, &now
 			req.DecidedByRole = authz.ProjectRole(a, ms, req.ProjectID)
-			return tx.Save(&req).Error
+			if err := tx.Save(&req).Error; err != nil {
+				return err
+			}
+			return rq.annotate(tx, a, &req)
 		})
 	}
 }
 
-// refusal says why a may not decide req.
-func refusal(a models.Account, ms []models.ProjectMembership, req *models.Request) error {
-	switch {
-	case !authz.CanApprove(a, ms, req.ProjectID, 0): // requester 0 is no account: the role alone decides
-		return fmt.Errorf("%w: only a system-engineer or project-manager of project %d may decide request %d", errForbidden, req.ProjectID, req.ID)
-	case req.Status == models.StatusPending:
-		return fmt.Errorf("%w: a system-engineer may not decide request %d, which they filed", errForbidden, req.ID)
-	case req.DecidedByRole == models.RoleProjectManager:
-		return fmt.Errorf("%w: request %d is %s by a project-manager, final", models.ErrConflict, req.ID, req.Status)
+// decisionRefusal explains an unavailable action and preserves its HTTP error class.
+func decisionRefusal(a models.Account, ms []models.ProjectMembership, req *models.Request, project string) (error, string) {
+	lead := authz.CanApprove(a, ms, req.ProjectID, 0) // requester 0 checks the role alone
+	if req.Status == models.StatusPending {
+		if lead {
+			return errForbidden, fmt.Sprintf("You filed this request. Ask another system engineer or a project manager of %s to decide it.", project)
+		}
+		return errForbidden, fmt.Sprintf("Awaiting a system engineer or project manager of %s.", project)
 	}
-	return fmt.Errorf("%w: request %d is %s, not pending", models.ErrConflict, req.ID, req.Status)
+	code := errForbidden
+	if lead {
+		code = models.ErrConflict
+	}
+	if req.DecidedByRole == models.RoleSystemEngineer {
+		return code, fmt.Sprintf("Only a project manager of %s can override this decision.", project)
+	}
+	return code, "This decision is final. File a new request if the reservation needs to change."
 }
 
 // approve creates req's placeholder item, after locking its container row so

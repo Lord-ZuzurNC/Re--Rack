@@ -71,6 +71,14 @@ var requestKinds = map[string][]Kind{
 // item-reservation request targets its item itself (ItemKind, ItemID).
 var requestTargets = map[string]Kind{RequestRackSpace: KindRackSpace, RequestRackPosition: KindRack, RequestVM: KindServer}
 
+// PreviousDecision is the system engineer's decision retained after an override.
+type PreviousDecision struct {
+	Status    string     `json:"status"`
+	DecidedBy *uint      `json:"decided_by"`
+	DecidedAt *time.Time `json:"decided_at"`
+	Approver  string     `gorm:"-" json:"approver"`
+}
+
 // Request asks for rack room on behalf of project ProjectID (SPEC §5). Once
 // approved it creates a placeholder item for the hardware still to arrive:
 // an ItemKind built from Item's own fields (name, size, depth, rail,
@@ -106,11 +114,14 @@ type Request struct {
 	DecidedBy   *uint           `json:"decided_by"`
 	DecidedAt   *time.Time      `json:"decided_at"`
 	// DecidedByRole is "" while pending.
-	DecidedByRole string    `gorm:"not null;default:''" json:"decided_by_role"`
-	CreatedAt     time.Time `json:"created_at"`
+	DecidedByRole    string            `gorm:"not null;default:''" json:"decided_by_role"`
+	CreatedAt        time.Time         `json:"created_at"`
+	PreviousDecision *PreviousDecision `gorm:"embedded;embeddedPrefix:previous_" json:"previous_decision"`
 	// CanApprove is read-only: whether the account reading it may decide it now,
 	// a decided request included when it may override that decision.
 	CanApprove bool `gorm:"-" json:"can_approve"`
+	// DecisionReason explains why the reader cannot decide this request.
+	DecisionReason string `gorm:"-" json:"decision_reason"`
 	// CanDelete is read-only: whether the account reading it may delete it.
 	CanDelete bool `gorm:"-" json:"can_delete"`
 	// Requester and Approver are read-only: the Account.Label of AccountID
@@ -163,7 +174,7 @@ func (r *Request) Validate(now time.Time) error {
 		errs = append(errs, invalid("a %s request needs %s and no other target", r.Type, want))
 	}
 	if from := r.ReservationFrom; from != nil && from.Before(now.UTC().Truncate(24*time.Hour)) {
-		errs = append(errs, invalid("reservation_from must not be in the past"))
+		errs = append(errs, invalid("reservation_from must not be in the past. Choose today or a later date for Reserve from"))
 	}
 	return errors.Join(append(errs, r.validateReservation())...)
 }
