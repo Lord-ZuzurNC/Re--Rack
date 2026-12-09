@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { prefsBody, prefsOf, tabOf, tabsFor, type Account } from './settings';
+import { dirty, GLOBAL_ROLE_HELP, prefsBody, prefsOf, PROJECT_ROLES, savedText, tabHref, tabOf, tabsFor, type Account } from './settings';
 
-const acc: Account = { id: 1, email: 'a@x.io', global_role: 'tech', display_name: '', mute_mail: true, mute_in_app: false, last_login_at: null };
+const acc: Account = { id: 1, email: 'a@x.io', global_role: 'tech', display_name: '', mute_mail: true, mute_in_app: false, last_login_at: null, deactivated: false };
 
 describe('alert preferences', () => {
 	it('shows each channel on unless muted', () => {
@@ -21,7 +21,7 @@ describe('alert preferences', () => {
 describe('tabs', () => {
 	const admin: Account = { ...acc, global_role: 'admin' };
 	it('an admin sees the three tabs, in order', () => {
-		expect(tabsFor(admin).map((t) => t.label)).toEqual(['You', 'Accounts', 'Permissions']);
+		expect(tabsFor(admin).map((t) => t.label)).toEqual(['Your account', 'Accounts', 'Project roles']);
 	});
 	it('anyone else, or nobody yet, sees only "You"', () => {
 		for (const a of [acc, { ...acc, global_role: 'viewer' as const }, null]) expect(tabsFor(a).map((t) => t.id)).toEqual(['you']);
@@ -31,5 +31,44 @@ describe('tabs', () => {
 		for (const t of ['accounts', 'permissions']) expect(tabOf(t, acc)).toBe('you');
 		expect(tabOf(null, admin)).toBe('you');
 		expect(tabOf('nope', admin)).toBe('you');
+	});
+	it('links each tab relative to the page', () => {
+		expect((['you', 'accounts', 'permissions'] as const).map(tabHref)).toEqual(['./', '?tab=accounts', '?tab=permissions']);
+	});
+});
+
+describe('unsaved changes', () => {
+	const named: Account = { ...acc, display_name: 'Ada' };
+	it('is clean when the form shows what is stored', () => {
+		expect(dirty(named, 'Ada', prefsOf(named))).toBe(false);
+		expect(dirty({ ...named, mute_mail: false, mute_in_app: true }, 'Ada', { inApp: false, mail: true })).toBe(false);
+	});
+	it('is dirty on a changed name or either channel alone', () => {
+		expect(dirty(named, 'Ada L', prefsOf(named))).toBe(true);
+		expect(dirty(named, 'Ada', { inApp: false, mail: false })).toBe(true);
+		expect(dirty(named, 'Ada', { inApp: true, mail: true })).toBe(true);
+	});
+	it('names what a save stored', () => {
+		expect(savedText(true, true)).toBe('Display name and alert preferences saved.');
+		expect(savedText(true, false)).toBe('Display name saved.');
+		expect(savedText(false, true)).toBe('Alert preferences saved.');
+		expect(savedText(false, false)).toBe('Alert preferences saved.');
+	});
+});
+
+describe('role help', () => {
+	it('defines every global role', () => {
+		expect(GLOBAL_ROLE_HELP).toEqual({
+			viewer: 'Reads everything and changes nothing; holds no project role.',
+			tech: "Adds and edits objects; moving a project's items or deciding its requests takes a project role.",
+			admin: 'Does what a tech does, manages accounts, deletes spaces (buildings, floors, rooms) and may move any item; approves a request only with a project role.'
+		});
+	});
+	it('defines every project role, with the abbreviation its chip shows', () => {
+		expect(PROJECT_ROLES).toEqual([
+			{ id: 'engineer', abbr: 'ENG', help: 'Files requests for the project.' },
+			{ id: 'system-engineer', abbr: 'SE', help: "Files requests, approves those of others, and moves the project's items." },
+			{ id: 'project-manager', abbr: 'PM', help: "Files and approves requests, their own included, moves the project's items, and may redo a system engineer's decision." }
+		]);
 	});
 });
