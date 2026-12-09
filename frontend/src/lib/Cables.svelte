@@ -131,7 +131,7 @@
 		<dd class="tabular">
 			{item.load_watts} W{#if item.maximum_watts !== null && item.maximum_watts !== undefined}{' '}of {item.maximum_watts} W{/if}
 			{#if item.power_alert}<strong class="line" data-power-alert>Over its maximum draw: {item.load_watts} W on a {item.maximum_watts} W limit.</strong>{/if}
-			{#if item.load_uncomputed}<em class="line">No alert computed: {item.load_uncomputed}.</em>{/if}
+			{#if item.load_uncomputed}<em class="line">No overload alert: {item.load_uncomputed.replaceAll('_', ' ')}.</em>{/if}
 			{#if item.incomparable_loads?.length}
 				<em class="line" data-incomparable>Not counted, their draw is declared in volts: {item.incomparable_loads.map((l) => named(l.kind, l.name)).join(', ')}.</em>
 			{/if}

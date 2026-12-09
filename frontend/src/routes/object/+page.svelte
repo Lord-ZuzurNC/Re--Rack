@@ -336,8 +336,13 @@
 	/* Two columns: the location (its rack drawn) beside the cards stacked on the left, power
 	   across both, so no card sits beside an empty cell. One column on a phone (app.css). */
 	@media (min-width: 45.01rem) and (min-height: 30.01rem) {
+		/* The last left row takes the location's extra height, so the left cards stay stacked. */
 		.grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-template-rows: auto 1fr;
+		}
+		.grid:has(.tall.more) {
+			grid-template-rows: auto auto 1fr;
 		}
 		.tall {
 			grid-row: span 2;
