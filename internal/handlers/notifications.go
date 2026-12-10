@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 
 	"gorm.io/gorm"
@@ -17,8 +18,38 @@ import (
 func Notifications(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/notifications", serve(func(r *http.Request) (int, any, error) {
 		list := []models.Notification{}
-		err := db.Where("account_id = ?", account(r).ID).Order("id DESC").Find(&list).Error
-		return http.StatusOK, list, err
+		if err := db.Where("account_id = ?", account(r).ID).Order("id DESC").Find(&list).Error; err != nil {
+			return 0, nil, err
+		}
+		type entry struct {
+			models.Notification
+			MilestoneURL string `json:"milestone_url,omitempty"`
+		}
+		out := make([]entry, len(list))
+		var ids []uint
+		for i, n := range list {
+			out[i].Notification = n
+			if n.ObjectKind == models.KindMilestoneEvent {
+				ids = append(ids, n.ObjectID)
+			}
+		}
+		if len(ids) == 0 {
+			return http.StatusOK, out, nil
+		}
+		var events []models.MilestoneEvent
+		if err := db.Select("id", "project_id", "starts_at").Find(&events, ids).Error; err != nil {
+			return 0, nil, err
+		}
+		links := make(map[uint]string, len(events))
+		for _, ev := range events {
+			links[ev.ID] = fmt.Sprintf("/calendar/?month=%s&project=%d", ev.From.UTC().Format("2006-01"), ev.ProjectID)
+		}
+		for i := range out {
+			if out[i].ObjectKind == models.KindMilestoneEvent {
+				out[i].MilestoneURL = links[out[i].ObjectID]
+			}
+		}
+		return http.StatusOK, out, nil
 	}))
 	mux.Handle("POST /api/v1/notifications/{id}/read", serve(func(r *http.Request) (int, any, error) {
 		id, err := pathID(r)

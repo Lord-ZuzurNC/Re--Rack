@@ -14,6 +14,12 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 )
 
+// reportEntry adds the computed PDF size without reading the PDF into report history.
+type reportEntry struct {
+	models.Report
+	PDFBytes int `json:"pdf_bytes"`
+}
+
 // Reports registers SPEC §12 under /api/v1:
 //
 //   - POST reports {"type": "global-report"} or {"type": "project-report",
@@ -45,27 +51,29 @@ func Reports(mux *http.ServeMux, db *gorm.DB, m mail.Mailer, now func() time.Tim
 		}
 		switch {
 		case in.Type == models.ReportGlobal && in.ProjectID != nil:
-			return 0, nil, fmt.Errorf("%w: a global-report has no project_id", models.ErrInvalid)
-		case in.Type == models.ReportProject && in.ProjectID == nil:
-			return 0, nil, fmt.Errorf("%w: a project-report needs a project_id", models.ErrInvalid)
+			return 0, nil, fmt.Errorf("%w: a global report covers every project", models.ErrInvalid)
+		case in.Type == models.ReportProject && deref(in.ProjectID) == 0:
+			return 0, nil, fmt.Errorf("%w: choose a project for this report", models.ErrInvalid)
 		case in.Type != models.ReportGlobal && in.Type != models.ReportProject:
-			return 0, nil, fmt.Errorf("%w: type must be %q or %q, got %q", models.ErrInvalid, models.ReportGlobal, models.ReportProject, in.Type)
+			return 0, nil, fmt.Errorf("%w: choose a global or project report", models.ErrInvalid)
 		}
 		a, project := account(r), deref(in.ProjectID)
 		if err := mayReport(db, a, project); err != nil {
 			return 0, nil, err
 		}
-		b, err := report.Generate(db, now(), project, nil, a.Label())
+		at := now()
+		b, err := report.Generate(db, at, project, nil, a.Email)
 		if err != nil {
 			return 0, nil, err
 		}
-		rep := models.Report{Type: in.Type, ProjectID: in.ProjectID, CreatedBy: a.Email, PDF: b}
-		return http.StatusCreated, &rep, db.Create(&rep).Error
+		rep := models.Report{Type: in.Type, ProjectID: in.ProjectID, CreatedBy: a.Email, CreatedAt: at, PDF: b, CanDelete: true}
+		err = db.Create(&rep).Error
+		return http.StatusCreated, reportEntry{Report: rep, PDFBytes: len(b)}, err
 	}))
 
 	mux.Handle("GET /api/v1/reports", serve(func(r *http.Request) (int, any, error) {
-		var all []models.Report
-		if err := db.Omit("pdf").Order("id DESC").Find(&all).Error; err != nil {
+		var all []reportEntry
+		if err := db.Model(&models.Report{}).Select("id, type, project_id, schedule_id, created_by, created_at, last_alerts, alerts_from, alerts_to, length(pdf) AS pdf_bytes").Order("id DESC").Find(&all).Error; err != nil {
 			return 0, nil, err
 		}
 		a := account(r)
@@ -76,7 +84,7 @@ func Reports(mux *http.ServeMux, db *gorm.DB, m mail.Mailer, now func() time.Tim
 		for i := range all {
 			all[i].CanDelete = authz.CanDeleteReport(a, ms, all[i].CreatedBy, deref(all[i].ProjectID))
 		}
-		return visible(db, a, all, func(x models.Report) *uint { return x.ProjectID })
+		return visible(db, a, all, func(x reportEntry) *uint { return x.ProjectID })
 	}))
 
 	mux.Handle("GET /api/v1/reports/{id}/pdf", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +101,17 @@ func Reports(mux *http.ServeMux, db *gorm.DB, m mail.Mailer, now func() time.Tim
 			return
 		}
 		w.Header().Set("Content-Type", "application/pdf")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="rerack-report-%d.pdf"`, rep.ID))
+		scope := "global"
+		if rep.ProjectID != nil {
+			scope = fmt.Sprintf("project-%d", *rep.ProjectID)
+		}
+		disposition := "inline"
+		if r.URL.Query().Get("download") == "1" {
+			disposition = "attachment"
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`%s; filename="rerack-%s-report-%s-%d.pdf"`,
+			disposition, scope, rep.CreatedAt.UTC().Format(time.DateOnly), rep.ID))
+		w.Header().Set("Cache-Control", "private, no-store")
 		_, _ = w.Write(rep.PDF)
 	}))
 
@@ -241,7 +259,7 @@ func mayReport(db *gorm.DB, a models.Account, project uint) error {
 		return err
 	}
 	if project == 0 {
-		return fmt.Errorf("%w: only an admin may generate or view a global-report", errForbidden)
+		return fmt.Errorf("%w: only an admin may generate or view a global report", errForbidden)
 	}
 	return fmt.Errorf("%w: only an admin or a holder of a role on project %d may generate or view its reports", errForbidden, project)
 }

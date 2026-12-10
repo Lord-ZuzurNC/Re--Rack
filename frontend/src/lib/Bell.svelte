@@ -2,13 +2,28 @@
 	// The in-app ("push", SPEC §11) alerts of the logged-in account: the bell and a bare
 	// count of the unread ones, opening the list. Each is markable as read and deletable (×);
 	// the list's head marks all read or deletes all read. Only ever this account's own.
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { api } from '#lib/api';
-	import { formatDate } from '#lib/dates';
+	import { formatUTC } from '#lib/dates';
+	import { KIND_LABELS, objectHref, type ObjKind } from '#lib/scope';
+	import { errorText } from '#lib/text';
+
+	let { inline = false }: { inline?: boolean } = $props();
+	const id = $props.id();
+
+	const alerts: Record<string, { title: string; tone: string }> = {
+		'power-alert': { title: 'Power overload', tone: 'urgent' },
+		'reservation-expired': { title: 'Reservation expired', tone: 'urgent' },
+		'reservation-near-expiration': { title: 'Reservation ending soon', tone: 'warning' },
+		'milestone-advance': { title: 'Milestone reminder', tone: 'info' }
+	};
 
 	interface Notification {
 		id: number;
 		trigger: string;
+		object_kind: string;
+		object_id: number;
+		milestone_url?: string;
 		message: string;
 		read: boolean;
 		created_at: string;
@@ -16,22 +31,49 @@
 	let list = $state<Notification[]>([]);
 	const unread = $derived(list.filter((n) => !n.read).length);
 
-	onMount(async () => {
-		list = await api<Notification[]>('GET', 'notifications').catch(() => []);
-	});
-	const markRead = async (n: Notification) => Object.assign(n, await api<Notification>('POST', `notifications/${n.id}/read`));
-	const remove = async (n: Notification) => {
-		await api('DELETE', `notifications/${n.id}`);
-		list = list.filter((m) => m !== n);
+	const destination = (n: Notification) => {
+		if (n.milestone_url) return { text: 'Open calendar', href: n.milestone_url };
+		if (n.object_kind === 'request') return { text: 'Open requests', href: '/requests/' };
+		if (!Object.hasOwn(KIND_LABELS, n.object_kind)) return;
+		const kind = n.object_kind as ObjKind;
+		return { text: `Open ${KIND_LABELS[kind].toLowerCase()}`, href: objectHref({ kind, item: { id: n.object_id } }) };
 	};
-	const markAllRead = async () => {
+	let error = $state('');
+	let busy = $state(false);
+	const act = async (fn: () => Promise<void>) => {
+		if (busy) return;
+		const focused = document.activeElement;
+		try {
+			busy = true;
+			error = '';
+			await fn();
+		} catch (err) {
+			error = errorText(err);
+		} finally {
+			busy = false;
+			await tick();
+			if (open && focused && menu && (!focused.isConnected || focused.matches(':disabled'))) menu.focus();
+		}
+	};
+	onMount(() => {
+		act(async () => { list = await api<Notification[]>('GET', 'notifications'); });
+	});
+	const markRead = (n: Notification) => act(async () => {
+		const saved = await api<Notification>('POST', `notifications/${n.id}/read`);
+		n.read = saved.read;
+	});
+	const remove = (n: Notification) => act(async () => {
+		await api('DELETE', `notifications/${n.id}`);
+		list = list.filter((m) => m.id !== n.id);
+	});
+	const markAllRead = () => act(async () => {
 		await api('POST', 'notifications/read');
 		for (const n of list) n.read = true;
-	};
-	const deleteAllRead = async () => {
+	});
+	const deleteAllRead = () => act(async () => {
 		await api('DELETE', 'notifications/read');
 		list = list.filter((n) => !n.read);
-	};
+	});
 
 	// The list is a native popover, like the sidebar's theme menu: Escape or a click outside
 	// closes it. It opens under its button, right-aligned with it.
@@ -42,32 +84,46 @@
 		if (e.newState !== 'open' || !button || !menu) return;
 		const r = button.getBoundingClientRect();
 		menu.style.top = `${r.bottom + 8}px`;
-		menu.style.right = `${innerWidth - r.right}px`;
+		menu.style.right = `max(var(--space-3), ${innerWidth - r.right}px)`;
+		menu.style.maxHeight = `min(26rem, calc(100dvh - ${r.bottom + 8}px - var(--space-3)))`;
+	};
+	const toggled = (e: ToggleEvent) => {
+		open = e.newState === 'open';
+		if (open) menu?.focus();
 	};
 </script>
 
-<div class="bell" data-bell>
-	<button type="button" bind:this={button} popovertarget="notifications" aria-expanded={open} aria-label="Notifications, {unread} unread">
+<div class="bell" class:inline data-bell>
+	<button type="button" bind:this={button} popovertarget={id} aria-controls={id} aria-expanded={open} aria-label="Notifications, {unread} unread">
 		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
 		<span class="count tabular" class:none={!unread} data-unread>{unread}</span>
 	</button>
-	<div id="notifications" class="panel" popover="auto" bind:this={menu} onbeforetoggle={place} ontoggle={(e) => (open = e.newState === 'open')}>
+	<div {id} class="panel" popover="auto" role="region" aria-labelledby={`${id}-title`} tabindex="-1" bind:this={menu} onbeforetoggle={place} ontoggle={toggled}>
+		<h2 id={`${id}-title`}>Notifications</h2>
 		<div class="actions">
-			<button class="small" disabled={!unread} onclick={markAllRead}>Mark all read</button>
-			<button class="small" disabled={unread === list.length} onclick={deleteAllRead}>Delete all read</button>
+			<button class="small" aria-disabled={busy} disabled={!unread} onclick={markAllRead}>Mark all read</button>
+			<button class="small" aria-disabled={busy} disabled={unread === list.length} onclick={deleteAllRead}>Delete all read</button>
 		</div>
+		{#if error}<p role="alert">{error}</p>{/if}
 		<ul>
 			{#each list as n (n.id)}
+				{@const alert = Object.hasOwn(alerts, n.trigger) ? alerts[n.trigger] : { title: 'Alert', tone: 'info' }}
+				{@const link = destination(n)}
 				<li class:read={n.read} data-notification={n.trigger}>
 					<div class="meta">
-						<strong>{n.trigger}</strong> <time datetime={n.created_at}>{formatDate(n.created_at, true)}</time>
-						<button class="icon danger dismiss" aria-label="Delete notification" title="Delete" onclick={() => remove(n)}>×</button>
+						<strong data-tone={alert.tone}>{alert.title}</strong>
+						{#if !n.read}<span class="badge">Unread</span>{/if}
+						<button type="button" class="icon danger dismiss" aria-disabled={busy} aria-label="Delete notification: {n.message}" title="Delete" onclick={() => remove(n)}>×</button>
 					</div>
+					<time datetime={n.created_at}>{formatUTC(n.created_at)}</time>
 					<div>{n.message}</div>
-					{#if !n.read}<button class="small" onclick={() => markRead(n)}>Mark read</button>{/if}
+					<div class="row">
+						{#if link}<a href={link.href} aria-label="{link.text}: {n.message}" onclick={() => menu?.hidePopover()}>{link.text}</a>{/if}
+						{#if !n.read}<button type="button" class="small" aria-disabled={busy} aria-label="Mark read: {n.message}" onclick={() => markRead(n)}>Mark read</button>{/if}
+					</div>
 				</li>
 			{:else}
-				<li class="read">No notification.</li>
+				{#if !error}<li class="read">{busy ? 'Loading notifications…' : 'No notifications yet.'}</li>{/if}
 			{/each}
 		</ul>
 	</div>
@@ -81,6 +137,9 @@
 		right: var(--space-6);
 		z-index: 10;
 	}
+	.bell.inline {
+		position: static;
+	}
 	.bell > button {
 		display: inline-flex;
 		align-items: center;
@@ -92,7 +151,8 @@
 		background: var(--surface);
 		border: 1px solid var(--border-strong);
 		border-radius: 999px;
-		box-shadow: var(--shadow-sm);
+		box-shadow: none;
+		transition: none;
 	}
 	.bell > button:hover {
 		background: var(--surface-2);
@@ -108,8 +168,8 @@
 		min-width: 1.4em;
 		padding: 0 0.4em;
 		border-radius: 999px;
-		background: var(--danger);
-		color: var(--on-accent);
+		background: var(--accent-soft);
+		color: var(--accent-text);
 		font-size: 0.8em;
 		text-align: center;
 	}
@@ -135,12 +195,26 @@
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
-		box-shadow: var(--shadow-lg);
+		outline-offset: -2px;
+	}
+	.panel h2 {
+		margin: var(--space-2) var(--space-1);
+	}
+	.panel button {
+		box-shadow: none;
+		transition: none;
+	}
+	li:not(.read) [data-tone='urgent'] {
+		color: var(--danger);
+	}
+	li:not(.read) [data-tone='warning'] {
+		color: var(--warning);
 	}
 	.actions {
 		display: flex;
 		gap: var(--space-2);
 		justify-content: flex-end;
+		flex-wrap: wrap;
 		padding: var(--space-1) var(--space-1) var(--space-2);
 		border-bottom: 1px solid var(--border);
 	}
@@ -164,6 +238,7 @@
 		width: 100%;
 		gap: var(--space-2);
 		align-items: baseline;
+		flex-wrap: wrap;
 	}
 	time {
 		color: var(--muted);

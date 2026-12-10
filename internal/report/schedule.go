@@ -110,15 +110,15 @@ func window(s models.ScheduledReport, now time.Time) Window {
 func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time) (status, detail string, err error) {
 	w := window(s, now)
 	project := deref(s.ProjectID)
-	names, err := models.Labels(r.DB, s.CreatedBy)
+	b, err := Generate(r.DB, now, project, &w, fmt.Sprintf("%s (%s schedule)", s.CreatedBy, s.Cadence))
 	if err != nil {
 		return "", "", fmt.Errorf("schedule %d: %w", s.ID, err)
 	}
-	b, err := Generate(r.DB, now, project, &w, fmt.Sprintf("%s (%s schedule %d)", names[s.CreatedBy], s.Cadence, s.ID))
-	if err != nil {
-		return "", "", fmt.Errorf("schedule %d: %w", s.ID, err)
+	rep := models.Report{Type: models.ReportScheduled, ProjectID: s.ProjectID, ScheduleID: &s.ID, CreatedBy: s.CreatedBy, CreatedAt: now, PDF: b, LastAlerts: w.Last}
+	if w.Last == 0 {
+		from, to := w.From.UTC().Truncate(day), w.To.UTC().Truncate(day)
+		rep.AlertsFrom, rep.AlertsTo = &from, &to
 	}
-	rep := models.Report{Type: models.ReportScheduled, ProjectID: s.ProjectID, ScheduleID: &s.ID, CreatedBy: s.CreatedBy, PDF: b}
 	if err := r.DB.Create(&rep).Error; err != nil {
 		return "", "", err
 	}

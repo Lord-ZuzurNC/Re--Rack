@@ -189,7 +189,7 @@
 
 <main>
 	{#if item && entry}
-		<PageHead {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
+		<PageHead notifications {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
 			<h1 class="mono">{item.name}</h1>
 			<p class="row muted">
 				<span class="badge" data-kind>{KIND_LABELS[kind]}</span>

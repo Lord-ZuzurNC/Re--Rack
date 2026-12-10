@@ -5,16 +5,36 @@ import type { Project } from './ownership';
 import { formatDate } from './dates';
 import { plural } from './text';
 
+export const REPORT_TYPES = {
+	'global-report': 'Global report',
+	'project-report': 'Project report',
+	scheduled: 'Scheduled report'
+} as const;
+
 export interface Report {
 	id: number;
-	type: 'global-report' | 'project-report' | 'scheduled';
+	type: keyof typeof REPORT_TYPES;
 	project_id: number | null;
 	schedule_id: number | null;
 	created_by: string;
 	created_at: string;
+	pdf_bytes: number;
+	last_alerts: number;
+	alerts_from: string | null;
+	alerts_to: string | null;
 	/** Read-only: its creator, an admin, or a system-engineer/project-manager of its project. */
 	can_delete: boolean;
 }
+
+/** Coverage is frozen at generation time, independently of any later schedule edits. */
+export function reportCoverage(r: Pick<Report, 'type' | 'last_alerts' | 'alerts_from' | 'alerts_to'>): string {
+	if (r.type !== 'scheduled') return 'Current inventory and alerts';
+	if (r.last_alerts) return `Last ${plural(r.last_alerts, 'alert')}`;
+	if (r.alerts_from && r.alerts_to) return `Alerts from ${formatDate(r.alerts_from)} to ${formatDate(r.alerts_to)}`;
+	return 'Alert window unavailable';
+}
+
+export const pdfSize = (bytes: number): string => bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KiB`;
 
 export interface Schedule {
 	id: number;
@@ -75,12 +95,24 @@ export interface ScheduleForm {
 	paused: boolean;
 	mode: 'since' | 'last' | 'range';
 	last: number;
-	from: string; // YYYY-MM-DD
+	from: string; // DD/MM/YYYY
 	to: string;
 }
 
 /** An empty form: weekly, bundling what fired since the previous run, which never goes stale. */
 export const newForm = (): ScheduleForm => ({ scope: '', cadence: 'weekly', paused: false, mode: 'since', last: 10, from: '', to: '' });
+
+const reportDay = (iso: string | null): string => (iso ?? '').slice(0, 10).split('-').reverse().join('/');
+
+/** A real DD/MM/YYYY date as an ISO day, or an empty string when invalid. */
+export function parseReportDay(value: string): string {
+	const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+	if (!parts) return '';
+	const [, day, month, year] = parts;
+	const iso = `${year}-${month}-${day}`;
+	const date = new Date(`${iso}T00:00:00Z`);
+	return !iso.startsWith('0000') && Number.isFinite(date.getTime()) && date.toISOString().startsWith(iso) ? iso : '';
+}
 
 /** The form editing `s`: what it holds, the windows it does not use left as a new form's. */
 export const formOf = (s: Schedule): ScheduleForm => ({
@@ -90,8 +122,8 @@ export const formOf = (s: Schedule): ScheduleForm => ({
 	paused: s.paused,
 	mode: s.since_previous ? 'since' : s.last_alerts ? 'last' : 'range',
 	last: s.last_alerts || 10,
-	from: (s.alerts_from ?? '').slice(0, 10),
-	to: (s.alerts_to ?? '').slice(0, 10)
+	from: reportDay(s.alerts_from),
+	to: reportDay(s.alerts_to)
 });
 
 /** The POST or PUT scheduled-reports body of `f`: one alert window, the others left out. */
@@ -99,6 +131,6 @@ export function scheduleBody(f: ScheduleForm): Record<string, unknown> {
 	const body: Record<string, unknown> = { project_id: Number(f.scope) || null, cadence: f.cadence, paused: f.paused };
 	if (f.mode === 'since') body.since_previous = true;
 	else if (f.mode === 'last') body.last_alerts = f.last;
-	else Object.assign(body, { alerts_from: `${f.from}T00:00:00Z`, alerts_to: `${f.to}T00:00:00Z` });
+	else Object.assign(body, { alerts_from: `${parseReportDay(f.from)}T00:00:00Z`, alerts_to: `${parseReportDay(f.to)}T00:00:00Z` });
 	return body;
 }

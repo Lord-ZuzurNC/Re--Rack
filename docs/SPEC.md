@@ -720,6 +720,9 @@ neutral.
   views, Calendar, Reports, Requests and Templates: the bell icon alone with a bare count
   of the unread ones. Its list is a popover that Escape or a click outside closes, headed by
   **Mark all read** and **Delete all read**; each notification has a × that deletes it.
+  Hardware alerts link to the rack or object. Request alerts link to Requests,
+  and `GET /api/v1/notifications` includes a `milestone_url` for alerts whose
+  milestone still exists, opening Calendar for its project and start month.
   Every notification has a single recipient, so marking or deleting only ever touches the
   account's own list; a deleted alert is not re-sent (the alert log, not the notification,
   remembers it was sent).
@@ -751,9 +754,9 @@ neutral.
 ## 12. Reports
 
 Reports are generated as **PDF**, viewable and exportable from within the app. The reports
-list view carries a **Created by** column. The PDF opens on when and by whom it was
-generated, naming the account as the app does everywhere: its display name, else its email
-(a scheduled one names who scheduled it). A report may be deleted by its creator, an
+history lists the creator's account email, scope, coverage and PDF size, with a type
+filter and pagination. The PDF opens with its UTC generation time and the creator's
+account email (a scheduled one identifies who scheduled it). A report may be deleted by its creator, an
 `admin`, or (a project-report) a `system engineer` or `project manager` of its project:
 viewing one is not enough.
 
@@ -796,13 +799,20 @@ viewing one is not enough.
   object, project, message, time), whoever it reached. A scheduled report bundles the last
   `n` of these, or those fired from the `from` day to the `to` day (whole UTC days), of its
   scope: all for the global scope, the project's otherwise.
+- **History API.** `GET /api/v1/reports` and successful `POST /api/v1/reports` return
+  `pdf_bytes` without returning the PDF body. For scheduled reports, `last_alerts`
+  or `alerts_from` and `alerts_to` record the alert window used to generate that
+  PDF. Older PDFs can have no recorded window. `GET /api/v1/reports/{id}/pdf`
+  opens the PDF inline or downloads it with `?download=1`. Its filename includes
+  the scope, UTC generation date and report ID.
 - **Presentation.** Every PDF (reports and view exports alike) follows the visual identity in
   Catppuccin Latte: the first page opens on the symbol and the `Re::Rack` wordmark over a
   Mauve rule, then the title, its project code in a monospace face, and the generation lines;
   each section heading has a Mauve rule; tables have a Mauve-tinted header row, banded body
   rows with hairlines, and right-aligned numeric columns; every page ends on a footer naming
   the document and its page number. The faces are the PDF built-ins (Helvetica, and Courier
-  for the wordmark and project codes), so nothing is embedded.
+  for the wordmark and project codes), so nothing is embedded. Floor plans include
+  a legend for their marks and rack elevations number the U positions.
 - **A schedule** has one scope (global, or one project) and bundles that scope's report
   (`global-report` or `project-report`) with one alert window: the alerts fired **since its
   previous run** (since its creation, for the first; the default, which never goes stale),

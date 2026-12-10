@@ -71,11 +71,11 @@ func TestReportAuthz(t *testing.T) {
 	projB := fmt.Sprintf(`{"type":"project-report","project_id":%d}`, w.s.projB)
 
 	r := w.asUser(w.admin, 201, "POST", "/api/v1/reports", global)
-	if r.json["type"] != "global-report" || r.json["project_id"] != nil || r.json["created_by"] != "admin@example.com" || r.json["pdf"] != nil {
+	if r.json["type"] != "global-report" || r.json["project_id"] != nil || r.json["created_by"] != "admin@example.com" || r.json["pdf"] != nil || r.json["pdf_bytes"].(float64) <= 0 || r.json["can_delete"] != true {
 		t.Errorf("created = %s", r.body)
 	}
 	for _, u := range []user{w.eng, w.se, w.pm, w.pmB, w.tech} {
-		if r := w.asUser(u, 403, "POST", "/api/v1/reports", global); !strings.Contains(r.body, "only an admin may generate or view a global-report") {
+		if r := w.asUser(u, 403, "POST", "/api/v1/reports", global); !strings.Contains(r.body, "only an admin may generate or view a global report") {
 			t.Errorf("refusal = %s", r.body)
 		}
 	}
@@ -92,9 +92,9 @@ func TestReportAuthz(t *testing.T) {
 	w.asUser(w.pmB, 201, "POST", "/api/v1/reports", projB)
 
 	for _, tt := range []struct{ body, want string }{
-		{`{"type":"scheduled"}`, "type must be"},
-		{`{"type":"global-report","project_id":1}`, "has no project_id"},
-		{`{"type":"project-report"}`, "needs a project_id"},
+		{`{"type":"scheduled"}`, "choose a global or project report"},
+		{`{"type":"global-report","project_id":1}`, "a global report covers every project"},
+		{`{"type":"project-report"}`, "choose a project for this report"},
 		{`{"type":"project-report","project_id":99}`, "project 99 does not exist"},
 	} {
 		if r := w.asUser(w.admin, 422, "POST", "/api/v1/reports", tt.body); !strings.Contains(r.body, tt.want) {
@@ -124,11 +124,23 @@ func TestReportAuthz(t *testing.T) {
 			t.Fatalf("pdf %d as %s = %d %s", id, u.acc.Email, rec.Code, rec.Body)
 		}
 		if code == 200 && (rec.Header().Get("Content-Type") != "application/pdf" || !strings.HasPrefix(rec.Body.String(), "%PDF-") ||
-			rec.Header().Get("Content-Disposition") != fmt.Sprintf(`inline; filename="rerack-report-%d.pdf"`, id)) {
+			!strings.HasSuffix(rec.Header().Get("Content-Disposition"), fmt.Sprintf(`-%d.pdf"`, id))) {
 			t.Errorf("pdf %d: %v %.20q", id, rec.Header(), rec.Body)
 		}
 	}
 	pdf(w.admin, 1, 200)
+	req := httptest.NewRequest("GET", "/api/v1/reports/1/pdf?download=1", nil)
+	req.Header.Set("Authorization", "Bearer "+w.admin.token)
+	rec := httptest.NewRecorder()
+	w.h.ServeHTTP(rec, req)
+	if name := rec.Header().Get("Content-Disposition"); rec.Code != 200 ||
+		!strings.HasPrefix(name, `attachment; filename="rerack-global-report-`) || !strings.HasSuffix(name, `-1.pdf"`) {
+		t.Fatalf("download: %d %q", rec.Code, name)
+	}
+	history := w.asUser(w.admin, 200, "GET", "/api/v1/reports", "").jsonList()
+	if history[len(history)-1]["pdf_bytes"] != float64(rec.Body.Len()) {
+		t.Fatal("history did not report the size of the stored PDF")
+	}
 	pdf(w.eng, 2, 200)
 	pdf(w.viewer, 2, 403)
 	pdf(w.eng, 1, 403)

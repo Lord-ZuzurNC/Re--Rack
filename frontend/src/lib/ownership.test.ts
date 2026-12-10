@@ -8,7 +8,7 @@ const projects = [
 
 describe('ownerLabel', () => {
 	it.each([
-		[null, 'none (internal)'],
+		[null, 'Internal'],
 		[2, 'Internal IT (internal_it)'],
 		[9, 'project 9']
 	])('%j -> %s', (id, want) => {
