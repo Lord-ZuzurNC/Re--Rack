@@ -49,6 +49,21 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.14b',
+		date: '2026-12-11',
+		summary: 'Small fixes: racks line up, links stay readable, the calendar fits a phone.',
+		changes: {
+			changed: [
+				'A shape just added in the building editor is selected, ready to edit.'
+			],
+			fixed: [
+				'In Rack view, a rack with a milestone no longer sits lower than its neighbours.',
+				'Links on a hovered row of the device list stay readable in every theme.',
+				'On a phone, the calendar\'s "+n" for extra milestones fits its day.'
+			]
+		}
+	},
+	{
 		version: '0.9.13b',
 		date: '2026-12-10',
 		summary: 'Reports and notifications that say what they hold; projects and templates that are easier to manage.',

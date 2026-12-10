@@ -221,7 +221,8 @@ blocks.
   swatch of its color.
 - **Unowned Grey** (`unowned-grey`): items with no project.
 - **Rack Paper** (`rack-paper`), **U Line** (`rack-u-line`), **Rack Frame** (`rack-frame`): the
-  rack face, identical in every theme.
+  rack face, identical in every theme. In CSS: `--paper`, `--paper-frame`, and `--plan-paper-ink`
+  for text drawn on paper.
 
 ### Named Rules
 **The One Accent Rule.** Mauve is the only identity color. Never introduce a second brand

@@ -88,40 +88,42 @@
 			<span class="milestone" data-milestone style="--swatch: {projectColor(m.project_id, projects)}">Milestone: {m.name} · until {formatDate(m.to)}</span>
 		{/each}
 	</figcaption>
-	<div class="faces">
-		{#each ['front', 'rear'] as const as face (face)}
-			{#if face === 'rear'}
-				<div aria-hidden="true">
-					<div class="side">U</div>
-					<div class="ruler" style="grid-template-rows: repeat({height * 2}, 6px)">
-						{#each { length: height } as _, i (i)}<span style="grid-row: span 2">{height - i}</span>{/each}
+	<div>
+		<div class="faces">
+			{#each ['front', 'rear'] as const as face (face)}
+				{#if face === 'rear'}
+					<div aria-hidden="true">
+						<div class="side">U</div>
+						<div class="ruler" style="grid-template-rows: repeat({height * 2}, 6px)">
+							{#each { length: height } as _, i (i)}<span style="grid-row: span 2">{height - i}</span>{/each}
+						</div>
+					</div>
+				{/if}
+				<div role="group" aria-label={face === 'front' ? 'Front' : 'Rear'}>
+					<div class="side" aria-hidden="true">{face === 'front' ? 'Front' : 'Rear'}</div>
+					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: a mouse shortcut; the form's Position field is the keyboard path -->
+					<div class="face" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)" onclick={(ev) => gap(ev, face)}>
+						{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
+						{#each ghosts(face) as p (keyOf(p))}
+							<span class="ghost" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
+						{/each}
+						{#each cols[face] as p (keyOf(p))}
+							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front'))}
+						{/each}
+						{#each proposed.filter((p) => p.rails.includes(face) && p.u >= 1 && p.u + p.size - 1 <= height) as p (p.label)}
+							<span class="proposed" data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
+						{/each}
 					</div>
 				</div>
-			{/if}
-			<div role="group" aria-label={face === 'front' ? 'Front' : 'Rear'}>
-				<div class="side" aria-hidden="true">{face === 'front' ? 'Front' : 'Rear'}</div>
-				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: a mouse shortcut; the form's Position field is the keyboard path -->
-				<div class="face" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)" onclick={(ev) => gap(ev, face)}>
-					{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
-					{#each ghosts(face) as p (keyOf(p))}
-						<span class="ghost" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
-					{/each}
-					{#each cols[face] as p (keyOf(p))}
-						{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front'))}
-					{/each}
-					{#each proposed.filter((p) => p.rails.includes(face) && p.u >= 1 && p.u + p.size - 1 <= height) as p (p.label)}
-						<span class="proposed" data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
-					{/each}
-				</div>
-			</div>
-		{/each}
-	</div>
-	{#if cols.off.length}
-		<div class="off" role="group" aria-label="0U">
-			<div class="side" aria-hidden="true">0U</div>
-			<div class="strip">{#each cols.off as p (keyOf(p))}{@render thing(p, '')}{/each}</div>
+			{/each}
 		</div>
-	{/if}
+		{#if cols.off.length}
+			<div class="off" role="group" aria-label="0U">
+				<div class="side" aria-hidden="true">0U</div>
+				<div class="strip">{#each cols.off as p (keyOf(p))}{@render thing(p, '')}{/each}</div>
+			</div>
+		{/if}
+	</div>
 </figure>
 
 <style>

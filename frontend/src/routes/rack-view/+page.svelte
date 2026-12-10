@@ -179,9 +179,25 @@
 	}
 	/* The racks, and the groups of them, side by side at their own width. */
 	.strip {
-		display: flex;
-		gap: var(--space-6);
+		display: grid;
+		grid-auto-flow: column;
+		column-gap: var(--space-6);
 		width: max-content;
+	}
+	/* Share the heading and caption rows across rooms so the faces start together. */
+	.racks > .strip {
+		grid-template-rows: auto auto auto;
+	}
+	.group {
+		display: grid;
+		grid-row: span 3;
+		grid-template-rows: subgrid;
+	}
+	.group > .strip,
+	.group :global([data-rack]) {
+		display: grid;
+		grid-row: span 2;
+		grid-template-rows: subgrid;
 	}
 	.group + .group {
 		padding-left: var(--space-6);

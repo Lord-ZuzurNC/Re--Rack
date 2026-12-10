@@ -213,14 +213,12 @@
 		white-space: nowrap;
 		vertical-align: bottom;
 	}
-	/* A column of names reads as text, underlined as links; the accent comes with the pointer or
-	   the focus. Not on a breathing row, whose tint the accent would not hold 4.5:1 on (app.css .tint). */
+	/* Keep underlined links in text ink over the raised hover surface and milestone tint. */
 	td a {
 		color: var(--text);
 		text-decoration: underline;
 	}
-	tr:not(.breathing) td a:hover,
-	tr:not(.breathing) td a:focus-visible {
+	tr:not(.breathing):not(:hover) td a:focus-visible {
 		color: var(--accent-text);
 	}
 </style>
