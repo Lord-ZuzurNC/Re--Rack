@@ -112,15 +112,24 @@ export const TEMPLATE_EXT = '.rrtmp';
 export const templateFile = ({ name, layout }: Pick<BuildingTemplate, 'name' | 'layout'>, exportedAt = new Date()): string =>
 	JSON.stringify({ name, layout, format_version: 1, origin: { app_version: VERSION, exported_at: exportedAt.toISOString() } });
 
-/**
- * The `{name, layout}` of a template file's text, to POST as a new template. Throws when the
- * text is not JSON or not an object with both keys; anything past that (a bad name, a
- * malformed layout) is the server's to refuse.
- */
-export function readTemplateFile(text: string): { name: unknown; layout: unknown } {
-	const t: unknown = JSON.parse(text);
-	if (typeof t !== 'object' || t === null || !('name' in t) || !('layout' in t)) throw new Error('Not a building template file: it needs a name and a layout.');
+/** Reads the portable fields. The server validates the layout before saving it. */
+export function readTemplateFile(text: string): { name: string; layout: unknown } {
+	let t: unknown;
+	try {
+		t = JSON.parse(text);
+	} catch {
+		throw new Error('This file could not be read as JSON. Choose a .rrtmp or .json template export.');
+	}
+	if (typeof t !== 'object' || t === null || !('name' in t) || !('layout' in t)) throw new Error('This template file needs a name and a layout.');
+	if (typeof t.name !== 'string' || !t.name.trim()) throw new Error('This template file needs a name. Add one or export the template again.');
 	return { name: t.name, layout: t.layout };
+}
+
+/** The first available numbered copy of a template name. Names are case-sensitive in the library. */
+export function nextTemplateName(name: string, taken: readonly string[]): string {
+	let n = 2;
+	while (taken.includes(`${name} (${n})`)) n++;
+	return `${name} (${n})`;
 }
 
 /** What a template creates, counted (SPEC §15): its floors, rooms, rack-spaces, racks, tables and stock-areas. */
