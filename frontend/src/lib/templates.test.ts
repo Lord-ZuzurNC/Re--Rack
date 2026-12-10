@@ -1,6 +1,6 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { VERSION } from './about';
-import { captureLayout, contentsOf, contentsText, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
+import { captureLayout, contentsOf, contentsText, nextTemplateName, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -41,24 +41,21 @@ const supplies: Supply[] = [
 ];
 
 describe('captureLayout', () => {
-	// Built in a hook, not at collection, so a capture that throws fails the tests.
-	let layout: Layout;
-	beforeAll(() => {
-		layout = captureLayout([{ x: 0, y: 0 }, { x: 100, y: 0 }], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
-	});
+	const capture = () => captureLayout([{ x: 0, y: 0 }, { x: 100, y: 0 }], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
 
 	it('keeps the walls and every floor, empty ones included', () => {
+		const layout = capture();
 		expect(layout.walls).toEqual([{ x: 0, y: 0 }, { x: 100, y: 0 }]);
 		expect(layout.floors!.map((f) => f.name)).toEqual(['F1', 'F2']);
 		expect(layout.floors![1].rooms).toEqual([]);
 	});
 
 	it("keeps a floor's stock-areas outside any room on that floor", () => {
-		expect(layout.floors!.map((f) => f.stock_areas)).toEqual([[], [{ name: 'Hall', corners: quad }]]);
+		expect(capture().floors!.map((f) => f.stock_areas)).toEqual([[], [{ name: 'Hall', corners: quad }]]);
 	});
 
 	it("keeps only the building's own rooms and what sits in them, with no ids", () => {
-		expect(layout.floors![0].rooms).toEqual([
+		expect(capture().floors![0].rooms).toEqual([
 			{
 				name: 'R',
 				corners: quad,
@@ -111,14 +108,22 @@ describe('template files', () => {
 		expect(readTemplateFile(templateFile({ name: 'Lab', layout }))).toEqual({ name: 'Lab', layout });
 	});
 	it('drop any other key when read', () => {
-		expect(readTemplateFile('{"id": 3, "seeded": true, "name": "", "layout": null}')).toEqual({ name: '', layout: null });
+		expect(readTemplateFile('{"id": 3, "seeded": true, "name": " Lab ", "layout": null}')).toEqual({ name: ' Lab ', layout: null });
 	});
 	it.each(['"Lab"', '12', 'null', '[]', '{"name": "Lab"}', '{"layout": {}}'])('refuse %s, short of a name and a layout', (text) => {
-		expect(() => readTemplateFile(text)).toThrow('Not a building template file: it needs a name and a layout.');
+		expect(() => readTemplateFile(text)).toThrow('This template file needs a name and a layout.');
 	});
-	it('refuse what is not JSON', () => {
-		expect(() => readTemplateFile('walls: []')).toThrow(SyntaxError);
+	it.each(['12', '""', '"  "'])('refuse %s as a name', (name) => {
+		expect(() => readTemplateFile(`{"name":${name},"layout":null}`)).toThrow('This template file needs a name. Add one or export the template again.');
 	});
+	it('explains unreadable JSON without showing the parser error', () => {
+		expect(() => readTemplateFile('walls: []')).toThrow('This file could not be read as JSON. Choose a .rrtmp or .json template export.');
+	});
+});
+
+it('suggests the first unoccupied copy name, starting at two', () => {
+	expect(nextTemplateName('Lab', ['Lab', 'lab (2)'])).toBe('Lab (2)');
+	expect(nextTemplateName('Lab', ['Lab', 'Lab (2)', 'Lab (3)', 'Lab (5)'])).toBe('Lab (4)');
 });
 
 describe('template contents', () => {

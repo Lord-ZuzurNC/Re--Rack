@@ -174,7 +174,7 @@ const day = 24 * time.Hour
 func date(t time.Time) string { return t.UTC().Format(time.DateOnly) }
 
 // Build is the document of the report of project (0: global) at now, by the
-// account named by (its Label, as models.Labels gives it). A window adds the alert history a scheduled report bundles.
+// account identified by its email. A window adds the alert history a scheduled report bundles.
 func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.Doc, error) {
 	inv, err := load(tx)
 	if err != nil {
@@ -186,7 +186,7 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 				return p.ProjectName
 			}
 		}
-		return "none (internal)"
+		return "Internal"
 	}
 	projects := inv.projects
 	d := pdf.Doc{Title: "Global report"}
@@ -219,7 +219,7 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 	ongoing := pdf.Table{Title: "Ongoing alerts", Header: []string{"Alert", "Description", "Project"}, Empty: "No ongoing alert."}
 	for _, a := range alerts {
 		if project == 0 || a.ProjectID == project {
-			ongoing.Rows = append(ongoing.Rows, []string{a.Trigger, a.Message, name(a.ProjectID)})
+			ongoing.Rows = append(ongoing.Rows, []string{alertTitle(a.Trigger), alertDescription(a.ObjectKind, a.Message), name(a.ProjectID)})
 		}
 	}
 	var events []models.MilestoneEvent
@@ -288,7 +288,7 @@ func summary(inv inventory, project uint, events []models.MilestoneEvent, now ti
 		} else {
 			active++
 		}
-		res.Rows = append(res.Rows, []string{o.Name, string(o.Kind), where(o).rackName, from, day(*o.ReservationTo), name(o.ProjectID)})
+		res.Rows = append(res.Rows, []string{o.Name, render.KindLabel(o.Kind), where(o).rackName, from, day(*o.ReservationTo), name(o.ProjectID)})
 		add(o.ReservationFrom, "Reserved from", o.Name, o.ProjectID)
 		add(o.ReservationTo, "Released", o.Name, o.ProjectID)
 	}
@@ -313,6 +313,30 @@ func summary(inv inventory, project uint, events []models.MilestoneEvent, now ti
 	return lines, []pdf.Table{soonT, res, free}
 }
 
+func alertTitle(trigger string) string {
+	switch trigger {
+	case scheduler.PowerAlert:
+		return "Power overload"
+	case scheduler.Expired:
+		return "Reservation expired"
+	case scheduler.NearExpiration:
+		return "Reservation ending soon"
+	case scheduler.MilestoneDue:
+		return "Milestone reminder"
+	default:
+		return trigger
+	}
+}
+
+// Alert messages are stored as fired. Present the inventory kind in their
+// generated prefix without touching the quoted name or any historic detail.
+func alertDescription(kind models.Kind, message string) string {
+	if rest, ok := strings.CutPrefix(message, string(kind)+` "`); ok {
+		return render.KindLabel(kind) + ` "` + rest
+	}
+	return message
+}
+
 // history is the alert window w of project (0: all).
 func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.Table, error) {
 	q := tx.Order("fired_at DESC, id DESC")
@@ -332,7 +356,7 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 		return t, err
 	}
 	for _, f := range fired {
-		t.Rows = append(t.Rows, []string{f.FiredAt.UTC().Format(models.DateTimeLayout), f.Trigger, f.Message, name(f.ProjectID)})
+		t.Rows = append(t.Rows, []string{f.FiredAt.UTC().Format(models.DateTimeLayout), alertTitle(f.Trigger), alertDescription(f.ObjectKind, f.Message), name(f.ProjectID)})
 	}
 	return t, nil
 }
@@ -356,7 +380,7 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 		if !s.In(o) {
 			continue
 		}
-		items.Rows = append(items.Rows, []string{o.Name, string(o.Kind), rackName[render.RackOf(o)], name(o.ProjectID)})
+		items.Rows = append(items.Rows, []string{o.Name, render.KindLabel(o.Kind), rackName[render.RackOf(o)], name(o.ProjectID)})
 		if o.Kind == models.KindRack {
 			racks = append(racks, o)
 		}
@@ -380,7 +404,7 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 	for _, f := range inv.floors {
 		plan, building := floorPlan(inv, s, f)
 		if litOn(inv, lit, plan) {
-			ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Drawings: []render.Drawing{render.FloorPlan(plan)}})
+			ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Legend: render.PlanLegend, Drawings: []render.Drawing{render.FloorPlan(plan)}})
 		}
 	}
 	ch.Views = append(ch.Views, rackViews(inv, racks, s)...)

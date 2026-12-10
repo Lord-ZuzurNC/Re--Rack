@@ -4,6 +4,7 @@
 	// app's red trash icon, and under them, its reservation shortcut if available.
 	// `open` is which of the two forms is shown;
 	// `may` false (lib/roles.ts canMove) leaves Move and Delete out for a reader who cannot.
+	import Bell from '#lib/Bell.svelte';
 	import type { Snippet } from 'svelte';
 	import Back from '#lib/Back.svelte';
 	import Icon from '#lib/Icon.svelte';
@@ -15,16 +16,20 @@
 		ondelete,
 		reserve = null,
 		reserveLabel = '',
-		may = true
-	}: { children: Snippet; open: 'move' | 'delete' | null; onmove: () => void; ondelete: () => void; reserve?: string | null; reserveLabel?: string; may?: boolean } = $props();
+		may = true,
+		notifications = false
+	}: { children: Snippet; open: 'move' | 'delete' | null; onmove: () => void; ondelete: () => void; reserve?: string | null; reserveLabel?: string; may?: boolean; notifications?: boolean } = $props();
 </script>
 
 <header class="head">
 	<div class="title"><Back />{@render children()}</div>
 	<div class="actions">
-		{#if may}<div class="row">
-			<button type="button" onclick={onmove} aria-expanded={open === 'move'} data-move><Icon name="relocate" /> Move</button>
-			<button type="button" class="danger icon" onclick={ondelete} aria-expanded={open === 'delete'} aria-label="Delete" title="Delete" data-delete><Icon name="trash" /></button>
+		{#if may || notifications}<div class="row">
+			{#if notifications}<Bell inline />{/if}
+			{#if may}
+				<button type="button" onclick={onmove} aria-expanded={open === 'move'} data-move><Icon name="relocate" /> Move</button>
+				<button type="button" class="danger icon" onclick={ondelete} aria-expanded={open === 'delete'} aria-label="Delete" title="Delete" data-delete><Icon name="trash" /></button>
+			{/if}
 		</div>{/if}
 		{#if reserve}<a class="button" href={reserve} data-reserve><Icon name="calendar" /> {reserveLabel}</a>{/if}
 	</div>

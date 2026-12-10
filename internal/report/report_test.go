@@ -23,6 +23,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/pdf"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/render"
 )
 
 var now = time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
@@ -165,9 +166,9 @@ func TestGlobal(t *testing.T) {
 	want(t, "tables: no alert history unscheduled", titles, []string{"Projects in use", "Ongoing alerts", "Next 14 days", "Reservations", "Free capacity"})
 	want(t, "usage", rows(d.Tables[0]), []string{"A|PA|in use", "B|PB|in use", "C|PC|inventory only", "D|PD|inventory only"})
 	want(t, "ongoing", rows(d.Tables[1]), []string{
-		`reservation-expired|rack "ri": reservation expired on 28 Nov 2026|none (internal)`,
-		`reservation-expired|server "a-db": reservation expired on 29 Nov 2026|A`,
-		`milestone-advance|milestone "install": 30 Nov 2026 to 30 Nov 2026, under way|A`,
+		`Reservation expired|Rack "ri": reservation expired on 28 Nov 2026|Internal`,
+		`Reservation expired|Server "a-db": reservation expired on 29 Nov 2026|A`,
+		`Milestone reminder|milestone "install": 30 Nov 2026 to 30 Nov 2026, under way|A`,
 	})
 	if len(d.Chapters) != 4 {
 		t.Fatalf("%d chapters", len(d.Chapters))
@@ -177,9 +178,12 @@ func TestGlobal(t *testing.T) {
 		t.Error(a.Title, a.Code)
 	}
 	// A's own rack and server, the internal server carrying a::vm, and the rack holding it.
-	want(t, "A items", rows(a.Tables[0]), []string{"ra|rack|ra|A", "ri|rack|ri|none (internal)", "a-db|server|ra|A", "vm-host|server|ri|none (internal)"})
+	want(t, "A items", rows(a.Tables[0]), []string{"ra|Rack|ra|A", "ri|Rack|ri|Internal", "a-db|Server|ra|A", "vm-host|Server|ri|Internal"})
 	want(t, "A milestones", rows(a.Tables[1]), []string{"kickoff|20 Nov 2026|29 Nov 2026|past", "install|30 Nov 2026|30 Nov 2026|ongoing", "handover|1 Dec 2026|5 Dec 2026|future"})
 	var views []string
+	if len(a.Views) == 0 || a.Views[0].Legend != render.PlanLegend {
+		t.Fatal("the report's floor plan needs its legend")
+	}
 	for _, v := range a.Views {
 		views = append(views, fmt.Sprintf("%s (%d)", v.Title, len(v.Drawings)))
 	}
@@ -200,10 +204,10 @@ func TestGlobal(t *testing.T) {
 	}
 
 	b := d.Chapters[1]
-	want(t, "B items: its server and the rack it uses through b::srv", rows(b.Tables[0]), []string{"ri|rack|ri|none (internal)", "b-app|server|ri|B"})
+	want(t, "B items: its server and the rack it uses through b::srv", rows(b.Tables[0]), []string{"ri|Rack|ri|Internal", "b-app|Server|ri|B"})
 	want(t, "B milestones", rows(b.Tables[1]), []string{"b-only|1 Dec 2026|2 Dec 2026|future"})
 	c := d.Chapters[2]
-	want(t, "C items, in stock", rows(c.Tables[0]), []string{"rc|rack|rc|C", "c-box|server|rc|C", "c-ws|non-rack-equipment||C"})
+	want(t, "C items, in stock", rows(c.Tables[0]), []string{"rc|Rack|rc|C", "c-box|Server|rc|C", "c-ws|Non-rack equipment||C"})
 	if len(c.Views) != 2 || c.Views[1].Title != "Racks: rc" {
 		t.Errorf("C views: %+v", c.Views)
 	}
@@ -226,7 +230,7 @@ func TestProject(t *testing.T) {
 	}
 	want(t, "lines", d.Lines[1:3], []string{"1 project in use (items placed), 0 in inventory only.", "1 rack in scope: 10U free of 12U."})
 	want(t, "usage", rows(d.Tables[0]), []string{"B|PB|in use"})
-	want(t, "ongoing: B's only", rows(d.Tables[1]), []string{`reservation-expired|server "b-app": reservation expired on 29 Nov 2026|B`})
+	want(t, "ongoing: B's only", rows(d.Tables[1]), []string{`Reservation expired|Server "b-app": reservation expired on 29 Nov 2026|B`})
 
 	if _, err := Build(w.db, now, 99, nil, "x"); !errors.Is(err, models.ErrInvalid) {
 		t.Errorf("unknown project: %v", err)
@@ -261,7 +265,7 @@ func TestSummary(t *testing.T) {
 		"3 Dec 2026|Released|a-db|A",
 		"5 Dec 2026|Milestone ends|handover|A",
 	})
-	want(t, "reservations", rows(d.Tables[3]), []string{"a-db|server|ra|now|3 Dec 2026|A", "b-app|server|ri|2 Dec 2026|20 Dec 2026|B"})
+	want(t, "reservations", rows(d.Tables[3]), []string{"a-db|Server|ra|now|3 Dec 2026|A", "b-app|Server|ri|2 Dec 2026|20 Dec 2026|B"})
 	want(t, "free capacity", rows(d.Tables[4]), []string{"ra|rs1|R1|HQ|12U|11", "ri|rs2|R1|HQ|12U|10", "rc|dock|R1|HQ|6U|5"})
 
 	d, _ = Build(w.db, now, w.b.ID, nil, "x")
@@ -303,7 +307,7 @@ func TestHistory(t *testing.T) {
 		{"last 2, all", 0, Window{Last: 2}, "Last 2 alerts", []string{"14 Nov 2026 00:00|t5|m5|A", "13 Nov 2026 05:00|t4|m4|A"}},
 		{"last 9 of A", w.a.ID, Window{Last: 9}, "Last 9 alerts", []string{"14 Nov 2026 00:00|t5|m5|A", "13 Nov 2026 05:00|t4|m4|A", "10 Nov 2026 00:00|t1|m1|A"}},
 		{"days 11 to 13, whole days, all", 0, Window{From: at(11, 12), To: at(13, 1)}, "Alerts from 11 Nov 2026 to 13 Nov 2026",
-			[]string{"13 Nov 2026 05:00|t4|m4|A", "12 Nov 2026 00:00|t3|m3|none (internal)", "11 Nov 2026 23:00|t2|m2|B"}},
+			[]string{"13 Nov 2026 05:00|t4|m4|A", "12 Nov 2026 00:00|t3|m3|Internal", "11 Nov 2026 23:00|t2|m2|B"}},
 		{"days 10 to 13 of A", w.a.ID, Window{From: at(10, 0), To: at(13, 0)}, "Alerts from 10 Nov 2026 to 13 Nov 2026", []string{"13 Nov 2026 05:00|t4|m4|A", "10 Nov 2026 00:00|t1|m1|A"}},
 		{"nothing", w.d.ID, Window{Last: 5}, "Last 5 alerts", nil},
 	} {
@@ -434,9 +438,14 @@ func TestRun(t *testing.T) {
 	}
 	var reps []models.Report
 	w.db.Order("id").Find(&reps)
-	// The PDF names its creator as the app does: display name, else the email.
+	if len(reps) != 2 || reps[0].LastAlerts != 2 || reps[0].AlertsFrom != nil ||
+		reps[1].LastAlerts != 0 || reps[1].AlertsFrom == nil || reps[1].AlertsTo == nil ||
+		!reps[1].AlertsFrom.Equal(from.UTC().Truncate(day)) || !reps[1].AlertsTo.Equal(to.UTC().Truncate(day)) {
+		t.Fatal("scheduled reports did not retain their generated alert windows")
+	}
+	// The PDF identifies the scheduler by account email even when a display name is set.
 	if _, err := exec.LookPath("pdftotext"); err == nil {
-		for i, by := range []string{"by SE of A (daily schedule 1).", "by admin@x.io (daily schedule 3)."} {
+		for i, by := range []string{"by se-a@x.io (daily schedule).", "by admin@x.io (daily schedule)."} {
 			path := filepath.Join(t.TempDir(), "r.pdf")
 			os.WriteFile(path, reps[i].PDF, 0o644)
 			out, _ := exec.Command("pdftotext", path, "-").Output()
@@ -455,8 +464,8 @@ func TestRun(t *testing.T) {
 		"eng-a@x.io Re::Rack report: Your daily scheduled report (schedule 1) is ready: https://rr.example/reports/?report=1",
 		"admin@x.io Re::Rack report: Your daily scheduled report (schedule 3) is ready: https://rr.example/reports/?report=2",
 	})
-	d, _ := Build(w.db, now, w.a.ID, &Window{Last: 2}, "se-a@x.io (daily schedule 1)")
-	if d.Lines[0] != "Generated 30 Nov 2026 10:00 UTC by se-a@x.io (daily schedule 1)." || d.Tables[len(d.Tables)-1].Title != "Last 2 alerts" {
+	d, _ := Build(w.db, now, w.a.ID, &Window{Last: 2}, "se-a@x.io (daily schedule)")
+	if d.Lines[0] != "Generated 30 Nov 2026 10:00 UTC by se-a@x.io (daily schedule)." || d.Tables[len(d.Tables)-1].Title != "Last 2 alerts" {
 		t.Error(d.Lines, d.Tables[len(d.Tables)-1].Title)
 	}
 

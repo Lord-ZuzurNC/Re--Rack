@@ -115,12 +115,12 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		here := pdf.Table{Title: "In scope on " + f.Name, Header: []string{"Kind", "Name", "Holder", "Room"}, Empty: "Nothing in scope on this floor."}
 		for _, o := range shown {
 			if l := at(o); o.ParentType != models.KindRack && l.floor == f.ID {
-				here.Rows = append(here.Rows, []string{string(o.Kind), o.Name, l.holder, l.roomName})
+				here.Rows = append(here.Rows, []string{render.KindLabel(o.Kind), o.Name, l.holder, l.roomName})
 			}
 		}
 		drawing := render.FloorPlan(plan)
 		d.Tables = []pdf.Table{here}
-		d.Views = []pdf.View{{Title: where, Drawings: []render.Drawing{drawing}}}
+		d.Views = []pdf.View{{Title: where, Legend: render.PlanLegend, Drawings: []render.Drawing{drawing}}}
 		return d, drawing, nil
 	case RackView:
 		d.Title = "Rack view"
@@ -131,7 +131,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 			case o.Kind == models.KindRack:
 				racks = append(racks, o)
 			case o.ParentType != models.KindRack:
-				outside.Rows = append(outside.Rows, []string{string(o.Kind), o.Name, string(o.ParentType)})
+				outside.Rows = append(outside.Rows, []string{render.KindLabel(o.Kind), o.Name, render.KindLabel(o.ParentType)})
 			}
 		}
 		d.Lines = append(d.Lines, models.Plural(int64(len(racks)), "rack")+" in scope.")
@@ -359,13 +359,13 @@ func row(o render.Obj, l loc, inv inventory) map[string]string {
 	if o.Watts != nil {
 		power = fmt.Sprintf("%g W", *o.Watts)
 	}
-	project := "none (internal)"
+	project := "Internal"
 	for _, p := range inv.projects {
 		if p.ID == o.ProjectID {
 			project = p.ProjectName
 		}
 	}
-	return map[string]string{"name": o.Name, "kind": string(o.Kind), "rack": l.rackName, "position": position, "size": size, "free": free,
+	return map[string]string{"name": o.Name, "kind": render.KindLabel(o.Kind), "rack": l.rackName, "position": position, "size": size, "free": free,
 		"rackSpace": l.rackSpace, "location": l.holder, "room": l.roomName, "building": l.buildingName,
 		"reservation": reservation, "order:reservation": until, "power": power, "project": project}
 }

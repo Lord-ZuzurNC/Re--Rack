@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Bell from '#lib/Bell.svelte';
 	// The tag directory and its admin tools (SPEC §4 and §13).
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -97,7 +98,7 @@
 <svelte:head><title>Tags - Re::Rack</title></svelte:head>
 
 <main>
-	<h1>Tags</h1>
+	<header class="page-title"><h1>Tags</h1><Bell inline /></header>
 	<p class="hint">A project’s own tag identifies it. Shared tags describe projects, devices and containers. Devices match their own tags and their project’s tags. Container tags describe the container itself.</p>
 	<p class="hint"><code class="mono">internal</code> marks devices without a project and is set by admins. Approved requests tag shared racks and VM hosts for the project using them.</p>
 
@@ -209,6 +210,13 @@
 </main>
 
 <style>
+	.page-title {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: var(--space-3);
+	}
+
 	.controls {
 		flex-wrap: wrap;
 		align-items: end;

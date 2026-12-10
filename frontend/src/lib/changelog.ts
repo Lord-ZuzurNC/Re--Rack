@@ -49,6 +49,32 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.13b',
+		date: '2026-12-10',
+		summary: 'Reports and notifications that say what they hold; projects and templates that are easier to manage.',
+		changes: {
+			new: [
+				'Report history shows each PDF\'s size, the alerts it covers and who made it, and filters by type.',
+				'Downloaded PDFs are named after their scope and date.',
+				'PDF floor plans have a legend.',
+				'The notification bell is on every page, with an unread count and a link to what each alert is about.',
+				'A role can be given to several people at once on a project\'s team.',
+				'Templates can be renamed and duplicated.'
+			],
+			changed: [
+				'Reports have one main action, and say when a PDF is being made and when it is ready.',
+				'Report and schedule errors say what to fix; fixed date ranges are typed as DD/MM/YYYY.',
+				'PDFs and pages say "Server", "Power supply" and "Internal" instead of codes.',
+				'A project\'s colour, tags and name are edited together and applied on Save.',
+				'Colours are named, with the projects already using them.',
+				'A blank rack prefix when applying a template uses the building\'s name.'
+			],
+			fixed: [
+				'A template file that cannot be read says so in plain words, and a name clash proposes a free name.'
+			]
+		}
+	},
+	{
 		version: '0.9.12b',
 		date: '2026-12-10',
 		summary: 'A building editor you can undo and drive from the keyboard; clearer settings, login and About.',

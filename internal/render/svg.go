@@ -193,6 +193,35 @@ const (
 	PowerInk = "#a17c00"
 )
 
+// KindLabel names inventory kinds the same way as the device list.
+func KindLabel(kind models.Kind) string {
+	switch kind {
+	case models.KindRack:
+		return "Rack"
+	case models.KindServer:
+		return "Server"
+	case models.KindEquipment:
+		return "Equipment"
+	case models.KindPowerSupply:
+		return "Power supply"
+	case models.KindNonRackEquipment:
+		return "Non-rack equipment"
+	case models.KindRackSpace:
+		return "Rack space"
+	case models.KindStockArea:
+		return "Stock area"
+	case models.KindTable:
+		return "Table"
+	case models.KindPowerSocket:
+		return "Power socket"
+	default:
+		return string(kind)
+	}
+}
+
+// PlanLegend explains the plan's marks independently of their colors.
+const PlanLegend = "Dashed outline: empty rack space. Dot: power socket. Line to a rack: power feed. Faded: outside scope."
+
 // FloorPlan draws p: grid, walls, rooms, and in each room its tables,
 // stock-areas, rack-spaces (front edge red), the power lines of p.Power and
 // power-sockets. Labels name

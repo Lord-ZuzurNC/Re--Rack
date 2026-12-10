@@ -32,7 +32,7 @@ export const ownsProject = (path: string): boolean => OBJECT_PATHS.includes(path
 
 /** One line for an object's project; none only for an internal one. */
 export function ownerLabel(projectId: number | null, projects: Project[]): string {
-	if (projectId === null) return 'none (internal)';
+	if (projectId === null) return 'Internal';
 	const p = projects.find((p) => p.id === projectId);
 	return p ? `${p.project_name} (${p.tag})` : `project ${projectId}`;
 }

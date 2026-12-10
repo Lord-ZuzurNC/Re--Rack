@@ -54,6 +54,7 @@ type Chapter struct {
 
 // View is one page of drawings side by side, under a title.
 type View struct {
+	Legend   string
 	Title    string
 	Drawings []render.Drawing
 }
@@ -120,13 +121,17 @@ func (p Placed) At(u, v float64) (float64, float64) { return p.X0 + u*p.K, p.Y0 
 // each scaled to fit its column (one scale for both axes) and centred in it.
 func Layout(v View) []Placed {
 	n := float64(len(v.Drawings))
-	areaW, areaH := PageW-2*Margin, PageH-2*Margin-titleH
+	header := titleH
+	if v.Legend != "" {
+		header += 16
+	}
+	areaW, areaH := PageW-2*Margin, PageH-2*Margin-header
 	colW := (areaW - gapW*(n-1)) / n
 	out := make([]Placed, len(v.Drawings))
 	for i, d := range v.Drawings {
 		k := min(colW/d.W, areaH/d.H)
 		x := Margin + float64(i)*(colW+gapW) + (colW-d.W*k)/2
-		out[i] = Placed{x, Margin + titleH, k}
+		out[i] = Placed{x, Margin + header, k}
 	}
 	return out
 }
@@ -337,6 +342,10 @@ func view(page *template.PageBuilder, v View) {
 			c.Text(v.Title, template.FontSize(12), template.Bold())
 			c.Spacer(document.Pt(2))
 			c.Line(template.LineColor(mauve), template.LineThickness(document.Pt(0.75)))
+			if v.Legend != "" {
+				c.Spacer(document.Pt(3))
+				c.Text(v.Legend, template.FontSize(9))
+			}
 		})
 	})
 	for i, p := range Layout(v) {

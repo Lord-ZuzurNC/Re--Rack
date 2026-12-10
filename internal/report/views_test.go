@@ -40,14 +40,14 @@ func TestDeviceList(t *testing.T) {
 	w := newWorld(t)
 	row := map[string]string{
 		// Room and Building are R1 and HQ on every row: said once, above the table, not as columns.
-		"ra":      "ra|rack|ra||12U|11|rs1|||A",
-		"ri":      "ri|rack|ri||12U|10|rs2|||none (internal)",
-		"rc":      "rc|rack|rc||6U|5||||C",
-		"a-db":    "a-db|server|ra|U1|1U||rs1|||A",
-		"vm-host": "vm-host|server|ri|U5|1U||rs2|||none (internal)",
-		"b-app":   "b-app|server|ri|U1|1U||rs2|||B",
-		"c-box":   "c-box|server|rc|U1|1U|||||C",
-		"c-ws":    "c-ws|non-rack-equipment||||||||C",
+		"ra":      "ra|Rack|ra||12U|11|rs1|||A",
+		"ri":      "ri|Rack|ri||12U|10|rs2|||Internal",
+		"rc":      "rc|Rack|rc||6U|5||||C",
+		"a-db":    "a-db|Server|ra|U1|1U||rs1|||A",
+		"vm-host": "vm-host|Server|ri|U5|1U||rs2|||Internal",
+		"b-app":   "b-app|Server|ri|U1|1U||rs2|||B",
+		"c-box":   "c-box|Server|rc|U1|1U|||||C",
+		"c-ws":    "c-ws|Non-rack equipment||||||||C",
 	}
 	rowsOf := func(names ...string) []string {
 		var out []string
@@ -123,11 +123,11 @@ func TestDeviceList(t *testing.T) {
 		w.db.Model(&models.Server{}).Where("name = ?", name).Update("reservation_to", at)
 	}
 	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Reservation: render.ResActive}, Kinds: []models.Kind{models.KindServer}, Sort: "reservation"})
-	want(t, "by reservation", rows(d.Tables[0]), []string{"c-box|server|rc|U1|1U|||until 9 Dec 2026||C", "a-db|server|ra|U1|1U||rs1|until 11 Dec 2026||A", "b-app|server|ri|U1|1U||rs2|until 6 Jan 2027||B"})
+	want(t, "by reservation", rows(d.Tables[0]), []string{"c-box|Server|rc|U1|1U|||until 9 Dec 2026||C", "a-db|Server|ra|U1|1U||rs1|until 11 Dec 2026||A", "b-app|Server|ri|U1|1U||rs2|until 6 Jan 2027||B"})
 	// On the rack's frame, no U position: 0U.
 	w.create(&models.PowerSupply{Base: models.Base{Name: "pdu"}, Parent: inRack(w.ra), OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1, MountMode: ptr(models.Mount0U)})
 	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Name: "pdu"}})
-	want(t, "0U", rows(d.Tables[0]), []string{"pdu|power-supply|ra|0U|1U||rs1||0 W|none (internal)", "ra|rack|ra||12U|11|rs1|||A"})
+	want(t, "0U", rows(d.Tables[0]), []string{"pdu|Power supply|ra|0U|1U||rs1||0 W|Internal", "ra|Rack|ra||12U|11|rs1|||A"})
 }
 
 func TestGlobalVisual(t *testing.T) {
@@ -143,8 +143,8 @@ func TestGlobalVisual(t *testing.T) {
 		labels []string
 	}{
 		{"no state: the first building's first floor", ViewQuery{}, "Global visual: HQ / F1",
-			[]string{"rack|ra|rs1|R1", "rack|ri|rs2|R1", "rack|rc|dock|R1", "non-rack-equipment|c-ws|dock|R1"}, 2, []string{"R1", "dock", "ra", "ri"}},
-		{"B's scope: ri only", ViewQuery{Filter: render.Filter{Project: w.b.ID}, Floor: w.f1.ID}, "Global visual: HQ / F1", []string{"rack|ri|rs2|R1"}, 1, []string{"R1", "dock", "ra", "ri"}},
+			[]string{"Rack|ra|rs1|R1", "Rack|ri|rs2|R1", "Rack|rc|dock|R1", "Non-rack equipment|c-ws|dock|R1"}, 2, []string{"R1", "dock", "ra", "ri"}},
+		{"B's scope: ri only", ViewQuery{Filter: render.Filter{Project: w.b.ID}, Floor: w.f1.ID}, "Global visual: HQ / F1", []string{"Rack|ri|rs2|R1"}, 1, []string{"R1", "dock", "ra", "ri"}},
 		{"floor F2", ViewQuery{Floor: w.f2.ID}, "Global visual: HQ / F2", nil, 0, []string{"R2", "rs3"}},
 		{"an unknown building: the first, with its floor", ViewQuery{Building: 99, Floor: w.f2.ID}, "Global visual: HQ / F2", nil, 0, []string{"R2", "rs3"}},
 		{"a floor not in the building: its first", ViewQuery{Building: w.f1.BuildingID, Floor: 99}, "Global visual: HQ / F1", nil, 0, nil},
@@ -206,8 +206,8 @@ func TestRackView(t *testing.T) {
 		outside []string
 		width   float64
 	}{
-		{"everything: two racks to a page", render.Filter{}, []string{"Racks: ra, ri", "Racks: rc"}, []string{"non-rack-equipment|c-ws|stock-area"}, 3*render.RackW + 2*render.RowGap},
-		{"C's scope", render.Filter{Project: w.c.ID}, []string{"Racks: rc"}, []string{"non-rack-equipment|c-ws|stock-area"}, render.RackW},
+		{"everything: two racks to a page", render.Filter{}, []string{"Racks: ra, ri", "Racks: rc"}, []string{"Non-rack equipment|c-ws|Stock area"}, 3*render.RackW + 2*render.RowGap},
+		{"C's scope", render.Filter{Project: w.c.ID}, []string{"Racks: rc"}, []string{"Non-rack equipment|c-ws|Stock area"}, render.RackW},
 		{"a's server: its rack, nothing outside", render.Filter{Name: "a-db"}, []string{"Racks: ra"}, nil, render.RackW},
 	} {
 		d, dr := export(t, w.db, RackView, ViewQuery{Filter: tt.f})

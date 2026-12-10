@@ -140,3 +140,24 @@ func TestNotifications(t *testing.T) {
 		t.Errorf("delete one = %d", r.code)
 	}
 }
+
+func TestMilestoneNotificationLink(t *testing.T) {
+	a := newAPI(t)
+	u := a.user("u@example.com", models.RoleTech, nil)
+	project := a.create("projects", `{"project_code":"A","project_name":"A","color":"red"}`)
+	event := a.create("milestone-events", fmt.Sprintf(`{"project_id":%d,"name":"Switch-over","from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","advance_days":3}`, project))
+	for _, n := range []models.Notification{
+		{AccountID: u.acc.ID, Trigger: "milestone-advance", ObjectKind: models.KindMilestoneEvent, ObjectID: uint(event), Message: "Switch-over"},
+		{AccountID: u.acc.ID, Trigger: "milestone-advance", ObjectKind: models.KindMilestoneEvent, ObjectID: uint(event + 1), Message: "Missing milestone"},
+		{AccountID: u.acc.ID, Trigger: "power-alert", ObjectKind: models.KindPowerSupply, ObjectID: uint(event), Message: "Overload"},
+	} {
+		if err := a.gdb.Create(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := a.asUser(u, 200, "GET", "/api/v1/notifications", "").jsonList()
+	if len(list) != 3 || list[0]["milestone_url"] != nil || list[1]["milestone_url"] != nil ||
+		list[2]["milestone_url"] != fmt.Sprintf("/calendar/?month=2026-12&project=%d", project) {
+		t.Fatalf("unexpected notification destinations: %v", list)
+	}
+}

@@ -762,6 +762,12 @@ main > p:is([role='alert'], [role='status']) {
 	border: 1px solid var(--accent-line);
 	color: var(--accent-text);
 }
+:where(p[role='status']:empty) {
+	/* An idle live region stays in place for screen readers but draws no empty box. */
+	padding: 0;
+	border: 0;
+	margin: 0;
+}
 :where(span[role='status']) {
 	color: var(--warning);
 	font-size: 0.9em;

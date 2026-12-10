@@ -33,6 +33,10 @@ type Report struct {
 	CreatedBy  string    `gorm:"not null" json:"created_by"`
 	CreatedAt  time.Time `json:"created_at"`
 	PDF        []byte    `gorm:"not null" json:"-"`
+	// The alert window as it was when the PDF was generated, if recorded.
+	LastAlerts int        `gorm:"not null;default:0" json:"last_alerts"`
+	AlertsFrom *time.Time `json:"alerts_from"`
+	AlertsTo   *time.Time `json:"alerts_to"`
 	// CanDelete is read-only: whether the account reading it may delete it.
 	CanDelete bool `gorm:"-" json:"can_delete"`
 }
@@ -87,17 +91,17 @@ func (s *ScheduledReport) Validate() error {
 	}
 	switch {
 	case s.LastAlerts < 0:
-		errs = append(errs, invalid("last_alerts must not be negative, got %d", s.LastAlerts))
+		errs = append(errs, invalid("the number of alerts cannot be negative"))
 	case s.LastAlerts > MaxLastAlerts:
-		errs = append(errs, invalid("last_alerts must be at most %d, got %d", MaxLastAlerts, s.LastAlerts))
+		errs = append(errs, invalid("choose at most %d alerts", MaxLastAlerts))
 	case windows > 1:
-		errs = append(errs, invalid("give one of since_previous, last_alerts or alerts_from/alerts_to, not several"))
+		errs = append(errs, invalid("choose one alert window"))
 	case windows == 0, !s.SincePrevious && s.LastAlerts == 0 && (s.AlertsFrom == nil || s.AlertsTo == nil):
-		errs = append(errs, invalid("give since_previous, last_alerts, or both alerts_from and alerts_to"))
+		errs = append(errs, invalid("choose an alert window; a fixed range needs both dates"))
 	case s.AlertsTo != nil && s.AlertsTo.Before(*s.AlertsFrom):
-		errs = append(errs, invalid("alerts_to must not precede alerts_from"))
+		errs = append(errs, invalid("the end date must be on or after the start date"))
 	}
-	return errors.Join(append(errs, oneOf("cadence", s.Cadence, Cadences))...)
+	return errors.Join(append(errs, oneOf("frequency", s.Cadence, Cadences))...)
 }
 
 // Check requires the project of a project-scoped schedule to exist.
