@@ -53,7 +53,8 @@
 	let templates = $state<BuildingTemplate[]>([]);
 	let start = $state<'template' | 'empty'>('template');
 	let templateId = $state<number | null>(null);
-	let rackPrefix = $state(''); // before each rack's name, telling copies of one template apart
+	let rackPrefix = $state('');
+	const defaultRackPrefix = $derived(name.trim() ? `${name.trim()}-` : '');
 	const picked = $derived(templates.find((t) => t.id === templateId));
 	let busy = $state(false);
 	let nameInput = $state<HTMLInputElement>();
@@ -117,7 +118,7 @@
 		run(
 			async () => {
 				const b = start === 'template'
-					? await api<{ id: number; name: string }>('POST', `building-templates/${templateId}/apply`, { name: name.trim(), rack_prefix: rackPrefix.trim() })
+					? await api<{ id: number; name: string }>('POST', `building-templates/${templateId}/apply`, { name: name.trim(), rack_prefix: rackPrefix.trim() || defaultRackPrefix })
 					: await api<{ id: number; name: string }>('POST', 'buildings', { name: name.trim() });
 				dialog.close();
 				say(`Building ${b.name} created.`);
@@ -218,7 +219,8 @@
 						<TemplateThumb layout={picked.layout} label="Plan of {picked.name}" />
 						<p>{contentsText(picked.layout)}, created at once.</p>
 					</div>
-					<label>Rack name prefix <input bind:value={rackPrefix} maxlength="20" placeholder="e.g. PAR-" data-prefix /></label>
+					<label>Rack name prefix <input class="mono" bind:value={rackPrefix} maxlength="20" placeholder={defaultRackPrefix || 'e.g. PAR-'} aria-describedby="rack-prefix-hint" data-prefix /></label>
+					<p class="hint" id="rack-prefix-hint">Leave blank to prefix each rack name with the building name and a hyphen.</p>
 				{/if}
 				<p class="hint">The racks start unassigned (<code>internal</code>), to hand to a project afterwards. <a href="/templates/">See every template</a>.</p>
 			{/if}
