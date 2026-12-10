@@ -163,6 +163,11 @@
 		background: none;
 	}
 	.chips input:focus-visible {
+		outline: 2px solid var(--accent-text);
+		outline-offset: 1px;
 		box-shadow: none;
+	}
+	.chip button:focus-visible {
+		outline-color: var(--accent-text);
 	}
 </style>
