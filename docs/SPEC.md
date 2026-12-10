@@ -329,44 +329,41 @@ identify the project using a duplicate code beside the code field.
   dragging); a refusal names the shape in the way ("Overlaps …" or "Too close to …"), and
   a dropped shape goes back where the drag started. Client-side only: the server does not check geometry. A
   free-deformed non-convex shape counts as its convex hull.
-- **Editor layout**: the plan is the page. Its canvas fills the viewport beside the
-  sidebar (§13) and follows the window's size; everything else floats over it. A ribbon
-  along the top holds the building's name, tags and deletion, **Save as template** (§15),
-  the floor tabs and the tool picker, and beside it the stock-area tool's toggle for
-  placing one outside any room, on the floor. It is two bands, a hairline apart: the
-  building's (name, tags, template) over a toolbar of segmented groups one control high,
-  in app.css's tab-row look: the floors (the current one raised) with the zoom at the far
-  right, then the tools on their own row, each with its icon, the current one filled in
-  the accent; the stock-area toggle shows its checkbox and tints when on. The current tool's hints and options and the shared
-  power-socket warning sit at the bottom left; any refusal shows at the top centre, as on
-  every page, and stays until dismissed. A details panel on the
-  right shows the selected rack-space (rotation, its rack) or power-socket (its deletion)
-  and the current room (tags, its tables and stock-areas): it opens
-  when a rack-space or power-socket is selected (a click on it in Move / deform), or when the page is reached through a link to a room, and otherwise is
-  folded to its title bar, with a button to open or fold it by hand. At its top, a Select
-  list holds every room, table, stock-area, rack-space and power-socket of the floor
-  (each with its room); picking one selects it and opens the panel. Under it, the selected
-  shape (else the room) is edited by typing: its Name, saved on change; X and Y in mm in its
-  frame (a rack-space's or socket's centre, a shape's top-left), and a rack-space's Angle;
-  a room, table or stock-area drawn as an axis-aligned rectangle also takes its Width and
-  Depth, any other shape shows its overall size. A typed value is snapped, kept in its
-  container and refused on a clash exactly as a drag would be, and the field shows what was
-  kept. Under 720 px wide
-  the panel is a sheet along the bottom instead. Zoom: 100% is 10 px per grid cell, from
-  50% (a cell still 5 px, its dots apart; a whole floor fits a window) to 400% (a cell
-  40 px, a rack-space 240 x 400 px). Ctrl+wheel (a trackpad pinch too) zooms around the
-  pointer, the plan point under it staying put; the ribbon's −/+ buttons zoom around the
-  plan's middle, by 1.25 a click, and the percentage between them resets to 100%. Handles,
-  grid dots and labels keep their size on screen; everything placed or dragged is still
-  in mm, so it lands where it would at 100%. The
-  plan's origin starts below the ribbon and the mouse wheel scrolls the plan (Shift for
-  sideways) every way, back past its start too (up and left), with no bound, which is how
-  to reach what a small window cuts off or a panel covers. Dragging empty plan (no room,
-  table, stock-area, rack-space, power-socket or handle under the press) scrolls it the
-  same way (except while drawing a room or a floor stock-area, see above); a press that
-  travels 3 px or less stays a click (a wall point, a placement).
-  global-visual (§10) draws the same plan the same way, in a frame of its own: the wheel,
-  a drag on empty plan or a finger scroll it, Ctrl+wheel or two fingers zoom it.
+- **Editor layout**: the ribbon above the canvas holds the building name, a Building
+  actions disclosure (including **Save as template**, §15), floor tabs, Add floor,
+  history and zoom controls, and the tool picker. A building with walls and an existing
+  floor opens in Move / deform. With no floor, Draw walls is available and the page
+  shows the order for getting started. The tool hints sit under the canvas. A refusal
+  stays in the page callout until dismissed. For a collision, the plan also marks the
+  obstacle with a dotted outline and labels the attempted drop. Draws and drags show
+  measurements. A clamped drag shows the requested position as a dashed outline and
+  names the container or the shape holding it back.
+- **Details**: opens beside the canvas on selection and sits below the canvas on phones.
+  The Select list holds each room, table, stock-area, rack-space and power-socket on the
+  floor. The panel edits Name and the available geometry. X and Y in mm are in the
+  shape's frame and describe a rack-space or socket's centre or a polygon's top-left.
+  Axis-aligned rectangles accept Width and Depth, and other polygons show their overall
+  dimensions. Remove corner takes out an extra vertex, keeping at least four and keeping
+  a room's origin. The rack-space Angle field, rotation buttons and canvas rotation
+  handle turn the rack-space about its current centre.
+- **History and keys**: Undo and Redo replay saved changes to shape names and geometry
+  during the current building session. Draw walls has its own draft history up to Save
+  walls. Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes, with Command equivalents.
+  Escape cancels a drawing or clears the selection. Delete opens confirmation for the
+  selected shape when allowed. With the plan focused, V, W, R, T, S, K and P pick the tools.
+  Arrows move a selected shape or position a drawing cursor on the grid. Enter places a
+  point at that cursor. Rectangles and socket lines use Enter for each endpoint.
+  Shift+arrows pan, as do plain arrows in Move / deform without a selection.
+- **View controls**: Fit (F on the focused plan) centres the floor and also runs on
+  entry. Normal zoom ranges from 50% to 400%, with 100% showing 10 px per grid cell.
+  Fit can go below 50% for a large floor and spaces grid dots farther apart at that zoom.
+  Ctrl+wheel and two-finger pinch zoom around the pointer or gesture. The ribbon's
+  minus and plus buttons zoom around the plan's middle by a factor of 1.25, and the
+  percentage button or 0 resets to 100%. Handle, dot and label sizes stay constant on
+  screen. Wheel scrolling and dragging on empty plan pan freely. In tools drawing a
+  room or floor stock-area, pressing empty plan starts the shape. A press that travels
+  3 px or less counts as a click. Floor plan (§10) shares the plan renderer and viewport
+  controls for panning and zooming.
 
 ## 7. Mounting Equipment
 
@@ -893,20 +890,28 @@ sidebar's foot, flush with it, below the groups above it however short those are
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
   grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
-- **About** (a single link below the theme, no heading): tool name, link to the GitHub repo, and the running version. Version string
-  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta), e.g. `0.1.1b`: the git tag without
-  its `v`, then `commit <hash>` smaller and muted, the short hash of the commit built, e.g.
-  `0.1.1b commit 0aa8898`. Both are injected at build time (the Docker build's
+- **About** (a single link below the theme, no heading): the symbol, tool name and signature,
+  then a left-aligned sheet: the running version, the day it was built, the GitHub repo and
+  its MIT license, the credits (fonts and palette, each with its license) and support. A
+  link that opens a new tab says so. Version string
+  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta, said under it), e.g. `0.1.1b`: the git tag without
+  its `v`, then `commit <hash>`, the short hash of the commit built, e.g.
+  `0.1.1b, commit 0aa8898`. Both are injected at build time, with the build's date (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
   itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
   on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
   line offers *Report a problem*: a new GitHub issue, its body holding the version and what
-  happened / what was expected to fill in, nothing personal. The page is centered; below
-  comes a **Changelog**, one entry per tagged release, newest first: its version (linked to
-  that tag's GitHub release, where the developer detail is), date and one-sentence summary,
+  happened / what was expected to fill in, nothing personal. Below
+  comes a **Changelog**, one entry per tagged release, newest first: its version (a heading,
+  linked to that tag's GitHub release, where the developer detail is; `#v<version>` links to
+  the entry), date and one-sentence summary,
   then, from 0.9.0b on, what changed for users in plain words under *New*, *Changed*,
-  *Fixed* and *Removed*. Its one source is `frontend/src/lib/changelog.ts`: append new
+  *Fixed* and *Removed*; an earlier release's summary is listed item by item, its words
+  unchanged. The running release is marked *Running*; the browser remembers the newest
+  release it has shown, and marks those above it *New since your last visit*. Three releases
+  show (more when more are new), the rest fold under *Earlier releases*. A test checks that
+  the running version has its entry. Its one source is `frontend/src/lib/changelog.ts`: append new
   releases to the TOP of that array when tagging. The release notes themselves are built by
   the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
   scoped (`feat(rack): …`) or not.

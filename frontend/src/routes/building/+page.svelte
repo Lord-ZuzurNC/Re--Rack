@@ -1,10 +1,6 @@
 <script lang="ts">
 	// Building plan editor, /building/?id=<building>&floor=<floor>.
-	// The plan fills the page; everything else floats over it (SPEC §6, Editor layout): a
-	// ribbon on top (title, template, floors, tools), the tool's hints at the bottom left, any
-	// error at the top centre (app.css, as on every page), and on the right the details of the
-	// room and of the selected rack-space, a panel that opens on a selection and folds down to
-	// its title otherwise.
+	// The ribbon, tool hints and details frame the plan (SPEC §6, Editor layout).
 	// Every coordinate is in millimetres. Walls and room corners are on one plan shared by
 	// the building and its floors; whatever sits in a room is stored relative to the room's
 	// origin (see roomOrigin) and drawn in a Group placed there, so it moves with the room.
@@ -20,14 +16,14 @@
 	import { returnTo } from '#lib/nav';
 	import Icon from '#lib/Icon.svelte';
 	import type { IconName } from '#lib/icons';
-	import { snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
+	import { GRID_SIZE_MM, snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
 	import { closerThan, overlaps } from '#lib/geometry/overlap';
-	import { dragCorner, insertCorner, midpoints, type Polygon } from '#lib/geometry/deformableQuad';
+	import { dragCorner, insertCorner, midpoints, removeCorner, type Polygon } from '#lib/geometry/deformableQuad';
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { clearance, drawFrame, inFrame, isRect, modifierOf, moveTo, offset, rackQuad, rectQuad, resized, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { clearance, drawFrame, editorKey, heldBy, inFrame, isRect, modifierOf, moveTo, offset, planKey, RACK_FOOTPRINT, rackQuad, samePoints, sizeText, TOOL_KEYS, rectQuad, resized, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import Plan from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
@@ -37,9 +33,10 @@
 	import { canWriteTemplates, type Me } from '#lib/roles';
 	import { captureLayout, contentsText, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
 	import { OBJ_PATHS, objectHref, rackColors, type ObjKind } from '#lib/scope';
-	import { errorText } from '#lib/text';
+	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
-	import { ask, say } from '#lib/notice.svelte';
+	import { ask, asking, say } from '#lib/notice.svelte';
+	import { bodyOf, record, redo, undo, type Body, type History } from '#lib/history';
 
 	interface Entity {
 		id: number;
@@ -70,6 +67,7 @@
 		sockets: 'Power-socket line'
 	};
 	type Mode = keyof typeof MODES;
+	const TOOL_KEY = Object.fromEntries(Object.entries(TOOL_KEYS).map(([k, m]) => [m, k.toUpperCase()])) as Record<Mode, string>;
 	const TOOL_ICONS: Record<Mode, IconName> = { walls: 'walls', edit: 'move', room: 'room', table: 'table', 'stock-area': 'box', 'rack-space': 'rack', sockets: 'plug' };
 
 	const id = $derived(Number(page.url.searchParams.get('id')));
@@ -90,6 +88,10 @@
 	let cables = $state<Cable[]>([]); // for the powered-rack line to its socket
 
 	let mode = $state<Mode>('walls');
+	let editorFrame: HTMLDivElement;
+	let buildingActions = $state<HTMLDetailsElement>();
+	let floorAction: HTMLDetailsElement;
+	let buildingEpoch = 0;
 	let roomId = $state<number | null>(null);
 	let floorName = $state('');
 	let socketCount = $state(3);
@@ -97,6 +99,18 @@
 	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // where a socket line's press landed, in its room's frame
 	let rectStart = $state<{ frame: Frame; at: Point } | null>(null); // where a room/table/stock-area drag's press landed, in its frame
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls, a socket line or a shape
+	let keyboardDraw = false;
+	let kbd = $state<Point | null>(null); // the keyboard's cursor on the plan, in a drawing tool: arrows move it, Enter presses there (onPlanKey)
+	let measure = $state<{ at: Point; text: string } | null>(null); // the figures beside the shape being dragged
+	let stopNote = ''; // what stopped the drag in progress short of the pointer, said on its drop
+	let ghost = $state<readonly Point[] | null>(null);
+	let obstacle = $state<{ outline: readonly Point[]; at: Point; text: string } | null>(null); // what refused the last drop, and its refusal (clash)
+	let cornerPick = $state(1); // the corner Remove corner takes out of the selected shape
+	// Undo (SPEC §6): each saved change of a shape, as the body before and after (history.ts).
+	const NO_HISTORY: History = { past: [], future: [] };
+	let history = $state.raw(NO_HISTORY);
+	let writing = $state(false);
+	const bodies = new Map<string, Body>(); // "<path>/<id>" -> the shape as last saved
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
 	let selectedShape = $state<{ path: 'rooms' | 'tables' | 'stock-areas'; id: number } | null>(null);
@@ -106,8 +120,8 @@
 	let templateWriter = $state(false);
 	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
-	let ribbonHeight = $state(0); // px: the plan starts below the ribbon
 	let plan: Plan | undefined = $state();
+	let minZoom = $state(MIN_SCALE);
 	let zoom = $state(SCALE); // the plan's, px per mm: 100% is SCALE
 	const ZOOM_STEP = 1.25; // per click of a zoom button
 	const pct = $derived(`${Math.round((zoom / SCALE) * 100)}%`);
@@ -131,7 +145,7 @@
 	);
 	// The shape a drag in progress would place, closed, on the plan: null until it has an area.
 	const rectPreview = $derived.by(() => {
-		const q = rectStart && cursor && spanQuad(rectStart.at, inFrame(rectStart.frame, cursor));
+		const q = rectStart && cursor && rectCorners(rectStart, cursor);
 		return q ? [...q, q[0]].map((p) => offset(p, rectStart!.frame.origin)) : null;
 	});
 	// The dashed line shown while drawing: from the last wall point, along the socket line held
@@ -159,7 +173,7 @@
 		({ rooms, tables, 'stock-areas': stockAreas })[selectedShape.path].find((x) => x.id === selectedShape!.id));
 	// Selecting a shape opens the details, and deselecting folds them.
 	function select(s: { rack?: number; socket?: number; shape?: typeof selectedShape } = {}) {
-		[selectedRack, selectedSocket, selectedShape] = [s.rack ?? null, s.socket ?? null, s.shape ?? null];
+		[selectedRack, selectedSocket, selectedShape, cornerPick] = [s.rack ?? null, s.socket ?? null, s.shape ?? null, 1];
 		details = selectedRack !== null || selectedSocket !== null || selectedShape !== null;
 	}
 
@@ -186,6 +200,20 @@
 		{ label: 'Rack-spaces', kind: 'rack-space', items: rackSpaces.filter((r) => roomName(r.room_id)).map((r) => ({ id: r.id, name: `${r.name} (${roomName(r.room_id)})` })) },
 		{ label: 'Power-sockets', kind: 'power-socket', items: sockets.filter((x) => roomName(x.room_id)).map((x) => ({ id: x.id, name: `${x.name} (${roomName(x.room_id)})` })) }
 	]);
+	const selectedPoint = $derived.by(() => {
+		const item = target?.item;
+		if (!item) return null;
+		const corners = (item as Shaped).corners;
+		const { x, y } = item as RackSpace | Socket;
+		const room = roomOf(item)?.corners;
+		const origin = room ? roomOrigin(room) : { x: 0, y: 0 };
+		if (corners) {
+			const b = extent(corners);
+			return offset({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }, origin);
+		}
+		return x != null && y != null ? offset({ x, y }, origin) : null;
+	});
+
 	const picked = $derived(target ? `${target.kind}:${target.item.id}` : '');
 	function pick(v: string) {
 		const [kind, n] = v.split(':');
@@ -219,16 +247,27 @@
 		}
 	}
 
+	// The tag editor and blocker lookup both reload full entities, including their geometry.
+	async function withEditorLock(fn: () => Promise<void>) {
+		if (writing || placing || dragStart || measure) {
+			say('Finish the current edit first.');
+			return;
+		}
+		writing = true;
+		await run(fn);
+		writing = false;
+	}
+
 	// ponytail: list endpoints have no parent filter, so the page loads every row and
 	// filters here. Add ?floor_id= style filters when the tables grow.
 	// Reloading keeps unsaved walls: it also runs after a project/tag change, as that can
 	// change what everything below the changed item inherits.
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
-		const [first, want] = [building === null, id];
+		const [first, want, epoch] = [building === null, id, buildingEpoch];
 		const got = await Promise.all([
 			api<Building>('GET', `buildings/${id}`),
-			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === id)),
+			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === want)),
 			all<Room>('rooms'),
 			all<Shaped>('tables'),
 			all<StockArea>('stock-areas'),
@@ -239,10 +278,22 @@
 			all<Supply>('power-supplies'),
 			all<Cable>('power-cables')
 		]);
-		if (want !== id) return; // the page moved on to another building meanwhile: its own load fills it
+		if (epoch !== buildingEpoch) return; // the page moved on to another building meanwhile: its own load fills it
 		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies, cables] = got;
+		const previous = new Map(bodies);
+		bodies.clear();
+		for (const path of SHAPE_PATHS) {
+			for (const item of listOf(path)) bodies.set(`${path}/${item.id}`, bodyOf(item));
+		}
+		const current = (step: History['past'][number]) => {
+			const key = `${step.path}/${step.id}`;
+			return bodies.has(key) && JSON.stringify(bodies.get(key)) === JSON.stringify(previous.get(key));
+		};
+		history = { past: history.past.filter(current), future: history.future.filter(current) };
 		if (first) {
 			walls = building.walls ?? [];
+			// A building already drawn opens ready to edit, not to redraw its walls, and whole in the window.
+			if (walls.length && floors.length) mode = 'edit';
 			// ?room= (a link from device-list) picks the room; otherwise the floor's first.
 			roomId = Number(page.url.searchParams.get('room')) || roomId;
 			if (page.url.searchParams.has('room')) details = true; // the link is to that room: show it
@@ -258,6 +309,8 @@
 			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
+			[kbd, measure, ghost, obstacle, history, stopNote] = [null, null, null, null, NO_HISTORY, ''];
+			bodies.clear();
 			templateWriter = false;
 			deleteIssue = null;
 			const from = Number(page.url.searchParams.get('from'));
@@ -273,54 +326,171 @@
 	$effect(() => {
 		if (!floorRooms.some((r) => r.id === roomId)) roomId = floorRooms[0]?.id ?? null;
 	});
+	// Back and Forward change the URL without going through the floor buttons.
+	let previousFloor: number | undefined;
+	$effect(() => {
+		const floor = floorId;
+		if (previousFloor !== undefined && previousFloor !== floor) untrack(() => {
+			select();
+			resetDraw();
+			error = '';
+			obstacle = null;
+		});
+		previousFloor = floor;
+	});
 
-	const save = (path: string, item: Entity) => run(() => api('PUT', `${path}/${item.id}`, item));
-	const create = <T,>(path: string, body: object) => api<T>('POST', path, body);
+	// Every tool but the walls' works on a floor: without one, back to the walls.
+	$effect(() => {
+		if (building && !floors.length) mode = 'walls';
+	});
+
+	const SHAPE_PATHS = ['rooms', 'tables', 'stock-areas', 'rack-spaces', 'power-sockets'];
+	const listOf = (path: string): Entity[] => (({ rooms, tables, 'stock-areas': stockAreas, 'rack-spaces': rackSpaces, 'power-sockets': sockets }) as Record<string, Entity[]>)[path];
+	// One shape write at a time. Restore the last accepted geometry on a refusal and
+	// advance history only after the server returns the saved shape.
+	async function writeShape(path: string, item: Entity, after: Body, done: (saved: Body) => void) {
+		const key = `${path}/${item.id}`;
+		const before = bodies.get(key);
+		const epoch = buildingEpoch;
+		writing = true;
+		await run(async () => {
+			try {
+				const saved = await api<Entity>('PUT', key, { ...item, ...after, tags: undefined, project_id: undefined });
+				if (epoch !== buildingEpoch) return;
+				const current = listOf(path).find((x) => x.id === item.id);
+				if (current) Object.assign(current, saved);
+				const body = bodyOf(saved);
+				bodies.set(key, body);
+				done(body);
+			} catch (err) {
+				if (epoch !== buildingEpoch) return;
+				const current = listOf(path).find((x) => x.id === item.id);
+				if (current && before) Object.assign(current, structuredClone(before));
+				throw err;
+			}
+		});
+		writing = false;
+	}
+	function save(path: string, item: Entity, note = '') {
+		const before = bodies.get(`${path}/${item.id}`);
+		void writeShape(path, item, bodyOf(item), (after) => {
+			if (before) history = record(history, { path, id: item.id, before, after });
+			if (note) say(note);
+		});
+	}
+	const create = async <T,>(path: string, body: object) => {
+		const epoch = buildingEpoch;
+		const made = await api<T>('POST', path, body);
+		if (epoch === buildingEpoch && SHAPE_PATHS.includes(path)) {
+			const item = made as Entity;
+			bodies.set(`${path}/${item.id}`, bodyOf(item));
+			history = { ...history, future: [] };
+		}
+		return made;
+	};
+	function travel(way: 'undo' | 'redo') {
+		if (writing || placing || dragStart || measure || lineStart || rectStart) return;
+		const { step, history: next } = (way === 'undo' ? undo : redo)(history);
+		const item = step && listOf(step.path).find((x) => x.id === step.id);
+		if (!step || !item) return;
+		const to = way === 'undo' ? step.before : step.after;
+		const proposed = { ...item, ...to };
+		const point = typeof to.x === 'number' && typeof to.y === 'number' ? { x: to.x, y: to.y } : null;
+		const corners = Array.isArray(to.corners) ? to.corners as Polygon : null;
+		const quad = point && step.path === 'rack-spaces' ? rackQuad({ ...point, orientation: to.orientation as number }) : corners;
+		const old = bodyOf(item);
+		// Renaming must also work on older shapes that no longer meet today's geometry rules.
+		if (JSON.stringify({ ...old, name: to.name }) !== JSON.stringify(to)) {
+			const points = corners ?? (point ? [point] : []);
+			const previous = (old.corners as Polygon | null) ?? (typeof old.x === 'number' && typeof old.y === 'number' ? [{ x: old.x, y: old.y }] : []);
+			if (!samePoints(previous, points) && !samePoints(points, clampCorners(points, boxOf(proposed)))) {
+				return void (error = 'That position is now outside its container.');
+			}
+			if (corners && step.path === 'rooms' && leavesContents(item.id, corners, old.corners as Polygon | null)) {
+				return void (error = 'That change would leave contents outside the room.');
+			}
+			const hit = quad ? clash(whereOf(proposed), quad, step.path.slice(0, -1), item, floorOf(proposed)) : '';
+			if (hit) return void (error = hit);
+		}
+		void writeShape(step.path, item, to, () => {
+			history = next;
+			cornerPick = 1;
+			say(`${way === 'undo' ? 'Undid' : 'Redid'} the change to ${item.name}.`);
+		});
+	}
+	// Wall points are drafts until Save walls. Undo and redo stay in the draft while drawing.
+	let wallHistory = $state.raw(NO_HISTORY);
+	const activeHistory = $derived(mode === 'walls' ? wallHistory : history);
+	function editWalls(next: readonly Point[]) {
+		if (writing) return;
+		wallHistory = record(wallHistory, { path: 'buildings', id, before: { walls }, after: { walls: next } });
+		walls = next;
+	}
+	function command(way: 'undo' | 'redo') {
+		if (writing || placing || dragStart || measure) return;
+		if (mode !== 'walls') return travel(way);
+		const { step, history: next } = (way === 'undo' ? undo : redo)(wallHistory);
+		if (step) {
+			walls = (way === 'undo' ? step.before.walls : step.after.walls) as readonly Point[];
+			wallHistory = next;
+		}
+	}
 
 	const saveWalls = () =>
-		run(async () => {
-			building = await api<Building>('PUT', `buildings/${id}`, {
-				...building,
-				walls: walls.length ? walls : null
-			});
+		withEditorLock(async () => {
+			const epoch = buildingEpoch;
+			const saved = await api<Building>('PUT', `buildings/${id}`, { ...building, walls: walls.length ? walls : null, tags: undefined });
+			if (epoch !== buildingEpoch) return;
+			building = saved;
+			wallHistory = NO_HISTORY;
 			say('Walls saved.');
 		});
 
 	const addFloor = (e: SubmitEvent) => {
 		e.preventDefault();
-		run(async () => {
+		withEditorLock(async () => {
+			const epoch = buildingEpoch;
 			const f = await create<Floor>('floors', { name: floorName, building_id: id });
+			if (epoch !== buildingEpoch) return;
 			floors.push(f);
 			floorName = '';
+			closeDisclosure(floorAction);
 			selectFloor(f.id);
 		});
 	};
 
 	const selectFloor = (f: number) => {
-		if (f !== floorId) select();
 		return goto(`?id=${id}&floor=${f}`, { reset: false });
 	};
 
 	// Deletes a container, then `after` drops it from the page.
 	async function remove(path: string, kind: string, item: Entity, after: () => void) {
 		const title = `${kind} ${item.name}`;
-		if (!(await ask(`Delete ${title}?`, ''))) return;
+		const epoch = buildingEpoch;
+		if (writing || placing || !(await ask(`Delete ${title}?`, '')) || writing || placing || epoch !== buildingEpoch) return;
 		deleteIssue = null;
-		run(async () => {
+		writing = true;
+		await run(async () => {
 			try {
 				await api('DELETE', `${path}/${item.id}`);
 			} catch (err) {
+				if (epoch !== buildingEpoch) return;
 				if (!(err instanceof ApiError) || !err.details?.blockers?.length) throw err;
 				deleteIssue = { title, blockers: err.details.blockers };
 				return;
 			}
+			if (epoch !== buildingEpoch) return;
 			after();
+			const stillExists = (step: History['past'][number]) => step.path !== path || step.id !== item.id;
+			history = { past: history.past.filter(stillExists), future: history.future.filter(stillExists) };
+			bodies.delete(`${path}/${item.id}`);
 			say(`${title.charAt(0).toUpperCase() + title.slice(1)} deleted.`);
 		});
+		writing = false;
 	}
 
 	function inspectBlocker(blocker: ContainerBlocker) {
-		run(async () => {
+		withEditorLock(async () => {
 			await load();
 			if (pickable.some((group) => group.kind === blocker.kind && group.items.some((item) => item.id === blocker.id))) {
 				pick(`${blocker.kind}:${blocker.id}`);
@@ -369,10 +539,10 @@
 	// room's frame). `kind` picks the clearance. Never a power-socket: a mount point for a
 	// plug, it blocks nothing and nothing blocks it, nor holds a room's resize.
 	type Where = 'floor' | number; // a room id
-	function shapesIn(where: Where): { item: object; kind: string; name: string; quad: readonly Point[] }[] {
+	function shapesIn(where: Where, floor = floorId): { item: Entity; kind: string; name: string; quad: readonly Point[] }[] {
 		const shaped = <T extends Entity & { corners: Polygon | null }>(kind: string, list: T[]) =>
 			list.flatMap((item) => (item.corners ? [{ item, kind, name: item.name, quad: item.corners }] : []));
-		if (where === 'floor') return [...shaped('room', floorRooms), ...shaped('stock-area', stockIn(stockAreas, 'floor', floorId))];
+		if (where === 'floor') return [...shaped('room', rooms.filter((r) => r.floor_id === floor)), ...shaped('stock-area', stockIn(stockAreas, 'floor', floor))];
 		return [
 			...shaped('table', tables.filter((t) => t.room_id === where)),
 			...shaped('stock-area', stockIn(stockAreas, 'room', where)),
@@ -383,32 +553,94 @@
 	}
 	const whereOf = (item: object): Where =>
 		'floor_id' in item ? 'floor' : 'parent_type' in item ? ((item as StockArea).parent_type === 'floor' ? 'floor' : (item as StockArea).parent_id) : (item as InRoom).room_id;
+	const floorOf = (item: object) => 'floor_id' in item ? (item as Room).floor_id
+		: 'parent_type' in item && item.parent_type === 'floor' ? (item as StockArea).parent_id
+		: roomOf(item)?.floor_id;
 	// "Overlaps <name>." or "Too close to <name>." when `quad`, a `kind` shape, would come
 	// closer than its clearance to a shape in `where` other than `self`, else ''.
-	function clash(where: Where, quad: readonly Point[], kind: string, self?: object): string {
-		const hit = shapesIn(where).find((s) => s.item !== self && closerThan(s.quad, quad, clearance(kind, s.kind)));
-		if (!hit) return '';
-		return overlaps(hit.quad, quad) ? `Overlaps ${hit.name}.` : `Too close to ${hit.name}.`;
+	function clash(where: Where, quad: readonly Point[], kind: string, self?: object, floor = floorId): string {
+		const hit = shapesIn(where, floor).find((s) => s.item !== self && closerThan(s.quad, quad, clearance(kind, s.kind)));
+		const text = !hit ? '' : overlaps(hit.quad, quad) ? `Overlaps ${hit.name}.` : `Too close to ${hit.name}.`;
+		obstacle = null;
+		if (hit && floor === floorId) {
+			const room = rooms.find((r) => r.id === where)?.corners;
+			const origin = room ? roomOrigin(room) : { x: 0, y: 0 };
+			const drop = extent(quad);
+			obstacle = {
+				outline: hit.quad.map((p) => offset(p, origin)),
+				at: offset({ x: drop.minX, y: drop.maxY }, origin),
+				text
+			};
+		}
+		return text;
+	}
+	// The plan marks what refused the drop for as long as its refusal shows.
+	const blocked = $derived(obstacle && error === obstacle.text ? obstacle : null);
+
+	// A drag says where it stands (SPEC §6, Feedback): the size or place of what is dragged,
+	// under it on the plan, and what stopped it short of the pointer, if anything.
+	const roomOf = (item: object) => {
+		const w = whereOf(item);
+		return w === 'floor' ? undefined : rooms.find((r) => r.id === w);
+	};
+	const keptIn = (item: object) => `Kept inside ${whereOf(item) === 'floor' ? 'the walls' : (roomOf(item)?.name ?? 'its room')}.`;
+	// `got`, where a shape asked to `wanted` ended: clamped into its container, then held by its contents.
+	function stopped(item: object, wanted: readonly Point[], clamped: readonly Point[], got: readonly Point[]): string {
+		if (!samePoints(clamped, got)) return `Held by ${heldBy(shapesIn((item as Room).id), clamped, got)?.name ?? 'its contents'}.`;
+		return samePoints(wanted, clamped) ? '' : keptIn(item);
+	}
+	function measuring(item: object, points: readonly Point[], wanted: readonly Point[], text: string) {
+		const b = extent(points);
+		const c = roomOf(item)?.corners;
+		const origin = c ? roomOrigin(c) : { x: 0, y: 0 };
+		ghost = samePoints(points, wanted) ? null : wanted.map((p) => offset(p, origin));
+		measure = { at: offset({ x: b.minX, y: b.maxY }, origin), text: stopNote ? `${text}\n${stopNote}` : text };
+	}
+	// A drag's end: its figures go, and what stopped it is handed back to be said once saved.
+	function dropNote() {
+		const note = stopNote;
+		[stopNote, measure, ghost] = ['', null, null];
+		return note;
+	}
+
+	function closeDisclosure(disclosure: HTMLDetailsElement | undefined) {
+		if (!disclosure) return;
+		disclosure.open = false;
+		disclosure.querySelector('summary')?.focus();
 	}
 
 	// Saves this building's layout as a reusable template (SPEC §15), its walls as saved.
 	const saveTemplate = (e: SubmitEvent) => {
 		e.preventDefault();
 		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
-		run(async () => {
+		withEditorLock(async () => {
+			const epoch = buildingEpoch;
 			await create('building-templates', { name: templateName, layout });
+			if (epoch !== buildingEpoch) return;
 			templateName = '';
+			closeDisclosure(buildingActions);
+			say('Template saved.');
 		});
 	};
 
 	// The hints name the gesture of the device at hand: a finger taps, a mouse clicks.
 	const [click, Click] = matchMedia('(pointer: coarse)').matches ? ['tap', 'Tap'] : ['click', 'Click'];
+	let placing = $state(false);
+	function place(fn: (epoch: number) => Promise<void>) {
+		if (writing || placing) return;
+		const epoch = buildingEpoch;
+		placing = true;
+		void run(() => fn(epoch)).finally(() => (placing = false));
+	}
+
 	function onStageClick(e: KonvaEventObject<MouseEvent>) {
-		const raw = (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
-		if (!raw) return;
+		const raw = pointer(e);
+		if (raw && !writing && !placing) clickAt(raw);
+	}
+	function clickAt(raw: Point) {
 		if (mode === 'walls') {
 			// A closed loop ends drawing: Undo point reopens it.
-			if (!wallsClosed) walls = closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw);
+			if (!wallsClosed) editWalls(closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw));
 			return;
 		}
 		if (mode === 'edit') return void select();
@@ -426,17 +658,14 @@
 		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
 		const hit = clash(room_id, rackQuad({ ...at, orientation: 0 }), mode);
 		if (hit) return void (error = hit);
-		// A second click before the first rack-space is back (a double-click) would place a
-		// twin where the plan does not show the first yet: it is ignored.
-		if (placing) return;
-		placing = true;
-		run(async () => {
+		place(async (epoch) => {
 			const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
+			if (epoch !== buildingEpoch) return;
 			rackSpaces.push(r);
-			select({ rack: r.id });
-		}).finally(() => (placing = false));
+			if (floorId === room.floor_id) select({ rack: r.id });
+			say(`Added rack-space ${r.name}.`);
+		});
 	}
-	let placing = false;
 
 	// A room, table or stock-area is drawn in one gesture: pressed at one corner, dragged (the
 	// dashed outline follows), released at the opposite one, both snapped to the grid of its
@@ -450,7 +679,10 @@
 	const DEFAULT_SIZE: Record<string, [number, number]> = { room: [3000, 2000], table: [1600, 800], 'stock-area': [2000, 1000] };
 	function onRectDown(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
-		if (!DRAWN.includes(mode) || e.evt.button !== 0 || !raw) return;
+		if (e.evt.button === 0 && raw) rectDown(raw);
+	}
+	function rectDown(raw: Point) {
+		if (!DRAWN.includes(mode)) return;
 		const frame = drawFrame(mode, placedRooms, raw, bbox(walls));
 		// A table pressed outside a room pans the plan, the click then says where to press (onStageClick).
 		if (!frame) return;
@@ -462,24 +694,41 @@
 	}
 	function onRectUp(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
+		if (raw) rectUp(raw);
+		else rectStart = null;
+	}
+	function rectCorners(start: NonNullable<typeof rectStart>, raw: Point) {
+		return spanQuad(start.at, inFrame(start.frame, raw))
+			?? clampMove(rectQuad(start.at, ...DEFAULT_SIZE[mode]), start.frame.box);
+	}
+	function rectUp(raw: Point) {
 		const start = rectStart;
 		rectStart = null;
-		if (!start || !raw) return;
+		if (!start) return;
 		const { room } = start.frame;
-		const corners = spanQuad(start.at, inFrame(start.frame, raw)) ?? clampMove(rectQuad(start.at, ...DEFAULT_SIZE[mode]), start.frame.box);
+		const corners = rectCorners(start, raw);
 		const hit = clash(room ? room.id : 'floor', corners, mode);
 		if (hit) return void (error = hit);
 		const floor_id = floorId;
-		run(async () => {
-			if (mode === 'room') {
+		const tool = mode;
+		place(async (epoch) => {
+			if (tool === 'room') {
 				const r = await create<Room>('rooms', { name: `Room ${floorRooms.length + 1}`, floor_id, corners });
+				if (epoch !== buildingEpoch) return;
 				rooms.push(r);
-				roomId = r.id;
-			} else if (mode === 'table') {
-				tables.push(await create('tables', { name: `Table ${tables.length + 1}`, room_id: room!.id, corners }));
+				if (floorId === floor_id) roomId = r.id;
+				say(`Added room ${r.name}.`);
+			} else if (tool === 'table') {
+				const t = await create<Shaped>('tables', { name: `Table ${tables.length + 1}`, room_id: room!.id, corners });
+				if (epoch !== buildingEpoch) return;
+				tables.push(t);
+				say(`Added table ${t.name}.`);
 			} else {
 				const parent = room ? { parent_type: 'room', parent_id: room.id } : { parent_type: 'floor', parent_id: floor_id };
-				stockAreas.push(await create('stock-areas', { name: `Stock ${stockAreas.length + 1}`, ...parent, corners }));
+				const s = await create<StockArea>('stock-areas', { name: `Stock ${stockAreas.length + 1}`, ...parent, corners });
+				if (epoch !== buildingEpoch) return;
+				stockAreas.push(s);
+				say(`Added stock area ${s.name}.`);
 			}
 		});
 	}
@@ -492,7 +741,10 @@
 	const lineEnd = (room: Room & { corners: Polygon }, raw: Point) => clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
 	function onLineDown(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
-		if (mode !== 'sockets' || e.evt.button !== 0 || !raw) return;
+		if (e.evt.button === 0 && raw) lineDown(raw);
+	}
+	function lineDown(raw: Point) {
+		if (mode !== 'sockets') return;
 		const room = roomAt(placedRooms, raw);
 		if (!room) return void (error = floorRooms.length ? 'Press inside a room.' : 'Add a room first.');
 		error = '';
@@ -502,21 +754,36 @@
 	}
 	function onLineUp(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
+		if (raw) lineUp(raw);
+		else lineStart = null;
+	}
+	function lineUp(raw: Point) {
 		const start = lineStart;
 		lineStart = null;
-		if (!start || !raw) return;
+		if (!start) return;
 		const end = lineEnd(start.room, raw);
 		if (socketCount > 1 && end.x === start.at.x && end.y === start.at.y) {
 			return void (error = `Drag to draw the line: ${socketCount} sockets need some length.`);
 		}
 		const line = snapAll(distributePoints(start.at, end, socketCount));
-		const room_id = start.room.id;
-		run(async () => {
+		const { id: room_id, name } = start.room;
+		const type = socketType;
+		place(async (epoch) => {
 			const first = sockets.length + 1;
-			// One POST per socket, in order, so names follow the line.
-			for (const [i, p] of line.entries()) {
-				sockets.push(await create('power-sockets', { name: `PS ${first + i}`, room_id, type: socketType, ...p }));
+			let added = 0;
+			try {
+				for (const [i, p] of line.entries()) {
+					const socket = await create<Socket>('power-sockets', { name: `PS ${first + i}`, room_id, type, ...p });
+					if (epoch !== buildingEpoch) return;
+					sockets.push(socket);
+					added++;
+				}
+			} catch (err) {
+				if (epoch !== buildingEpoch) return;
+				if (added) say(`Added ${added} of ${line.length} sockets in ${name}.`);
+				throw err;
 			}
+			say(`Added ${plural(added, 'socket')} in ${name}.`);
 		});
 	}
 
@@ -532,7 +799,11 @@
 		'floor_id' in item ? holdAround(from, to, extent(shapesIn((item as Room).id).flatMap((s) => s.quad)), true) : to;
 	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaEventObject<DragEvent>) {
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
-		item.corners = held(item, dragStart, clampCorners(snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt))), boxOf(item)));
+		const wanted = snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt)));
+		const clamped = clampCorners(wanted, boxOf(item));
+		item.corners = held(item, dragStart, clamped);
+		stopNote = stopped(item, wanted, clamped, item.corners);
+		measuring(item, item.corners, wanted, sizeText(item.corners));
 		e.target.position(item.corners[i]);
 	}
 	// Dragging a side's midpoint handle adds a corner on that side and drags it, freely
@@ -542,7 +813,11 @@
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		// The new corner starts on the middle of its side, where its handle was.
 		const from = insertCorner(dragStart, side, midpoints(dragStart)[side]);
-		item.corners = held(item, from, clampCorners(snapAll(insertCorner(dragStart, side, e.target.position())), boxOf(item)));
+		const wanted = snapAll(insertCorner(dragStart, side, e.target.position()));
+		const clamped = clampCorners(wanted, boxOf(item));
+		item.corners = held(item, from, clamped);
+		stopNote = stopped(item, wanted, clamped, item.corners);
+		measuring(item, item.corners, wanted, sizeText(item.corners));
 		e.target.position(midpoints(item.corners)[side]);
 	}
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
@@ -554,11 +829,14 @@
 		dragStart = null;
 		const moved = bodyDrag;
 		bodyDrag = false;
+		let note = dropNote();
 		const shape = item as Entity & { corners: Polygon };
 		const was = moved && 'parent_type' in item ? { parent_type: (item as StockArea).parent_type, parent_id: (item as StockArea).parent_id } : null;
 		if (was) {
 			Object.assign(item, stockDrop(was, shape.corners, placedRooms, floorId!));
-			shape.corners = clampMove(shape.corners, boxOf(item));
+			const wanted = shape.corners;
+			shape.corners = clampMove(wanted, boxOf(item));
+			if (!samePoints(wanted, shape.corners)) note = keptIn(item);
 		}
 		const hit = clash(whereOf(item), shape.corners, path.slice(0, -1), item); // 'tables' -> 'table'
 		if (hit) {
@@ -566,7 +844,7 @@
 			if (was) Object.assign(item, was);
 			return void (error = hit);
 		}
-		save(path, item);
+		save(path, item, note);
 	}
 
 	// Dragging a shape's body moves the whole shape by a grid-snapped delta. The Line is
@@ -576,16 +854,29 @@
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		bodyDrag = true;
 		const d = snapToGrid(e.target.position());
-		item.corners = clampMove(dragStart.map((p) => offset(p, d)), dragBoxOf(item));
+		const wanted = dragStart.map((p) => offset(p, d));
+		item.corners = clampMove(wanted, dragBoxOf(item));
+		// A stock-area's body is kept in the building, whatever room it started in (dragBoxOf).
+		stopNote = samePoints(wanted, item.corners) ? '' : 'parent_type' in item ? 'Kept inside the walls.' : keptIn(item);
+		measuring(item, item.corners, wanted, sizeText(item.corners));
 		e.target.position({ x: 0, y: 0 });
 	}
 
 	// A rack-space or power-socket snaps to the grid of its room frame and stays in its room,
 	// while dragged and where it lands.
 	function onPointMove(r: InRoom, e: KonvaEventObject<DragEvent>) {
-		e.target.position(clampPoint(snapToGrid(e.target.position()), boxOf(r)));
+		const wanted = snapToGrid(e.target.position());
+		const p = clampPoint(wanted, boxOf(r));
+		stopNote = samePoints([wanted], [p]) ? '' : keptIn(r);
+		if ('orientation' in r) {
+			const orientation = (r as RackSpace).orientation;
+			const corners = rackQuad({ ...p, orientation });
+			measuring(r, corners, rackQuad({ ...wanted, orientation }), `${sizeText(RACK_FOOTPRINT)} · ${p.x}, ${p.y} mm`);
+		} else measuring(r, [p], [wanted], `${p.x}, ${p.y} mm`);
+		e.target.position(p);
 	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
+		const note = dropNote();
 		const p = clampPoint(snapToGrid(e.target.position()), boxOf(r));
 		const hit = clash(r.room_id, rackQuad({ ...p, orientation: r.orientation }), 'rack-space', r);
 		if (hit) {
@@ -595,44 +886,82 @@
 		e.target.position(p);
 		r.x = p.x;
 		r.y = p.y;
-		save('rack-spaces', r);
+		save('rack-spaces', r, note);
 	}
 	function onSocketEnd(s: Socket, e: KonvaEventObject<DragEvent>) {
+		const note = dropNote();
 		const p = clampPoint(snapToGrid(e.target.position()), boxOf(s));
 		e.target.position(p);
 		s.x = p.x;
 		s.y = p.y;
-		save('power-sockets', s);
+		save('power-sockets', s, note);
 	}
 
-	const rotate = (by: number) => rack && placeRack(rack, { x: rack.x, y: rack.y }, rack.orientation + by);
+	const rotate = (by: number) => rack && placeRack(rack, { x: rack.x, y: rack.y }, rack.orientation + by, false);
 	// A rack-space at a typed or rotated place: snapped, kept in its room, refused if it clashes.
-	function placeRack(r: RackSpace, at: { x: number | null; y: number | null }, angle: number) {
+	function placeRack(r: RackSpace, at: { x: number | null; y: number | null }, angle: number, moving = true) {
+		if (writing || placing || dragStart || measure) return;
 		const orientation = normalizeAngleDeg(angle);
-		const p = at.x !== null && at.y !== null ? clampPoint(snapToGrid({ x: at.x, y: at.y }), boxOf(r)) : null;
+		const point = at.x !== null && at.y !== null ? { x: at.x, y: at.y } : null;
+		const wanted = point && moving ? snapToGrid(point) : point;
+		const p = wanted && moving ? clampPoint(wanted, boxOf(r)) : wanted;
 		const hit = p ? clash(r.room_id, rackQuad({ ...p, orientation }), 'rack-space', r) : '';
 		if (hit) return void (error = hit);
 		if (p) [r.x, r.y] = [p.x, p.y];
 		r.orientation = orientation;
-		save('rack-spaces', r);
+		save('rack-spaces', r, p && wanted && !samePoints([wanted], [p]) ? keptIn(r) : '');
 	}
 	function placeSocket(s: Socket, at: Point) {
-		const p = clampPoint(snapToGrid(at), boxOf(s));
+		if (writing || placing || dragStart || measure) return;
+		const wanted = snapToGrid(at);
+		const p = clampPoint(wanted, boxOf(s));
 		[s.x, s.y] = [p.x, p.y];
-		save('power-sockets', s);
+		save('power-sockets', s, samePoints([wanted], [p]) ? '' : keptIn(s));
 	}
 	// A room, table or stock-area moved or resized by typing: snapped, kept in its box, a
 	// room held around what it holds, refused if it clashes (as a drag, onCornerEnd).
 	function reshape(t: Target, to: Polygon, moved: boolean) {
+		if (writing || placing || dragStart || measure) return;
 		const s = t.item as Entity & { corners: Polygon };
-		const kept = moved ? clampMove(snapAll(to), boxOf(s)) : clampCorners(snapAll(to), boxOf(s));
+		const wanted = snapAll(to);
+		const kept = moved ? clampMove(wanted, boxOf(s)) : clampCorners(wanted, boxOf(s));
 		const next = held(s, s.corners, kept);
 		const hit = clash(whereOf(s), next, t.kind, s);
 		if (hit) return void (error = hit);
+		const note = stopped(s, wanted, kept, next);
 		s.corners = next;
-		save(t.path, s);
+		save(t.path, s, note);
+	}
+	// Allow existing overhangs in older rooms. A change must leave at least as much
+	// room for the contents along each edge as the previous shape did.
+	function leavesContents(id: number, next: Polygon, previous: Polygon | null) {
+		const contents = shapesIn(id);
+		const inner = extent(contents.flatMap((x) => x.quad));
+		const box = roomBox(next);
+		const from = previous && roomBox(previous);
+		if (!box) return contents.length > 0;
+		return box.minX > Math.max(inner.minX, from?.minX ?? -Infinity)
+			|| box.minY > Math.max(inner.minY, from?.minY ?? -Infinity)
+			|| box.maxX < Math.min(inner.maxX, from?.maxX ?? Infinity)
+			|| box.maxY < Math.min(inner.maxY, from?.maxY ?? Infinity);
+	}
+	// Takes corner `i` out of a shape with more than 4 (SPEC §6): refused if a room would leave
+	// what it holds outside its new outline's box, or the shape would then clash.
+	function dropCorner(t: Target, i: number) {
+		if (writing || placing || dragStart || measure) return;
+		const s = t.item as Entity & { corners: Polygon };
+		const next = removeCorner(s.corners, i);
+		if (t.kind === 'room' && leavesContents(s.id, next, s.corners)) {
+			return void (error = 'Its contents would be left outside. Move them first.');
+		}
+		const hit = clash(whereOf(s), next, t.kind, s);
+		if (hit) return void (error = hit);
+		s.corners = next;
+		cornerPick = 1;
+		save(t.path, s, 'Corner removed.');
 	}
 	function rename(t: Target, name: string) {
+		if (writing || placing || dragStart || measure) return;
 		name = name.trim();
 		if (!name || name === t.item.name) return;
 		t.item.name = name;
@@ -644,10 +973,96 @@
 		if (Number.isFinite(n)) fn(n);
 		e.currentTarget.value = String(shown() ?? '');
 	};
+
+	// Tool letters and F are active on the focused plan. Other editor shortcuts
+	// also work from the ribbon and details, outside fields and dialogs.
+	function resetDraw() {
+		[lineStart, rectStart, cursor, kbd] = [null, null, null, null];
+		keyboardDraw = false;
+	}
+	function onWindowKey(e: KeyboardEvent) {
+		if (asking.q || (e.target as Element).closest?.('input:not([type="radio"]), select, textarea, dialog')) return;
+		const k = editorKey(e);
+		if (!k || e.defaultPrevented || e.isComposing || dragStart || measure) return;
+		if ((typeof k === 'object' || k === 'fit') && !editorFrame?.contains(e.target as Node)) return;
+		e.preventDefault();
+		if (k === 'undo' || k === 'redo') command(k);
+		else if (k === 'fit') plan?.fit();
+		else if (k === 'cancel') {
+			if (lineStart || rectStart) resetDraw();
+			else {
+				select();
+				kbd = null;
+			}
+		} else if (k === 'delete') {
+			const t = target;
+			if (admin && t && (rack || socket || shape)) remove(t.path, t.kind, t.item, () => dropTarget(t));
+		} else if (floors.length || k.tool === 'walls') {
+			mode = k.tool;
+			resetDraw();
+		}
+	}
+	// On the focused plan, arrows move what is at hand by a grid cell: in Move the selected
+	// shape, in a drawing tool the keyboard's cursor, where Enter presses as a click would (a
+	// wall point, a rack-space, a shape's or socket line's first point then its last). With
+	// nothing to move, or Shift held, they pan the plan (Plan's own keys).
+	function onPlanKey(e: KeyboardEvent): boolean {
+		const pan = planKey(e.key);
+		const d = typeof pan === 'object' ? { x: Math.sign(pan.x) * GRID_SIZE_MM, y: Math.sign(pan.y) * GRID_SIZE_MM } : null;
+		if (d ? e.shiftKey : e.key !== 'Enter') return false;
+		if (asking.q || writing || placing || dragStart || measure || (e.key === 'Enter' && e.repeat)) return true;
+		if (mode === 'edit') {
+			if (!d || !(rack || socket || shape?.corners)) return false;
+			if (rack) placeRack(rack, { x: (rack.x ?? 0) + d.x, y: (rack.y ?? 0) + d.y }, rack.orientation);
+			else if (socket) placeSocket(socket, { x: (socket.x ?? 0) + d.x, y: (socket.y ?? 0) + d.y });
+			else if (target && shape?.corners) reshape(target, shape.corners.map((p) => offset(p, d)), true);
+			return true;
+		}
+		if ((lineStart || rectStart) && !keyboardDraw) return true;
+		const at = kbd ?? snapToGrid(plan!.centre());
+		kbd = d ? offset(at, d) : at;
+		if (d) {
+			if (mode === 'walls' || lineStart || rectStart) cursor = kbd;
+			plan!.reveal(kbd);
+		} else {
+			if (mode === 'sockets') (lineStart ? lineUp : lineDown)(at);
+			else if (rectStart) rectUp(at);
+			else {
+				rectDown(at);
+				if (!rectStart) clickAt(at);
+			}
+			keyboardDraw = Boolean(lineStart || rectStart);
+		}
+		return true;
+	}
+	// What the plan shows beside a drawing in progress: its length or size.
+	const drawn = $derived.by(() => {
+		if (!preview) return null;
+		const b = extent(preview);
+		const start = rectStart ?? lineStart;
+		const box = rectStart?.frame.box ?? (lineStart ? roomBox(lineStart.room.corners) : null);
+		const origin = rectStart?.frame.origin ?? (lineStart ? roomOrigin(lineStart.room.corners) : { x: 0, y: 0 });
+		const wanted = cursor && box ? snapToGrid(toRoom(cursor, origin)) : null;
+		const kept = wanted && clampPoint(wanted, box);
+		const note = wanted && kept && !samePoints([wanted], [kept])
+			? `Kept inside ${rectStart?.frame.room?.name ?? lineStart?.room.name ?? 'the walls'}.` : '';
+		const outline = start && note && wanted ? (rectStart ? spanQuad(start.at, wanted) ?? [start.at, wanted] : [start.at, wanted]) : null;
+		return {
+			at: { x: b.minX, y: b.maxY },
+			text: note ? `${sizeText(preview)}\n${note}` : sizeText(preview),
+			ghost: outline?.map((p) => offset(p, origin))
+		};
+	});
+	// The corner Remove corner would take, ringed on the plan.
+	const pickedCorner = $derived.by(() => {
+		const c = mode === 'edit' && details && shape?.corners && shape.corners.length > 4 ? shape.corners[cornerPick] : undefined;
+		const room = c && roomOf(shape!)?.corners;
+		return c ? offset(c, room ? roomOrigin(room) : { x: 0, y: 0 }) : null;
+	});
 </script>
 
 <!-- A socket line or a shape released off the plan (over a panel, outside the window) is dropped. -->
-<svelte:window onmouseup={() => (lineStart = rectStart = null)} />
+<svelte:window onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={() => { if (!keyboardDraw) resetDraw(); }} onkeydown={onWindowKey} />
 
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
@@ -656,66 +1071,29 @@
 		{#if admin}<button type="button" class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
-		<Ownership {path} item={item as Owned} {projects} {run} reload={load} />
+		<Ownership {path} item={item as Owned} {projects} run={withEditorLock} reload={load} />
 	{/snippet}
 
-	<div class="canvas">
-		<Plan
-			bind:this={plan}
-			bind:scale={zoom}
-			label="Building editor plan"
-			summary="{building?.name ?? 'Building'}{floorId ? `, ${floors.find((f) => f.id === floorId)?.name ?? 'floor'}` : ''}. Use Select in Details to choose and edit floor contents."
-			inset={{ x: 16, y: ribbonHeight + 32 }}
-			{walls}
-			{floorId}
-			rooms={floorRooms}
-			{tables}
-			{stockAreas}
-			{rackSpaces}
-			{sockets}
-			rackColors={rackColors(racks, projects)}
-			powerLinks={powerLinks(racks, supplies, cables)}
-			editable={mode === 'edit'}
-			selected={picked && (rack || socket || shape || details) ? picked : null}
-			marker={lineStart ? offset(lineStart.at, roomOrigin(lineStart.room.corners)) : null}
-			{preview}
-			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
-			drawing={drawsAnywhere}
-			onstageclick={onStageClick}
-			onstagedown={(e) => {
-				onLineDown(e);
-				onRectDown(e);
-			}}
-			onstageup={(e) => {
-				onLineUp(e);
-				onRectUp(e);
-			}}
-			onstagemove={(e) => (cursor = e && (mode === 'walls' || lineStart || rectStart) ? pointer(e) : null)}
-			oncornermove={onCornerMove}
-			onsidemove={onSideMove}
-			onshapeend={onCornerEnd}
-			onshapeclick={(kind, id) => pick(`${kind}:${id}`)}
-			onbodymove={onBodyMove}
-			onrackmove={onPointMove}
-			onrackend={onRackEnd}
-			onsocketmove={onPointMove}
-			onsocketend={onSocketEnd}
-			onrackclick={mode === 'edit' ? (r) => pick(`rack-space:${r.id}`) : undefined}
-			onsocketclick={(s) => pick(`power-socket:${s.id}`)}
-		/>
-	</div>
-
-	<header class="ribbon card" bind:clientHeight={ribbonHeight}>
+	<header class="ribbon card">
 		<!-- Two bands: the building (name, tags, template) over the toolbar (floors and zoom,
 		     then the tools on their own row), each a group of controls of one height. -->
 		<div class="bar title">
 			<Back />
 			<h1>{building?.name ?? ''}</h1>
-			{#if building}<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replace: true }))}</span>{/if}
-			{#if building && templateWriter}<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
-				<label>Template name <input required placeholder="name" bind:value={templateName} /></label>
-				<button><Icon name="template" size={16} /> Save as template</button>
-			</form>{/if}
+			{#if building}
+				<details class="building-actions" bind:this={buildingActions}>
+					<summary>Building actions</summary>
+					<div class="bar">
+						<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replace: true }))}</span>
+						{#if templateWriter}
+							<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
+								<label>Template name <input required bind:value={templateName} /></label>
+								<button disabled={writing || placing}><Icon name="template" size={16} /> Save as template</button>
+							</form>
+						{/if}
+					</div>
+				</details>
+			{/if}
 		</div>
 		{#if landed}
 			<p class="landed" role="status" data-landed>
@@ -757,10 +1135,13 @@
 					</button>
 				{/each}
 				</span>
-				<form onsubmit={addFloor} class="add-floor">
-					<input required placeholder="New floor" aria-label="New floor" bind:value={floorName} />
-					<button><Icon name="plus" size={16} /> Add floor</button>
-				</form>
+				<details class="floor-action" bind:this={floorAction}>
+					<summary aria-label="Add floor" title="Add floor"><Icon name="plus" size={16} /></summary>
+					<form onsubmit={addFloor} class="add-floor">
+						<input required placeholder="New floor" aria-label="New floor" bind:value={floorName} />
+						<button disabled={writing || placing}>Add floor</button>
+					</form>
+				</details>
 				{#each floors.filter((f) => f.id === floorId) as f (f.id)}
 					{@render del('floors', 'floor', f, () => {
 						floors = without(floors, f);
@@ -769,27 +1150,95 @@
 					})}
 				{/each}
 			</nav>
+			<div class="tabs history" role="group" aria-label="History">
+				<button title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={writing || placing || !activeHistory.past.length} onclick={() => command('undo')}>Undo</button>
+				<button title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z" disabled={writing || placing || !activeHistory.future.length} onclick={() => command('redo')}>Redo</button>
+			</div>
 			<!-- Ctrl+wheel zooms too, around the pointer; these around the plan's middle. -->
 			<div class="tabs zoom" role="group" aria-label="Zoom">
-				<button aria-label="Zoom out" title="Zoom out" disabled={zoom <= MIN_SCALE} onclick={() => plan?.zoomTo(zoom / ZOOM_STEP)}><Icon name="minus" size={16} /></button>
+				<button aria-label="Zoom out" title="Zoom out" disabled={zoom <= minZoom} onclick={() => plan?.zoomTo(zoom / ZOOM_STEP)}><Icon name="minus" size={16} /></button>
 				<button class="tabular" title="Reset zoom to 100%" aria-label="Zoom {pct}, reset to 100%" onclick={() => plan?.zoomTo(SCALE)}>{pct}</button>
 				<button aria-label="Zoom in" title="Zoom in" disabled={zoom >= MAX_SCALE} onclick={() => plan?.zoomTo(zoom * ZOOM_STEP)}><Icon name="plus" size={16} /></button>
+				<button title="Fit the whole plan in the window (F)" aria-keyshortcuts="F" onclick={() => plan?.fit()}>Fit</button>
 			</div>
 			</div>
 			<div class="bar">
-			<fieldset class="tools">
+			<fieldset class="tools" aria-describedby={building && !floors.length ? 'first-steps' : undefined}>
 				<legend>Tool</legend>
 				{#each Object.entries(MODES) as [m, label] (m)}
-					<label title={label}><input type="radio" bind:group={mode} value={m} onchange={() => (lineStart = null)} /><Icon name={TOOL_ICONS[m as Mode]} size={24} /><span class="name">{label}</span></label>
+					{@const off = !floors.length && m !== 'walls'}
+					<label title="{label} ({TOOL_KEY[m as Mode]}){off ? ': add a floor first' : ''}"><input type="radio" name="tool" bind:group={mode} value={m} disabled={off} aria-keyshortcuts={TOOL_KEY[m as Mode]} onchange={resetDraw} /><Icon name={TOOL_ICONS[m as Mode]} size={24} /><span class="name">{label}</span></label>
 				{/each}
 			</fieldset>
 			</div>
 		</div>
 	</header>
 
-	{#snippet howToButton()}
-		<button type="button" class="small how-to" aria-expanded={howTo} onclick={() => (howTo = !howTo)}>{howTo ? 'Hide help' : 'How to'}</button>
+	<div class="canvas" bind:this={editorFrame}>
+		<Plan
+			bind:this={plan}
+			bind:scale={zoom}
+			bind:minScale={minZoom}
+			label="Building editor plan"
+			summary="{building?.name ?? 'Building'}{floorId ? `, ${floors.find((f) => f.id === floorId)?.name ?? 'floor'}` : ''}. Use Select in Details to choose and edit floor contents."
+			inset={{ x: 16, y: 16 }}
+			fitOn={building ? `${building.id}:${floorId ?? ''}` : null}
+			keepVisible={details ? selectedPoint : null}
+			{walls}
+			{floorId}
+			rooms={floorRooms}
+			{tables}
+			{stockAreas}
+			{rackSpaces}
+			{sockets}
+			rackColors={rackColors(racks, projects)}
+			powerLinks={powerLinks(racks, supplies, cables)}
+			editable={mode === 'edit' && !writing && !placing}
+			selected={picked && (rack || socket || shape || details) ? picked : null}
+			marker={kbd ?? pickedCorner ?? (lineStart && offset(lineStart.at, roomOrigin(lineStart.room.corners)))}
+			{preview}
+			measure={measure ?? drawn}
+			{blocked}
+			ghost={ghost ?? drawn?.ghost}
+			cursor={mode === 'edit' ? 'grab' : 'crosshair'}
+			keys="Arrow keys move the selected shape in Move, or the drawing cursor in a drawing tool. Enter places a point. Shift+arrows pan. V W R T S K P select tools. F fits the floor, plus and minus zoom, and 0 resets zoom."
+			onkey={onPlanKey}
+			closable={mode === 'walls' && walls.length >= 3 && !wallsClosed}
+			drawing={drawsAnywhere}
+			onstageclick={onStageClick}
+			onstagedown={(e) => {
+				if (writing || placing) return;
+				if (kbd) resetDraw();
+				onLineDown(e);
+				onRectDown(e);
+			}}
+			onstageup={(e) => {
+				if (keyboardDraw || writing || placing) return;
+				onLineUp(e);
+				onRectUp(e);
+			}}
+			onstagemove={(e) => {
+				if (!kbd) cursor = e && (mode === 'walls' || lineStart || rectStart) ? pointer(e) : null;
+			}}
+			oncornermove={onCornerMove}
+			onsidemove={onSideMove}
+			onshapeend={onCornerEnd}
+			onshapeclick={(kind, id) => pick(`${kind}:${id}`)}
+			onbodymove={onBodyMove}
+			onrackmove={onPointMove}
+			onrackend={onRackEnd}
+			onrackrotate={(r, angle) => placeRack(r, r, angle, false)}
+			onsocketmove={onPointMove}
+			onsocketend={onSocketEnd}
+			onrackclick={mode === 'edit' ? (r) => pick(`rack-space:${r.id}`) : undefined}
+			onsocketclick={(s) => pick(`power-socket:${s.id}`)}
+		/>
+	</div>
+
+	{#snippet howToButton(always = false)}
+		<button type="button" class="small how-to" class:always aria-expanded={howTo} onclick={() => (howTo = !howTo)}>{howTo ? 'Hide help' : 'How to'}</button>
 	{/snippet}
+	{#snippet byKeys()}On the focused plan, arrow keys move a cursor and Enter presses there; Shift+arrows pan.{/snippet}
 	<div class="status" class:how-to-open={howTo}>
 		{#if sharedSockets.length}
 			<p class="warn" data-shared-sockets>
@@ -797,6 +1246,13 @@
 			</p>
 		{/if}
 
+		{#if building && !floors.length}
+			<ol class="steps" id="first-steps" data-first-steps>
+				<li>{building.walls?.length ? 'Walls saved.' : 'Draw the walls, then Save walls.'}</li>
+				<li>Add a floor: open Add floor (+) in the bar above and enter its name.</li>
+				<li>Add its rooms, then what goes in them. The other tools open with the first floor.</li>
+			</ol>
+		{/if}
 		{#if mode === 'walls'}
 			{#if wallRoomIssue}
 				<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
@@ -811,10 +1267,11 @@
 				{:else}
 					{Click} to add grid points.
 				{/if}
+				{@render byKeys()}
 				</span>
-				<button onclick={() => (walls = walls.slice(0, -1))} disabled={!walls.length}>Undo point</button>
-				<button onclick={() => (walls = [])} disabled={!walls.length}>Clear</button>
-				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={!wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>
+				<button onclick={() => editWalls(walls.slice(0, -1))} disabled={writing || !walls.length}>Undo point</button>
+				<button onclick={() => editWalls([])} disabled={writing || !walls.length}>Clear</button>
+				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={writing || !wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>
 					Save walls
 				</button>
 				{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
@@ -822,9 +1279,9 @@
 			</p>
 		{:else if mode === 'edit'}
 			<p class="hintbar">
-				{@render howToButton()}
-				<span class="say">Drag a corner to deform, Ctrl+drag to resize keeping the ratio, Shift+drag a corner to
-				move the side through it that the drag pushes most. Drag the small handle mid-side to add a corner there. Drag a stock-area out of its room onto the floor, or into a room, to move it there. {Click} any shape or use Select in Details to edit it. {Click} empty plan to deselect.</span>
+				<span class="keys"><kbd>Drag</kbd> move or deform <kbd>Ctrl</kbd> keep the ratio <kbd>Shift</kbd> move a side <kbd>Arrows</kbd> nudge <kbd>Del</kbd> delete <kbd>Esc</kbd> deselect <kbd>Ctrl+Z</kbd> undo</span>
+				{@render howToButton(true)}
+				<span class="say long">Drag a shape to move it, a corner to deform it: Ctrl+drag resizes keeping the ratio, Shift+drag moves the side through the corner that the drag pushes most. Drag the small handle mid-side to add a corner there; Remove corner, in Details, takes one back out. Drag a stock-area out of its room onto the floor, or into a room, to move it there. {Click} any shape or use Select in Details to edit it; {click} empty plan or press Esc to deselect. On the focused plan, arrow keys move the selected shape a grid cell at a time, and pan the plan when nothing is selected or with Shift. Del deletes the selection, Ctrl+Z undoes and Ctrl+Shift+Z redoes a move, reshape or rename. With the plan focused, V W R T S K P pick a tool and F fits the plan.</span>
 			</p>
 		{:else}
 			<p class="hintbar">
@@ -834,6 +1291,7 @@
 				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A {click} places a 1.6 × 0.8 m table.{/if}
 				{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A {click} places a 2 × 1 m one.{/if}
 				{#if mode === 'rack-space'}{Click} inside a room to place it there.{/if}
+				{@render byKeys()}
 				</span>
 				{#if mode === 'sockets'}
 					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
@@ -851,12 +1309,21 @@
 	</div>
 
 	<div class="sr-only" aria-live="polite" aria-atomic="true">{details && target ? `Selected ${target.kind} ${target.item.name}.` : ''}</div>
+	<div class="sr-only" aria-live="polite" aria-atomic="true" data-kbd>{kbd ? `Cursor at ${kbd.x}, ${kbd.y} mm${roomAt(placedRooms, kbd) ? `, in ${roomAt(placedRooms, kbd)!.name}` : ''}. ${drawn?.text ?? ''}` : ''}</div>
 	{#if pickable.some((g) => g.items.length)}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
-				<h2>{target ? `${target.kind[0].toUpperCase()}${target.kind.slice(1)} ${target.item.name}` : 'This floor'}</h2>
+				<!-- One heading, the name; its kind a line above it. -->
+				<h2>
+					{#if target}
+						<span class="kind">{target.kind}</span>
+						<span class:mono={target.kind === 'rack-space'}>{target.item.name}</span>
+					{:else}
+						This floor
+					{/if}
+				</h2>
 				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
-					{details ? 'Hide' : 'Details'}
+					{details ? 'Hide details' : 'Show details'}
 				</button>
 			</div>
 			<div id="details" class="body" hidden={!details}>
@@ -888,7 +1355,7 @@
 								{@const r = rack}
 								<label>X (mm) <input type="number" step="100" value={r.x} data-x onchange={typed((n) => placeRack(r, { x: n, y: r.y }, r.orientation), () => r.x)} /></label>
 								<label>Y (mm) <input type="number" step="100" value={r.y} data-y onchange={typed((n) => placeRack(r, { x: r.x, y: n }, r.orientation), () => r.y)} /></label>
-								<label>Angle (&deg;) <input type="number" step="15" value={r.orientation} data-angle onchange={typed((n) => placeRack(r, r, n), () => r.orientation)} /></label>
+								<label>Angle (&deg;) <input type="number" step="1" value={r.orientation} data-angle onchange={typed((n) => placeRack(r, r, n, false), () => r.orientation)} /></label>
 							{:else if socket}
 								{@const ps = socket}
 								<label>X (mm) <input type="number" step="100" value={ps.x} data-x onchange={typed((n) => placeSocket(ps, { x: n, y: ps.y ?? 0 }), () => ps.x)} /></label>
@@ -904,6 +1371,15 @@
 										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; })} /></label>
 									{:else}
 										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall. Drag its corners to reshape.</p>
+										{#if c.length > 4}
+											<!-- A room's first corner is its origin, what it holds is placed from it: it stays. -->
+											<label>Corner
+												<select class="tabular" bind:value={cornerPick} data-corner>
+													{#each c as p, i (i)}{#if i || t.kind !== 'room'}<option value={i}>{i + 1}: {p.x}, {p.y}</option>{/if}{/each}
+												</select>
+											</label>
+											<button type="button" class="end" onclick={() => dropCorner(t, cornerPick)}>Remove corner</button>
+										{/if}
 									{/if}
 								{/if}
 							{/if}
@@ -935,7 +1411,7 @@
 				{/if}
 				{#if currentRoom}
 				<section>
-				<p>Room {currentRoom.name}: {@render owned('rooms', currentRoom)}</p>
+				<p>{#if target?.kind !== 'room' || target.item.id !== currentRoom.id}<span>{currentRoom.name}</span> {/if}{@render owned('rooms', currentRoom)}</p>
 				</section>
 				{/if}
 			</div>
@@ -959,34 +1435,29 @@
 		padding: 0;
 		list-style: none;
 	}
-	/* The plan is the page: main is the viewport, and a grid laid over the plan that lets
-	   the pointer through wherever nothing floats. The error stays main's last child, as on
-	   every page (alerts.test.ts), fixed at the top centre by app.css. */
+	/* Keep the usable canvas clear of the ribbon, status bar and open details. */
 	main {
 		display: grid;
 		grid-template:
 			'ribbon ribbon' auto
-			'. details' minmax(0, 1fr)
+			'canvas details' minmax(0, 1fr)
 			'status details' auto
 			/ minmax(0, 1fr) auto;
-		column-gap: var(--space-3);
+		gap: var(--space-3);
 		max-width: none;
-		height: calc(100dvh - var(--bar-h, 0px)); /* under the phone's top bar */
+		height: calc(100dvh - var(--bar-h, 0px));
 		padding: var(--space-3);
 		overflow: hidden;
-		pointer-events: none;
 	}
 	main > * {
 		position: relative;
-		z-index: 1;
 		min-width: 0;
-		pointer-events: auto;
 	}
-	main > .canvas {
-		position: absolute;
-		inset: 0;
-		z-index: 0;
+	.canvas {
+		grid-area: canvas;
+		min-height: 0;
 	}
+
 	main > .card {
 		margin: 0;
 		padding: var(--space-3);
@@ -1051,8 +1522,37 @@
 	.ribbon :is(input:not([type='checkbox'], [type='radio']), form button) {
 		height: var(--control);
 	}
-	.template {
+	.building-actions {
 		margin-left: auto;
+	}
+	.building-actions[open] {
+		flex-basis: 100%;
+	}
+	.building-actions > .bar {
+		margin-top: var(--space-2);
+	}
+	.floor-action {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.floor-action summary {
+		display: inline-grid;
+		place-items: center;
+		width: var(--control);
+		height: var(--control);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm);
+	}
+	summary {
+		cursor: pointer;
+	}
+	summary:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+	.template {
+		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);
 	}
@@ -1079,6 +1579,15 @@
 	}
 	.add-floor input {
 		width: 9rem;
+	}
+	/* Neither is what this page is for, the plan is: both wear the neutral face, not a form's accent. */
+	:is(.template, .add-floor) button {
+		background: var(--surface);
+		border-color: var(--border-strong);
+		color: var(--text);
+	}
+	:is(.template, .add-floor) button:hover:not(:disabled) {
+		background: var(--surface-2);
 	}
 	/* A segmented group: app.css's .tabs (the floors, the zoom) and the tool picker in its
 	   look, one height. Floors are places, their current one raised as on every tab row;
@@ -1133,6 +1642,14 @@
 	.tools label:has(:focus-visible) {
 		box-shadow: var(--ring);
 	}
+	.tools label:has(:disabled) {
+		color: var(--text);
+		border-style: dashed;
+	}
+	.tools label:has(:disabled),
+	.tools input[type='radio']:disabled {
+		cursor: not-allowed;
+	}
 	.tools label :global(svg) {
 		flex: none;
 	}
@@ -1155,7 +1672,7 @@
 	}
 
 	/* Beside the floors, at the far right: one place whatever the tool. */
-	.ribbon .zoom {
+	.ribbon .history {
 		margin-left: auto;
 	}
 	.zoom > button {
@@ -1167,7 +1684,7 @@
 		min-width: 3.5rem;
 		font-size: 0.85rem;
 	}
-	.zoom > button:hover:not(:disabled) {
+	:is(.zoom, .history) > button:hover:not(:disabled) {
 		background: var(--surface);
 	}
 
@@ -1200,6 +1717,36 @@
 		border-color: var(--warning-line);
 		color: var(--warning);
 	}
+	/* A new building's first steps, in order. */
+	.steps {
+		margin: 0;
+		padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + 1.5rem);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+	}
+	/* Move's gestures as one line of key chips; the full instructions fold behind How to. */
+	.keys {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-1) var(--space-2);
+	}
+	.keys kbd {
+		padding: 0 var(--space-2);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm);
+		background: var(--surface-2);
+		color: var(--text);
+		font: inherit;
+		font-size: 0.85em;
+	}
+	.keys kbd:not(:first-child) {
+		margin-left: var(--space-2);
+	}
+	.status:not(.how-to-open) .say.long {
+		display: none;
+	}
 
 	/* Folded, the panel is its title bar alone. */
 	.details {
@@ -1210,7 +1757,7 @@
 		max-height: 100%;
 	}
 	.details.open {
-		width: 24rem;
+		width: min(24rem, 34vw);
 	}
 	.details .bar {
 		justify-content: space-between;
@@ -1223,6 +1770,15 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	.details h2 .kind {
+		display: block;
+		font-size: 0.75rem;
+		font-weight: 550;
+	}
+	.details .fields > .end {
+		align-self: end;
+		justify-content: center;
+	}
 	.details .body {
 		margin-top: var(--space-3);
 		overflow-y: auto;
@@ -1231,9 +1787,6 @@
 		margin-top: var(--space-4);
 		padding-top: var(--space-4);
 		border-top: 1px solid var(--border);
-	}
-	.details h3 {
-		margin-top: var(--space-5);
 	}
 	/* The selected shape's name, position and size, two numbers a row. */
 	.details .fields {
@@ -1281,16 +1834,21 @@
 		.floors > * {
 			flex: none;
 		}
+		.status {
+			max-height: 22dvh;
+			overflow-y: auto;
+		}
 		/* The instructions fold behind "How to"; the controls beside them stay. */
-		.status:not(.how-to-open) .say {
+		.status:not(.how-to-open) .say,
+		.keys {
 			display: none;
 		}
 	}
-	.how-to {
+	.how-to:not(.always) {
 		display: none;
 	}
 	@media (max-width: 720px), (max-height: 30rem) {
-		.how-to {
+		.how-to:not(.always) {
 			display: inline-flex;
 		}
 	}
@@ -1309,15 +1867,16 @@
 	/* Narrow: the panel is a sheet along the bottom, under the hints. */
 	@media (max-width: 720px) {
 		main {
-			grid-template: 'ribbon' auto '.' minmax(0, 1fr) 'status' auto 'details' auto / minmax(0, 1fr);
+			grid-template: 'ribbon' auto 'canvas' minmax(6rem, 1fr) 'status' auto 'details' auto / minmax(0, 1fr);
+			overflow-y: auto;
 		}
 		.ribbon {
-			max-height: min(11rem, 35dvh);
+			max-height: min(11rem, 30dvh);
 		}
 		.details,
 		.details.open {
 			width: auto;
-			max-height: 40dvh;
+			max-height: 30dvh;
 			margin-top: var(--space-2);
 		}
 	}

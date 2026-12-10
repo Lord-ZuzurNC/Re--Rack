@@ -5,7 +5,76 @@
 export type Changes = { new?: string[]; changed?: string[]; fixed?: string[]; removed?: string[] };
 export type Release = { version: string; date: string; summary: string; changes?: Changes };
 
+const numbers = (v: string): number[] => (v.match(/\d+/g) ?? []).map(Number);
+
+/**
+ * Orders two versions by their MAJOR.MINOR.PATCH numbers, the stage suffix aside: negative
+ * when `a` is older, 0 when equal, positive when newer (0.9.10b is above 0.9.9b).
+ */
+export function compareVersions(a: string, b: string): number {
+	const other = numbers(b);
+	return numbers(a).map((n, i) => n - other[i]).find((d) => d !== 0) ?? 0;
+}
+
+/** The versions released after `seen`, the one this reader last saw: none on a first visit. */
+export const newSince = (changelog: Release[], seen: string | null): string[] =>
+	seen === null ? [] : changelog.filter((r) => compareVersions(r.version, seen) > 0).map((r) => r.version);
+
+/** How many releases About shows before folding the rest: three, or all that are new to the reader. */
+export const foldAt = (changelog: Release[], seen: string | null): number => Math.min(changelog.length, Math.max(3, newSince(changelog, seen).length));
+
+// `s` cut at each `sep` outside parentheses, its words untouched.
+function cut(s: string, sep: string): string[] {
+	const out: string[] = [];
+	let [depth, start] = [0, 0];
+	s.split('').forEach((c, i) => {
+		if (c === '(') depth++;
+		else if (c === ')') depth--;
+		else if (depth === 0 && s.startsWith(sep, i)) {
+			out.push(s.slice(start, i));
+			start = i + sep.length;
+		}
+	});
+	return [...out, s.slice(start)];
+}
+
+/**
+ * An early release's one-line summary as the items it chains: cut at its semicolons, or with
+ * none at its commas, never inside parentheses. Presentation only: the text is not rewritten.
+ */
+export function clauses(summary: string): string[] {
+	const parts = cut(summary, '; ');
+	return parts.length > 1 ? parts : cut(summary, ', ');
+}
+
 export const CHANGELOG: Release[] = [
+	{
+		version: '0.9.12b',
+		date: '2026-12-10',
+		summary: 'A building editor you can undo and drive from the keyboard; clearer settings, login and About.',
+		changes: {
+			new: [
+				'The building editor has Undo and Redo (Ctrl+Z, Ctrl+Shift+Z) for moves, reshapes and renames.',
+				'Every shape can be drawn from the keyboard: pick a tool by its letter, move with the arrows, press Enter at each corner.',
+				'The editor shows a shape\'s size while you draw or drag it, and Fit shows the whole floor.',
+				'Rack-spaces have a rotation handle.',
+				'Settings explains what each role can do and lists your own project roles.',
+				'The login page can send a new link or token without leaving it, and says how long to wait.',
+				'About marks the release you are running and what is new since your last visit.'
+			],
+			changed: [
+				'A building with walls and a floor opens ready to move and reshape.',
+				'When something blocks a move, the editor outlines it and says what it is.',
+				'The editor\'s details sit beside the plan, headed by the shape\'s name.',
+				'Settings tabs read "Your account", "Accounts" and "Project roles", and saving says what was saved.',
+				'About is a short sheet: version, build date, source, licence and credits; older releases are folded.'
+			],
+			fixed: [
+				'Leaving Settings with unsaved changes asks first.',
+				'A login field that is wrong says so, and the message clears as you type.'
+			]
+		}
+	},
 	{
 		version: '0.9.11b',
 		date: '2026-12-09',

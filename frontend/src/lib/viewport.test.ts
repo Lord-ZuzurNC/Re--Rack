@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, clipped, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from './viewport';
+import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, clipped, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt, fitView } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -130,6 +130,12 @@ describe('pinch', () => {
 		expect(pinch(pan, 0.1, [p(0, 0), p(10, 0)], [p(0, 0), p(1000, 0)]).scale).toBe(MAX_SCALE);
 		expect(pinch(pan, 0.1, [p(0, 0), p(1000, 0)], [p(0, 0), p(10, 0)]).scale).toBe(MIN_SCALE);
 	});
+	it('respects the lower zoom bound made available by Fit', () => {
+		const from = [{ x: 0, y: 0 }, { x: 100, y: 0 }] as const;
+		const to = [{ x: 0, y: 0 }, { x: 50, y: 0 }] as const;
+		expect(pinch({ x: 0, y: 0 }, 0.02, from, to, 0.01).scale).toBe(0.01);
+		expect(pinch({ x: 0, y: 0 }, 0.02, from, to, 0.015).scale).toBe(0.015);
+	});
 	it('fingers starting on one spot leave the zoom alone', () => {
 		expect(pinch(pan, 0.1, [p(50, 50), p(50, 50)], [p(0, 0), p(100, 100)])).toEqual({ pan, scale: 0.1 });
 	});
@@ -145,5 +151,22 @@ describe('clipped', () => {
 		['at the end: only before', 150, 100, 250, { before: true, after: false }]
 	])('%s', (_, left, view, content, want) => {
 		expect(clipped(left, view, content)).toEqual(want);
+	});
+});
+
+describe('fitView', () => {
+	const inset = { x: 10, y: 100 };
+	it('fits the tighter axis and centres the box in the free area', () => {
+		// Free area 1000 x 400 px from (10, 100); the box is 10 x 2 m: width decides, 0.1 px/mm.
+		expect(fitView({ minX: 1000, minY: 500, maxX: 11000, maxY: 2500 }, 1020, 510, inset)).toEqual({ scale: 0.1, pan: { x: -90, y: 150 } });
+	});
+	it('fits the height when it is the tighter one', () => {
+		// 2 x 4 m in the same area: 400 px / 4000 mm.
+		expect(fitView({ minX: 0, minY: 0, maxX: 2000, maxY: 4000 }, 1020, 510, inset)).toEqual({ scale: 0.1, pan: { x: 410, y: 100 } });
+	});
+	it('fits large floors below the manual zoom minimum and caps zoom in', () => {
+		expect(fitView({ minX: 0, minY: 0, maxX: 100, maxY: 100 }, 1020, 510, inset).scale).toBe(MAX_SCALE);
+		const far = fitView({ minX: 0, minY: 0, maxX: 100000, maxY: 100000 }, 1020, 510, inset);
+		expect(far).toEqual({ scale: 0.004, pan: { x: 310, y: 100 } });
 	});
 });

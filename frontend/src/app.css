@@ -74,6 +74,7 @@
 	--power-line: var(--ctp-yellow);
 	/* A rack face's paper and frame (DESIGN.md Paper Rule): the same in every flavor. */
 	--paper: #fff;
+	--plan-paper-ink: #333;
 	--paper-frame: #4a5063;
 
 	--radius-sm: 6px;
