@@ -9,3 +9,7 @@ export const APP_NAME = 'Re::Rack';
 export const REPO_URL = 'https://github.com/Lord-ZuzurNC/Re--Rack';
 export const VERSION = __RERACK_VERSION__;
 export const COMMIT = __RERACK_COMMIT__;
+export const BUILT = __RERACK_BUILT__;
+
+/** Whether `version` carries the beta stage suffix, the "b" About explains. */
+export const isBeta = (version: string): boolean => /\db$/.test(version);
