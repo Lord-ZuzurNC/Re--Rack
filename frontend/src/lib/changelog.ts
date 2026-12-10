@@ -49,6 +49,33 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.12b',
+		date: '2026-12-10',
+		summary: 'A building editor you can undo and drive from the keyboard; clearer settings, login and About.',
+		changes: {
+			new: [
+				'The building editor has Undo and Redo (Ctrl+Z, Ctrl+Shift+Z) for moves, reshapes and renames.',
+				'Every shape can be drawn from the keyboard: pick a tool by its letter, move with the arrows, press Enter at each corner.',
+				'The editor shows a shape\'s size while you draw or drag it, and Fit shows the whole floor.',
+				'Rack-spaces have a rotation handle.',
+				'Settings explains what each role can do and lists your own project roles.',
+				'The login page can send a new link or token without leaving it, and says how long to wait.',
+				'About marks the release you are running and what is new since your last visit.'
+			],
+			changed: [
+				'A building with walls and a floor opens ready to move and reshape.',
+				'When something blocks a move, the editor outlines it and says what it is.',
+				'The editor\'s details sit beside the plan, headed by the shape\'s name.',
+				'Settings tabs read "Your account", "Accounts" and "Project roles", and saving says what was saved.',
+				'About is a short sheet: version, build date, source, licence and credits; older releases are folded.'
+			],
+			fixed: [
+				'Leaving Settings with unsaved changes asks first.',
+				'A login field that is wrong says so, and the message clears as you type.'
+			]
+		}
+	},
+	{
 		version: '0.9.11b',
 		date: '2026-12-09',
 		summary: 'Device lists you can export, rack and object pages that say each thing once.',
