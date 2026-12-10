@@ -56,7 +56,7 @@
 		<button type="button" role="radio" aria-checked={c === value} tabindex={c === (focused ?? value) ? 0 : -1}
 			onfocus={() => (focused = c)} onclick={() => choose(c)}>
 			<span class="swatch" style="background: {COLORS[c]}; color: {INK_ON[c]}" aria-hidden="true">{c === value ? '✓' : ''}</span>
-			<span>{c.replace('-', ' ')}{#if users.length}<small>Used by {users.join(', ')}</small>{/if}</span>
+			<span>{c.replace('-', ' ')}{#if users.length}<span class="sr-only">, </span><small>Used by {users.join(', ')}</small>{/if}</span>
 		</button>
 	{/each}
 	<span id="{id}-keys" hidden>Use arrow keys to browse colours. Press Enter or Space to choose.</span>

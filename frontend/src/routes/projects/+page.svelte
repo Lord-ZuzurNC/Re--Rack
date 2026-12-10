@@ -85,16 +85,18 @@
 		run(async () => {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			let objs: Entry[][];
-			[projects, objs, me, people, memberships] = await Promise.all([
-				api('GET', 'projects'),
+			const [list, ...rest] = await Promise.all([
+				api<ProjectCard[]>('GET', 'projects'),
 				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
 				api<{ id: number; global_role: string }>('GET', 'me'),
 				api<Person[]>('GET', 'people'),
 				api<Membership[]>('GET', 'project-memberships')
 			]);
+			// Before projects: a card's team form reads joining[p.id] as soon as the card renders.
+			joining = Object.fromEntries(list.map((p) => [p.id, { accounts: [], role: 'engineer' }]));
+			[projects, objs, me, people, memberships] = [list, ...rest];
 			entries = objs.flat();
 			loaded = true;
-			joining = Object.fromEntries(projects.map((p) => [p.id, { accounts: [], role: 'engineer' }]));
 		});
 	});
 
@@ -108,8 +110,8 @@
 		run(
 			async () => {
 				const created = await api<(typeof projects)[number]>('POST', 'projects', body);
-				projects.push(created);
 				joining[created.id] = { accounts: [], role: 'engineer' };
+				projects.push(created);
 				project = { code: '', name: '', tag: '', tags: [], color: '' };
 				newDialog.close();
 				say(`Project ${created.project_name} created.`);
@@ -350,7 +352,7 @@
 				{/if}
 				<div class="foot">
 					<span class="row views">
-						<a href="/global-visual/?project={p.id}" aria-label="Global visual for {p.project_name}">Global visual</a>
+						<a href="/global-visual/?project={p.id}" aria-label="Floor plan for {p.project_name}">Floor plan</a>
 						<a href="/rack-view/?project={p.id}" aria-label="Rack view for {p.project_name}">Rack view</a>
 					</span>
 				</div>
