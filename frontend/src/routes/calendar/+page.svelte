@@ -271,8 +271,8 @@
 										{#if slot}{@render chip(slot.ev, day === today, slot)}{:else}<span class="event" aria-hidden="true">&nbsp;</span>{/if}
 									{/each}
 									{#if more}
-										<button type="button" class="more" data-more tabindex="-1" aria-expanded={open === day} aria-controls="day-{day}" onclick={() => show(day)}>
-											+{plural(more, 'milestone')}
+										<button type="button" class="more tabular" data-more tabindex="-1" aria-label="{plural(more, 'more milestone')}" title="{plural(more, 'more milestone')}" aria-expanded={open === day} aria-controls="day-{day}" onclick={() => show(day)}>
+											+{more}<span> {more === 1 ? 'milestone' : 'milestones'}</span>
 										</button>
 									{/if}
 									{#if open === day}
@@ -572,7 +572,10 @@
 		display: block;
 		width: 100%;
 		margin-top: 3px;
-		padding: 1px 6px;
+		padding: 1px 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		border: 0;
 		background: none;
 		box-shadow: none;
@@ -580,6 +583,9 @@
 		font-weight: 600;
 		color: var(--muted);
 		text-align: left;
+	}
+	@media (max-width: 45rem) {
+		.more span { display: none; }
 	}
 	.more:hover {
 		color: var(--text);

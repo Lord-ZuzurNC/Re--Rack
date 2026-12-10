@@ -662,7 +662,7 @@
 			const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
 			if (epoch !== buildingEpoch) return;
 			rackSpaces.push(r);
-			if (floorId === room.floor_id) select({ rack: r.id });
+			if (floorId === room.floor_id) pick(`rack-space:${r.id}`);
 			say(`Added rack-space ${r.name}.`);
 		});
 	}
@@ -716,18 +716,20 @@
 				const r = await create<Room>('rooms', { name: `Room ${floorRooms.length + 1}`, floor_id, corners });
 				if (epoch !== buildingEpoch) return;
 				rooms.push(r);
-				if (floorId === floor_id) roomId = r.id;
+				if (floorId === floor_id) pick(`room:${r.id}`);
 				say(`Added room ${r.name}.`);
 			} else if (tool === 'table') {
 				const t = await create<Shaped>('tables', { name: `Table ${tables.length + 1}`, room_id: room!.id, corners });
 				if (epoch !== buildingEpoch) return;
 				tables.push(t);
+				if (floorId === floor_id) pick(`table:${t.id}`);
 				say(`Added table ${t.name}.`);
 			} else {
 				const parent = room ? { parent_type: 'room', parent_id: room.id } : { parent_type: 'floor', parent_id: floor_id };
 				const s = await create<StockArea>('stock-areas', { name: `Stock ${stockAreas.length + 1}`, ...parent, corners });
 				if (epoch !== buildingEpoch) return;
 				stockAreas.push(s);
+				if (floorId === floor_id) pick(`stock-area:${s.id}`);
 				say(`Added stock area ${s.name}.`);
 			}
 		});
@@ -766,7 +768,7 @@
 			return void (error = `Drag to draw the line: ${socketCount} sockets need some length.`);
 		}
 		const line = snapAll(distributePoints(start.at, end, socketCount));
-		const { id: room_id, name } = start.room;
+		const { id: room_id, name, floor_id } = start.room;
 		const type = socketType;
 		place(async (epoch) => {
 			const first = sockets.length + 1;
@@ -776,6 +778,7 @@
 					const socket = await create<Socket>('power-sockets', { name: `PS ${first + i}`, room_id, type, ...p });
 					if (epoch !== buildingEpoch) return;
 					sockets.push(socket);
+					if (floorId === floor_id) pick(`power-socket:${socket.id}`);
 					added++;
 				}
 			} catch (err) {
