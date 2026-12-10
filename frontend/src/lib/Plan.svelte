@@ -3,13 +3,15 @@
 	// editor (editable, with its handlers) and by global-visual (read-only, with `lit` and a
 	// rack-space hover). Every coordinate is in millimetres; whatever sits in a room is drawn
 	// in a Group placed at the room's origin, so it moves with the room.
+	import { untrack } from 'svelte';
 	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
 	import type { KonvaEventObject, Node } from 'konva/lib/Node';
-	import type { Point } from '#lib/geometry/grid';
-	import { SCALE, clampScale, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
-	import { flat, planKey, powerLines, roomOrigin, RACK_FOOTPRINT, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
+	import { MIN_SCALE, SCALE, clampScale, fitView, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
+	import { flat, offset, planKey, powerLines, rackQuad, roomOrigin, RACK_FOOTPRINT, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { extent } from '#lib/geometry/containment';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
+	import { normalizeAngleDeg } from '#lib/geometry/orientation';
 	import { CLOSE_RADIUS_MM } from '#lib/geometry/wall';
 	import type { PowerLink } from '#lib/power';
 
@@ -30,6 +32,15 @@
 		preview = null,
 		closable = false,
 		drawing = false,
+		cursor = null,
+		measure = null,
+		blocked = null,
+		ghost = null,
+		fitOn = null,
+		keepVisible = null,
+		minScale = $bindable(MIN_SCALE),
+		keys = 'Use arrow keys to pan, plus and minus to zoom, or 0 to reset zoom.',
+		onkey,
 		inset = null,
 		lit = null,
 		gridOpacity = 1,
@@ -50,6 +61,7 @@
 		onbodymove,
 		onrackmove,
 		onrackend,
+		onrackrotate,
 		onrackclick,
 		onrackhover,
 		onsocketmove,
@@ -71,6 +83,15 @@
 		preview?: readonly Point[] | null; // a dashed segment: where the next wall would go, or the socket line being drawn
 		closable?: boolean; // ring the first wall point: clicking it closes the loop
 		drawing?: boolean; // a press on empty plan starts drawing a shape (onstagedown), not panning
+		cursor?: string | null; // the CSS cursor over empty plan: the editor's, by tool
+		measure?: { at: Point; text: string } | null; // a line of figures under a plan point: the size of what is drawn or dragged
+		blocked?: { outline: readonly Point[]; at: Point; text: string } | null;
+		ghost?: readonly Point[] | null; // the unclamped points of a drag, in floor coordinates
+		fitOn?: string | null; // fit once when this editor floor first becomes visible
+		keepVisible?: Point | null; // selection point to keep on screen while the editor docks
+		minScale?: number; // Fit can lower the usual zoom minimum for a large floor
+		keys?: string; // what the keys do on the focused plan, for screen readers
+		onkey?: (e: KeyboardEvent) => boolean; // a key on the focused plan, first: true when it took it
 		inset?: Point | null; // fill the parent instead of the fixed size, the plan's origin this far (px) from its top-left corner; the wheel scrolls the plan
 		lit?: Set<string> | null; // "<kind>:<id>" of the tables/stock-areas/rack-spaces in scope; the others are dimmed
 		gridOpacity?: number; // the grid dots' opacity, below 1 where the plan matters more than aligning on it
@@ -90,6 +111,7 @@
 		onshapeclick?: (kind: string, id: number) => void;
 		onbodymove?: (item: { corners: Polygon | null }, e: Ev<DragEvent>) => void;
 		onrackmove?: (r: RackSpace, e: Ev<DragEvent>) => void;
+		onrackrotate?: (r: RackSpace, angle: number) => void;
 		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackclick?: (r: RackSpace) => void;
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
@@ -114,6 +136,10 @@
 	const STOCK_COLOR = '#b8860b';
 	const uid = $props.id();
 	const rackBox = extent(RACK_FOOTPRINT);
+	let turning = $state<{ id: number; angle: number } | null>(null);
+	function turnAngle(r: Point, p: Point) {
+		return normalizeAngleDeg(Math.round(Math.atan2(p.x - r.x, r.y - p.y) * 180 / Math.PI));
+	}
 	let frame: HTMLDivElement;
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
 	let scroll = $state<Point>({ x: 0, y: 0 });
@@ -125,7 +151,7 @@
 	/** Zooms to `next` (clamped) around `at`, px on the stage (its centre by default): the plan point there stays put. */
 	export function zoomTo(next: number, at: Point = { x: width / 2, y: height / 2 }) {
 		if (!inset) return;
-		next = clampScale(next);
+		next = clampScale(next, minScale);
 		const p = zoomAt(pan, scale, next, at);
 		scroll = { x: inset.x - p.x, y: inset.y - p.y };
 		scale = next;
@@ -136,8 +162,53 @@
 		scroll = { x: inset.x + at.x * scale - width / 2, y: inset.y + at.y * scale - height / 2 };
 		frame.focus();
 	}
+	/** Shows the floor whole, including contents that extend past older room outlines. */
+	export function fit() {
+		if (!inset || width <= 2 * inset.x || height <= inset.y + inset.x) return;
+		const all = [
+			...walls,
+			...floorStock.flatMap((s) => s.corners ?? []),
+			...contents.flatMap(({ room, origin, tables, stock, racks, sockets }) => [
+				...room.corners,
+				...[...tables, ...stock].flatMap((s) => (s.corners ?? []).map((p) => offset(p, origin))),
+				...racks.flatMap((r) => rackQuad(r).map((p) => offset(p, origin))),
+				...sockets.map((s) => offset(s, origin))
+			])
+		];
+		if (!all.length) {
+			scroll = { x: 0, y: 0 };
+			minScale = MIN_SCALE;
+			scale = SCALE;
+			return;
+		}
+		const v = fitView(extent(all), width, height, inset);
+		scroll = { x: inset.x - v.pan.x, y: inset.y - v.pan.y };
+		minScale = Math.min(MIN_SCALE, v.scale);
+		scale = v.scale;
+	}
+	let fitted: string | null = null;
+	$effect(() => {
+		if (!fitOn || fitted === fitOn || !inset || width <= 2 * inset.x || height <= inset.y + inset.x) return;
+		fitted = fitOn;
+		untrack(fit);
+	});
+	/** The plan point at the middle of the view. */
+	export const centre = (): Point => ({ x: (view.x0 + view.x1) / 2, y: (view.y0 + view.y1) / 2 });
+	/** Keep the keyboard cursor visible as it moves off the edge. */
+	export function reveal(at: Point) {
+		if (!inset) return;
+		const margin = inset.x / scale;
+		if (at.x < view.x0 + margin || at.x > view.x1 - margin || at.y < view.y0 + margin || at.y > view.y1 - margin) {
+			scroll = { x: inset.x + at.x * scale - width / 2, y: inset.y + at.y * scale - height / 2 };
+		}
+	}
+	$effect(() => {
+		const point = keepVisible;
+		if (point && width && height) untrack(() => reveal(point));
+	});
 	function onKey(e: KeyboardEvent) {
 		if (!inset || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (onkey?.(e)) return void e.preventDefault();
 		const action = planKey(e.key);
 		if (action === undefined) return;
 		e.preventDefault();
@@ -145,12 +216,17 @@
 		else if (typeof action === 'number') zoomTo(scale * action);
 		else scroll = scrollBy(scroll, action.x, action.y);
 	}
-	const grid = $derived(gridPoints(view));
+	const grid = $derived(gridPoints(view, GRID_SIZE_MM * Math.max(1, Math.ceil(MIN_SCALE / scale))));
 	// Mouse and finger alike go through pointer events (a finger's button is 0 too).
 	// A press on empty plan (the stage itself: the background layer does not listen), with
 	// `inset` and not `drawing`: past isPan it drags the plan, `scroll` staying the one position the wheel moves
 	// too, and the click Konva still fires on release is swallowed. Under it, a plain click.
 	let grab: { x: number; y: number; scroll: Point; panning: boolean } | null = null;
+	// The cursor says what a press would do: the editor's tool over empty plan (`cursor`), what
+	// a drag of the shape or handle under it does (`hover`), a closed hand while the plan pans.
+	let panning = $state(false);
+	let hover = $state<string | null>(null);
+	const hov = (c: string) => ({ onmouseenter: () => (hover = c), onmouseleave: () => (hover = null) });
 	const press = (e: Ev) => {
 		if (inset && !drawing && e.evt.button === 0 && e.target === e.target.getStage()) grab = { x: e.evt.clientX, y: e.evt.clientY, scroll, panning: false };
 	};
@@ -159,7 +235,7 @@
 		const dx = e.clientX - grab.x;
 		const dy = e.clientY - grab.y;
 		if (grab.panning || isPan(dx, dy)) {
-			grab.panning = true;
+			grab.panning = panning = true;
 			scroll = scrollBy(grab.scroll, -dx, -dy);
 		}
 	};
@@ -188,7 +264,7 @@
 	};
 	const touchMove = (e: Ts) => {
 		if (!fingers || e.evt.touches.length < 2) return;
-		const r = pinch(fingers.pan, fingers.scale, fingers.from, two(e));
+		const r = pinch(fingers.pan, fingers.scale, fingers.from, two(e), minScale);
 		scroll = { x: inset!.x - r.pan.x, y: inset!.y - r.pan.y };
 		scale = r.scale;
 	};
@@ -206,7 +282,7 @@
 	const readInk = () => {
 		const css = getComputedStyle(document.documentElement);
 		const v = (name: string) => css.getPropertyValue(name).trim();
-		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted'), power: v('--power-line'), accent: v('--accent'), mono: v('--mono') };
+		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted'), power: v('--power-line'), accent: v('--accent'), danger: v('--danger'), paperInk: v('--plan-paper-ink'), mono: v('--mono') };
 	};
 	let ink = $state(readInk());
 	$effect(() => {
@@ -269,7 +345,10 @@
 </script>
 
 <!-- Released anywhere, after Konva's own handlers on its canvas (the click among them). -->
-<svelte:window onpointermove={drag} onpointerup={() => (grab = null)} />
+<svelte:window onpointermove={drag} onpointerup={() => {
+	grab = null;
+	panning = false;
+}} />
 
 <!-- A focusable region, as a scrolling one is: its keys pan and zoom the plan (planKey). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -283,6 +362,7 @@
 	onkeydown={onKey}
 	bind:this={frame}
 	style:width={inset ? null : `${WIDTH}px`}
+	style:cursor={panning ? 'grabbing' : (editable && hover) || cursor}
 	bind:clientWidth={box.w}
 	bind:clientHeight={box.h}
 	data-pan="{pan.x},{pan.y}"
@@ -291,7 +371,7 @@
 	data-breathing={[...breathing.keys()].join(' ')}
 	data-power-lines={lines.map((l) => l.rackSpace).join(' ')}
 >
-	<span id="{uid}-keys" class="sr-only">Use arrow keys to pan, plus and minus to zoom, or 0 to reset zoom.</span>
+	<span id="{uid}-keys" class="sr-only">{keys}</span>
 	<div role="img" aria-label={summary}>
 	{#if width && height}
 	<Stage
@@ -323,8 +403,8 @@
 		onwheel={(e) => {
 			if (!inset) return;
 			e.evt.preventDefault();
-			// Ctrl+wheel (a trackpad pinch too) zooms around the pointer, a notch (100) by ~1.2.
-			if (e.evt.ctrlKey) zoomTo(scale * Math.exp(-e.evt.deltaY / 500), e.target.getStage()!.getPointerPosition() ?? undefined);
+			// Ctrl+wheel (a trackpad pinch too) zooms around the pointer, a notch (100) by ~1.1.
+			if (e.evt.ctrlKey) zoomTo(scale * Math.exp(-e.evt.deltaY / 1000), e.target.getStage()!.getPointerPosition() ?? undefined);
 			else scroll = scrollBy(scroll, e.evt.deltaX, e.evt.deltaY);
 		}}
 	>
@@ -351,8 +431,7 @@
 				<Line points={flat(preview)} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
 			{/if}
 			<!-- The ring is where a click closes the loop, in mm, so it matches at any zoom. -->
-			{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke="#2e8b57" strokeWidth={3} strokeScaleEnabled={false} />{/if}
-			{#if marker}<Circle {...marker} radius={HANDLE} stroke="#c00" strokeWidth={2} strokeScaleEnabled={false} />{/if}
+			{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke={ink.text} strokeWidth={3} dash={[8, 4]} strokeScaleEnabled={false} />{/if}
 		</Layer>
 		<!-- A name in neutral ink, never dimmed; over a shape's tint, a paper halo keeps it apart from what it crosses. -->
 		{#snippet nameplate(name: string, x: number, y: number, w: number, h: number, mono = false, fill = ink.text)}
@@ -362,6 +441,18 @@
 				fontFamily={mono ? ink.mono : undefined}
 				fontStyle={mono ? '600' : undefined}
 				{fill} stroke={mono ? undefined : ink.paper} strokeWidth={3}
+				strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false}
+			/>
+		{/snippet}
+		<!-- Figures and a refusal's reason, written on the plan where they apply. -->
+		{#snippet tag(text: string, x: number, y: number)}
+			{@const w = Math.min(290, width - 12) / scale}
+			{@const h = (16 * Math.max(text.split('\n').length, Math.ceil(text.length * 8 / (w * scale)))) / scale}
+			<Text
+				x={Math.max(view.x0 + 6 / scale, Math.min(x, view.x1 - w - 6 / scale))}
+				y={Math.max(view.y0 + 6 / scale, Math.min(y + 6 / scale, view.y1 - h - 6 / scale))}
+				{text} width={w} fontSize={12 / scale} lineHeight={1.3}
+				fontFamily={ink.mono} fontStyle="600" fill={ink.text} stroke={ink.paper} strokeWidth={3}
 				strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false}
 			/>
 		{/snippet}
@@ -393,6 +484,7 @@
 							draggable={editable}
 							ondragmove={(e) => onbodymove?.(item, e)}
 							ondragend={() => onshapeend?.(`${kind}s`, item)}
+							{...hov('move')}
 						/>
 						{#if selected === `${kind}:${item.id}`}{@render outline(points)}{/if}
 						{#if b.maxX - b.minX > 2 * pad && b.maxY - b.minY > 2 * pad}
@@ -415,6 +507,7 @@
 								draggable
 								ondragmove={(e) => oncornermove?.(item, i, e)}
 								ondragend={() => onshapeend?.(`${kind}s`, item)}
+								{...hov((2 * c.x - b.minX - b.maxX) * (2 * c.y - b.minY - b.maxY) > 0 ? 'nwse-resize' : 'nesw-resize')}
 							/>
 						{/each}
 						<!-- A smaller hollow handle mid-side: dragging it adds a corner there. -->
@@ -430,6 +523,7 @@
 								draggable
 								ondragmove={(e) => onsidemove?.(item, i, e)}
 								ondragend={() => onshapeend?.(`${kind}s`, item)}
+								{...hov('copy')}
 							/>
 						{/each}
 					{/if}
@@ -447,7 +541,7 @@
 						<Group
 							x={r.x}
 							y={r.y}
-							rotation={r.orientation}
+							rotation={turning?.id === r.id ? turning.angle : r.orientation}
 							draggable={editable}
 							staticConfig
 							ondragmove={(e) => onrackmove?.(r, e)}
@@ -466,8 +560,14 @@
 								e.cancelBubble = true;
 								onrackclick(r);
 							}}
-							onmouseenter={(e) => onrackhover?.(r, e)}
-							onmouseleave={(e) => onrackhover?.(null, e)}
+							onmouseenter={(e) => {
+								hover = 'move';
+								onrackhover?.(r, e);
+							}}
+							onmouseleave={(e) => {
+								hover = null;
+								onrackhover?.(null, e);
+							}}
 						>
 							{@const dim = opacity('rack-space', r.id)}
 							{@const inScope = lit?.has(`rack-space:${r.id}`)}
@@ -475,8 +575,38 @@
 							<!-- Thick edge = front of the rack-space. -->
 							<Line points={flat(RACK_FOOTPRINT.slice(0, 2))} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} opacity={dim} />
 							{#if selected === `rack-space:${r.id}`}{@render outline(flat(RACK_FOOTPRINT))}{/if}
-							{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, inScope ? '#333' : ink.text)}
+							{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, inScope ? ink.paperInk : ink.text)}
 						</Group>
+						{#if editable && onrackrotate && selected === `rack-space:${r.id}`}
+							{@const front = midpoints(rackQuad(r))[0]}
+							{@const handle = { x: front.x + (front.x - r.x) * (18 / scale / -rackBox.minY), y: front.y + (front.y - r.y) * (18 / scale / -rackBox.minY) }}
+							<Line points={flat([front, handle])} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
+							<Circle
+								{...handle}
+								radius={HANDLE}
+								fill={ink.paper}
+								stroke={ink.text}
+								strokeWidth={2}
+								strokeScaleEnabled={false}
+								draggable
+								staticConfig
+								{...hov('crosshair')}
+								onpointerclick={(e) => (e.cancelBubble = true)}
+								ondragmove={(e) => {
+									const p = e.target.position();
+									if (p.x !== r.x || p.y !== r.y) turning = { id: r.id, angle: turnAngle(r, p) };
+								}}
+								ondragend={(e) => {
+									const p = e.target.position();
+									e.target.position(handle);
+									turning = null;
+									if (p.x !== r.x || p.y !== r.y) {
+										onrackrotate(r, turnAngle(r, p));
+									}
+								}}
+							/>
+							{#if turning?.id === r.id}{@render tag(`${turning.angle}°`, handle.x, handle.y)}{/if}
+						{/if}
 					{/each}
 				</Group>
 			{/each}
@@ -494,6 +624,7 @@
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
 							ondragend={(e) => onsocketend?.(s, e)}
+							{...hov('move')}
 							onpointerclick={(e) => {
 								if (!editable || !onsocketclick || !solo(e)) return;
 								e.cancelBubble = true;
@@ -511,6 +642,20 @@
 					{/each}
 				</Group>
 			{/each}
+			{#if ghost}
+				{#if ghost.length === 1}
+					<Circle {...ghost[0]} radius={HANDLE} stroke={ink.text} dash={[3, 3]} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
+				{:else}
+					<Line points={flat(ghost)} closed={ghost.length > 2} stroke={ink.text} dash={[3, 5]} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
+				{/if}
+			{/if}
+			{#if blocked}
+				<Line points={flat(blocked.outline)} closed stroke={ink.text} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
+				<Line points={flat(blocked.outline)} closed stroke={ink.danger} strokeWidth={3} strokeScaleEnabled={false} dash={[2, 5]} listening={false} />
+				{@render tag(blocked.text, blocked.at.x, blocked.at.y)}
+			{/if}
+			{#if marker}<Circle {...marker} radius={HANDLE} fill={ink.paper} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />{/if}
+			{#if measure}{@render tag(measure.text, measure.at.x, measure.at.y)}{/if}
 		</Layer>
 		{#if hasGlow}
 			<Layer listening={false}>

@@ -60,7 +60,7 @@ export const clipped = (left: number, view: number, content: number): { before: 
 export const SCALE = 0.1;
 export const MIN_SCALE = SCALE / 2;
 export const MAX_SCALE = SCALE * 4;
-export const clampScale = (scale: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+export const clampScale = (scale: number, minimum = MIN_SCALE): number => Math.min(MAX_SCALE, Math.max(minimum, scale));
 
 /**
  * The pan (px) that keeps the plan point under `at` (px on the stage) under it when the zoom
@@ -77,11 +77,23 @@ export const zoomAt = (pan: Point, scale: number, next: number, at: Point): Poin
  * and the plan point under their first midpoint stays under their midpoint now, so the plan
  * zooms and pans with the fingers. Fingers starting on one spot leave the zoom alone.
  */
-export function pinch(pan: Point, scale: number, from: readonly [Point, Point], to: readonly [Point, Point]): { pan: Point; scale: number } {
+export function pinch(pan: Point, scale: number, from: readonly [Point, Point], to: readonly [Point, Point], minimum?: number): { pan: Point; scale: number } {
 	const spread = (t: readonly [Point, Point]) => Math.hypot(t[1].x - t[0].x, t[1].y - t[0].y);
 	const mid = (t: readonly [Point, Point]) => ({ x: (t[0].x + t[1].x) / 2, y: (t[0].y + t[1].y) / 2 });
-	const next = spread(from) ? clampScale((scale * spread(to)) / spread(from)) : scale;
+	const next = spread(from) ? clampScale((scale * spread(to)) / spread(from), minimum) : scale;
 	const [m0, m1] = [mid(from), mid(to)];
 	const p = zoomAt(pan, scale, next, m0);
 	return { pan: { x: p.x + m1.x - m0.x, y: p.y + m1.y - m0.y }, scale: next };
+}
+
+/**
+ * The zoom (clamped) and pan (px) that show `box` (mm) whole and centred in a `w` x `h` px
+ * stage, clear of `inset`: what floats over its top (inset.y), and a margin (inset.x) on the
+ * three other sides.
+ */
+export function fitView(box: { minX: number; minY: number; maxX: number; maxY: number }, w: number, h: number, inset: Point): { pan: Point; scale: number } {
+	const [fw, fh] = [w - 2 * inset.x, h - inset.y - inset.x];
+	const [bw, bh] = [box.maxX - box.minX, box.maxY - box.minY];
+	const scale = Math.min(MAX_SCALE, fw / bw, fh / bh);
+	return { scale, pan: { x: inset.x + (fw - bw * scale) / 2 - box.minX * scale, y: inset.y + (fh - bh * scale) / 2 - box.minY * scale } };
 }

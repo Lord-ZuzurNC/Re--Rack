@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point } from './grid';
-import { dragCorner, insertCorner, midpoints, type DragModifier, type Polygon } from './deformableQuad';
+import { dragCorner, insertCorner, midpoints, removeCorner, type DragModifier, type Polygon } from './deformableQuad';
 
 const p = (x: number, y: number): Point => ({ x, y });
 const q = (...c: [number, number][]): Polygon => c.map(([x, y]) => p(x, y));
@@ -227,5 +227,20 @@ describe('insertCorner', () => {
 		expect(result[2]).not.toBe(at);
 		[0, 1].forEach((i) => expect(result[i]).not.toBe(rect[i]));
 		[3, 4].forEach((i) => expect(result[i]).not.toBe(rect[i - 1]));
+	});
+});
+
+describe('removeCorner', () => {
+	const five = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 15, y: 5 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+	it('drops that corner, the others copied in order', () => {
+		const out = removeCorner(five, 2);
+		expect(out).toEqual([five[0], five[1], five[3], five[4]]);
+		expect(out[0]).not.toBe(five[0]);
+	});
+	it('leaves a 4-corner shape whole, copied', () => {
+		const four = five.slice(0, 4);
+		const out = removeCorner(four, 1);
+		expect(out).toEqual(four);
+		expect(out[1]).not.toBe(four[1]);
 	});
 });

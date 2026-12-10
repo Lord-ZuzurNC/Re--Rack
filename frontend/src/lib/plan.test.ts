@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearance, isRect, moveTo, resized, drawFrame, flat, inFrame, modifierOf, offset, planKey, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
+import { clearance, editorKey, heldBy, samePoints, sizeText, TOOL_KEYS, isRect, moveTo, resized, drawFrame, flat, inFrame, modifierOf, offset, planKey, powerLines, rackQuad, rectQuad, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, toRoom, type RackSpace, type Room, type Socket } from './plan';
 
 describe('planKey', () => {
 	it.each([
@@ -321,5 +321,100 @@ describe('resized', () => {
 	it('moves the right and bottom sides, keeping the top-left and corner order', () => {
 		const q = [{ x: 400, y: 600 }, { x: 100, y: 600 }, { x: 100, y: 200 }, { x: 400, y: 200 }];
 		expect(resized(q, 1000, 50)).toEqual([{ x: 1100, y: 250 }, { x: 100, y: 250 }, { x: 100, y: 200 }, { x: 1100, y: 200 }]);
+	});
+});
+
+describe('editorKey', () => {
+	const press = (key: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> = {}) =>
+		editorKey({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
+	it.each(Object.entries({ v: 'edit', w: 'walls', r: 'room', t: 'table', s: 'stock-area', k: 'rack-space', p: 'sockets' }))('%s picks the %s tool, in either case', (key, tool) => {
+		expect(TOOL_KEYS[key as keyof typeof TOOL_KEYS]).toBe(tool);
+		expect(press(key)).toEqual({ tool });
+		expect(press(key.toUpperCase(), { shiftKey: true })).toEqual({ tool });
+	});
+	it.each([
+		['Escape', {}, 'cancel'],
+		['Delete', {}, 'delete'],
+		['f', {}, 'fit'],
+		['z', { ctrlKey: true }, 'undo'],
+		['z', { metaKey: true }, 'undo'],
+		['Z', { ctrlKey: true, shiftKey: true }, 'redo'],
+		['y', { ctrlKey: true }, 'redo'],
+		['z', {}, undefined],
+		['y', {}, undefined],
+		['v', { ctrlKey: true }, undefined],
+		['f', { metaKey: true }, undefined],
+		['z', { ctrlKey: true, altKey: true }, undefined],
+		['v', { altKey: true }, undefined],
+		['constructor', {}, undefined],
+		['Enter', {}, undefined]
+	])('%s with %j -> %j', (key, mods, want) => {
+		expect(press(key, mods)).toEqual(want);
+	});
+});
+
+describe('sizeText', () => {
+	it('gives a segment its length, rounded', () => {
+		expect(sizeText([{ x: 0, y: 0 }, { x: 300, y: 400 }])).toBe('500 mm');
+		expect(sizeText([{ x: 0, y: 0 }, { x: 100, y: 100 }])).toBe('141 mm');
+	});
+	it('gives a shape its box, width then depth', () => {
+		expect(sizeText(rectQuad({ x: 100, y: 200 }, 3000, 2000))).toBe('3000 × 2000 mm');
+		expect(sizeText([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 0, y: 400 }])).toBe('300 × 400 mm');
+	});
+});
+
+describe('samePoints', () => {
+	const a = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+	it('compares point by point', () => {
+		expect(samePoints(a, [{ x: 1, y: 2 }, { x: 3, y: 4 }])).toBe(true);
+		expect(samePoints(a, [{ x: 1, y: 2 }, { x: 9, y: 4 }])).toBe(false);
+		expect(samePoints(a, [{ x: 1, y: 2 }, { x: 3, y: 9 }])).toBe(false);
+	});
+});
+
+describe('samePoints with different lengths', () => {
+	it('compares the whole list', () => {
+		const p = { x: 1, y: 2 };
+		expect(samePoints([], [p])).toBe(false);
+		expect(samePoints([p], [])).toBe(false);
+		expect(samePoints([], [])).toBe(true);
+	});
+});
+
+describe('heldBy', () => {
+	// A 3 x 2 m room at (1000, 1000); its contents are in its frame.
+	const room = rectQuad({ x: 1000, y: 1000 }, 3000, 2000);
+	const left = { name: 'left', quad: rectQuad({ x: 0, y: 0 }, 500, 500) };
+	const right = { name: 'right', quad: rectQuad({ x: 1500, y: 200 }, 500, 500) };
+	const low = { name: 'low', quad: rectQuad({ x: 200, y: 1000 }, 300, 600) };
+	const shapes = [left, right, low];
+	const to = (w: number, d: number) => rectQuad({ x: 1000, y: 1000 }, w, d);
+	it('names the shape flush against the side that stopped', () => {
+		expect(heldBy(shapes, to(1000, 2000), to(2000, 2000))).toBe(right);
+		expect(heldBy(shapes, to(3000, 1000), to(3000, 1600))).toBe(low);
+	});
+	it('looks at the sides that stopped only: one that went where asked names nothing', () => {
+		// The width went where asked, flush with `right`; only the depth stopped.
+		expect(heldBy(shapes, to(2000, 1000), to(2000, 1600))).toBe(low);
+		expect(heldBy(shapes, to(2000, 2000), to(2000, 2000))).toBeUndefined();
+	});
+	it('measures in the frame riding corner 0', () => {
+		// Corner 0 dragged right carries the contents: the far side, 2000 from it, meets `right`.
+		const asked = [{ x: 3500, y: 1000 }, room[1], room[2], room[3]];
+		const got = [{ x: 2000, y: 1000 }, room[1], room[2], room[3]];
+		expect(heldBy([right], asked, got)).toBe(right);
+		expect(heldBy([left], asked, got)).toBeUndefined();
+	});
+	it('names a rotated shape whose limiting edge is rounded to a millimetre', () => {
+		const blocker = { name: 'Rack', quad: rectQuad({ x: 100, y: 100 }, 899.6, 600) };
+		const pastEdge = { name: 'Other', quad: rectQuad({ x: 100, y: 100 }, 898.9, 600) };
+		expect(heldBy([pastEdge, blocker], to(700, 2000), to(1000, 2000))).toBe(blocker);
+		const opposite = { name: 'Other side', quad: rectQuad({ x: 100, y: 100 }, 901, 600) };
+		expect(heldBy([opposite], to(700, 2000), to(1000, 2000))).toBe(opposite);
+	});
+	it('names nothing when no shape is flush', () => {
+		expect(heldBy(shapes, to(1000, 2000), to(2500, 2000))).toBeUndefined();
+		expect(heldBy([], to(1000, 2000), to(2000, 2000))).toBeUndefined();
 	});
 });

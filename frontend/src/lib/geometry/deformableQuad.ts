@@ -94,3 +94,7 @@ export const midpoints = (corners: readonly Point[]): Point[] =>
  */
 export const insertCorner = (corners: readonly Point[], side: number, at: Point): Polygon =>
 	[...corners.slice(0, side + 1), at, ...corners.slice(side + 1)].map((c) => ({ ...c }));
+
+/** `corners` without corner `i`, copied; a shape keeps 4 corners at least, so at 4 it is left whole. */
+export const removeCorner = (corners: readonly Point[], i: number): Polygon =>
+	corners.filter((_, j) => corners.length <= 4 || j !== i).map((c) => ({ ...c }));

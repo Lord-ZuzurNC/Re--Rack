@@ -39,6 +39,45 @@ export function planKey(key: string): Point | number | 'reset' | undefined {
 	}
 }
 
+/** The building editor's tool for each letter key (SPEC §6, Keys). */
+export const TOOL_KEYS = { v: 'edit', w: 'walls', r: 'room', t: 'table', s: 'stock-area', k: 'rack-space', p: 'sockets' } as const;
+export type EditorKey = { tool: (typeof TOOL_KEYS)[keyof typeof TOOL_KEYS] } | 'undo' | 'redo' | 'delete' | 'cancel' | 'fit';
+
+/** What a key pressed outside any field asks of the building editor, if anything. */
+export function editorKey(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): EditorKey | undefined {
+	const key = e.key.toLowerCase();
+	if (e.altKey) return;
+	if (e.ctrlKey || e.metaKey) return key === 'z' ? (e.shiftKey ? 'redo' : 'undo') : key === 'y' ? 'redo' : undefined;
+	if (key === 'escape') return 'cancel';
+	if (key === 'delete') return 'delete';
+	if (key === 'f') return 'fit';
+	return Object.hasOwn(TOOL_KEYS, key) ? { tool: TOOL_KEYS[key as keyof typeof TOOL_KEYS] } : undefined;
+}
+
+/** The size shown beside what is being drawn or dragged: a segment's length, else its box, width × depth. */
+export function sizeText(points: readonly Point[]): string {
+	const b = extent(points);
+	const [w, d] = [b.maxX - b.minX, b.maxY - b.minY];
+	return points.length === 2 ? `${Math.round(Math.hypot(w, d))} mm` : `${w} × ${d} mm`;
+}
+
+/** Whether two corner lists sit on the same points, in order. */
+export const samePoints = (a: readonly Point[], b: readonly Point[]): boolean => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y);
+
+/**
+ * Which of a room's `shapes` (in its frame, which rides corner 0) stopped a reshape asked as
+ * `asked` at `got` (holdAround): the first one against a side that stopped short, allowing for millimetre rounding.
+ */
+export function heldBy<S extends { quad: readonly Point[] }>(shapes: readonly S[], asked: readonly Point[], got: readonly Point[]): S | undefined {
+	for (const a of ['x', 'y'] as const) {
+		for (const [i, p] of got.entries()) {
+			const at = p[a] - got[0][a];
+			const hit = asked[i][a] - asked[0][a] !== at && shapes.find((s) => s.quad.some((q) => Math.abs(q[a] - at) <= 1));
+			if (hit) return hit;
+		}
+	}
+}
+
 /** An axis-aligned quad with its first corner at `origin`, corners in drawing order. */
 export const rectQuad = ({ x, y }: Point, w: number, h: number): Quad => [
 	{ x, y },
