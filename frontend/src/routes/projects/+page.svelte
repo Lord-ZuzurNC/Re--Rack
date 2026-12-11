@@ -58,6 +58,7 @@
 	const projectTag = $derived(project.tag || tagOf(project.name));
 	const projectColor = $derived(project.color || freeColor(projects));
 	let error = $state('');
+	let loading = $state(false);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let newError = $state(''); // the modal's own, shown inside it
 	let newDialog: HTMLDialogElement;
@@ -82,7 +83,8 @@
 	}
 
 	onMount(() => {
-		run(async () => {
+		loading = true;
+		void run(async () => {
 			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
 			let objs: Entry[][];
 			const [list, ...rest] = await Promise.all([
@@ -97,7 +99,7 @@
 			[projects, objs, me, people, memberships] = [list, ...rest];
 			entries = objs.flat();
 			loaded = true;
-		});
+		}).finally(() => (loading = false));
 	});
 
 	// A project's own tag is derived from its name (by the server too), unless the user edits
@@ -249,7 +251,8 @@
 	{#if canCreate && projects.length}
 		<p class="projects">{@render newButton()}</p>
 	{/if}
-	<ul class="grid cards" aria-label="Projects">
+	<div class="sr-only" role="status">{loading ? 'Loading projects…' : !loaded || projects.length ? '' : 'No projects yet.'}</div>
+	<ul class="grid cards" aria-label="Projects" aria-busy={loading}>
 		{#each projects as p (p.id)}
 			{@const f = footprintOf(p.id)}
 			{@const list = `/device-list/?project=${p.id}`}
@@ -368,7 +371,7 @@
 						<p>Ask an admin or tech to create a project and grant you a role.</p>
 					{/if}
 				{:else}
-					<p class="muted">Loading…</p>
+					<p class="muted">{loading ? 'Loading…' : 'Could not load projects.'}</p>
 				{/if}
 			</li>
 		{/each}

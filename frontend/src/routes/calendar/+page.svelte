@@ -1,6 +1,5 @@
 <script lang="ts">
-	// Calendar (SPEC §10-11): one month of reservations (outlined, a bar in their project's
-	// color, each linked to its object, naming its rack and U) and milestones (filled in it),
+	// Calendar (SPEC §10-11): one month of outlined reservations and project-colored milestones,
 	// each over its window, on one row across a week (lib/milestones.ts layoutWeek).
 	// Reservations come first and are never folded away: past lane 3, only milestones fold into
 	// a "+n" button; a day opens (that button, or Enter on the day) to list all it holds.
@@ -45,10 +44,27 @@
 	const mine = (id: number | null) => !project || String(id) === project;
 	const all = $derived(calendarEvents(events, entries, requests, today).filter((ev) => mine(ev.project_id)));
 	const drawn = $derived(all.filter((ev) => pending || ev.kind !== 'pending'));
-	const inMonth = $derived(drawn.filter((ev) => grid.flat().some((day) => covers(ev, day))));
+	const calendar = $derived.by(() => {
+		const dates = grid.flat().filter(Boolean);
+		const byDate = new Map<string, CalEvent[]>(dates.map((day) => [day, []]));
+		const byWeek = grid.map(() => new Set<CalEvent>());
+		const projectIds = new Set<number | null>();
+		const leading = grid[0].indexOf(dates[0]);
+		for (const ev of drawn) {
+			const from = ev.from.slice(0, 10);
+			if (ev.to < dates[0] || from > dates[dates.length - 1]) continue;
+			const start = from <= dates[0] ? 0 : Number(from.slice(8)) - 1;
+			for (let i = start; i < dates.length && dates[i] <= ev.to; i++) {
+				byDate.get(dates[i])!.push(ev);
+				byWeek[Math.floor((leading + i) / 7)].add(ev);
+				projectIds.add(ev.project_id);
+			}
+		}
+		return { byDate, byWeek, projectIds };
+	});
 	const soon = $derived(frozen(all, today));
 	const MAX = 3; // lanes drawn in a day cell before milestones fold into "+n"
-	const weeks = $derived(grid.map((week) => layoutWeek(week, drawn, MAX)));
+	const weeks = $derived(grid.map((week, i) => layoutWeek(week, [...calendar.byWeek[i]], MAX)));
 	const scope = $derived(milestoneScope(events.filter((ev) => mine(ev.project_id)), month, today));
 	let form = $state({ project_id: '', name: '', from: '', to: '', advance_days: 3 });
 	let editing = $state<Milestone | null>(null); // the milestone the dialog edits; null, it adds one
@@ -163,21 +179,22 @@
 		this={ev.href ? 'a' : 'span'}
 		href={ev.href || undefined}
 		tabindex={slot && ev.href ? -1 : undefined}
-		class="event {ev.kind}"
+		class="event tabular {ev.kind}"
 		class:breathing={today}
 		class:join-l={cont}
 		class:join-r={slot && !slot.end}
 		class:lead={slot?.lead}
 		data-event={ev.label}
 		data-kind={ev.kind}
-		style="--breathe: {c.fill}; --span: {slot?.span ?? 1}; {ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : `border-left-color: ${c.fill}`}"
+		style="--breathe: {c.fill}; --span: {slot?.span ?? 1}; {ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : ''}"
 		title="{ev.label}, {name(ev.project_id)}{ev.where ? `, ${ev.where}` : ''}{ev.kind === 'milestone' ? '' : `, ${ev.kind === 'pending' ? 'requested ' : ''}until ${formatDate(ev.to)}`}"
-		><span class="full" class:sr-only={cont}>{ev.label}{#if ev.where}<span class="where"> · {ev.where}</span>{/if}</span>{#if cont}<span aria-hidden="true">&nbsp;</span>{:else}<span class="code mono" aria-hidden="true">{code(ev.project_id)}</span>{/if}</svelte:element
+		><span class="full" class:sr-only={cont}>{ev.kind === 'reservation' ? 'Reserved · ' : ''}{ev.label}{#if ev.where}<span class="where"> · {ev.where}</span>{/if}</span>{#if cont}<span aria-hidden="true">&nbsp;</span>{:else}<span class="code mono" aria-hidden="true">{code(ev.project_id)}</span>{/if}</svelte:element
 	>
 {/snippet}
 
 {#snippet table(list: Milestone[])}
-	<div class="table-wrap"><table class="milestones">
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+	<div class="table-wrap" role="region" aria-label="Upcoming milestones" tabindex="0"><table class="milestones">
 		<thead><tr><th scope="col">Name</th><th scope="col">Project</th><th scope="col">Date</th><th scope="col">Alert</th><th></th></tr></thead>
 		<tbody>
 			{#each list as ev (ev.id)}
@@ -238,14 +255,14 @@
 		{@const n = projectFill(null, projects)}
 		<ul class="legend" aria-label="Legend">
 			<li><span class="event milestone" style="background: {n.fill}; color: {n.ink}">Milestone</span></li>
-			<li><span class="event reservation" style="border-left-color: {n.fill}">Reservation: do not move</span></li>
-			{#if pending}<li><span class="event pending" style="border-left-color: {n.fill}">Pending request</span></li>{/if}
+			<li><span class="event reservation">Reservation: do not move</span></li>
+			{#if pending}<li><span class="event pending">Pending request</span></li>{/if}
 			<li class="muted">Today's events glow.</li>
-			{#each projects.filter((p) => inMonth.some((ev) => ev.project_id === p.id)) as p (p.id)}
+			{#each projects.filter((p) => calendar.projectIds.has(p.id)) as p (p.id)}
 				<li><span class="swatch" style="background: {projectColor(p.id, projects)}"></span> {p.project_name}</li>
 			{/each}
 		</ul>
-		{#if !inMonth.length}<p class="muted" data-empty>Nothing scheduled in {formatMonth(month)}.</p>{/if}
+		{#if !calendar.projectIds.size}<p class="muted" data-empty>Nothing scheduled in {formatMonth(month)}.</p>{/if}
 		<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 		<table class="month" role="grid" aria-label={formatMonth(month)}>
 			<thead><tr>{#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as d (d)}<th scope="col">{d}</th>{/each}</tr></thead>
@@ -254,7 +271,7 @@
 					<tr>
 						{#each week as day, i (i)}
 							{#if day}
-								{@const list = drawn.filter((ev) => covers(ev, day)).sort((a, b) => +(a.kind === 'milestone') - +(b.kind === 'milestone'))}
+								{@const list = [...(calendar.byDate.get(day) ?? [])].sort((a, b) => +(a.kind === 'milestone') - +(b.kind === 'milestone'))}
 								{@const { rows, more } = weeks[w][i]}
 								<td
 									role="gridcell"
@@ -266,7 +283,7 @@
 									onfocus={() => (cursor = day)}
 									onkeydown={(e) => key(e, day)}
 								>
-									<span class="num">{Number(day.slice(8))}</span>
+									<span class="num tabular">{Number(day.slice(8))}</span>
 									{#each rows as slot, r (r)}
 										{#if slot}{@render chip(slot.ev, day === today, slot)}{:else}<span class="event" aria-hidden="true">&nbsp;</span>{/if}
 									{/each}
@@ -277,7 +294,7 @@
 									{/if}
 									{#if open === day}
 										<div class="bubble" id="day-{day}" role="group" aria-label={formatDay(day)} tabindex="-1">
-											<strong>{formatDate(day)}</strong>
+											<strong class="tabular">{formatDate(day)}</strong>
 											{#each list as ev (ev.key)}{@render chip(ev, day === today)}{:else}<span class="muted">Nothing scheduled.</span>{/each}
 											<button type="button" onclick={() => show(day)}>Close</button>
 										</div>
@@ -302,13 +319,13 @@
 					<li data-frozen={ev.label}>
 						<span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span>
 						<a href={ev.href}>{ev.label}</a>
-						<span class="muted">{name(ev.project_id)}{ev.where ? ` · ${ev.where}` : ''}</span>
-						<span class="when" class:now={ev.now}>{ev.now ? 'now' : `from ${formatDate(ev.from)}`}, until {formatDate(ev.to)}</span>
+						<span class="muted tabular">{name(ev.project_id)}{ev.where ? ` · ${ev.where}` : ''}</span>
+						<span class="when tabular" class:now={ev.now}>{ev.now ? 'now' : `from ${formatDate(ev.from)}`}, until {formatDate(ev.to)}</span>
 					</li>
 				{/each}
 			</ul>
 		{:else}
-			<p class="muted">{loaded ? `Nothing reserved now or in the next ${SOON_DAYS} days.` : failed ? 'Not loaded.' : 'Loading…'}</p>
+			<p class="muted tabular">{loaded ? `Nothing reserved now or in the next ${SOON_DAYS} days.` : failed ? 'Not loaded.' : 'Loading…'}</p>
 		{/if}
 	</section>
 	</div>
@@ -508,27 +525,23 @@
 		padding: 1px 6px;
 		border: 2px solid transparent;
 		border-radius: 4px;
-		font-size: 0.78em;
+		font-size: max(11px, 0.78em);
 		font-weight: 600;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
-	/* A reservation: outlined (an outline every theme shows, 3:1), a bar in its project's color
-	   at its start, in the page's own text color; a pending request's window the same, dashed
-	   and faded: asked for, not granted. */
+	/* Reservations have a solid outline. Pending requests have a dashed outline. */
 	.event.reservation,
 	.event.pending {
 		background: var(--surface); /* the cells' own lines do not cross a span */
 		color: var(--text);
 		border-style: solid;
 		border-color: var(--border-strong);
-		border-left-width: 5px;
 		text-decoration: none;
 	}
 	.event.pending {
 		border-style: dashed;
-		border-left-style: solid;
 		color: var(--muted);
 	}
 	/* One span across a week: no edge, gap or corner where it runs on into the next day's cell. */
@@ -595,7 +608,7 @@
 		top: 1.6em;
 		left: 0;
 		z-index: 10;
-		width: max(100%, 16rem);
+		width: max(100%, min(16rem, calc(400% - var(--space-2))));
 		padding: var(--space-2);
 		background: var(--surface);
 		border: 1px solid var(--border-strong);
@@ -611,8 +624,8 @@
 	.bubble button {
 		margin-top: var(--space-2);
 	}
-	/* Toward the week's end it opens leftwards, so it stays on the page. */
-	td:nth-child(n + 5) .bubble {
+	/* Each anchor has at least four columns of space in its opening direction. */
+	td:nth-child(n + 4) .bubble {
 		left: auto;
 		right: 0;
 	}

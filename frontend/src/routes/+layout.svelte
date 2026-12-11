@@ -6,7 +6,7 @@
 	// signed in (name and role, the address in its title and read out) and Log out. On a phone (narrower than 45rem, as the building
 	// editor's own narrow layout, or a phone on its side, under 30rem tall) it is a drawer instead, under a top bar's menu button,
 	// closed again by any navigation, Escape or a tap beside it.
-	import { untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, logout as endSession, rememberNext } from '#lib/api';
@@ -74,19 +74,53 @@
 
 	const PHONE = matchMedia('(max-width: 45rem), (max-height: 30rem)');
 	let phone = $state(PHONE.matches);
-	PHONE.addEventListener('change', (e) => (phone = e.matches));
-	let drawer = $state(false); // the phone's drawer, open
-	afterNavigate(() => (drawer = false));
+	let drawer = $state(false);
+	let menuButton = $state<HTMLButtonElement>();
+	let closeButton = $state<HTMLButtonElement>();
+	let drawerPanel = $state<HTMLElement>();
+
+	$effect(() => {
+		const change = (e: MediaQueryListEvent) => {
+			phone = e.matches;
+			if (!phone) void closeDrawer();
+		};
+		PHONE.addEventListener('change', change);
+		return () => PHONE.removeEventListener('change', change);
+	});
+	async function openDrawer() {
+		drawer = true;
+		await tick();
+		if (drawer) closeButton?.focus();
+	}
+	async function closeDrawer() {
+		if (!drawer) return;
+		if (themeMenu?.matches(':popover-open')) themeMenu.hidePopover();
+		drawer = false;
+		await tick();
+		if (!drawer && phone) menuButton?.focus({ preventScroll: true });
+	}
+	afterNavigate(closeDrawer);
 	const toggle = () => {
-		if (phone) return void (drawer = false);
 		open = !open;
 		localStorage.setItem(KEY, open ? 'open' : 'collapsed');
 	};
-	let menuButton = $state<HTMLElement>();
 	const onkeydown = (e: KeyboardEvent) => {
-		if (e.key !== 'Escape' || !drawer) return;
-		drawer = false;
-		menuButton?.focus();
+		if (!drawer || e.defaultPrevented) return;
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			if (themeMenu?.matches(':popover-open')) {
+				themeMenu.hidePopover();
+				themeButton?.focus();
+			} else void closeDrawer();
+		} else if (e.key === 'Tab' && drawerPanel) {
+			const controls = [...drawerPanel.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')]
+				.filter((el) => el.getClientRects().length);
+			const end = e.shiftKey ? controls[0] : controls.at(-1);
+			if (document.activeElement === end) {
+				e.preventDefault();
+				(e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+			}
+		}
 	};
 
 	// The Catppuccin flavor (SPEC §13), this browser's choice: app.html applies it before
@@ -135,21 +169,21 @@
 		<Callout bind:text={error} />
 	</main>
 {:else}
-	<a class="skip" href="#content">Skip to content</a>
+	<a class="skip" href="#content" inert={drawer}>Skip to content</a>
 	<div class="shell" class:phone>
-		<header class="phonebar">
-			<button type="button" class="menu" bind:this={menuButton} aria-expanded={drawer} aria-controls="sidebar" onclick={() => (drawer = true)}>
+		<header class="phonebar" inert={drawer}>
+			<button type="button" class="menu" bind:this={menuButton} aria-expanded={drawer} aria-controls="drawer" aria-haspopup="dialog" onclick={openDrawer}>
 				<Icon name="menu" /><span class="sr-only">Menu</span>
 			</button>
 			<a class="phonebrand" href="/"><span class="logo"><Logo /></span><span class="mono">Re<span class="sep">::</span>Rack</span></a>
 		</header>
-		{#if phone && drawer}<button type="button" class="scrim" tabindex="-1" aria-label="Close menu" onclick={() => (drawer = false)}></button>{/if}
-		<aside class:collapsed={!open && !phone} class:drawer-open={drawer} inert={phone && !drawer}>
+		{#if phone && drawer}<button type="button" class="scrim" tabindex="-1" aria-label="Close menu" onclick={closeDrawer}></button>{/if}
+		<aside id="drawer" bind:this={drawerPanel} role={phone ? 'dialog' : undefined} aria-modal={phone && drawer ? true : undefined} aria-label={phone ? 'Menu' : undefined} class:collapsed={!open && !phone} class:drawer-open={drawer} inert={phone && !drawer}>
 			<div class="inner">
 			<div class="top">
 				<div class="brand"><span class="logo"><Logo /></span><span class="slide"><span class="mono">Re<span class="sep">::</span>Rack</span></span></div>
 				{#if phone}
-					<button type="button" class="toggle" aria-label="Close menu" title="Close menu" onclick={toggle}>«</button>
+					<button type="button" class="toggle" aria-label="Close menu" title="Close menu" bind:this={closeButton} onclick={closeDrawer}>«</button>
 				{:else}
 					<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
 						{open ? '«' : '»'}
@@ -195,7 +229,7 @@
 			</nav>
 			</div>
 		</aside>
-		<div class="content" id="content" tabindex="-1"><Callout bind:text={error} />{@render children()}</div>
+		<div class="content" id="content" tabindex="-1" inert={drawer}><Callout bind:text={error} />{@render children()}</div>
 		<div class="toast" role="status">{#if notice.text}<p>{notice.text}</p>{/if}</div>
 	</div>
 	<Confirm />
@@ -554,7 +588,7 @@
 		padding: 0;
 		border: none;
 		border-radius: 0;
-		background: rgb(0 0 0 / 0.5);
+		background: var(--scrim);
 		box-shadow: none;
 	}
 	.phone aside {

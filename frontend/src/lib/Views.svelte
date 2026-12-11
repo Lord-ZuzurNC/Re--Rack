@@ -10,7 +10,7 @@
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
-	import { chips, countText, exportQuery, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { chips, countText, exportQuery, indexInventory, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText } from './text';
 	import Callout from './Callout.svelte';
 
@@ -37,13 +37,14 @@
 	const today = new Date().toISOString().slice(0, 10);
 
 	let inv = $state<Inventory | null>(null);
+	let loading = $state(true);
 	// The milestones whose window is on today; their projects' objects breathe on global-visual and rack-view.
 	let events = $state<Milestone[]>([]);
 	const live = $derived(events.filter((ev) => covers(ev, today)));
 	const on = $derived(breathing(events, today));
 	let error = $state('');
 	const filter = $derived(readFilter(page.url.searchParams));
-	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today));
+	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today, inv.index));
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
 	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
 	const active = $derived(inv ? chips(filter, inv.projects) : []);
@@ -60,10 +61,14 @@
 				api<Cable[]>('GET', 'power-cables')
 			]);
 			events = evs;
-			inv = { entries: objs.flat(), places: Object.fromEntries(places), projects, cables };
+			const entries = objs.flat();
+			const containers = Object.fromEntries(places);
+			inv = { entries, places: containers, index: indexInventory(entries, containers), projects, cables };
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
 			error = errorText(err);
+		} finally {
+			loading = false;
 		}
 	});
 
@@ -76,6 +81,7 @@
 		a.href = URL.createObjectURL(await res.blob());
 		a.download = `rerack-${view}.${format}`;
 		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href));
 	}
 
 	// The filters under "More filters": open from the start when the URL sets one.
@@ -167,10 +173,11 @@
 				{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
 			</p>
 		</div>
-		{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live })}
-	{:else if !error}
-		<p class="muted loading" role="status">Loading the inventory…</p>
 	{/if}
+	<div class="muted loading" role="status">{loading ? 'Loading the inventory…' : ''}</div>
+	<div aria-busy={loading}>
+		{#if inv && s}{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live })}{/if}
+	</div>
 	<Callout bind:text={error} />
 </main>
 

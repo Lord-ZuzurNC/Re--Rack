@@ -49,6 +49,28 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.15b',
+		date: '2026-12-11',
+		summary: 'Easier on a phone and from the keyboard, and quicker to load.',
+		changes: {
+			new: [
+				'In the building editor, a corner can be moved, added or removed by typing its coordinates.',
+				'On a rack, a free U can be picked from the keyboard (rail, then U), then mounted or reserved.'
+			],
+			changed: [
+				'On a phone, the menu works like a dialog: it takes the focus, the page behind waits, and Escape closes it.',
+				'Tooltips stay open while you point at them and close with Escape.',
+				'Pages load faster: the floor plan drawing loads only when there is a plan to show.',
+				'Reservation chips and milestone badges have a full outline.'
+			],
+			fixed: [
+				'Home and Reports no longer scroll sideways on a phone.',
+				'An interrupted drag or pinch on the floor plan no longer gets stuck.',
+				'Small labels and badges are no smaller than 11px, except inside 1U rows.'
+			]
+		}
+	},
+	{
 		version: '0.9.14b',
 		date: '2026-12-11',
 		summary: 'Small fixes: racks line up, links stay readable, the calendar fits a phone.',

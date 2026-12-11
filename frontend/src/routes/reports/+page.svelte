@@ -36,6 +36,7 @@
 	const reportName = (r: Report) => `${REPORT_TYPES[r.type]}, ${scopeName(r.project_id, projects)}, ${formatUTC(r.created_at)}, report ${r.id}`;
 	const pdfHref = (r: Report) => `/api/v1/reports/${r.id}/pdf`;
 	let error = $state('');
+	let loading = $state(false);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	// Each modal shows its own refusal, inside it.
 	let generateError = $state('');
@@ -74,7 +75,8 @@
 		document.querySelector<HTMLElement>(`[data-report="${linked}"] [data-open-pdf]`)?.focus();
 	};
 	onMount(() => {
-		run(load);
+		loading = true;
+		void run(load).finally(() => (loading = false));
 	});
 
 	// A global report is one click; a project report comes from its modal, which shows the refusal.
@@ -187,6 +189,7 @@
 
 	<section class="card" aria-label="Reports list">
 		<h2>Generated reports</h2>
+		<div class="sr-only" role="status">{loading ? 'Loading report history…' : !loaded || shown.length ? '' : filter ? 'No reports of this type.' : 'No reports yet.'}</div>
 		{#if allowed.report.length}
 			<p class="row">
 				{#if allowed.report.includes(0)}
@@ -207,7 +210,8 @@
 				</select>
 			</label>
 		{/if}
-		<div class="table-wrap"><table>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+		<div class="table-wrap" role="region" aria-label="Report history" aria-busy={loading} tabindex="0"><table>
 			<caption class="sr-only">Report history</caption>
 			<thead><tr><th scope="col">Created</th><th scope="col">Type</th><th scope="col">Scope</th><th scope="col">Coverage</th><th scope="col">Created by</th><th scope="col">PDF</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 			<tbody>
@@ -228,7 +232,7 @@
 						<td>{#if r.can_delete}<button class="danger icon" onclick={() => remove(r)} aria-label="Delete {reportName(r)}" title="Delete"><Icon name="trash" /></button>{/if}</td>
 					</tr>
 				{:else}
-					<tr><td colspan="7" class="muted">{loaded ? (filter ? 'No reports of this type.' : 'No reports yet.') : 'Loading…'}</td></tr>
+					<tr><td colspan="7" class="muted">{loaded ? (filter ? 'No reports of this type.' : 'No reports yet.') : loading ? 'Loading…' : 'Could not load reports.'}</td></tr>
 				{/each}
 			</tbody>
 		</table></div>
@@ -243,13 +247,15 @@
 
 	<section class="card" aria-label="Scheduled reports">
 		<h2>Scheduled</h2>
+		<div class="sr-only" role="status">{loading ? 'Loading report schedules…' : !loaded || schedules.length ? '' : 'No scheduled reports yet.'}</div>
 		{#if allowed.schedule.length}
 			<p><button type="button" data-new disabled={busy} onclick={() => openSchedule()}><Icon name="plus" size={16} /> Schedule a report</button></p>
 		{/if}
 		{#if !allowed.mail && (allowed.schedule.length || schedules.length)}
 			<p class="hint" data-mail-off><span class="badge" data-run="not-mailed">mail off</span> This server has no mail set up: scheduled reports are generated and listed above, but nobody is mailed.</p>
 		{/if}
-		<div class="table-wrap"><table>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+		<div class="table-wrap" role="region" aria-label="Report schedules" aria-busy={loading} tabindex="0"><table>
 			<thead><tr><th>Scope</th><th>Cadence</th><th>Alerts</th><th>Next run</th><th>Last run</th><th>Created by</th><th>Recipients</th><th></th></tr></thead>
 			<tbody>
 				{#each schedules as s (s.id)}
@@ -276,7 +282,7 @@
 						</td>
 					</tr>
 				{:else}
-					<tr><td colspan="8" class="muted">{loaded ? 'No scheduled reports yet.' : 'Loading…'}</td></tr>
+					<tr><td colspan="8" class="muted">{loaded ? 'No scheduled reports yet.' : loading ? 'Loading…' : 'Could not load reports.'}</td></tr>
 				{/each}
 			</tbody>
 		</table></div>

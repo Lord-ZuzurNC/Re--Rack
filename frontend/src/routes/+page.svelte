@@ -171,7 +171,8 @@
 					{#if buildings.length > 8}<label>Filter <input type="search" bind:value={filter} /></label>{/if}
 				</p>
 			{/if}
-			<div class="table-wrap"><table>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+			<div class="table-wrap" role="region" aria-label="Buildings" tabindex="0"><table>
 				<thead>
 					<tr>
 						{#each COLS as [c, label] (c)}

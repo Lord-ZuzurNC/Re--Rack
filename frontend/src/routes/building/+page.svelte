@@ -24,7 +24,7 @@
 	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
 	import { clearance, drawFrame, editorKey, heldBy, inFrame, isRect, modifierOf, moveTo, offset, planKey, RACK_FOOTPRINT, rackQuad, samePoints, sizeText, TOOL_KEYS, rectQuad, resized, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
-	import Plan from '#lib/Plan.svelte';
+	import type PlanComponent from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
@@ -105,7 +105,8 @@
 	let stopNote = ''; // what stopped the drag in progress short of the pointer, said on its drop
 	let ghost = $state<readonly Point[] | null>(null);
 	let obstacle = $state<{ outline: readonly Point[]; at: Point; text: string } | null>(null); // what refused the last drop, and its refusal (clash)
-	let cornerPick = $state(1); // the corner Remove corner takes out of the selected shape
+	let cornerPick = $state(1);
+	let wallPick = $state(0);
 	// Undo (SPEC §6): each saved change of a shape, as the body before and after (history.ts).
 	const NO_HISTORY: History = { past: [], future: [] };
 	let history = $state.raw(NO_HISTORY);
@@ -120,7 +121,9 @@
 	let templateWriter = $state(false);
 	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
-	let plan: Plan | undefined = $state();
+	let planModule: Promise<typeof import('#lib/Plan.svelte')>;
+	const loadPlan = () => (planModule ??= import('#lib/Plan.svelte'));
+	let plan: PlanComponent | undefined = $state();
 	let minZoom = $state(MIN_SCALE);
 	let zoom = $state(SCALE); // the plan's, px per mm: 100% is SCALE
 	const ZOOM_STEP = 1.25; // per click of a zoom button
@@ -139,6 +142,8 @@
 	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
 	const wallIssues = $derived(validatePlan(walls));
 	const wallsClosed = $derived(isClosed(walls));
+	const wallPoints = $derived(wallsClosed ? walls.slice(0, -1) : walls);
+	const wallIndex = $derived(Math.min(wallPick, wallPoints.length - 1));
 	// Where a click would put the next wall point: the first one when it closes the loop.
 	const wallPreview = $derived(
 		mode === 'walls' && cursor && walls.length && !wallsClosed ? (closesLoop(walls, cursor) ? walls[0] : snapToGrid(cursor)) : null
@@ -310,6 +315,7 @@
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
 			[kbd, measure, ghost, obstacle, history, stopNote] = [null, null, null, null, NO_HISTORY, ''];
+			[wallPick, wallHistory, draggedShape] = [0, NO_HISTORY, null];
 			bodies.clear();
 			templateWriter = false;
 			deleteIssue = null;
@@ -794,6 +800,7 @@
 	// projects the pointer onto the original diagonal and Shift picks the face it moves.
 	// Every corner of the result is snapped to the grid, live, so the saved shape is too.
 	let dragStart: Polygon | null = null;
+	let draggedShape: { corners: Polygon | null } | null = null;
 	let bodyDrag = false; // the drag in progress is a body drag (onBodyMove)
 	// `to`, a reshape of `from`, held so a room cannot shrink past what sits in it (SPEC §6):
 	// the box of its contents, in its frame, which rides its corner 0. Tables and stock-areas
@@ -801,6 +808,7 @@
 	const held = (item: object, from: Polygon, to: Polygon): Polygon =>
 		'floor_id' in item ? holdAround(from, to, extent(shapesIn((item as Room).id).flatMap((s) => s.quad)), true) : to;
 	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaEventObject<DragEvent>) {
+		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		const wanted = snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt)));
 		const clamped = clampCorners(wanted, boxOf(item));
@@ -813,6 +821,7 @@
 	// (SPEC §6). dragStart keeps the shape without it, so a refused drop takes it back out.
 	// The handle stays on the middle of the new side, the new corner's own handle follows the pointer.
 	function onSideMove(item: { corners: Polygon | null }, side: number, e: KonvaEventObject<DragEvent>) {
+		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		// The new corner starts on the middle of its side, where its handle was.
 		const from = insertCorner(dragStart, side, midpoints(dragStart)[side]);
@@ -829,31 +838,37 @@
 	// drag keeps it in its parent (SPEC §6).
 	function onCornerEnd(path: string, item: Entity) {
 		const start = dragStart;
-		dragStart = null;
 		const moved = bodyDrag;
+		dragStart = draggedShape = null;
 		bodyDrag = false;
-		let note = dropNote();
-		const shape = item as Entity & { corners: Polygon };
-		const was = moved && 'parent_type' in item ? { parent_type: (item as StockArea).parent_type, parent_id: (item as StockArea).parent_id } : null;
+		if (!start) return;
+		commitShape(path, item as Entity & { corners: Polygon }, start, dropNote(), moved);
+	}
+	function commitShape(path: string, shape: Entity & { corners: Polygon }, start: Polygon, note: string, moved = false) {
+		const stock = moved && 'parent_type' in shape ? (shape as StockArea) : null;
+		const was = stock && { parent_type: stock.parent_type, parent_id: stock.parent_id };
 		if (was) {
-			Object.assign(item, stockDrop(was, shape.corners, placedRooms, floorId!));
+			Object.assign(shape, stockDrop(was, shape.corners, placedRooms, floorId!));
 			const wanted = shape.corners;
-			shape.corners = clampMove(wanted, boxOf(item));
-			if (!samePoints(wanted, shape.corners)) note = keptIn(item);
+			shape.corners = clampMove(wanted, boxOf(shape));
+			if (!samePoints(wanted, shape.corners)) note = keptIn(shape);
 		}
-		const hit = clash(whereOf(item), shape.corners, path.slice(0, -1), item); // 'tables' -> 'table'
+		const hit = clash(whereOf(shape), shape.corners, path.slice(0, -1), shape); // 'tables' -> 'table'
 		if (hit) {
-			if (start) shape.corners = start;
-			if (was) Object.assign(item, was);
-			return void (error = hit);
+			shape.corners = start;
+			if (was) Object.assign(shape, was);
+			error = hit;
+			return false;
 		}
-		save(path, item, note);
+		save(path, shape, note);
+		return true;
 	}
 
 	// Dragging a shape's body moves the whole shape by a grid-snapped delta. The Line is
 	// put back at 0,0 each step, its points carry the move; Konva keeps reporting the
 	// position as the total delta since the drag started.
 	function onBodyMove(item: { corners: Polygon | null }, e: KonvaEventObject<DragEvent>) {
+		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		bodyDrag = true;
 		const d = snapToGrid(e.target.position());
@@ -923,17 +938,34 @@
 	}
 	// A room, table or stock-area moved or resized by typing: snapped, kept in its box, a
 	// room held around what it holds, refused if it clashes (as a drag, onCornerEnd).
-	function reshape(t: Target, to: Polygon, moved: boolean) {
+	function reshape(t: Target, to: Polygon, moved: boolean, from?: Polygon) {
 		if (writing || placing || dragStart || measure) return;
 		const s = t.item as Entity & { corners: Polygon };
 		const wanted = snapAll(to);
 		const kept = moved ? clampMove(wanted, boxOf(s)) : clampCorners(wanted, boxOf(s));
-		const next = held(s, s.corners, kept);
-		const hit = clash(whereOf(s), next, t.kind, s);
-		if (hit) return void (error = hit);
+		const next = held(s, from ?? s.corners, kept);
 		const note = stopped(s, wanted, kept, next);
+		const before = s.corners;
+		if (samePoints(before, next)) return false;
 		s.corners = next;
-		save(t.path, s, note);
+		return commitShape(t.path, s, before, note);
+	}
+	const cornerSubmit = (save: (at: Point) => void) => (e: SubmitEvent & { currentTarget: HTMLFormElement }) => {
+		e.preventDefault();
+		const data = new FormData(e.currentTarget);
+		const x = data.get('corner-x');
+		const y = data.get('corner-y');
+		if (x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) save({ x: Number(x), y: Number(y) });
+	};
+	function editCorner(t: Target, i: number, at: Point) {
+		const { corners } = t.item as Shaped;
+		if (corners?.[i]) reshape(t, dragCorner(corners, i, at, 'none'), false);
+	}
+	function addCorner(t: Target, i: number) {
+		const { corners } = t.item as Shaped;
+		if (!corners) return;
+		const inserted = insertCorner(corners, i, midpoints(corners)[i]);
+		if (reshape(t, inserted, false, inserted)) cornerPick = i + 1;
 	}
 	// Allow existing overhangs in older rooms. A change must leave at least as much
 	// room for the contents along each edge as the previous shape did.
@@ -957,11 +989,30 @@
 		if (t.kind === 'room' && leavesContents(s.id, next, s.corners)) {
 			return void (error = 'Its contents would be left outside. Move them first.');
 		}
-		const hit = clash(whereOf(s), next, t.kind, s);
-		if (hit) return void (error = hit);
+		const before = s.corners;
 		s.corners = next;
-		cornerPick = 1;
-		save(t.path, s, 'Corner removed.');
+		if (commitShape(t.path, s, before, 'Corner removed.')) cornerPick = Math.min(i, next.length - 1);
+	}
+	function changeWallPoints(points: readonly Point[], pick: number) {
+		const next = wallsClosed ? [...points, points[0]] : points;
+		const issues = next.length > 1 ? validatePlan(next) : [];
+		if (issues.length) return void (error = 'Two consecutive wall corners cannot share the same position.');
+		editWalls(next);
+		wallPick = pick;
+	}
+	function editWallCorner(at: Point) {
+		changeWallPoints(wallPoints.map((p, i) => i === wallIndex ? snapToGrid(at) : p), wallIndex);
+	}
+	function addWallCorner(i: number) {
+		const from = wallPoints[i];
+		const to = walls[i + 1];
+		const at = to ? snapToGrid({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }) : { x: from.x + GRID_SIZE_MM, y: from.y };
+		if (to && (samePoints([at], [from]) || samePoints([at], [to]))) {
+			// A one-cell side has no grid point between its ends.
+			if (from.x === to.x) at.x += GRID_SIZE_MM;
+			else at.y += to.y > from.y ? GRID_SIZE_MM : -GRID_SIZE_MM;
+		}
+		changeWallPoints(insertCorner(wallPoints, i, at), i + 1);
 	}
 	function rename(t: Target, name: string) {
 		if (writing || placing || dragStart || measure) return;
@@ -982,6 +1033,13 @@
 	function resetDraw() {
 		[lineStart, rectStart, cursor, kbd] = [null, null, null, null];
 		keyboardDraw = false;
+	}
+	function cancelDrag() {
+		if (draggedShape && dragStart) draggedShape.corners = dragStart;
+		dragStart = draggedShape = null;
+		bodyDrag = false;
+		dropNote();
+		if (!keyboardDraw) resetDraw();
 	}
 	function onWindowKey(e: KeyboardEvent) {
 		if (asking.q || (e.target as Element).closest?.('input:not([type="radio"]), select, textarea, dialog')) return;
@@ -1056,22 +1114,31 @@
 			ghost: outline?.map((p) => offset(p, origin))
 		};
 	});
-	// The corner Remove corner would take, ringed on the plan.
+	// Ring the corner selected in Details.
 	const pickedCorner = $derived.by(() => {
-		const c = mode === 'edit' && details && shape?.corners && shape.corners.length > 4 ? shape.corners[cornerPick] : undefined;
-		const room = c && roomOf(shape!)?.corners;
-		return c ? offset(c, room ? roomOrigin(room) : { x: 0, y: 0 }) : null;
+		if (!details) return null;
+		if (mode === 'walls') return wallPoints[wallIndex];
+		if (mode !== 'edit' || !target) return null;
+		const corners = (target.item as Shaped).corners;
+		const point = corners?.[Math.min(cornerPick, corners.length - 1)];
+		const room = roomOf(target.item)?.corners;
+		return point ? offset(point, room ? roomOrigin(room) : { x: 0, y: 0 }) : null;
 	});
 </script>
 
 <!-- A socket line or a shape released off the plan (over a panel, outside the window) is dropped. -->
-<svelte:window onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={() => { if (!keyboardDraw) resetDraw(); }} onkeydown={onWindowKey} />
+<svelte:window onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={cancelDrag} onkeydown={onWindowKey} />
 
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
 <main>
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
 		{#if admin}<button type="button" class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
+	{/snippet}
+	{#snippet cornerCoordinates(p: Point)}
+		<label>Corner X (mm) <input name="corner-x" type="number" step="any" required value={p.x} /></label>
+		<label>Corner Y (mm) <input name="corner-y" type="number" step="any" required value={p.y} /></label>
+		<button class="end" type="submit" disabled={writing || placing}>Move corner</button>
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
 		<Ownership {path} item={item as Owned} {projects} run={withEditorLock} reload={load} />
@@ -1082,7 +1149,7 @@
 		     then the tools on their own row), each a group of controls of one height. -->
 		<div class="bar title">
 			<Back />
-			<h1>{building?.name ?? ''}</h1>
+			<h1>{building?.name ?? 'Building'}</h1>
 			{#if building}
 				<details class="building-actions" bind:this={buildingActions}>
 					<summary>Building actions</summary>
@@ -1178,6 +1245,8 @@
 	</header>
 
 	<div class="canvas" bind:this={editorFrame}>
+		{#if building && (floorId || walls.length || mode === 'walls')}
+			{#await loadPlan() then { default: Plan }}
 		<Plan
 			bind:this={plan}
 			bind:scale={zoom}
@@ -1225,6 +1294,7 @@
 			}}
 			oncornermove={onCornerMove}
 			onsidemove={onSideMove}
+			ongesturecancel={cancelDrag}
 			onshapeend={onCornerEnd}
 			onshapeclick={(kind, id) => pick(`${kind}:${id}`)}
 			onbodymove={onBodyMove}
@@ -1236,6 +1306,8 @@
 			onrackclick={mode === 'edit' ? (r) => pick(`rack-space:${r.id}`) : undefined}
 			onsocketclick={(s) => pick(`power-socket:${s.id}`)}
 		/>
+			{/await}
+		{/if}
 	</div>
 
 	{#snippet howToButton(always = false)}
@@ -1284,7 +1356,7 @@
 			<p class="hintbar">
 				<span class="keys"><kbd>Drag</kbd> move or deform <kbd>Ctrl</kbd> keep the ratio <kbd>Shift</kbd> move a side <kbd>Arrows</kbd> nudge <kbd>Del</kbd> delete <kbd>Esc</kbd> deselect <kbd>Ctrl+Z</kbd> undo</span>
 				{@render howToButton(true)}
-				<span class="say long">Drag a shape to move it, a corner to deform it: Ctrl+drag resizes keeping the ratio, Shift+drag moves the side through the corner that the drag pushes most. Drag the small handle mid-side to add a corner there; Remove corner, in Details, takes one back out. Drag a stock-area out of its room onto the floor, or into a room, to move it there. {Click} any shape or use Select in Details to edit it; {click} empty plan or press Esc to deselect. On the focused plan, arrow keys move the selected shape a grid cell at a time, and pan the plan when nothing is selected or with Shift. Del deletes the selection, Ctrl+Z undoes and Ctrl+Shift+Z redoes a move, reshape or rename. With the plan focused, V W R T S K P pick a tool and F fits the plan.</span>
+				<span class="say long">Drag a shape to move it, a corner to deform it: Ctrl+drag resizes keeping the ratio, Shift+drag moves the side through the corner that the drag pushes most. Drag the small handle mid-side to add a corner there. You can also move, add or remove a corner in Details. Drag a stock-area out of its room onto the floor, or into a room, to move it there. {Click} any shape or use Select in Details to edit it; {click} empty plan or press Esc to deselect. On the focused plan, arrow keys move the selected shape a grid cell at a time, and pan the plan when nothing is selected or with Shift. Del deletes the selection, Ctrl+Z undoes and Ctrl+Shift+Z redoes a move, reshape or rename. With the plan focused, V W R T S K P pick a tool and F fits the plan.</span>
 			</p>
 		{:else}
 			<p class="hintbar">
@@ -1313,12 +1385,14 @@
 
 	<div class="sr-only" aria-live="polite" aria-atomic="true">{details && target ? `Selected ${target.kind} ${target.item.name}.` : ''}</div>
 	<div class="sr-only" aria-live="polite" aria-atomic="true" data-kbd>{kbd ? `Cursor at ${kbd.x}, ${kbd.y} mm${roomAt(placedRooms, kbd) ? `, in ${roomAt(placedRooms, kbd)!.name}` : ''}. ${drawn?.text ?? ''}` : ''}</div>
-	{#if pickable.some((g) => g.items.length)}
+	{#if pickable.some((g) => g.items.length) || (mode === 'walls' && walls.length)}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
 				<!-- One heading, the name; its kind a line above it. -->
 				<h2>
-					{#if target}
+					{#if mode === 'walls' && walls.length}
+						Walls
+					{:else if target}
 						<span class="kind">{target.kind}</span>
 						<span class:mono={target.kind === 'rack-space'}>{target.item.name}</span>
 					{:else}
@@ -1330,7 +1404,22 @@
 				</button>
 			</div>
 			<div id="details" class="body" hidden={!details}>
-				{#if pickable.some((g) => g.items.length)}
+				{#if mode === 'walls' && wallPoints.length}
+					{@const p = wallPoints[wallIndex]}
+					<section>
+						<form class="fields" aria-label="Wall corners" onsubmit={cornerSubmit(editWallCorner)}>
+							<label class="wide">Wall corner
+								<select value={wallIndex} onchange={(e) => (wallPick = Number(e.currentTarget.value))}>
+									{#each wallPoints as point, i (i)}<option value={i}>{i + 1}: {point.x}, {point.y}</option>{/each}
+								</select>
+							</label>
+							{#key wallIndex}{@render cornerCoordinates(p)}{/key}
+							<button type="button" class="end" disabled={writing} onclick={() => addWallCorner(wallIndex)}>Add corner after</button>
+							<button type="button" class="end" disabled={writing || wallPoints.length <= (wallsClosed ? 3 : 2)}
+								onclick={() => changeWallPoints(wallPoints.filter((_, i) => i !== wallIndex), wallIndex)}>Remove corner</button>
+						</form>
+					</section>
+				{:else if pickable.some((g) => g.items.length)}
 				<section>
 				<form class="fields" onsubmit={(e) => e.preventDefault()} aria-label="Selected shape">
 					<label class="wide">Select
@@ -1373,16 +1462,7 @@
 										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; })} /></label>
 										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; })} /></label>
 									{:else}
-										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall. Drag its corners to reshape.</p>
-										{#if c.length > 4}
-											<!-- A room's first corner is its origin, what it holds is placed from it: it stays. -->
-											<label>Corner
-												<select class="tabular" bind:value={cornerPick} data-corner>
-													{#each c as p, i (i)}{#if i || t.kind !== 'room'}<option value={i}>{i + 1}: {p.x}, {p.y}</option>{/if}{/each}
-												</select>
-											</label>
-											<button type="button" class="end" onclick={() => dropCorner(t, cornerPick)}>Remove corner</button>
-										{/if}
+										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall.</p>
 									{/if}
 								{/if}
 							{/if}
@@ -1391,6 +1471,24 @@
 					{/if}
 				</form>
 				</section>
+				{#if target && (target.item as Shaped).corners?.length}
+					{@const t = target}
+					{@const c = (t.item as Entity & { corners: Polygon }).corners}
+					{@const i = Math.min(cornerPick, c.length - 1)}
+					<section>
+						<form class="fields" aria-label="Shape corners" onsubmit={cornerSubmit((at) => editCorner(t, i, at))}>
+							<label class="wide">Corner
+								<select class="tabular" value={i} onchange={(e) => (cornerPick = Number(e.currentTarget.value))} data-corner>
+									{#each c as p, j (j)}<option value={j}>{j + 1}: {p.x}, {p.y}</option>{/each}
+								</select>
+							</label>
+							{#key `${t.path}/${t.item.id}/${i}`}{@render cornerCoordinates(c[i])}{/key}
+							<button type="button" class="end" disabled={writing || placing} onclick={() => addCorner(t, i)}>Add corner after</button>
+							<!-- A room's first corner is the origin of its contents. -->
+							<button type="button" class="end" disabled={writing || placing || c.length <= 4 || (i === 0 && t.kind === 'room')} onclick={() => dropCorner(t, i)}>Remove corner</button>
+						</form>
+					</section>
+				{/if}
 				{/if}
 				{#if socket}
 				<section>

@@ -3,6 +3,7 @@ import { PROJECT_COLORS, type Project } from './ownership';
 import type { Placed } from './rack';
 import {
 	chips,
+	indexInventory,
 	groupRacks,
 	KIND_LABELS,
 	placeLabel,
@@ -701,5 +702,32 @@ describe('rackNote', () => {
 		expect(rackNote(rack, entries, 'reservations', T)).toBe('2 reservations');
 		expect(rackNote(e('rack', obj(9, { height: 10, reservation_to: '2026-06-20T00:00:00Z' })), entries, 'reservations', T)).toBe('3 reservations');
 		expect(rackNote(e('rack', obj(8, { height: 10 })), entries, 'reservations', T)).toBe('1 reservation');
+	});
+});
+
+describe('inventory indexes', () => {
+	it('preserves kind, parent and first-match semantics while grouping rack contents in input order', () => {
+		const rack = e('rack', obj(1, { parent_type: 'rack-space', parent_id: 7, height: 4 }));
+		const duplicate = e('rack', obj(1, { name: 'duplicate', height: 5 }));
+		const server = e('server', obj(1, { parent_type: 'rack', parent_id: 1, u_position: 1 }));
+		const equipment = e('equipment', obj(2, { parent_type: 'rack', parent_id: 1, u_position: 2 }));
+		const outside = e('server', obj(3));
+		const entries = [rack, duplicate, server, equipment, outside];
+		const space = { id: 7, name: 'space', room_id: 1 };
+		const places = { 'rack-space': [space, { id: 7, name: 'duplicate' }], room: [{ id: 1, name: 'room' }] };
+		const index = indexInventory(entries, places);
+
+		expect(index.byKey.get('rack:1')).toBe(rack);
+		expect(index.byKey.get('server:1')).toBe(server);
+		expect(index.byParent.get('stock-area:1')).toEqual([duplicate, outside]);
+		expect(index.byParent.get('rack-space:7')).toEqual([rack]);
+		expect(contentsOf(index, 1)).toEqual([server, equipment]);
+		expect(contentsOf(index, 7)).toEqual([]);
+		expect(locate(server, entries, places, index)).toEqual(locate(server, entries, places));
+		expect(locate(server, entries, places, index).holder).toBe(space);
+		expect(groupRacks([rack, duplicate], entries, places, index)).toEqual(groupRacks([rack, duplicate], entries, places));
+		expect(scope(entries, projects, NONE, ctx.today, index)).toEqual(scope(entries, projects, NONE, ctx.today));
+		expect(rowOf(rack, {}, projects, index)).toEqual(rowOf(rack, {}, projects, entries));
+		expect(rackNote(rack, index, 'free', ctx.today)).toBe(rackNote(rack, entries, 'free', ctx.today));
 	});
 });

@@ -324,6 +324,8 @@
 				<Cables {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
 			</section>
 		</div>
+	{:else}
+		<h1>Object</h1>
 	{/if}
 
 	<Callout bind:text={error} />

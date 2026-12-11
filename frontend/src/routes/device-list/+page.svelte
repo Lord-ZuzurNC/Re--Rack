@@ -70,13 +70,14 @@
 		a.href = URL.createObjectURL(new Blob(['\ufeff', toCsv(rows, cols, TITLES)], { type: 'text/csv;charset=utf-8' }));
 		a.download = 'rerack-device-list.csv';
 		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href));
 	}
 </script>
 
 <Views view="device-list" title={kindTitle(kind)} {kinds} formats={['pdf']} extra={{ sort: sorted.col, desc: sorted.desc ? '1' : '0', ...(kind && { kind }) }}>
-	{#snippet children({ entries, projects, places, scope, breathing, filter })}
+	{#snippet children({ entries, projects, places, index, scope, breathing, filter })}
 		{@const rows = sortRows(
-			ofKinds(entries.filter((e) => inScope(e, scope)), kinds).map((e) => rowOf(e, locate(e, entries, places), projects, entries)),
+			ofKinds(entries.filter((e) => inScope(e, scope)), kinds).map((e) => rowOf(e, locate(e, entries, places, index), projects, index)),
 			sorted.col,
 			sorted.desc
 		)}
@@ -99,12 +100,13 @@
 		{/if}
 		{#if shown.same.length}<p data-same>All in {shown.same.join(', ')}.</p>{/if}
 		<p class="row">
-			<span class="tabular muted" data-rows>{picked.length ? `${picked.length} of ${plural(rows.length, 'row')} selected` : plural(rows.length, 'row')}</span>
-			<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(picked.length ? picked : rows, shown.cols)}>
+			<span class="tabular muted" role="status" data-rows>{picked.length ? `${picked.length} of ${plural(rows.length, 'row')} selected` : plural(rows.length, 'row')}</span>
+			<button type="button" data-export="csv" class="tabular" disabled={!rows.length} onclick={() => exportCsv(picked.length ? picked : rows, shown.cols)}>
 				{picked.length ? `Export ${picked.length} selected (CSV)` : 'Export CSV'}
 			</button>
 		</p>
-		<div class="table-wrap"><table>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+		<div class="table-wrap" role="region" aria-label="Device inventory" tabindex="0"><table>
 			<thead>
 				<tr>
 					<th class="pick">
@@ -130,7 +132,7 @@
 					<tr data-row={r.key} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}">
 						<td class="pick"><input type="checkbox" aria-label="Select {r.name}" checked={ticked.has(r.key)} onchange={(e) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key))} /></td>
 						<td>{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</td>
-						{#each shown.cols.slice(1) as c (c)}<td class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
+						{#each shown.cols.slice(1) as c (c)}<td class:tabular={NUMERIC.has(c) || c === 'reservation'} class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
 					{@const what = WHAT.get(kind) ?? 'objects'}

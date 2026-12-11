@@ -142,9 +142,38 @@ export function wattsOf({ kind, item }: Entry): number | null {
 export const rackOf = ({ kind, item }: Entry): number | null =>
 	kind === 'rack' ? item.id : item.parent_type === 'rack' ? item.parent_id : null;
 
+interface InventoryIndex {
+	byKey: Map<string, Entry>;
+	byParent: Map<string, Entry[]>;
+	placesByKey: Map<string, Place>;
+}
+
+export function indexInventory(entries: Entry[], places: Places): InventoryIndex {
+	const byKey = new Map<string, Entry>();
+	const byParent = new Map<string, Entry[]>();
+	const placesByKey = new Map<string, Place>();
+	for (const entry of entries) {
+		const key = keyOf(entry);
+		if (!byKey.has(key)) byKey.set(key, entry);
+		const parent = `${entry.item.parent_type}:${entry.item.parent_id}`;
+		const siblings = byParent.get(parent);
+		if (siblings) siblings.push(entry);
+		else byParent.set(parent, [entry]);
+	}
+	for (const [kind, list] of Object.entries(places)) {
+		for (const place of list) {
+			const key = `${kind}:${place.id}`;
+			if (!placesByKey.has(key)) placesByKey.set(key, place);
+		}
+	}
+	return { byKey, byParent, placesByKey };
+}
+
 /** What is mounted in rack `rackId`. */
-export const contentsOf = (entries: Entry[], rackId: number): Placed[] =>
-	entries.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === rackId) as Placed[];
+export const contentsOf = (entries: Entry[] | InventoryIndex, rackId: number): Placed[] =>
+	(Array.isArray(entries)
+		? entries.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === rackId)
+		: entries.byParent.get(`rack:${rackId}`) ?? []) as Placed[];
 
 /**
  * Free U of a rack of `height`: the half-U slots no item covers on any rail, in U. A U
@@ -200,8 +229,8 @@ export interface Scope {
 }
 
 /** The one in-scope set every view shows. */
-export function scope(entries: Entry[], projects: Project[], f: Filter, today: string): Scope {
-	const free = new Map(entries.filter((e) => e.kind === 'rack').map((r) => [r.item.id, freeU(r.item.height as number, contentsOf(entries, r.item.id))]));
+export function scope(entries: Entry[], projects: Project[], f: Filter, today: string, index = indexInventory(entries, {})): Scope {
+	const free = new Map(entries.filter((e) => e.kind === 'rack').map((r) => [r.item.id, freeU(r.item.height as number, contentsOf(index, r.item.id))]));
 	const hits = entries.filter((e) => matches(e, f, { projects, free, today }));
 	return { items: new Set(hits.map(keyOf)), racks: new Set(hits.map(rackOf).filter((r) => r !== null)), free };
 }
@@ -245,7 +274,7 @@ export type RackNote = keyof typeof RACK_NOTES;
  * which is that same draw again); or how many of it and its contents hold a reservation under
  * way or to come.
  */
-export function rackNote(rack: Entry, entries: Entry[], show: RackNote, today: string): string {
+export function rackNote(rack: Entry, entries: Entry[] | InventoryIndex, show: RackNote, today: string): string {
 	const inside: Entry[] = contentsOf(entries, rack.item.id);
 	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))} W`;
 	if (show === 'reservations') return plural([rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length, 'reservation');
@@ -254,6 +283,7 @@ export function rackNote(rack: Entry, entries: Entry[], show: RackNote, today: s
 
 /** Everything loaded for a view. */
 export interface Inventory {
+	index: InventoryIndex;
 	entries: Entry[];
 	projects: Project[];
 	places: Places;
@@ -270,10 +300,10 @@ export interface Location {
 }
 
 /** Where an object is, up its container chain (through its rack when mounted). */
-export function locate(e: Entry, entries: Entry[], places: Places): Location {
-	const find = (kind: string, id: number | undefined) => places[kind]?.find((p) => p.id === id);
+export function locate(e: Entry, entries: Entry[], places: Places, index = indexInventory(entries, places)): Location {
+	const find = (kind: string, id: number | undefined) => index.placesByKey.get(`${kind}:${id}`);
 	const id = rackOf(e);
-	const rack = entries.find((x) => x.kind === 'rack' && x.item.id === id)?.item;
+	const rack = index.byKey.get(`rack:${id}`)?.item;
 	const at = rack ?? e.item;
 	const holder = find(at.parent_type, at.parent_id);
 	const up = (kind: string) => (holder?.parent_type === kind ? holder.parent_id : undefined);
@@ -287,10 +317,10 @@ export function locate(e: Entry, entries: Entry[], places: Places): Location {
 export const placeLabel = (l: Location): string => [l.building?.name, (l.room ?? l.floor)?.name].filter(Boolean).join(' › ');
 
 /** `racks` by where they stand (placeLabel), the places in reading order; those on no plan under 'Not on a plan'. */
-export function groupRacks(racks: Entry[], entries: Entry[], places: Places): { label: string; racks: Entry[] }[] {
+export function groupRacks(racks: Entry[], entries: Entry[], places: Places, index = indexInventory(entries, places)): { label: string; racks: Entry[] }[] {
 	const groups = new Map<string, Entry[]>();
 	for (const r of racks) {
-		const label = placeLabel(locate(r, entries, places)) || 'Not on a plan';
+		const label = placeLabel(locate(r, entries, places, index)) || 'Not on a plan';
 		groups.set(label, [...(groups.get(label) ?? []), r]);
 	}
 	return [...groups].map(([label, racks]) => ({ label, racks })).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
@@ -372,7 +402,7 @@ export type Row = Record<Column, string> & { key: string; href: string; color: s
  * (`0U` on the frame), empty outside a rack. Free U: a rack's (freeU over `entries`).
  * Reservation: its end. Power: wattsOf, in W.
  */
-export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry[]): Row {
+export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry[] | InventoryIndex): Row {
 	const { kind, item } = e;
 	const p = projects.find((p) => p.id === item.project_id);
 	const w = wattsOf(e);

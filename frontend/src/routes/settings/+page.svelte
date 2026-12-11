@@ -236,7 +236,8 @@
 					<h2 id="accounts-title">Accounts</h2>
 					<button type="button" class="primary small" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New user</button>
 				</div>
-				<div class="table-wrap"><table aria-labelledby="accounts-title">
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table aria-labelledby="accounts-title">
 					<thead><tr><th scope="col">Email</th><th scope="col">Global role</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
@@ -305,7 +306,8 @@
 			<section class="card" aria-labelledby="permissions-title">
 				<h2 id="permissions-title">Project roles</h2>
 				<p class="hint">Who holds which role, everywhere. Roles are granted and changed on each project, by an admin or that project's project-manager: see <a href="/projects/">Projects</a>.</p>
-				<div class="table-wrap"><table aria-labelledby="permissions-title">
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+				<div class="table-wrap" role="region" aria-labelledby="permissions-title" tabindex="0"><table aria-labelledby="permissions-title">
 					<thead><tr><th scope="col">Email</th><th scope="col">Global role</th><th scope="col">Project roles</th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
