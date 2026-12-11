@@ -93,6 +93,8 @@
 	let filingError = $state('');
 	let filingBusy = $state(false);
 	let opening = $state(false);
+	let filingButton = $state<HTMLButtonElement>();
+	let filingOpener: HTMLElement | undefined;
 	let today = $state('');
 	let rackSpaceId = $state<Choice>('');
 	let height = $state(42);
@@ -210,8 +212,9 @@
 		target = null;
 	}
 
-	async function openFiling(q?: URLSearchParams) {
+	async function openFiling(q?: URLSearchParams, opener = filingButton) {
 		if (opening) return;
+		filingOpener = opener;
 		opening = true;
 		resetForm();
 		try {
@@ -357,7 +360,7 @@
 	<h1>Requests</h1>
 	<p>
 		{#if fileable.length}
-			<button type="button" class="primary" data-new disabled={opening} onclick={() => openFiling()}><Icon name="plus" size={16} /> {opening ? 'Checking availability…' : 'Make a reservation'}</button>
+			<button type="button" class="primary" data-new bind:this={filingButton} aria-disabled={opening} onclick={(e) => openFiling(undefined, e.currentTarget)}><Icon name="plus" size={16} /> {opening ? 'Checking availability…' : 'Make a reservation'}</button>
 		{:else if loaded}
 			<span class="muted">A project role is required to file a request.</span>
 		{/if}
@@ -469,7 +472,7 @@
 		{/if}
 	</section>
 
-	<dialog bind:this={dialog} aria-labelledby="reserve-title" oncancel={(event) => { if (filingBusy) event.preventDefault(); }} onclose={() => rackLoad++}>
+	<dialog bind:this={dialog} aria-labelledby="reserve-title" oncancel={(event) => { if (filingBusy) event.preventDefault(); }} onclose={() => { rackLoad++; filingOpener?.focus(); filingOpener = undefined; }}>
 		<form onsubmit={file} aria-label="Make a reservation">
 			<h2 id="reserve-title">Make a reservation</h2>
 			{#if type === 'item-reservation'}

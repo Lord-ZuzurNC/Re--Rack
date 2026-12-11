@@ -2,7 +2,7 @@
 	// global-visual (SPEC §10): one tab per building, one sub-tab per floor, the floor's
 	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
 	// Hovering a rack-space that holds a rack previews that rack, front and rear, in a tooltip
-	// that follows the pointer; clicking it opens that rack, or, on an empty (dashed) rack-space,
+	// beside the pointer; clicking it opens that rack, or, on an empty (dashed) rack-space,
 	// a request for a rack there. A finger's first tap previews, its second opens; the keyboard
 	// gets the same preview on a rack's link under Floor contents. Buildings and floors are links,
 	// so Back returns to the one before. The plan fills its frame and pans and zooms as the editor's does.
@@ -10,26 +10,42 @@
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import Views from '#lib/Views.svelte';
-	import Plan from '#lib/Plan.svelte';
+	import type PlanComponent from '#lib/Plan.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import Tip from '#lib/Tip.svelte';
 	import type { Point } from '#lib/geometry/grid';
 	import { anchorOf } from '#lib/tip';
 	import { plural } from '#lib/text';
 	import { offset, roomOrigin, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
-	import { chips, contentsOf, freeU, inScope, keyOf, KIND_LABELS, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Entry, type Place, type RackNote } from '#lib/scope';
+	import { chips, COLORS, contentsOf, inScope, keyOf, KIND_LABELS, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Entry, type Location, type Place, type RackNote } from '#lib/scope';
 	import { breathes, breathingPlaces } from '#lib/milestones';
 	import { powerLinks } from '#lib/power';
 
+	function rackCounts(racks: Entry[], where: (entry: Entry) => Location) {
+		const counts = { building: new Map<number, number>(), floor: new Map<number, number>() };
+		for (const rack of racks) {
+			const location = where(rack);
+			for (const kind of ['building', 'floor'] as const) {
+				const place = location[kind];
+				if (place) counts[kind].set(place.id, (counts[kind].get(place.id) ?? 0) + 1);
+			}
+		}
+		return counts;
+	}
+
 	// `rack`: none on an empty rack-space a finger tapped. `touch`: says what the second tap does.
-	let preview = $state<{ rack?: Entry; name: string; x: number; y: number; follow: boolean; touch: boolean } | null>(null);
+	type Preview = { rack?: Entry; name: string; touch: boolean };
+	let tip: ReturnType<typeof Tip<Preview>>;
+	const canvasTrigger = new EventTarget();
 	let show = $state<RackNote>('free'); // the line under each rack's name on the plan
-	let plan: Plan | undefined = $state();
+	let planModule: Promise<typeof import('#lib/Plan.svelte')>;
+	const loadPlan = () => (planModule ??= import('#lib/Plan.svelte'));
+	let plan: PlanComponent | undefined = $state();
 	let focusedSpace = $state<number | null>(null);
 	let shownSpace = $state<number | null>(null);
 	const leave = () => {
 		focusedSpace = shownSpace = null;
-		preview = null;
+		tip?.dismiss();
 	};
 	const tab = (key: string, id: number) => {
 		const q = new URLSearchParams(page.url.searchParams);
@@ -41,20 +57,21 @@
 </script>
 
 <Views view="global-visual">
-	{#snippet children({ entries, places, projects, cables, scope, filter, today, breathing, milestones })}
+	{#snippet children({ entries, places, index, projects, cables, scope, filter, today, breathing, milestones })}
 		{@const shown = entries.filter((e) => inScope(e, scope))}
-		{@const where = (e: Entry) => locate(e, entries, places)}
+		{@const where = (e: Entry) => locate(e, entries, places, index)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
 		{@const floors = places.floor.filter((f) => f.building_id === building?.id)}
 		{@const floor = floors.find((f) => f.id === param('floor')) ?? floors[0]}
 		{@const here = shown.filter((e) => e.item.parent_type !== 'rack' && where(e).floor?.id === floor?.id)}
 		{@const racks = entries.filter((e) => e.kind === 'rack')}
-		{@const rackIn = (rs: RackSpace) => racks.find((r) => r.item.parent_type === 'rack-space' && r.item.parent_id === rs.id)}
+		{@const rackIn = (rs: RackSpace) => index.byParent.get(`rack-space:${rs.id}`)?.find((r) => r.kind === 'rack')}
 		{@const rackHref = (rs: RackSpace) => {
 			const rack = rackIn(rs);
 			return rack ? objectHref(rack) : `/requests/?type=rack-space&rack_space=${rs.id}`;
 		}}
-		{@const racksAt = (key: 'building' | 'floor', id: number) => plural(shown.filter((e) => e.kind === 'rack' && where(e)[key]?.id === id).length, 'rack')}
+		{@const counts = rackCounts(racks.filter((e) => inScope(e, scope)), where)}
+		{@const racksAt = (key: 'building' | 'floor', id: number) => plural(counts[key].get(id) ?? 0, 'rack')}
 		<div class="row where">
 		{#if places.building.length > 1}
 			<nav aria-label="Buildings" class="tabs">
@@ -88,10 +105,12 @@
 			{@const sockets = places['power-socket'] as Socket[]}
 			{@const lit = litPlaces(entries, scope)}
 			{@const planBreathing = breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
-			{@const capacity = (rack: Entry) => freeU(rack.item.height as number, contentsOf(entries, rack.item.id))}
-			{@const spaces = rackSpaces.filter((rs) => rooms.some((room) => room.id === rs.room_id))}
+			{@const capacity = (rack: Entry) => scope.free.get(rack.item.id)}
+			{@const roomIds = new Set(rooms.map((room) => room.id))}
+			{@const spaces = rackSpaces.filter((rs) => roomIds.has(rs.room_id))}
 			{@const highlighted = focusedSpace ?? shownSpace}
 			<div class="frame" id="floor-plan">
+			{#await loadPlan() then { default: Plan }}
 			<Plan
 				bind:this={plan}
 				label="Floor plan for {floor.name}"
@@ -108,22 +127,24 @@
 				selected={highlighted === null ? null : `rack-space:${highlighted}`}
 				gridOpacity={0.4}
 				free={new Set(spaces.filter((rs) => !rackIn(rs)).map((rs) => rs.id))}
-				notes={new Map(racks.filter((r) => r.item.parent_type === 'rack-space').map((r) => [r.item.parent_id as number, rackNote(r, entries, show, today)]))}
-				onrackclick={(rs) => goto(rackHref(rs))}
-				onstageclick={() => (shownSpace = null)}
+				notes={new Map(racks.filter((r) => r.item.parent_type === 'rack-space').map((r) => [r.item.parent_id as number, rackNote(r, index, show, today)]))}
+				onrackclick={(rs) => { tip?.dismiss(); void goto(rackHref(rs)); }}
+				onstageclick={() => { shownSpace = null; tip?.dismiss(); }}
 				rackColors={rackSpaceColors(entries, projects)}
 				powerLinks={powerLinks(racks.map((e) => e.item), entries.filter((e) => e.kind === 'power-supply').map((e) => e.item), cables)}
 				breathing={planBreathing}
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
 					const rack = rs ? rackIn(rs) : undefined;
 					const touch = (e.evt as PointerEvent).pointerType === 'touch';
-					preview = rs && (rack || touch) ? { rack, name: rs.name, x: e.evt.clientX, y: e.evt.clientY, follow: !touch, touch } : null;
+					if (rs && (rack || touch)) tip?.show({ rack, name: rs.name, touch }, { x: e.evt.clientX, y: e.evt.clientY }, canvasTrigger);
+					else tip?.leave(canvasTrigger);
 				}}
 			/>
+			{/await}
 			</div>
 			<p class="hint legend" data-legend>
 				<span class="key lit"></span> in scope · <span class="key out"></span> out of scope · <span class="key free"></span> empty rack-space (free in any scope), click to request a rack ·
-				<span class="key edge"></span> front edge, its rack's project color · <span class="key power"></span> power cable · glow: a milestone today. Click a rack to open it; a finger's first
+				<span class="key edge" style:--edge-swatch={COLORS['dark-blue']}></span> front edge, its rack's project color · <span class="key power"></span> power cable · glow: a milestone today. Click a rack to open it; a finger's first
 				tap previews it, the second opens it; a rack's link under Floor contents previews it on focus. Drag
 				or use arrow keys to pan. Zoom with Ctrl+wheel, pinch, or +/−. Press 0 to reset zoom.
 			</p>
@@ -140,7 +161,8 @@
 						</p>
 					{/if}
 					{#if roomSpaces.length}
-						<div class="table-wrap">
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+						<div class="table-wrap" role="region" aria-labelledby="plan-room-{room.id}" tabindex="0">
 							<table aria-labelledby="plan-room-{room.id}">
 								<thead>
 									<tr>
@@ -156,8 +178,9 @@
 										<tr>
 											<th scope="row" class="mono">{rs.name}</th>
 											<td><a href={rackHref(rs)} class:mono={rack} aria-label={rack ? `Open rack ${rack.item.name}` : `Request a rack in ${rs.name}`}
-												onfocus={(ev) => { focusedSpace = rs.id; if (rack) preview = { rack, name: rs.name, ...anchorOf(ev), follow: false, touch: false }; }}
-												onblur={() => { focusedSpace = null; preview = null; }}>{rack ? rack.item.name : 'Request a rack'}</a></td>
+												aria-describedby={rack ? 'rack-preview' : undefined}
+												onfocus={(ev) => { focusedSpace = rs.id; if (rack) tip?.show({ rack, name: rs.name, touch: false }, anchorOf(ev), ev.currentTarget, true); }}
+												onblur={(ev) => { focusedSpace = null; tip?.leave(ev.currentTarget, true); }}>{rack ? rack.item.name : 'Request a rack'}</a></td>
 											<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
 											<td class="tabular">{rack ? capacity(rack) : '—'}</td>
 											<td>{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)}{' · Milestone today'}{/if}</td>
@@ -185,7 +208,8 @@
 			<section class="card" aria-labelledby="in-scope-title">
 				<h2 id="in-scope-title">In scope on {floor.name}</h2>
 				{#if here.length}
-					<div class="table-wrap">
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+					<div class="table-wrap" role="region" aria-labelledby="in-scope-title" tabindex="0">
 						<table aria-labelledby="in-scope-title">
 							<thead>
 								<tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Place</th></tr>
@@ -217,16 +241,18 @@
 				{/if}
 			</section>
 		{/if}
-		{#if preview}
-			<Tip x={preview.x} y={preview.y} follow={preview.follow} data-preview={preview.rack?.item.name ?? preview.name}>
-				{#if preview.rack}
-					<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(entries, preview.rack.item.id)} lit={scope.items} {breathing} {milestones} />
-				{:else}
-					<p>Empty rack-space <span class="mono">{preview.name}</span></p>
-				{/if}
-				{#if preview.touch}<p class="hint">Tap again to {preview.rack ? 'open this rack' : 'request a rack here'}.</p>{/if}
-			</Tip>
-		{/if}
+		<Tip id="rack-preview" bind:this={tip}>
+			{#snippet children(preview: Preview)}
+				<div data-preview={preview.rack?.item.name ?? preview.name}>
+					{#if preview.rack}
+						<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(index, preview.rack.item.id)} lit={scope.items} {breathing} {milestones} preview />
+					{:else}
+						<p>Empty rack-space <span class="mono">{preview.name}</span></p>
+					{/if}
+					{#if preview.touch}<p class="hint">Tap again to {preview.rack ? 'open this rack' : 'request a rack here'}.</p>{/if}
+				</div>
+			{/snippet}
+		</Tip>
 	{/snippet}
 </Views>
 
@@ -265,19 +291,19 @@
 		border: 1px solid var(--muted);
 	}
 	.key.lit {
-		background: #c4c9cf;
+		background: var(--plan-in-scope);
 	}
 	.key.out {
-		background: var(--surface-2);
-		opacity: 0.4;
+		background: var(--plan-rack-fill);
+		opacity: 0.25;
 	}
 	.key.free {
-		background: var(--surface-2);
+		background: var(--plan-rack-fill);
 		border-style: dashed;
 	}
 	.key.edge {
-		background: var(--surface-2);
-		border-top: 4px solid #1565c0;
+		background: var(--plan-rack-fill);
+		border-top: 4px solid var(--edge-swatch);
 	}
 	.key.power {
 		height: 0;

@@ -5,10 +5,11 @@
 	// in a Group placed at the room's origin, so it moves with the room.
 	import { untrack } from 'svelte';
 	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
+	import type { Stage as KonvaStage } from 'konva/lib/Stage';
 	import type { KonvaEventObject, Node } from 'konva/lib/Node';
 	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
 	import { MIN_SCALE, SCALE, clampScale, fitView, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
-	import { flat, offset, planKey, powerLines, rackQuad, roomOrigin, RACK_FOOTPRINT, stockIn, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { flat, offset, planKey, powerLines, rackQuad, roomOrigin, RACK_FOOTPRINT, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { extent } from '#lib/geometry/containment';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
@@ -54,6 +55,7 @@
 		onstagemove,
 		onstagedown,
 		onstageup,
+		ongesturecancel,
 		oncornermove,
 		onsidemove,
 		onshapeend,
@@ -105,6 +107,7 @@
 		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
 		onstagedown?: (e: Ev) => void; // a press anywhere on the plan
 		onstageup?: (e: Ev) => void; // its release over the plan
+		ongesturecancel?: () => void; // roll back an interrupted edit
 		oncornermove?: (item: { corners: Polygon | null }, i: number, e: Ev<DragEvent>) => void;
 		onsidemove?: (item: { corners: Polygon | null }, side: number, e: Ev<DragEvent>) => void; // a side's midpoint handle dragged: adds a corner there
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
@@ -130,10 +133,8 @@
 	const DOT = $derived(1.2 / scale); // grid dot radius
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
 	// svelte-konva would otherwise keep the drop position, even where a refused drop put it back.
-	const ROOM_COLOR = '#3b6ea5';
 	// A power-socket: a black disc with a yellow lightning bolt, unlike any shape's handle.
 	const BOLT = $derived([0.15, -0.75, -0.4, 0.1, -0.02, 0.1, -0.15, 0.75, 0.4, -0.1, 0.02, -0.1].map((v) => v * HANDLE));
-	const STOCK_COLOR = '#b8860b';
 	const uid = $props.id();
 	const rackBox = extent(RACK_FOOTPRINT);
 	let turning = $state<{ id: number; angle: number } | null>(null);
@@ -141,6 +142,7 @@
 		return normalizeAngleDeg(Math.round(Math.atan2(p.x - r.x, r.y - p.y) * 180 / Math.PI));
 	}
 	let frame: HTMLDivElement;
+	let stage = $state<{ node: KonvaStage }>();
 	let box = $state({ w: 0, h: 0 }); // the parent's size, when filling it
 	let scroll = $state<Point>({ x: 0, y: 0 });
 	const width = $derived(inset ? box.w : WIDTH);
@@ -272,38 +274,90 @@
 	const touchEnd = (e: Ts) => {
 		if (!e.evt.touches.length) fingers = null;
 	};
+	const dragOrigins = new Map<Node, Point>();
+	const pointers = new Set<number>();
+	let cancelling = false;
+	function cancelGesture(event: Event) {
+		const inside = event.target instanceof Element && frame?.contains(event.target);
+		if (event.type === 'lostpointercapture' && !pointers.has((event as PointerEvent).pointerId)) return;
+		if (event.type === 'blur' && event.target !== window) return;
+		if (!inside && !pointers.size && !grab && !fingers && !dragOrigins.size) return;
+		grab = fingers = null;
+		panning = false;
+		hover = turning = tapped = null;
+		pointers.clear();
+		cancelling = true;
+		for (const [node, at] of dragOrigins) node.position(at);
+		for (const node of stage?.node.find((node: Node) => node.draggable()) ?? []) node.stopDrag();
+		dragOrigins.clear();
+		cancelling = false;
+		ongesturecancel?.();
+	}
+	$effect(() => {
+		// Stop Konva before its window-level touchcancel handler can commit a drag.
+		const events = ['pointercancel', 'touchcancel', 'lostpointercapture', 'blur'];
+		for (const event of events) window.addEventListener(event, cancelGesture, true);
+		return () => {
+			for (const event of events) window.removeEventListener(event, cancelGesture, true);
+		};
+	});
 	// A stage event, from the primary pointer and outside a pinch only.
 	const solo = (e: Ev<PointerEvent>) => e.evt.isPrimary && !fingers;
 
-	// The plan's neutral colors, from the Catppuccin flavor's tokens (app.css), read again
-	// whenever Settings switches flavor (data-theme on <html>). Colors that mean something
-	// (projects, sockets, scope) stay the same in every flavor, but the power line's yellow:
-	// lighter on the dark flavors, darker on Latte (--power-line).
-	const readInk = () => {
-		const css = getComputedStyle(document.documentElement);
-		const v = (name: string) => css.getPropertyValue(name).trim();
-		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), shape: v('--surface-2'), text: v('--text'), edge: v('--muted'), power: v('--power-line'), accent: v('--accent'), danger: v('--danger'), paperInk: v('--plan-paper-ink'), mono: v('--mono') };
+	// Paper inks are fixed. Read the surrounding chrome again when the flavor changes.
+	const css = getComputedStyle(document.documentElement);
+	const color = (name: string, style = css) => style.getPropertyValue(name).trim();
+	const diagram = {
+		paper: color('--paper'),
+		paperInk: color('--plan-paper-ink'),
+		room: color('--plan-room'),
+		table: color('--plan-table'),
+		stock: color('--plan-stock'),
+		inScope: color('--plan-in-scope'),
+		rackFill: color('--plan-rack-fill'),
+		rackEdge: color('--plan-rack-edge'),
+		socket: color('--plan-socket'),
+		sharedSocket: color('--plan-socket-shared'),
+		bolt: color('--plan-bolt'),
+		selection: color('--plan-selection')
 	};
-	let ink = $state(readInk());
+	const readInk = (style: CSSStyleDeclaration) => {
+		const v = (name: string) => color(name, style);
+		return { paper: v('--surface'), grid: v('--border-strong'), wall: v('--text'), text: v('--text'), power: v('--power-line'), danger: v('--danger'), mono: v('--mono') };
+	};
+	let ink = $state(readInk(css));
 	$effect(() => {
-		const watch = new MutationObserver(() => (ink = readInk()));
+		const watch = new MutationObserver(() => (ink = readInk(getComputedStyle(document.documentElement))));
 		watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 		return () => watch.disconnect();
 	});
 
 	// Rooms without corners have no origin, so their contents cannot be drawn yet.
 	const placedRooms = $derived(rooms.filter((r): r is Room & { corners: Polygon } => r.corners !== null));
-	const inRoom = <T extends { room_id: number }>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
+	const byParent = <T, K>(list: T[], keyOf: (item: T) => K) => {
+		const groups = new Map<K, T[]>();
+		for (const item of list) {
+			const key = keyOf(item);
+			const group = groups.get(key);
+			if (group) group.push(item);
+			else groups.set(key, [item]);
+		}
+		return groups;
+	};
 	const placed = <T extends { x: number | null; y: number | null }>(list: T[]) =>
 		list.filter((item): item is T & Point => item.x !== null && item.y !== null);
-	const floorStock = $derived(stockIn(stockAreas, 'floor', floorId));
+	const tablesByRoom = $derived(byParent(tables, (t) => t.room_id));
+	const racksByRoom = $derived(byParent(placed(rackSpaces), (r) => r.room_id));
+	const socketsByRoom = $derived(byParent(placed(sockets), (s) => s.room_id));
+	const stockByParent = $derived(byParent(stockAreas, (s) => `${s.parent_type}:${s.parent_id}`));
+	const floorStock = $derived(stockByParent.get(`floor:${floorId}`) ?? []);
 	const contents = $derived(placedRooms.map((room) => ({
 		room,
 		origin: roomOrigin(room.corners),
-		tables: inRoom(tables, room),
-		stock: stockIn(stockAreas, 'room', room.id),
-		racks: placed(inRoom(rackSpaces, room)),
-		sockets: placed(inRoom(sockets, room))
+		tables: tablesByRoom.get(room.id) ?? [],
+		stock: stockByParent.get(`room:${room.id}`) ?? [],
+		racks: racksByRoom.get(room.id) ?? [],
+		sockets: socketsByRoom.get(room.id) ?? []
 	})));
 	const lines = $derived(powerLines(powerLinks, rackSpaces, sockets, placedRooms));
 	// An empty rack-space is free space, in every scope: never dimmed.
@@ -345,7 +399,9 @@
 </script>
 
 <!-- Released anywhere, after Konva's own handlers on its canvas (the click among them). -->
-<svelte:window onpointermove={drag} onpointerup={() => {
+<svelte:window onpointermove={drag} onpointerup={(e) => {
+	pointers.delete(e.pointerId);
+	if (!e.isPrimary) return;
 	grab = null;
 	panning = false;
 }} />
@@ -360,6 +416,7 @@
 	aria-describedby="{uid}-keys"
 	tabindex={inset ? 0 : undefined}
 	onkeydown={onKey}
+	onpointerdowncapture={(e) => pointers.add(e.pointerId)}
 	bind:this={frame}
 	style:width={inset ? null : `${WIDTH}px`}
 	style:cursor={panning ? 'grabbing' : (editable && hover) || cursor}
@@ -375,12 +432,15 @@
 	<div role="img" aria-label={summary}>
 	{#if width && height}
 	<Stage
+		bind:this={stage}
 		{width}
 		{height}
 		x={pan.x}
 		y={pan.y}
 		scaleX={scale}
 		scaleY={scale}
+		ondragstart={(e) => dragOrigins.set(e.target, e.target.position())}
+		ondragend={(e) => dragOrigins.delete(e.target)}
 		onpointerclick={(e) => {
 			if (!solo(e) || grab?.panning) return;
 			if (e.evt.pointerType === 'touch' && e.target === e.target.getStage()) {
@@ -458,8 +518,8 @@
 		{/snippet}
 		{#snippet outline(points: number[])}
 			<!-- The solid keyline and dashed accent distinguish selection independently of hue. -->
-			<Line {points} closed stroke={ink.text} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
-			<Line {points} closed stroke={ink.accent} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
+			<Line {points} closed stroke={diagram.paper} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
+			<Line {points} closed stroke={diagram.selection} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
 		{/snippet}
 		<Layer>
 			{#snippet quad(kind: string, item: { id: number; name: string; corners: Polygon | null }, color: string)}
@@ -483,7 +543,7 @@
 							opacity={kind === 'room' ? 1 : opacity(kind, item.id)}
 							draggable={editable}
 							ondragmove={(e) => onbodymove?.(item, e)}
-							ondragend={() => onshapeend?.(`${kind}s`, item)}
+							ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
 							{...hov('move')}
 						/>
 						{#if selected === `${kind}:${item.id}`}{@render outline(points)}{/if}
@@ -506,7 +566,7 @@
 								fill={color}
 								draggable
 								ondragmove={(e) => oncornermove?.(item, i, e)}
-								ondragend={() => onshapeend?.(`${kind}s`, item)}
+								ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
 								{...hov((2 * c.x - b.minX - b.maxX) * (2 * c.y - b.minY - b.maxY) > 0 ? 'nwse-resize' : 'nesw-resize')}
 							/>
 						{/each}
@@ -522,7 +582,7 @@
 								strokeScaleEnabled={false}
 								draggable
 								ondragmove={(e) => onsidemove?.(item, i, e)}
-								ondragend={() => onshapeend?.(`${kind}s`, item)}
+								ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
 								{...hov('copy')}
 							/>
 						{/each}
@@ -531,12 +591,12 @@
 				{/if}
 			{/snippet}
 			<!-- Every room first, so no room is drawn over another room's contents. -->
-			{#each placedRooms as r (r.id)}{@render quad('room', r, ROOM_COLOR)}{/each}
-			{#each floorStock as s (s.id)}{@render quad('stock-area', s, STOCK_COLOR)}{/each}
+			{#each placedRooms as r (r.id)}{@render quad('room', r, diagram.room)}{/each}
+			{#each floorStock as s (s.id)}{@render quad('stock-area', s, diagram.stock)}{/each}
 			{#each contents as c (c.room.id)}
 				<Group {...c.origin}>
-					{#each c.tables as t (t.id)}{@render quad('table', t, '#2e8b57')}{/each}
-					{#each c.stock as s (s.id)}{@render quad('stock-area', s, STOCK_COLOR)}{/each}
+					{#each c.tables as t (t.id)}{@render quad('table', t, diagram.table)}{/each}
+					{#each c.stock as s (s.id)}{@render quad('stock-area', s, diagram.stock)}{/each}
 					{#each c.racks as r (r.id)}
 						<Group
 							x={r.x}
@@ -545,7 +605,7 @@
 							draggable={editable}
 							staticConfig
 							ondragmove={(e) => onrackmove?.(r, e)}
-							ondragend={(e) => onrackend?.(r, e)}
+							ondragend={(e) => { if (!cancelling) onrackend?.(r, e); }}
 							onpointerclick={(e) => {
 								if (!solo(e)) return;
 								// A finger cannot hover: its first tap shows what hovering would, its second is the click.
@@ -571,11 +631,11 @@
 						>
 							{@const dim = opacity('rack-space', r.id)}
 							{@const inScope = lit?.has(`rack-space:${r.id}`)}
-							<Rect x={rackBox.minX} y={rackBox.minY} width={rackBox.maxX - rackBox.minX} height={rackBox.maxY - rackBox.minY} fill={inScope ? '#c4c9cf' : ink.shape} stroke={ink.edge} strokeWidth={2} strokeScaleEnabled={false} dash={free?.has(r.id) ? [6, 4] : undefined} opacity={dim} />
+							<Rect x={rackBox.minX} y={rackBox.minY} width={rackBox.maxX - rackBox.minX} height={rackBox.maxY - rackBox.minY} fill={inScope ? diagram.inScope : diagram.rackFill} stroke={diagram.rackEdge} strokeWidth={2} strokeScaleEnabled={false} dash={free?.has(r.id) ? [6, 4] : undefined} opacity={dim} />
 							<!-- Thick edge = front of the rack-space. -->
-							<Line points={flat(RACK_FOOTPRINT.slice(0, 2))} stroke={rackColors.get(r.id) ?? ink.edge} strokeWidth={5} strokeScaleEnabled={false} opacity={dim} />
+							<Line points={flat(RACK_FOOTPRINT.slice(0, 2))} stroke={rackColors.get(r.id) ?? diagram.rackEdge} strokeWidth={5} strokeScaleEnabled={false} opacity={dim} />
 							{#if selected === `rack-space:${r.id}`}{@render outline(flat(RACK_FOOTPRINT))}{/if}
-							{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, inScope ? ink.paperInk : ink.text)}
+							{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, diagram.paperInk)}
 						</Group>
 						{#if editable && onrackrotate && selected === `rack-space:${r.id}`}
 							{@const front = midpoints(rackQuad(r))[0]}
@@ -597,6 +657,7 @@
 									if (p.x !== r.x || p.y !== r.y) turning = { id: r.id, angle: turnAngle(r, p) };
 								}}
 								ondragend={(e) => {
+									if (cancelling) return;
 									const p = e.target.position();
 									e.target.position(handle);
 									turning = null;
@@ -623,7 +684,7 @@
 							staticConfig
 							draggable={editable}
 							ondragmove={(e) => onsocketmove?.(s, e)}
-							ondragend={(e) => onsocketend?.(s, e)}
+							ondragend={(e) => { if (!cancelling) onsocketend?.(s, e); }}
 							{...hov('move')}
 							onpointerclick={(e) => {
 								if (!editable || !onsocketclick || !solo(e)) return;
@@ -632,11 +693,11 @@
 							}}
 						>
 							{#if selected === `power-socket:${s.id}`}
-								<Circle radius={1.8 * HANDLE} stroke={ink.text} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
-								<Circle radius={1.8 * HANDLE} stroke={ink.accent} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
+								<Circle radius={1.8 * HANDLE} stroke={diagram.paper} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
+								<Circle radius={1.8 * HANDLE} stroke={diagram.selection} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
 							{/if}
-							<Circle radius={HANDLE} fill="#000" stroke={s.shared_socket ? '#f33' : '#000'} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
-							<Line points={BOLT} closed fill="#ffd400" listening={false} />
+							<Circle radius={HANDLE} fill={diagram.socket} stroke={s.shared_socket ? diagram.sharedSocket : diagram.socket} strokeWidth={s.shared_socket ? 3 : 1} strokeScaleEnabled={false} />
+							<Line points={BOLT} closed fill={diagram.bolt} listening={false} />
 						</Group>
 						{#if s.shared_socket}{@render nameplate('Y', s.x + HANDLE, s.y - 2 * HANDLE, 14 / scale, 16 / scale)}{/if}
 					{/each}
@@ -689,6 +750,7 @@
 
 <style>
 	.plan {
+		position: relative;
 		max-width: 100%; /* the fixed-size plan scrolls in its frame, not the page */
 		overflow: auto;
 		border: 1px solid var(--border-strong);

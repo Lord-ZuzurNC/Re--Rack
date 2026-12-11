@@ -76,6 +76,25 @@
 	--paper: #fff;
 	--plan-paper-ink: #333;
 	--paper-frame: #4a5063;
+	--paper-u-line: #ddd;
+	--paper-hatch: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 6px);
+	--paper-item-border: rgb(0 0 0 / 0.35);
+	--paper-ghost-fill: #ececec;
+	--paper-ghost-stroke: #888;
+	--paper-ghost-ink: #555;
+	--paper-note-ink: #666;
+	--plan-in-scope: #c4c9cf;
+	--plan-rack-fill: #eee;
+	--plan-rack-edge: var(--paper-ghost-ink);
+	--plan-room: #3b6ea5;
+	--plan-table: #2e8b57;
+	--plan-stock: #b8860b;
+	--plan-socket: #000;
+	--plan-socket-shared: #f33;
+	--plan-bolt: #ffd400;
+	--plan-selection: var(--plan-room);
+	--paper-selection-fill: color-mix(in srgb, var(--plan-selection) 20%, var(--paper));
+	--scrim: rgb(0 0 0 / 0.5);
 
 	--radius-sm: 6px;
 	--radius: 10px;
@@ -325,6 +344,10 @@ body {
 .hint {
 	font-size: 0.9em;
 }
+/* A badge inside already-small hint text keeps the hint's size, not 0.8 of it (11px floor). */
+.hint .badge {
+	font-size: inherit;
+}
 
 /* Buttons: neutral by default, a form's submit button is the primary action. A link that
    goes where an action is done (a.button) wears the same face. */
@@ -525,7 +548,7 @@ body {
 	box-shadow: var(--shadow-lg);
 }
 :where(dialog)::backdrop {
-	background: rgb(0 0 0 / 0.5);
+	background: var(--scrim);
 }
 :where(dialog) > :where(form) {
 	margin: 0;
@@ -602,6 +625,7 @@ body {
 	list-style: none;
 }
 .table-wrap {
+	position: relative;
 	overflow-x: auto;
 }
 

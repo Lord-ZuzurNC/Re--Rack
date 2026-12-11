@@ -204,6 +204,9 @@
 	h3 ~ ul:not([data-changes]) {
 		margin-top: var(--space-1);
 	}
+	ul li {
+		text-wrap: pretty;
+	}
 	ul li + li {
 		margin-top: var(--space-1);
 	}

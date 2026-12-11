@@ -76,8 +76,15 @@
 	const on = $derived(breathing(events, today));
 	const pending = $derived(pendingSlots(requests, id));
 	let gap = $state<RackSlot | null>(null);
+	let gapRail = $state<Rail>('front');
+	const freePositions = $derived.by(() => {
+		const height = rack?.height ?? 0;
+		return Array.from({ length: height }, (_, i) => height - i)
+			.filter((u) => fitsSlot({ u, size: 1, rails: [gapRail] }, height, contents));
+	});
 	const reserveSlot = $derived(rack && slotReserveHref('rack', rack, fileable, gap ?? undefined));
 	function pickGap(u: number, rail: Rail) {
+		gapRail = rail;
 		gap = rack && fitsSlot({ u, size: 1, rails: [rail] }, rack.height, contents) ? { u, rail } : null;
 	}
 	const reservedTo = (p: Placed) => (p.item as unknown as { reservation_to?: string | null }).reservation_to;
@@ -296,7 +303,7 @@
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={deleteRack} aria-label="Delete the rack">
 				<h2>Delete the rack</h2>
 				{#if contents.length}
-					<p>This rack holds {plural(contents.length, 'item')}.</p>
+					<p>This rack holds <span class="tabular">{plural(contents.length, 'item')}</span>.</p>
 					<label><input type="radio" bind:group={deleteMode} value="stock" /> Move them to a stock area</label>
 					<select aria-label="Stock area" required={deleteMode === 'stock'} disabled={deleteMode !== 'stock'} bind:value={deleteTo}>
 						<option value={null} disabled>pick a stock-area</option>
@@ -323,7 +330,7 @@
 					{#each list as p (key(p))}
 						{@const hosts = vmHosts((p.item as unknown as Owned).tags ?? [], projects)}
 						{#if stubs && railsOf(p).length === 2}
-						<li class="stub" data-stub><span class="mono">{p.item.name}</span> · <span class="mono">U{p.item.u_position}</span> · full depth, listed under Front</li>
+						<li class="stub" data-stub><span class="mono">{p.item.name}</span> · <span class="mono tabular">U{p.item.u_position}</span> · full depth, listed under Front</li>
 						{:else}
 						<li class="entry">
 							<div class="head">
@@ -339,11 +346,11 @@
 							</div>
 							<div class="meta">
 								<!-- On the frame, an item takes no U: its height is left out. -->
-								{#if p.item.u_position !== null}<span class="mono">U{p.item.u_position}</span><span class="tabular">{heightU(p)}U</span>
+								{#if p.item.u_position !== null}<span class="mono tabular">U{p.item.u_position}</span><span class="tabular">{heightU(p)}U</span>
 								{:else if p.item.mount_mode === '0u'}<span>on the frame</span>
 								{:else}<span>not placed</span><span class="tabular">{heightU(p)}U</span>{/if}
 								{#if p.item.depth}<span>{p.item.depth} depth</span>{/if}
-								{#if reservedTo(p)}<span data-window>reserved until {formatDate(reservedTo(p)!)}</span>{/if}
+								{#if reservedTo(p)}<span class="tabular" data-window>reserved until {formatDate(reservedTo(p)!)}</span>{/if}
 							</div>
 							<div class="details">
 								<div class="row">{@render owned(PATHS[p.kind], p.item, rack!.project_id)}</div>
@@ -358,20 +365,34 @@
 			</section>
 		{/snippet}
 		<section class="card faces" aria-label="Faces">
-			<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} proposed={pending} ongap={pickGap} />
+			<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} proposed={pending} ongap={pickGap} level={0} />
 			<div class="aside">
 				<h2>Faces</h2>
 				<p><a href="/rack-view/?name={encodeURIComponent(rack.name)}" data-rack-view>Show in Rack view</a></p>
 				{#if feeders.length}
 					<p data-rack-power>
-						Power: <span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if} across {plural(feeders.length, 'power supply', 'power supplies')}.
+						Power: <span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if} across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>.
 						{#if power.over.length}<strong data-power-alert>Over {power.over.length === 1 ? 'its' : 'their'} maximum draw: <span class="mono">{power.over.join(', ')}</span>.</strong>{/if}
 					</p>
 				{/if}
 				<p class="hint">Click an empty U on either available face to pick a slot.</p>
+				<div class="row">
+					<label>Rail
+						<select value={gapRail} onchange={(e) => pickGap(0, e.currentTarget.value as Rail)}>
+							<option value="front">Front</option>
+							{#if rack.shape !== '2-posts'}<option value="rear">Rear</option>{/if}
+						</select>
+					</label>
+					<label>Free U
+						<select value={gap?.u ?? 0} onchange={(e) => pickGap(Number(e.currentTarget.value), gapRail)}>
+							<option value={0}>{freePositions.length ? 'Choose a position' : 'No free positions'}</option>
+							{#each freePositions as u (u)}<option value={u}>U{u}</option>{/each}
+						</select>
+					</label>
+				</div>
+				<div role="status">{gap ? `U${gap.u} on the ${gap.rail} rail is free.` : freePositions.length ? '' : `No free positions on the ${gapRail} rail.`}</div>
 				{#if gap}
 					<p class="row" data-gap>
-						<span><span class="mono tabular">U{gap.u}</span> on the {gap.rail} rail is free.</span>
 						<a class="button primary" href="/device-list/?kind={OBJECT_KINDS.rackable}&new=rack:{rack.id}&u={gap.u}&rail={gap.rail}" data-mount>Mount here</a>
 						{#if reserveSlot}<a class="button" href={reserveSlot}>Reserve this slot</a>{/if}
 					</p>
@@ -380,7 +401,7 @@
 					<p class="hint">To reserve a slot, you need a project role for this rack's project or a project role on any project for an internal rack.</p>
 				{/if}
 				{#if pending.length}
-					<p data-pending>Dashed: {plural(pending.length, 'pending request')} for this rack, see <a href="/requests/">Requests</a>.</p>
+					<p data-pending>Dashed: <span class="tabular">{plural(pending.length, 'pending request')}</span> for this rack, see <a href="/requests/">Requests</a>.</p>
 				{/if}
 			</div>
 		</section>
@@ -439,7 +460,7 @@
 				{#if moveRack}
 					<div class="move-preview" data-move-preview>
 						<p class="hint">Click a free U on the destination rack, or enter the position above.</p>
-						<RackFaces rack={moveRack as unknown as Obj} contents={atDestination} {projects} ongap={pickMoveSlot}
+						<RackFaces rack={moveRack as unknown as Obj} contents={atDestination} {projects} ongap={pickMoveSlot} level={0}
 							proposed={proposedMove ? [{ ...proposedMove, label: selected.item.name }] : []} />
 					</div>
 				{/if}
@@ -447,6 +468,8 @@
 			{/key}
 		{/if}
 
+	{:else}
+		<h1>Rack</h1>
 	{/if}
 
 	<Callout bind:text={error} />

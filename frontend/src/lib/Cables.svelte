@@ -5,6 +5,7 @@
 	// a power-supply with a free outlet or straight into a power-socket; a power-supply into
 	// a power-socket. The server holds the caps; the picker only offers what it would take.
 	// `brief` (a rack's item cards) leaves out the rows that say the default.
+	import { tick } from 'svelte';
 	import { api } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
 	import { drawText, feeds, inputText, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, supplyGroups, type Cable, type Power, type PowerItem, type Unit } from '#lib/power';
@@ -41,6 +42,8 @@
 	// in its label; one click plugs. Escape or the icon again closes it.
 	let picking = $state(false);
 	let toggle = $state<HTMLButtonElement>();
+	let cableCount = $state<HTMLElement>();
+	let cableControls = $state<HTMLElement>();
 	const mine = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === item.id));
 	const taken = $derived(mine.map((c) => `${c.provider_kind}:${c.provider_id}`));
 	const offers = $derived(providers(kind));
@@ -62,9 +65,15 @@
 
 	function plug(provider_kind: string, provider_id: number) {
 		run(async () => {
-			await api('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
+			const cable = await api<Cable>('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
+			const returnFocus = document.activeElement?.closest(`[id="${pickerId}"]`) != null;
 			picking = false;
+			if (returnFocus) cableCount?.focus();
 			await reload();
+			await tick();
+			if (returnFocus && document.activeElement === cableCount) {
+				(toggle ?? cableControls?.querySelector<HTMLButtonElement>(`[data-unplug="${cable.id}"]`))?.focus();
+			}
 			say(`${item.name} plugged in.`);
 		});
 	}
@@ -148,9 +157,9 @@
 		</dd>
 	{/if}
 	<dt>Cables</dt>
-	<dd>
+	<dd bind:this={cableControls}>
 		<span class="row">
-			<span class="tabular">{mine.length} of {maxCables(item.power_mode)}</span>
+			<span class="tabular" bind:this={cableCount} tabindex="-1" aria-label="{mine.length} of {maxCables(item.power_mode)} cables connected">{mine.length} of {maxCables(item.power_mode)}</span>
 			{#if mine.length < maxCables(item.power_mode)}
 				<button bind:this={toggle} class="icon" aria-label="Plug {me} into…" title="Plug into…" aria-expanded={picking} aria-controls={pickerId} onclick={() => (picking = !picking)} onkeydown={close}>
 					<Icon name="cord" />
@@ -194,7 +203,7 @@
 					to {to}
 					{#if shared}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
 				</span>
-				<button class="small" onclick={() => unplug(c, to)} aria-label="Unplug from {to}">Unplug</button>
+				<button class="small" data-unplug={c.id} onclick={() => unplug(c, to)} aria-label="Unplug from {to}">Unplug</button>
 			</span>
 		{/each}
 	</dd>

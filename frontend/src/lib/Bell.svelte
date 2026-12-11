@@ -40,6 +40,7 @@
 	};
 	let error = $state('');
 	let busy = $state(false);
+	let loaded = $state(false);
 	const act = async (fn: () => Promise<void>) => {
 		if (busy) return;
 		const focused = document.activeElement;
@@ -56,7 +57,7 @@
 		}
 	};
 	onMount(() => {
-		act(async () => { list = await api<Notification[]>('GET', 'notifications'); });
+		void act(async () => { list = await api<Notification[]>('GET', 'notifications'); }).finally(() => (loaded = true));
 	});
 	const markRead = (n: Notification) => act(async () => {
 		const saved = await api<Notification>('POST', `notifications/${n.id}/read`);
@@ -98,6 +99,7 @@
 		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
 		<span class="count tabular" class:none={!unread} data-unread>{unread}</span>
 	</button>
+	<div class="sr-only" role="status">{!loaded ? 'Loading notifications…' : error ? '' : list.length ? `${unread} unread notifications.` : 'No notifications yet.'}</div>
 	<div {id} class="panel" popover="auto" role="region" aria-labelledby={`${id}-title`} tabindex="-1" bind:this={menu} onbeforetoggle={place} ontoggle={toggled}>
 		<h2 id={`${id}-title`}>Notifications</h2>
 		<div class="actions">
@@ -105,7 +107,7 @@
 			<button class="small" aria-disabled={busy} disabled={unread === list.length} onclick={deleteAllRead}>Delete all read</button>
 		</div>
 		{#if error}<p role="alert">{error}</p>{/if}
-		<ul>
+		<ul aria-busy={busy || !loaded}>
 			{#each list as n (n.id)}
 				{@const alert = Object.hasOwn(alerts, n.trigger) ? alerts[n.trigger] : { title: 'Alert', tone: 'info' }}
 				{@const link = destination(n)}
@@ -123,7 +125,7 @@
 					</div>
 				</li>
 			{:else}
-				{#if !error}<li class="read">{busy ? 'Loading notifications…' : 'No notifications yet.'}</li>{/if}
+				{#if !error}<li class="read">{!loaded ? 'Loading notifications…' : 'No notifications yet.'}</li>{/if}
 			{/each}
 		</ul>
 	</div>

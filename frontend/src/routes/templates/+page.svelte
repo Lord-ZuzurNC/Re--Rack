@@ -19,6 +19,7 @@
 	let me = $state<Me>();
 	const writable = $derived(me && canWriteTemplates(me.global_role));
 	let error = $state('');
+	let loading = $state(false);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let fileInput = $state<HTMLInputElement>();
 	let nameInput: HTMLInputElement;
@@ -54,13 +55,14 @@
 	}
 
 	onMount(() => {
-		run(async () => {
+		loading = true;
+		void run(async () => {
 			[templates, me] = await Promise.all([
 				api<BuildingTemplate[]>('GET', 'building-templates'),
 				api<Me>('GET', 'me')
 			]);
 			loaded = true;
-		});
+		}).finally(() => (loading = false));
 	});
 
 	async function deleteTemplate(t: BuildingTemplate) {
@@ -167,6 +169,9 @@
 				<button type="button" aria-disabled={busy} onclick={() => { if (!busy) fileInput?.click(); }}><Icon name="upload" size={16} /> Import a template file…</button>
 				<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
 			</p>{/if}
+			<div class="sr-only" role="status">{loading ? 'Loading templates…' : !loaded || templates.length ? '' : 'No template yet.'}</div>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+			<div class="table-wrap" role="region" aria-labelledby="templates-title" tabindex="0" aria-busy={loading}>
 			<!-- svelte-ignore a11y_no_redundant_roles (The explicit roles preserve table semantics when cells stack on phones.) -->
 			<table aria-labelledby="templates-title" role="table">
 				<thead>
@@ -203,10 +208,11 @@
 						</tr>
 					{:else}
 						<!-- svelte-ignore a11y_no_redundant_roles (Stacked table on phones.) -->
-						<tr role="row"><td colspan="6" role="cell" class="muted">{loaded ? 'No template yet.' : 'Loading…'}</td></tr>
+						<tr role="row"><td colspan="6" role="cell" class="muted">{loaded ? 'No template yet.' : loading ? 'Loading…' : 'Could not load templates.'}</td></tr>
 					{/each}
 				</tbody>
 			</table>
+			</div>
 			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
 		</div>
 	</div>

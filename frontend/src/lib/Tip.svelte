@@ -1,39 +1,78 @@
-<script lang="ts">
-	// A tooltip panel that follows the pointer (SPEC §10): it starts at (`x`, `y`), where
-	// the hover began (or the focused element, for the keyboard), then tracks every mouse
-	// move, clamped inside the viewport (tipPosition) and below a phone's top bar. It never takes the pointer itself.
-	// `follow` false: it stays where it was put, beside an anchor `span` px wide (the keyboard's, or a rack's faces).
-	import type { Snippet } from 'svelte';
+<script lang="ts" generics="T">
+	import { onDestroy, type Snippet } from 'svelte';
 	import { tipPosition } from '#lib/tip';
 
-	let { x, y, span = 0, follow = true, children, ...rest }: { x: number; y: number; span?: number; follow?: boolean; children: Snippet; [attr: string]: unknown } = $props();
-	let at = $state({ x: 0, y: 0 });
-	$effect.pre(() => {
-		at = { x, y };
-	});
+	type Anchor = { x: number; y: number; span?: number };
+	type Trigger = { value: T; at: Anchor; source: EventTarget };
+	let { id, children }: { id: string; children: Snippet<[T]> } = $props();
+	let pointer = $state.raw<Trigger | null>(null);
+	let focus = $state.raw<Trigger | null>(null);
+	let panel = $state.raw<Trigger | null>(null);
+	let leaveTimer: ReturnType<typeof setTimeout>;
+	const active = $derived(focus ?? panel ?? pointer);
+
+	export function dismiss() {
+		clearTimeout(leaveTimer);
+		pointer = focus = panel = null;
+	}
+
+	export function show(value: T, at: Anchor, source: EventTarget, keyboard = false) {
+		const trigger = { value, at, source };
+		if (keyboard) focus = trigger;
+		else {
+			clearTimeout(leaveTimer);
+			pointer = trigger;
+		}
+	}
+
+	export function leave(source: EventTarget, keyboard = false) {
+		if (keyboard) {
+			if (focus?.source === source) focus = null;
+		} else if (pointer?.source === source) {
+			// Give the pointer time to cross the gap between the trigger and the panel.
+			clearTimeout(leaveTimer);
+			leaveTimer = setTimeout(() => (pointer = null), 400);
+		}
+	}
+
+	onDestroy(() => clearTimeout(leaveTimer));
+
 	let w = $state(0);
 	let h = $state(0);
 	let vw = $state(0);
 	let vh = $state(0);
-	const pos = $derived(tipPosition(at.x, at.y, w, h, vw, vh, 16, span));
+	const pos = $derived(active && tipPosition(active.at.x, active.at.y, w, h, vw, vh, 16, active.at.span));
 </script>
 
-<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onmousemove={(e) => follow && (at = { x: e.clientX, y: e.clientY })} />
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={(e) => {
+	if (active && e.key === 'Escape') dismiss();
+}} />
 
-<div class="tip" role="tooltip" bind:offsetWidth={w} bind:offsetHeight={h} style="left: {pos.left}px; top: max({pos.top}px, var(--bar-h, 0px))" {...rest}>
-	{@render children()}
+<div {id} class="tip" role="tooltip" hidden={!active} bind:offsetWidth={w} bind:offsetHeight={h}
+	style:left={pos ? `${pos.left}px` : undefined} style:top={pos ? `max(${pos.top}px, var(--bar-h, 0px))` : undefined}
+	onpointerenter={() => {
+		clearTimeout(leaveTimer);
+		panel = active;
+	}}
+	onpointerleave={() => {
+		panel = null;
+		if (pointer) leave(pointer.source);
+	}}>
+	{#if active}{@render children(active.value)}{/if}
 </div>
 
 <style>
 	.tip {
 		position: fixed;
 		z-index: 20;
-		width: max-content; /* its own width wherever it starts, not squeezed against the right edge, so tipPosition can flip it */
+		width: max-content;
+		max-width: 100vw;
+		max-height: calc(100dvh - var(--bar-h, 0px));
+		overflow: hidden;
 		padding: var(--space-3);
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow-lg);
-		pointer-events: none;
 	}
 </style>

@@ -21,6 +21,9 @@
 		breathing = new Set(),
 		milestones = [],
 		proposed = [],
+		level = 3,
+		preview = false,
+		tipId,
 		ongap,
 		onhover
 	}: {
@@ -31,6 +34,9 @@
 		breathing?: Set<number>; // projects in a milestone window: the rack breathes, their items are ringed
 		milestones?: Milestone[]; // those windows, named in the caption when the rack or an item is theirs
 		proposed?: Proposal[]; // slots being asked for: a dashed outline on their rails
+		level?: 0 | 2 | 3;
+		preview?: boolean;
+		tipId?: string;
 		ongap?: (u: number, rail: Rail) => void; // a click on an empty face
 		onhover?: (e: Entry | null, ev: Event) => void; // ev: where, for a tooltip
 	} = $props();
@@ -41,8 +47,12 @@
 	const lead = $derived(all.find((e) => breathes(e, breathing)));
 	const named = $derived(milestones.filter((m) => all.some((e) => e.item.project_id === m.project_id)));
 	const ghosts = (face: 'front' | 'rear') => (face === 'rear' && rack.shape === '2-posts' ? [] : contents.filter((p) => railsOf(p).length && !railsOf(p).includes(face)));
+	let pressed: { id: number; x: number; y: number } | null = null;
 	// The U under a click on the face itself (not on an item): 12px a U, under the face's 2px top border.
-	const gap = (ev: MouseEvent, face: Rail) => {
+	const gap = (ev: PointerEvent, face: Rail) => {
+		const start = pressed;
+		pressed = null;
+		if (start?.id !== ev.pointerId || Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) return;
 		if (!ongap || ev.target !== ev.currentTarget || (face === 'rear' && rack.shape === '2-posts')) return;
 		const top = (ev.currentTarget as HTMLElement).getBoundingClientRect().top + 2;
 		ongap(Math.min(height, Math.max(1, height - Math.floor((ev.clientY - top) / 12))), face);
@@ -53,13 +63,15 @@
 <!-- `twin`: the rear copy of an item on both rails, drawn but one link only for keyboard and screen reader. -->
 {#snippet thing(e: Placed, style: string, twin = false)}
 	{@const fill = projectFill(e.item.project_id, projects)}
-	<a
-		href={objectHref(e)}
-		aria-label={itemLabel(e, rack.name)}
+	<svelte:element this={preview ? 'span' : 'a'}
+		href={preview ? undefined : objectHref(e)}
+		aria-label={preview ? undefined : itemLabel(e, rack.name)}
+		aria-describedby={!twin && !preview ? tipId : undefined}
 		aria-hidden={twin || undefined}
 		tabindex={twin ? -1 : undefined}
 		class="item"
 		class:tall={style !== '' && heightU(e) >= 2}
+		class:roomy={style !== '' && heightU(e) > 1}
 		class:out={lit && !lit.has(keyOf(e))}
 		class:ringed={breathes(e, breathing)}
 		data-breathing={breathes(e, breathing)}
@@ -70,7 +82,7 @@
 		onmouseenter={hover(e)}
 		onfocus={hover(e)}
 		onmouseleave={hover(null)}
-		onblur={hover(null)}><span>{e.item.name}</span></a
+		onblur={hover(null)}><span>{e.item.name}</span></svelte:element
 	>
 {/snippet}
 
@@ -82,10 +94,16 @@
 	style="--breathe: {projectColor(lead?.item.project_id, projects)}"
 >
 	<figcaption>
-		<h3><a class="mono" href="/rack/?id={rack.id}" onmouseenter={hover({ kind: 'rack', item: rack })} onfocus={hover({ kind: 'rack', item: rack })} onmouseleave={hover(null)} onblur={hover(null)}>{rack.name}</a></h3>
+		<svelte:element this={level && !preview ? `h${level}` : 'div'} class="rack-name">
+			{#if preview}
+				<span class="mono">{rack.name}</span>
+			{:else}
+				<a class="mono" href="/rack/?id={rack.id}" aria-describedby={tipId} onmouseenter={hover({ kind: 'rack', item: rack })} onfocus={hover({ kind: 'rack', item: rack })} onmouseleave={hover(null)} onblur={hover(null)}>{rack.name}</a>
+			{/if}
+		</svelte:element>
 		<span class="tabular">{height}U</span>, {rack.shape} · <span class="free tabular"><span data-free-u>{freeU(height, contents)}</span> U free</span>
 		{#each named as m (m.id)}
-			<span class="milestone" data-milestone style="--swatch: {projectColor(m.project_id, projects)}">Milestone: {m.name} · until {formatDate(m.to)}</span>
+			<span class="milestone" data-milestone style="--swatch: {projectColor(m.project_id, projects)}">Milestone: {m.name} · until <span class="tabular">{formatDate(m.to)}</span></span>
 		{/each}
 	</figcaption>
 	<div>
@@ -94,24 +112,29 @@
 				{#if face === 'rear'}
 					<div aria-hidden="true">
 						<div class="side">U</div>
-						<div class="ruler" style="grid-template-rows: repeat({height * 2}, 6px)">
+						<div class="ruler tabular" style="grid-template-rows: repeat({height * 2}, 6px)">
 							{#each { length: height } as _, i (i)}<span style="grid-row: span 2">{height - i}</span>{/each}
 						</div>
 					</div>
 				{/if}
 				<div role="group" aria-label={face === 'front' ? 'Front' : 'Rear'}>
 					<div class="side" aria-hidden="true">{face === 'front' ? 'Front' : 'Rear'}</div>
-					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: a mouse shortcut; the form's Position field is the keyboard path -->
-					<div class="face" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)" onclick={(ev) => gap(ev, face)}>
+					<div class="face" role="presentation" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)"
+						onpointerdown={(ev) => {
+							if (ongap && ev.isPrimary && ev.button === 0 && ev.target === ev.currentTarget)
+								pressed = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+						}}
+						onpointercancel={() => (pressed = null)}
+						onpointerup={(ev) => gap(ev, face)}>
 						{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
 						{#each ghosts(face) as p (keyOf(p))}
-							<span class="ghost" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
+							<span class="ghost" class:roomy={heightU(p) > 1} data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
 						{/each}
 						{#each cols[face] as p (keyOf(p))}
 							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front'))}
 						{/each}
 						{#each proposed.filter((p) => p.rails.includes(face) && p.u >= 1 && p.u + p.size - 1 <= height) as p (p.label)}
-							<span class="proposed" data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
+							<span class="proposed" class:roomy={p.size > 1} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
 						{/each}
 					</div>
 				</div>
@@ -139,7 +162,7 @@
 		font-size: 0.9em;
 	}
 	/* The rack's name, a heading to jump by; two lines at most. */
-	h3 {
+	.rack-name {
 		display: -webkit-box;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
@@ -163,7 +186,7 @@
 		width: fit-content;
 		margin-top: var(--space-1);
 		padding: 0 var(--space-2);
-		border-left: 4px solid var(--swatch);
+		border: 1px solid var(--swatch);
 		background: var(--surface-2);
 		color: var(--text);
 		font-weight: 600;
@@ -202,15 +225,15 @@
 	.face {
 		display: grid;
 		width: 11em;
-		border: 2px solid #4a5063;
+		border: 2px solid var(--paper-frame);
 		border-radius: 4px;
-		background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px);
+		background: repeating-linear-gradient(var(--paper) 0 11px, var(--paper-u-line) 11px 12px);
 		position: relative;
 	}
 	/* Every item, whatever its kind: filled with its project's color or the neutral grey
 	   (inline), the name centered in bold; on a rail, sized to the item's drawn height (12px a
 	   U) and to its width, from 10px at 1U up to 22px, on two lines from 2U; a 0U one, 1.5U high,
-	   at the 10px floor. */
+	   at 11px. */
 	.item {
 		grid-column: 1;
 		display: flex;
@@ -221,7 +244,7 @@
 		font-weight: 700;
 		line-height: 1;
 		padding: 0 2px;
-		border: 1px solid rgb(0 0 0 / 0.35);
+		border: 1px solid var(--paper-item-border);
 		text-decoration: none;
 		white-space: nowrap;
 	}
@@ -230,6 +253,9 @@
 	}
 	.face .item span {
 		font-size: clamp(10px, min(45cqh, 11cqw), 22px);
+	}
+	.face .item.roomy span {
+		font-size: clamp(11px, min(45cqh, 11cqw), 22px);
 	}
 	.face .item.tall span {
 		display: -webkit-box;
@@ -242,6 +268,7 @@
 	}
 	.off .item {
 		height: 18px;
+		font-size: 11px;
 		padding: 0 var(--space-2);
 	}
 	.item span {
@@ -260,9 +287,9 @@
 		justify-content: center;
 		overflow: hidden;
 		margin: 0 1px; /* none above or below: a 1U ghost keeps 10px for its name */
-		border: 1px dashed #888;
-		background: #ececec;
-		color: #555;
+		border: 1px dashed var(--paper-ghost-stroke);
+		background: var(--paper-ghost-fill);
+		color: var(--paper-ghost-ink);
 		font-size: 10px;
 		line-height: 1;
 		white-space: nowrap;
@@ -282,21 +309,29 @@
 		align-items: center;
 		justify-content: center;
 		overflow: hidden;
-		border: 2px dashed var(--accent);
-		background: color-mix(in srgb, var(--accent) 20%, transparent);
-		color: #000;
+		border: 1px dashed var(--plan-selection);
+		background: var(--paper-selection-fill);
+		color: var(--plan-paper-ink);
 		font-size: 10px;
 		font-weight: 700;
 		line-height: 1;
 		white-space: nowrap;
 		pointer-events: none;
 	}
+	.ghost.roomy,
+	.proposed.roomy {
+		font-size: 11px;
+	}
+	.proposed span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	.face.picking {
 		cursor: crosshair;
 	}
 	/* Out of scope: its color kept under a hatch of paper, its name on a patch of that color. */
 	.item.out {
-		background-image: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 6px);
+		background-image: var(--paper-hatch);
 	}
 	.item.out span {
 		padding: 0 2px;
@@ -307,6 +342,6 @@
 		inset: 40% 0 auto;
 		text-align: center;
 		font-size: 10px;
-		color: #666;
+		color: var(--paper-note-ink);
 	}
 </style>
