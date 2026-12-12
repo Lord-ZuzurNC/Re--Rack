@@ -38,4 +38,6 @@ it.each(['latte', 'frappe', 'macchiato', 'mocha'])('%s meets the contrast floors
 	for (const fill of ['surface', 'accent-soft']) check('event-line', fill, 3);
 	check('info', 'info-soft');
 	check('focus-on-paper', 'paper', 3);
+	for (const fill of ['plan-in-scope', 'plan-rack-fill', 'plan-free-fill', 'plan-hatch']) check('plan-paper-ink', fill);
+	check('plan-rack-edge', 'plan-rack-fill', 3);
 });
