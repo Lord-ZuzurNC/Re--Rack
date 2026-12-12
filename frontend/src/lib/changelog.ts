@@ -49,6 +49,32 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.17b',
+		date: '2026-12-12',
+		summary: 'Plan from the rack faces: see what is free and asked for, and reserve a slot in one click.',
+		changes: {
+			new: [
+				'In Rack view, clicking a free U opens a reservation request for that slot, if you can file one.',
+				'Rack view draws pending requests on the faces.',
+				'Rack captions show the free U and the largest free block with its position.',
+				'On a phone, Rack view shows one face at a time, with a Front/Rear switch.',
+				'On a rack, Mount here creates the item on the rack page and stays there.'
+			],
+			changed: [
+				'On a rack, the position picker lists free blocks ("U15–U29 · 15U") and marks U asked for by a pending request.',
+				'Device list: CSV and PDF sit together, follow your selection and use the same columns; the CSV always gives room and building.',
+				'Device list: rows you ticked and then filtered away stay ticked, and the bar tells you how many.',
+				'Device list: on All, a name search finds only items with that name, not their rack.',
+				'A reserved item is marked on the rack face, not only by colour.'
+			],
+			fixed: [
+				'A 1U item keeps its full name when it is highlighted.',
+				'A pending request no longer hides the item mounted under it.',
+				'An overloaded rack is shown as overloaded, not just in bold.'
+			]
+		}
+	},
+	{
 		version: '0.9.16b',
 		date: '2026-12-12',
 		summary: 'Readable in every theme, usable by finger, and a page no longer goes blank when one part fails to load.',
