@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { ask, asking, notice, say } from './notice.svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { ask, asking, dismissForm, notice, say } from './notice.svelte';
 
 // First, before any call changes them.
 describe('at start', () => {
@@ -37,5 +37,46 @@ describe('ask', () => {
 		expect(await first).toBe(false);
 		asking.q!.answer(true);
 		expect(await second).toBe(true);
+	});
+});
+
+describe('ask tone', () => {
+	it('is danger unless the caller says otherwise', () => {
+		void ask('Delete it?');
+		expect(asking.q!.tone).toBe('danger');
+		asking.q!.answer(false);
+		void ask('Approve #2?', '', 'Approve', 'default');
+		expect(asking.q!.tone).toBe('default');
+		asking.q!.answer(false);
+	});
+});
+
+describe('dismissForm', () => {
+	const dialog = () => ({ close: vi.fn() }) as unknown as HTMLDialogElement & { close: ReturnType<typeof vi.fn> };
+	it('closes a clean form at once', async () => {
+		asking.q = null;
+		const d = dialog();
+		await dismissForm(d, false);
+		expect(d.close).toHaveBeenCalledOnce();
+		expect(asking.q).toBeNull();
+	});
+	it('does nothing while busy', async () => {
+		const d = dialog();
+		await dismissForm(d, false, true);
+		expect(d.close).not.toHaveBeenCalled();
+	});
+	it('asks before discarding a dirty form, and keeps it on Cancel', async () => {
+		const d = dialog();
+		const kept = dismissForm(d, true);
+		expect(asking.q).toMatchObject({ title: 'Discard changes?', body: '', action: 'Discard' });
+		asking.q!.answer(false);
+		await kept;
+		expect(d.close).not.toHaveBeenCalled();
+		asking.q = null;
+		const gone = dismissForm(d, true);
+		asking.q!.answer(true);
+		await gone;
+		expect(d.close).toHaveBeenCalledOnce();
+		asking.q = null;
 	});
 });

@@ -19,6 +19,7 @@
 	let notice = $state('');
 	let logOnly = $state(false); // no mail server: the link is in the app log
 	let viaLink = $state(false); // reached from a login link, not this page's email form
+	let emailInput = $state<HTMLInputElement>();
 	let tokenInput = $state<HTMLInputElement>();
 	let nextPath: string | null = null;
 
@@ -43,6 +44,7 @@
 			[step, token, viaLink] = ['token', fromLink, true];
 			return void signIn();
 		}
+		emailInput?.focus();
 		let current = true;
 		api('GET', 'me').then(() => {
 			if (current && !busy) void goto(takeNext(nextPath), { replace: true });
@@ -54,6 +56,12 @@
 
 	async function request(e: SubmitEvent) {
 		e.preventDefault();
+		if (busy) return;
+		if (!emailInput?.validity.valid) {
+			refused('email');
+			emailInput?.focus();
+			return;
+		}
 		busy = true;
 		error = '';
 		try {
@@ -71,6 +79,7 @@
 
 	// Another link for the same address, without leaving this step (one a minute: the server says so).
 	async function resend() {
+		if (busy || sending) return;
 		sending = true;
 		edited();
 		try {
@@ -100,7 +109,7 @@
 
 	const verify = (e: SubmitEvent) => {
 		e.preventDefault();
-		signIn();
+		if (!busy && !sending) void signIn();
 	};
 
 	async function otherAddress() {
@@ -125,9 +134,9 @@
 		<p role="status">{notice}</p>
 		{#if step === 'email'}
 			<h1>Log in with your work email</h1>
-			<form onsubmit={request}>
-				<label>Email <input id="email" type="email" name="email" autocomplete="email" required aria-invalid={invalid === 'email' ? 'true' : undefined} aria-describedby="login-error" bind:value={email} oninput={edited} oninvalid={() => refused('email')} /></label>
-				<button class="primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a login link'}</button>
+			<form novalidate onsubmit={request}>
+				<label>Email <input id="email" type="email" name="email" autocomplete="email" required aria-invalid={invalid === 'email' ? 'true' : undefined} aria-describedby={invalid === 'email' ? 'email-error' : undefined} bind:this={emailInput} bind:value={email} oninput={edited} />{#if invalid === 'email'}<span id="email-error" class="field-error">{error}</span>{/if}</label>
+				<button class="primary" aria-disabled={busy}>{busy ? 'Sending…' : 'Email me a login link'}</button>
 			</form>
 			<p class="hint">No password: each login uses a link that works once. No account yet? Ask a Re::Rack admin.</p>
 		{:else}
@@ -143,11 +152,11 @@
 				<label>Login token
 					<input bind:this={tokenInput} class="mono" name="token" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" required aria-invalid={invalid === 'token' ? 'true' : undefined} aria-describedby="login-error" bind:value={token} oninput={edited} oninvalid={() => refused('token')} />
 				</label>
-				<button class="primary" disabled={busy || sending}>{busy ? 'Logging in…' : 'Log in'}</button>
+				<button class="primary" aria-disabled={busy || sending}>{busy ? 'Logging in…' : 'Log in'}</button>
 			</form>
-			{#if !viaLink}<p class="hint">Nothing after a minute? {#if !logOnly}Check your spam folder, {/if}<button type="button" class="link" disabled={busy || sending} onclick={resend}>{sending ? 'Sending…' : logOnly ? 'Ask for a new token' : 'send a new link'}</button>, or <button type="button" class="link" onclick={otherAddress}>use another address</button>.</p>{/if}
+			{#if !viaLink}<p class="hint">Nothing after a minute? {#if !logOnly}Check your spam folder,{/if}{!logOnly ? ' ' : ''}<button type="button" class="link" aria-disabled={busy || sending} onclick={resend}>{sending ? 'Sending…' : logOnly ? 'Ask for a new token' : 'send a new link'}</button>, or <button type="button" class="link" onclick={otherAddress}>use another address</button>.</p>{/if}
 		{/if}
-		<p id="login-error" role="alert">{error}</p>
+		<p id="login-error" role="alert">{invalid === 'email' ? '' : error}</p>
 	</div>
 </main>
 

@@ -21,6 +21,8 @@ import {
 	exportQuery,
 	contentsOf,
 	freeU,
+	freeRuns,
+	largestRun,
 	gridRow,
 	objectHref,
 	placeHref,
@@ -183,6 +185,21 @@ describe('contentsOf', () => {
 
 describe('freeU', () => {
 	const p = (kind: Placed['kind'], fields: Partial<Obj>) => ({ kind, item: obj(1, { parent_type: 'rack', ...fields }) }) as Placed;
+	it('finds runs, preserves the first tie and counts pending overlap once', () => {
+		const rear = p('server', { u_position: 3, size: 2, depth: 'half', rail: 'rear' });
+		const pending = [{ u: 1.5, size: 2 }, { u: 2, size: 1 }, { u: 5, size: 0.5, rails: ['rear'] }];
+		expect(freeRuns(6, [rear], pending)).toEqual([
+			{ from: 1, to: 2, size: 2, pendingU: 1.5 },
+			{ from: 5, to: 6, size: 2, pendingU: 0.5 }
+		]);
+		expect(largestRun(6, [rear])?.from).toBe(1);
+		expect(largestRun(7, [rear])?.from).toBe(5);
+		expect(freeRuns(6, [rear], pending, 'front')).toEqual([{ from: 1, to: 6, size: 6, pendingU: 2 }]);
+		expect(largestRun(2, [p('server', { u_position: 1, size: 2, depth: 'full' })])).toBeUndefined();
+		expect(freeRuns(1, [p('server', { u_position: 1, size: 0.5, depth: 'full' })])).toEqual([{ from: 1.5, to: 1.5, size: 0.5, pendingU: 0 }]);
+		expect(freeRuns(4, [])).toEqual([{ from: 1, to: 4, size: 4, pendingU: 0 }]);
+		expect(freeRuns(2, [p('server', { u_position: 1, size: 0.5, depth: 'full' })])).toEqual([{ from: 1.5, to: 2, size: 1.5, pendingU: 0 }]);
+	});
 	it('is the height when empty', () => expect(freeU(12, [])).toBe(12));
 	it('takes out every U covered on any rail, overlaps once, half U included', () => {
 		const contents = [
@@ -243,9 +260,12 @@ describe('matches', () => {
 	});
 
 	it.each<[string, Entry, number, boolean]>([
-		['mounted, enough', mine, 4, true],
+		['mounted, enough', mine, 4, false],
 		['mounted, not enough', mine, 4.5, false],
-		['the rack itself', e('rack', obj(10)), 0, true],
+		['the rack itself, exact threshold', e('rack', obj(10)), 4, true],
+		['the rack itself, above threshold', e('rack', obj(10)), 4.5, false],
+		['rack missing from map', e('rack', obj(11)), 0, false],
+		['invalid threshold', mine, Infinity, true],
 		['outside any rack', e('server', obj(3)), 0, false]
 	])('free U: %s', (_, entry, freeU, want) => {
 		expect(m(entry, { freeU })).toBe(want);
@@ -269,7 +289,7 @@ describe('matches', () => {
 	});
 
 	it('needs every dimension to pass', () => {
-		expect(m(mine, { project: '1', name: 'db', tag: 'noc', freeU: 1 })).toBe(true);
+		expect(m(mine, { project: '1', name: 'db', tag: 'noc', freeU: -1 })).toBe(true);
 		expect(m(mine, { project: '1', name: 'zz' })).toBe(false);
 		expect(m(mine, { project: '2', name: 'db' })).toBe(false);
 		expect(m(mine, { name: 'db', tag: 'x' })).toBe(false);
@@ -299,7 +319,16 @@ describe('scope', () => {
 		const s = scope(entries, projects, { ...NONE, freeU: 7 }, '2026-01-01');
 		expect(s.free).toEqual(new Map([[1, 8], [2, 8], [3, 6]]));
 		expect([...s.racks].sort()).toEqual([1, 2]);
-		expect([...s.items].sort()).toEqual(['rack:1', 'rack:2', 'server:11', 'server:12']);
+		expect([...s.items].sort()).toEqual(['rack:1', 'rack:2']);
+	});
+	it('lets only racks pass Free U, whatever their id; a full rack has 0 free', () => {
+		const roomy = e('rack', obj(5, { height: 2 }));
+		const twin = e('server', obj(5));
+		const full = e('rack', obj(7, { height: 1 }));
+		const inside = e('server', obj(8, { parent_type: 'rack', parent_id: 7, u_position: 1, size: 1, depth: 'full' }));
+		const s = scope([roomy, twin, full, inside], projects, { ...NONE, freeU: 1 }, '2026-01-01');
+		expect(s.free).toEqual(new Map([[5, 2], [7, 0]]));
+		expect([...s.items]).toEqual(['rack:5']);
 	});
 	it('passes the date on', () => {
 		const dated = [e('server', obj(1, { reservation_to: '2026-03-01' }))];

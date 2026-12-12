@@ -6,7 +6,7 @@
 	// signed in (name and role, the address in its title and read out) and Log out. On a phone (narrower than 45rem, as the building
 	// editor's own narrow layout, or a phone on its side, under 30rem tall) it is a drawer instead, under a top bar's menu button,
 	// closed again by any navigation, Escape or a tap beside it.
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { setContext, tick, untrack, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, logout as endSession, rememberNext } from '#lib/api';
@@ -40,6 +40,7 @@
 	});
 	// Check the account before mounting protected pages. About checks again on each visit.
 	let me = $state<Account>();
+	setContext('account', () => me);
 	let aboutChecked = $state<URL>();
 	let error = $state('');
 	const aboutReady = $derived(aboutChecked === page.url);

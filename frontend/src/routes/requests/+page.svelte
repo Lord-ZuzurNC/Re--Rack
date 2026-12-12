@@ -1,6 +1,10 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
+	import { focusAfterRemove, restoreFocus } from '#lib/focus';
 	import Icon from '#lib/Icon.svelte';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
@@ -15,11 +19,11 @@
 	import {
 		clash, conflicts, decisions, filingProject, filterRequests, itemReservationRequest, itemReserveHref, pickedId,
 		rackFilingProjects, rackPositionRequest, rackSpaceRequest, releaseOn, requestPage, requestWindow, slotOf,
-		splitRequests, targetOf, typeOf, TYPES, vmRequest, type Filing, type Request, type RequestSort
+		splitRequests, requestTarget, typeOf, TYPES, vmRequest, type Filing, type Request, type RequestSort
 	} from '#lib/requests';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
-	import { ask, say } from '#lib/notice.svelte';
+	import { ask, dismissForm, say } from '#lib/notice.svelte';
 
 	type Choice = number | '';
 	type Rack = Obj & { height: number; shape: string };
@@ -39,7 +43,7 @@
 	const typeIcons: Record<(typeof TYPES)[number], IconName> = { 'rack-space': 'rack', 'rack-position': 'server', vm: 'vm' };
 
 	let me = $state(0);
-	let leadsProjects = $state(false);
+	const leadsProjects = $derived(!!account && leadsAny(account, memberships));
 	let requests = $state<Request[]>([]);
 	let projects = $state<Project[]>([]);
 	let fileable = $state<Project[]>([]);
@@ -161,13 +165,10 @@
 		m.rail = rail;
 	}
 
-	async function loadTargets() {
-		[racks, rackSpaces, hosts] = await Promise.all([
-			api<Rack[]>('GET', 'racks'),
-			api<NamedPlace[]>('GET', 'rack-spaces'),
-			api<NamedPlace[]>('GET', 'servers?tag=internal')
-		]);
-	}
+	const rackList = task(() => api<Rack[]>('GET', 'racks'), (value) => { racks = value; });
+	const spaceList = task(() => api<NamedPlace[]>('GET', 'rack-spaces'), (value) => { rackSpaces = value; });
+	const vmList = task(() => api<NamedPlace[]>('GET', 'servers?tag=internal'), (value) => { hosts = value; });
+	const loadTargets = () => Promise.allSettled([rackList.run(), spaceList.run(), vmList.run()]);
 	async function refreshRequests() {
 		// A later write may finish while this snapshot is in flight. Its refresh takes priority.
 		const load = ++requestsLoad;
@@ -179,20 +180,17 @@
 		}
 	}
 
+	let account = $state<Me>();
+	let memberships = $state<Membership[]>([]);
+	const meList = task(() => api<Me>('GET', 'me'), (value) => { account = value; me = value.id; });
+	const roleList = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
+	const requestList = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; loaded = true; });
+	const projectList = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
+	const fileableList = task(() => api<Project[]>('GET', 'me/projects'), (value) => { fileable = value; });
 	async function load() {
-		let account: Me, memberships: Membership[];
-		[account, memberships, requests, projects, fileable] = await Promise.all([
-			api<Me>('GET', 'me'),
-			api<Membership[]>('GET', 'project-memberships'),
-			api<Request[]>('GET', 'requests'),
-			api<Project[]>('GET', 'projects'),
-			api<Project[]>('GET', 'me/projects'),
-			loadTargets()
-		]);
-		me = account.id;
-		leadsProjects = leadsAny(account, memberships);
+		await Promise.allSettled([meList.run(), roleList.run(), requestList.run(), projectList.run(), fileableList.run(), loadTargets()]);
 		chooseScope(leadsProjects || scoped.toDecide.length ? 'toDecide' : scoped.mine.length ? 'mine' : 'all');
-		loaded = true;
+		loadFailed = !!requestList.error;
 	}
 
 	function resetForm() {
@@ -212,6 +210,10 @@
 		target = null;
 	}
 
+	let filingInitial = '';
+	const filingValues = () => JSON.stringify([type, filing, rackSpaceId, height, shape, rackId, kind, m, serverId]);
+	const cancelFiling = () => dismissForm(dialog, filingValues() !== filingInitial, filingBusy);
+
 	async function openFiling(q?: URLSearchParams, opener = filingButton) {
 		if (opening) return;
 		filingOpener = opener;
@@ -221,6 +223,7 @@
 			if (q) {
 				if (!await prefill(q)) return;
 			} else await loadTargets();
+			filingInitial = filingValues();
 			dialog.showModal();
 		} catch (err) {
 			reportError(err, (message) => (error = message));
@@ -291,13 +294,13 @@
 		try {
 			// Pending requests can overlap. They are marked in the queue, and approval checks live occupancy.
 			const over = requests.filter((r) => r.status === 'pending' && clash(body as unknown as Request, r)).map((r) => `#${r.id}`);
-			if (over.length && !(await ask(`This overlaps pending request ${over.join(', ')}`, 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'File anyway'))) return;
+			if (over.length && !(await ask(`This overlaps pending request ${over.join(', ')}`, 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'File anyway', 'default'))) return;
 			const made = await api<Request>('POST', 'requests', body);
 			requests = [...requests, made];
 			dialog.close();
 			clearFilters();
 			chooseScope('mine');
-			say(`Request #${made.id} filed. A system engineer or project manager of ${projectName(made.project_id)} can decide it.`);
+			say(`#${made.id} filed. A system engineer or project manager of ${projectName(made.project_id)} can decide it.`);
 			void refreshRequests();
 		} catch (err) {
 			reportError(err, (message) => (filingError = message));
@@ -306,12 +309,15 @@
 		}
 	}
 
-	async function decide(r: Request, verb: 'approve' | 'reject') {
+	async function decide(r: Request, verb: 'approve' | 'reject', button: HTMLButtonElement) {
 		if (rowActions[r.id]) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-request-action="${button.dataset.requestAction}"]`));
 		rowActions[r.id] = verb;
 		delete rowErrors[r.id];
 		try {
-			if (r.status !== 'pending') {
+			if (r.status === 'pending' && verb === 'approve') {
+				if (!(await ask(`Approve request #${r.id}?`, '', 'Approve', 'default'))) return;
+			} else if (r.status !== 'pending') {
 				const follows = verb === 'approve'
 					? 'The earlier rejection is replaced, and the request is carried out as filed.'
 					: r.type === 'vm'
@@ -319,13 +325,15 @@
 						: r.type === 'item-reservation'
 							? 'The earlier approval is replaced and this reservation window is removed from the object.'
 							: `The earlier approval is replaced and the item it placed${r.item?.name ? ` (${r.item.name})` : ''} is deleted.`;
-				if (!(await ask(`Override and ${verb} request #${r.id}?`, follows, `Override and ${verb}`))) return;
+				if (!(await ask(`Override and ${verb} request #${r.id}?`, follows, `Override and ${verb}`, verb === 'approve' || r.type === 'vm' || r.type === 'item-reservation' ? 'default' : 'danger'))) return;
 			}
 			const updated = await api<Request>('POST', `requests/${r.id}/${verb}`);
 			requests = requests.map((current) => current.id === r.id ? updated : current);
-			say(`Request #${r.id} ${statuses[updated.status].toLowerCase()}.`);
+			say(`#${r.id} ${statuses[updated.status].toLowerCase()}.`);
 			// An override that removes a placeholder may also remove requests targeting it.
 			await refreshRequests();
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById('requests-title'));
 		} catch (err) {
 			reportError(err, (message) => (rowErrors[r.id] = message));
 		} finally {
@@ -333,8 +341,9 @@
 		}
 	}
 
-	async function withdraw(r: Request) {
+	async function withdraw(r: Request, button: HTMLButtonElement) {
 		if (rowActions[r.id]) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-request-action="${button.dataset.requestAction}"]`));
 		const action = r.status === 'pending' ? 'withdraw' : 'delete';
 		rowActions[r.id] = action;
 		delete rowErrors[r.id];
@@ -343,8 +352,10 @@
 			if (!(await ask(`${actionLabels[action]} request #${r.id}?`, body, actionLabels[action]))) return;
 			await api('DELETE', `requests/${r.id}`);
 			requests = requests.filter((current) => current.id !== r.id);
-			say(`Request #${r.id} ${action === 'withdraw' ? 'withdrawn' : 'deleted'}.`);
+			say(`#${r.id} ${action === 'withdraw' ? 'withdrawn' : 'deleted'}.`);
 			await refreshRequests();
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById('requests-title'));
 		} catch (err) {
 			reportError(err, (message) => (rowErrors[r.id] = message));
 		} finally {
@@ -356,8 +367,16 @@
 <svelte:head><title>Requests · Re::Rack</title></svelte:head>
 
 <main>
+	<Load task={rackList} label="Racks" />
+	<Load task={spaceList} label="Rack spaces" />
+	<Load task={vmList} label="VM hosts" />
+	<Load task={meList} label="Account" />
+	<Load task={roleList} label="Project roles" />
+	<Load task={requestList} label="Requests" />
+	<Load task={projectList} label="Projects" />
+	<Load task={fileableList} label="Available projects" />
 	<Bell />
-	<h1>Requests</h1>
+	<h1 id="requests-title" tabindex="-1">Requests</h1>
 	<p>
 		{#if fileable.length}
 			<button type="button" class="primary" data-new bind:this={filingButton} aria-disabled={opening} onclick={(e) => openFiling(undefined, e.currentTarget)}><Icon name="plus" size={16} /> {opening ? 'Checking availability…' : 'Make a reservation'}</button>
@@ -402,12 +421,13 @@
 				<ul class="requests" role="list" aria-label={scopes[scope]}>
 					{#each results.rows as r (r.id)}
 						{@const slot = slotOf(r)}
+						{@const destination = requestTarget(r)}
 						{@const action = rowActions[r.id]}
 						{@const remove = r.status === 'pending' ? 'withdraw' : 'delete'}
 						<li class="request-record" aria-busy={!!action}>
 							<div class="request-summary">
 								<h2 class="request-title"><span class="mono muted">#{r.id}</span> {typeLabels[r.type]}</h2>
-								<p data-target>{targetOf(r)}</p>
+								<p data-target><span class="mono">{destination.name}</span> <span class="muted">{destination.kind.replaceAll('-', ' ')}</span></p>
 								{#if r.item?.name || slot}
 									<p data-item>
 										{#if r.item?.name}<span>{r.type === 'vm' ? 'VMs' : r.item_kind.replaceAll('-', ' ')} <span class="mono">{r.item.name}</span></span>{/if}
@@ -426,7 +446,7 @@
 									<p class="clash" data-conflicts>Conflicts with {clashes.get(r.id)!.map((n) => `#${n}`).join(', ')}</p>
 								{/if}
 								{#if r.approver}
-									<p data-approver>{r.approver} <span class="muted">({r.decided_by_role.replaceAll('-', ' ')})</span>{#if r.decided_at}<span class="muted tabular"> · {formatDate(r.decided_at)}</span>{/if}</p>
+									<p data-approver>{statuses[r.status]} by {r.approver}{#if r.decided_at}<span class="muted tabular"> · {formatDate(r.decided_at)}</span>{/if} <span class="muted">({r.decided_by_role.replaceAll('-', ' ')})</span></p>
 								{/if}
 								{#if r.previous_decision}
 									<p class="muted" data-previous-decision>Previously {r.previous_decision.status} by {r.previous_decision.approver} (system engineer){#if r.previous_decision.decided_at}<span class="tabular"> · {formatDate(r.previous_decision.decided_at)}</span>{/if}</p>
@@ -436,12 +456,12 @@
 									<div class="row-actions">
 										{#each decisions(r) as verb (verb)}
 											{@const label = r.status === 'pending' ? actionLabels[verb] : `Override and ${verb}`}
-											<button type="button" class:primary={verb === 'approve'} class:danger={verb === 'reject'} class="small" disabled={!!action} aria-label={`${action === verb ? actionProgress[verb] : label} request #${r.id}`} onclick={() => decide(r, verb)}>
+											<button type="button" class:primary={verb === 'approve'} class:danger={verb === 'reject'} class="small" aria-disabled={!!action} data-request-action={verb} aria-label={`${action === verb ? actionProgress[verb] : label} request #${r.id}`} onclick={(e) => decide(r, verb, e.currentTarget)}>
 												{action === verb ? actionProgress[verb] : label}
 											</button>
 										{/each}
 										{#if r.can_delete}
-											<button type="button" class="danger small" disabled={!!action} aria-label={`${action === remove ? actionProgress[remove] : actionLabels[remove]} request #${r.id}`} onclick={() => withdraw(r)}>
+											<button type="button" class="danger small" aria-disabled={!!action} data-request-action="remove" aria-label={`${action === remove ? actionProgress[remove] : actionLabels[remove]} request #${r.id}`} onclick={(e) => withdraw(r, e.currentTarget)}>
 												{action === remove ? actionProgress[remove] : actionLabels[remove]}
 											</button>
 										{/if}
@@ -454,9 +474,9 @@
 				</ul>
 				{#if results.pages > 1}
 					<nav class="pagination" aria-label="Request pages">
-						<button type="button" class="small" disabled={results.page === 1} onclick={() => (pageNumber = results.page - 1)}>Previous</button>
+						<button type="button" class="small" aria-disabled={results.page === 1} onclick={() => { if (results.page > 1) pageNumber = results.page - 1; }}>Previous</button>
 						<span class="tabular muted" role="status">Page {results.page} of {results.pages}</span>
-						<button type="button" class="small" disabled={results.page === results.pages} onclick={() => (pageNumber = results.page + 1)}>Next</button>
+						<button type="button" class="small" aria-disabled={results.page === results.pages} onclick={() => { if (results.page < results.pages) pageNumber = results.page + 1; }}>Next</button>
 					</nav>
 				{/if}
 			{:else}
@@ -472,18 +492,22 @@
 		{/if}
 	</section>
 
-	<dialog bind:this={dialog} aria-labelledby="reserve-title" oncancel={(event) => { if (filingBusy) event.preventDefault(); }} onclose={() => { rackLoad++; filingOpener?.focus(); filingOpener = undefined; }}>
+	<dialog bind:this={dialog} aria-labelledby="reserve-title" oncancel={(event) => { event.preventDefault(); void cancelFiling(); }} onclose={() => { rackLoad++; restoreFocus(filingOpener, document.getElementById('requests-title')); filingOpener = undefined; }}>
 		<form onsubmit={file} aria-label="Make a reservation">
 			<h2 id="reserve-title">Make a reservation</h2>
+			<Load task={rackList} label="Racks" />
+			<Load task={spaceList} label="Rack spaces" />
+			<Load task={vmList} label="VM hosts" />
 			{#if type === 'item-reservation'}
 				<p data-target>Reserve the existing {target?.kind} <strong>{target?.item.name}</strong> (id {target?.item.id}).</p>
 			{:else}
 				<fieldset class="types" aria-label="Type">
 					{#each TYPES as t (t)}
-						{@const unavailable = t === 'rack-space' && !freeRackSpaces.length}
-						<label><input type="radio" name="type" value={t} bind:group={type} disabled={unavailable} aria-describedby={unavailable ? 'no-rack-space' : undefined} /><Icon name={typeIcons[t]} size={28} />{typeLabels[t]}</label>
+						{@const unavailable = (t === 'rack-space' && !freeRackSpaces.length) || (t === 'vm' && !hosts.length)}
+						<label><input type="radio" name="type" value={t} bind:group={type} disabled={unavailable} aria-describedby={unavailable ? (t === 'vm' ? 'no-vm-host' : 'no-rack-space') : undefined} /><Icon name={typeIcons[t]} size={28} />{typeLabels[t]}</label>
 					{/each}
 				</fieldset>
+				{#if !hosts.length}<p class="hint" id="no-vm-host">No eligible VM host is available. <a href="/device-list/?tag=internal">View internal devices</a>.</p>{/if}
 				{#if !freeRackSpaces.length}<p class="hint" id="no-rack-space">No empty rack spaces are available. <a href="/global-visual/">View the floor plan</a>.</p>{/if}
 			{/if}
 			{#snippet projectField()}
@@ -500,7 +524,7 @@
 			{/snippet}
 			{#snippet dates()}
 				<div class="fields">
-					<label>Reserve from <input type="date" min={today} bind:value={filing.from} /></label>
+					<label>Reserve from <input type="date" min={today} max={filing.to || undefined} bind:value={filing.from} /></label>
 					<label>Release on <input type="date" min={filing.from || undefined} required={filing.from !== '' || type === 'item-reservation'} bind:value={filing.to} /></label>
 				</div>
 			{/snippet}
@@ -601,8 +625,8 @@
 			{/if}
 			{#if filingError}<p class="row-error" role="alert">{filingError}</p>{/if}
 			<p class="row actions">
-				<button disabled={!type || filingBusy}>{filingBusy ? 'Filing…' : 'File request'}</button>
-				<button type="button" disabled={filingBusy} onclick={() => dialog.close()}>Cancel</button>
+				<button aria-disabled={!type || filingBusy}>{filingBusy ? 'Filing…' : 'File request'}</button>
+				<button type="button" aria-disabled={filingBusy} onclick={cancelFiling}>Cancel</button>
 			</p>
 		</form>
 	</dialog>
@@ -611,6 +635,8 @@
 </main>
 
 <style>
+	.row-actions { gap: max(8px, var(--space-2)); }
+	[data-approver] { white-space: nowrap; overflow-x: auto; }
 	.queue {
 		container-type: inline-size;
 	}

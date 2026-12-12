@@ -113,7 +113,7 @@
 					<div aria-hidden="true">
 						<div class="side">U</div>
 						<div class="ruler tabular" style="grid-template-rows: repeat({height * 2}, 6px)">
-							{#each { length: height } as _, i (i)}<span style="grid-row: span 2">{height - i}</span>{/each}
+							{#each { length: height } as _, i (i)}<span class:major={(height - i) % 5 === 0} style="grid-row: span 2">{height - i}</span>{/each}
 						</div>
 					</div>
 				{/if}
@@ -195,12 +195,14 @@
 	.ruler {
 		display: grid;
 		border-block: 2px solid transparent;
-		font-size: 10px;
+		font-size: 11px;
 		line-height: 12px;
 		text-align: center;
 		color: var(--muted);
 		min-width: 2.2em;
 	}
+	.ruler .major { color: var(--text); font-weight: 600; }
+	.face :focus-visible { outline-color: var(--focus-on-paper); }
 	.side {
 		font-size: 0.85em;
 		font-weight: 650;

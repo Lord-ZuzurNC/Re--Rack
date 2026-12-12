@@ -146,7 +146,7 @@ func TestFileRequest(t *testing.T) {
 		{"bad item", posReq(s.projA, s.four, `{"name":"s","size":9,"depth":"half","u_position":5,"rail":"front"}`), 422, "size must be between 1 and 5"},
 		{"item sets parent", posReq(s.projA, s.four, `{"name":"s","parent_id":3}`), 422, "item cannot set parent_id"},
 		{"overlaps a real occupant", posReq(s.projA, s.four, `{"name":"s","size":1,"depth":"half","u_position":20,"rail":"rear"}`), 409,
-			`U20-U21 overlaps server`},
+			`U20 overlaps server`},
 		{"outside the rack", posReq(s.projA, s.four, `{"name":"s","size":2,"depth":"half","u_position":42,"rail":"front"}`), 422, "outside the rack"},
 		{"full on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"full","u_position":1}`), 422, "needs a 4-posts rack"},
 		{"rear rail on 2-posts", posReq(s.projA, s.two, `{"name":"s","size":1,"depth":"half","u_position":1,"rail":"rear"}`), 422, "no rear rail"},
@@ -205,7 +205,7 @@ func TestPendingRequestsRace(t *testing.T) {
 
 	a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", first), "")
 	r := a.asUser(se, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", second), "")
-	if want := fmt.Sprintf(`request %v cannot be approved: conflict: U6-U8 overlaps server`, second); !strings.Contains(r.body, want) {
+	if want := fmt.Sprintf(`request #%v cannot be approved: conflict: U6–U7 overlaps server`, second); !strings.Contains(r.body, want) {
 		t.Errorf("second approval = %s, want %q", r.body, want)
 	}
 	a.asUser(pm, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", spaceA), "")
@@ -506,7 +506,7 @@ func TestOverride(t *testing.T) {
 	}
 	a.asUser(se2, 409, "POST", url(id, "approve"), "")
 	a.asUser(pmB, 403, "POST", url(id, "approve"), "")
-	if r := a.asUser(pm, 409, "POST", url(id, "reject"), ""); !strings.Contains(r.body, fmt.Sprintf("request %v is already rejected", id)) {
+	if r := a.asUser(pm, 409, "POST", url(id, "reject"), ""); !strings.Contains(r.body, fmt.Sprintf("request #%v is already rejected", id)) {
 		t.Errorf("re-rejecting = %s", r.body)
 	}
 	r := a.asUser(pm, 200, "POST", url(id, "approve"), "").json
@@ -544,7 +544,7 @@ func TestOverride(t *testing.T) {
 	id = decided(spaceReq(s.projA, s.rs2), "approve")
 	item = a.asUser(pm, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json["item_id"]
 	a.create("servers", fmt.Sprintf(`{"name":"in","parent_type":"rack","parent_id":%v,"size":1,"depth":"half","u_position":1,"rail":"front"}`, item))
-	if r := a.asUser(pm, 409, "POST", url(id, "reject"), ""); !strings.Contains(r.json["error"].(string), fmt.Sprintf(`request %v cannot be rejected: conflict: rack "new" still contains server "in"`, id)) {
+	if r := a.asUser(pm, 409, "POST", url(id, "reject"), ""); !strings.Contains(r.json["error"].(string), fmt.Sprintf(`request #%v cannot be rejected: conflict: rack "new" still contains server "in"`, id)) {
 		t.Errorf("rejecting an occupied placeholder = %s", r.body)
 	}
 	if got := a.asUser(pm, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json; got["status"] != "approved" || got["item_id"] != item || got["can_approve"] != true {
@@ -554,7 +554,7 @@ func TestOverride(t *testing.T) {
 	// Rejected, then the slot taken: the override's placement check fails.
 	id = decided(posReq(s.projA, s.four, srv5), "reject")
 	a.create("servers", fmt.Sprintf(`{"name":"taker","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":6,"rail":"front"}`, s.four))
-	if r := a.asUser(pm, 409, "POST", url(id, "approve"), ""); !strings.Contains(r.body, "cannot be approved: conflict: U5-U7 overlaps server") {
+	if r := a.asUser(pm, 409, "POST", url(id, "approve"), ""); !strings.Contains(r.body, "cannot be approved: conflict: U5–U6 overlaps server") {
 		t.Errorf("approving into a taken slot = %s", r.body)
 	}
 	if got := a.asUser(pm, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json; got["status"] != "rejected" || got["decided_by_role"] != "system-engineer" || got["previous_decision"] != nil {

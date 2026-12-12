@@ -19,6 +19,7 @@
 		item,
 		projects,
 		inherited,
+		editable = true,
 		run,
 		reload
 	}: {
@@ -26,6 +27,7 @@
 		item: Owned;
 		projects: Project[];
 		inherited?: number | null;
+		editable?: boolean;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
 		reload: () => Promise<void>; // after a save
 	} = $props();
@@ -66,7 +68,7 @@
 {#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.length}<span data-relations>Hosts for: {#each split.relations as t (t)}<code>{t}</code> {/each}</span>{/if}
 <!-- Stays in place while its form is open: closing gives it the focus back. -->
-<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : 'Edit tags'}</button>
+{#if editable}<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : 'Edit tags'}</button>{/if}
 {#if editing}
 	<Panel onclose={() => (editing = false)}><form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership">
 		{#if object}

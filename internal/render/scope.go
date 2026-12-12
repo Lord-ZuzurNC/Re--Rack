@@ -8,6 +8,7 @@ package render
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -123,6 +124,10 @@ func ContentsOf(objs []Obj, id uint) []Obj {
 // FreeU of a rack of height: its half-U slots no content covers on any rail,
 // in U, counted in total.
 func FreeU(height int, contents []Obj) float64 {
+	return float64(height) - float64(len(occupiedHalfUs(contents)))/2
+}
+
+func occupiedHalfUs(contents []Obj) map[int]bool {
 	taken := map[int]bool{}
 	for _, c := range contents {
 		if len(c.Rails) == 0 {
@@ -133,7 +138,26 @@ func FreeU(height int, contents []Obj) float64 {
 			taken[s] = true
 		}
 	}
-	return float64(height) - float64(len(taken))/2
+	return taken
+}
+
+// LargestFreeRun is the largest interval open on both rails.
+func LargestFreeRun(height int, contents []Obj) float64 {
+	taken := occupiedHalfUs(contents)
+	current, largest := 0, 0
+	for half := 2; half < 2*(height+1); half++ {
+		if taken[half] {
+			current = 0
+		} else {
+			current++
+			largest = max(largest, current)
+		}
+	}
+	return float64(largest) / 2
+}
+
+func validFreeU(value *float64) bool {
+	return value != nil && *value >= 0 && !math.IsInf(*value, 0)
 }
 
 // Filter is the shared filter; zero fields filter nothing, the rest combine
@@ -149,9 +173,8 @@ type Filter struct {
 
 // ReadFilter is the filter in the URL parameters q, named as the views write
 // them (scope.ts readFilter): project, tag, name, free_u, power, reservation.
-// Tag and name are trimmed, an unknown reservation is no filter; a project or
-// number that does not parse is an error, where scope.ts would match nothing
-// or ignore it, since the views never write one.
+// Tag and name are trimmed. Unknown reservation states and invalid free-U
+// thresholds are ignored. Invalid project or power values produce an error.
 func ReadFilter(q url.Values) (Filter, error) {
 	f := Filter{Tag: strings.TrimSpace(q.Get("tag")), Name: strings.TrimSpace(q.Get("name"))}
 	if v := q.Get("project"); v != "" {
@@ -161,14 +184,15 @@ func ReadFilter(q url.Values) (Filter, error) {
 		}
 		f.Project = uint(id)
 	}
-	for k, dst := range map[string]**float64{"free_u": &f.FreeU, "power": &f.Power} {
-		if v := q.Get(k); v != "" {
-			n, err := strconv.ParseFloat(v, 64)
-			if err != nil {
-				return f, fmt.Errorf("%s %q is not a number", k, v)
-			}
-			*dst = &n
+	if n, err := strconv.ParseFloat(strings.TrimSpace(q.Get("free_u")), 64); err == nil && validFreeU(&n) {
+		f.FreeU = &n
+	}
+	if v := q.Get("power"); v != "" {
+		n, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return f, fmt.Errorf("power %q is not a number", v)
 		}
+		f.Power = &n
 	}
 	if r := q.Get("reservation"); slices.Contains([]string{ResNone, ResUpcoming, ResActive, ResExpired}, r) {
 		f.Reservation = r
@@ -185,7 +209,7 @@ type Project struct {
 }
 
 // Matches reports whether o passes f (scope.ts matches). free maps a rack id to
-// its free U.
+// its largest contiguous run of free U.
 func Matches(o Obj, f Filter, projects []Project, free map[uint]float64, today string) bool {
 	var own, wanted *Project
 	for i, p := range projects {
@@ -206,7 +230,7 @@ func Matches(o Obj, f Filter, projects []Project, free map[uint]float64, today s
 	if !strings.Contains(strings.ToLower(o.Name), strings.ToLower(f.Name)) {
 		return false
 	}
-	if fu, ok := free[RackOf(o)]; f.FreeU != nil && (!ok || fu < *f.FreeU) {
+	if fu, ok := free[o.ID]; validFreeU(f.FreeU) && (o.Kind != models.KindRack || !ok || fu < *f.FreeU) {
 		return false
 	}
 	if f.Power != nil && (o.Watts == nil || *o.Watts < *f.Power) {
@@ -251,13 +275,18 @@ type Scope struct {
 // ScopeOf is the one in-scope set of objs under f (scope.ts scope).
 func ScopeOf(objs []Obj, projects []Project, f Filter, today string) Scope {
 	s := Scope{Items: map[string]bool{}, Racks: map[uint]bool{}, Free: map[uint]float64{}}
+	largest := map[uint]float64{}
 	for _, o := range objs {
 		if o.Kind == models.KindRack {
-			s.Free[o.ID] = FreeU(o.Height, ContentsOf(objs, o.ID))
+			contents := ContentsOf(objs, o.ID)
+			s.Free[o.ID] = FreeU(o.Height, contents)
+			if validFreeU(f.FreeU) {
+				largest[o.ID] = LargestFreeRun(o.Height, contents)
+			}
 		}
 	}
 	for _, o := range objs {
-		if Matches(o, f, projects, s.Free, today) {
+		if Matches(o, f, projects, largest, today) {
 			s.Items[o.Key()] = true
 			if r := RackOf(o); r != 0 {
 				s.Racks[r] = true

@@ -4,6 +4,7 @@
 import { mountFields, type Kind, type MountForm, type RackSlot } from './rack';
 import { OBJ_PATHS, type ObjKind } from './scope';
 import { formatDate } from './dates';
+import { named } from './text';
 
 export interface Request {
 	id: number;
@@ -156,11 +157,16 @@ export const pickedId = (q: URLSearchParams, param: string, list: { id: number }
 };
 
 /** What `r` targets, for a list: by name, by id once it is gone. */
-export const targetOf = (r: Request): string => {
+export function requestTarget(r: Request): { kind: string; name: string } {
 	const [kind, id] =
 		r.type === 'rack-space' ? ['rack-space', r.rack_space_id] : r.type === 'vm' ? ['server', r.server_id] : r.type === 'item-reservation' ? [r.item_kind, r.item_id] : ['rack', r.rack_id];
-	return `${kind} ${r.target_name || `#${id}`}`;
-};
+	return { kind, name: r.target_name || `#${id}` };
+}
+
+export function targetOf(r: Request): string {
+	const { kind, name } = requestTarget(r);
+	return named(kind, name);
+}
 
 /** Where a rack-position request's item goes ("U30, 2U, front rail"), or the rack a rack-space one makes ("42U, 4-posts"); '' otherwise. */
 export function slotOf({ type, item_kind, item }: Pick<Request, 'type' | 'item_kind' | 'item'>): string {

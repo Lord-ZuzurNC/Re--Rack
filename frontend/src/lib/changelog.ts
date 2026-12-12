@@ -49,6 +49,29 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.16b',
+		date: '2026-12-12',
+		summary: 'Readable in every theme, usable by finger, and a page no longer goes blank when one part fails to load.',
+		changes: {
+			changed: [
+				'If one part of a page fails to load, the rest still shows, with a Retry button for that part.',
+				'On a phone, tables show each row as a short list of labelled values instead of scrolling sideways.',
+				'Buttons, tabs and links are easier to tap on a touch screen.',
+				'The Free U filter finds racks with that many free U in one block, and shows only racks.',
+				'Report dates use the date picker, like the rest of the app.',
+				'A confirmation is red only when it deletes or cannot be undone.',
+				'Closing a form with unsaved changes asks first.'
+			],
+			fixed: [
+				'Muted text, badges and links are readable in Frappé and Latte.',
+				'After a delete or an action, the keyboard focus stays on the page instead of jumping to the top.',
+				'Table headers and small labels are no smaller than 11px.',
+				'U ranges name the last U the item covers ("U5–U6" for a 2U item).',
+				'Controls you cannot use are no longer shown.'
+			]
+		}
+	},
+	{
 		version: '0.9.15b',
 		date: '2026-12-11',
 		summary: 'Easier on a phone and from the keyboard, and quicker to load.',

@@ -598,7 +598,7 @@ func TestRackMounting(t *testing.T) {
 		{"full on 4-posts", "servers", srv(four, "full", `,"u_position":1,"rail":"rear"`), 201, ""},
 		{"front at U3", "servers", srv(four, "half", `,"u_position":3,"rail":"front"`), 201, ""},
 		{"rear at U3, same range", "servers", srv(four, "half", `,"u_position":3,"rail":"rear"`), 201, ""},
-		{"front overlapping U3", "servers", srv(four, "half", `,"u_position":4.5,"rail":"front"`), 409, `conflict: U4.5-U6.5 overlaps server "s" in rack "R". Try U5 on the front rail`},
+		{"front overlapping U3", "servers", srv(four, "half", `,"u_position":4.5,"rail":"front"`), 409, `conflict: U4.5–U6 overlaps server "s" in rack "R". Try U5 on the front rail`},
 		{"rack-u psu", "power-supplies", psu("rack", four, `,"mount_mode":"rack-u","u_position":5`), 201, ""},
 		{"rack-u psu over it", "power-supplies", psu("rack", four, `,"mount_mode":"rack-u","u_position":5.5`), 409, "overlaps power-supply"},
 		{"0u psu on 2-posts", "power-supplies", psu("rack", two, `,"mount_mode":"0u","u_position":5`), 201, ""},

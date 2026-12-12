@@ -383,7 +383,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				return fmt.Errorf("%w: request #%d. %s", code, id, reason)
 			}
 			if req.Status == status {
-				return fmt.Errorf("%w: request %d is already %s", models.ErrConflict, id, status)
+				return fmt.Errorf("%w: request #%d is already %s", models.ErrConflict, id, status)
 			}
 			if status == models.StatusApproved {
 				err = approve(tx, &req)
@@ -391,7 +391,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				err = unapprove(tx, &req)
 			}
 			if err != nil {
-				return fmt.Errorf("request %d cannot be %s: %w", id, status, err)
+				return fmt.Errorf("request #%d cannot be %s: %w", id, status, err)
 			}
 			if req.Status != models.StatusPending {
 				req.PreviousDecision = &models.PreviousDecision{

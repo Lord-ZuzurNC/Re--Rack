@@ -48,6 +48,7 @@
 	--surface-2: var(--ctp-surface0);
 	--border: var(--ctp-surface1);
 	--border-strong: var(--ctp-overlay0);
+	--event-line: var(--ctp-overlay2);
 	--text: var(--ctp-text);
 	--muted: var(--ctp-subtext0);
 
@@ -56,6 +57,9 @@
 	--accent-text: var(--ctp-mauve);
 	--on-accent: var(--ctp-base);
 	--danger: var(--ctp-red);
+	--danger-text: var(--danger);
+	--success-text: var(--success);
+	--warning-text: var(--warning);
 	--success: var(--ctp-green);
 	--warning: var(--ctp-peach);
 	--info: var(--ctp-sapphire);
@@ -74,6 +78,7 @@
 	--power-line: var(--ctp-yellow);
 	/* A rack face's paper and frame (DESIGN.md Paper Rule): the same in every flavor. */
 	--paper: #fff;
+	--focus-on-paper: var(--paper-frame);
 	--plan-paper-ink: #333;
 	--paper-frame: #4a5063;
 	--paper-u-line: #ddd;
@@ -181,11 +186,16 @@
 	   overlay0 is 2.3:1, overlay2 3.5:1. */
 	--surface-2: var(--ctp-crust);
 	--border-strong: var(--ctp-overlay2);
+	--event-line: color-mix(in srgb, var(--ctp-overlay2) 85%, var(--text));
 	--accent-text: color-mix(in srgb, var(--ctp-mauve) 60%, var(--ctp-text));
 	--danger: color-mix(in srgb, var(--ctp-red) 60%, var(--ctp-text));
 	--success: color-mix(in srgb, var(--ctp-green) 40%, var(--ctp-text));
+	--success-text: color-mix(in srgb, var(--ctp-green) 25%, var(--ctp-text));
+	--warning-text: color-mix(in srgb, var(--ctp-peach) 15%, var(--ctp-text));
+	--warning-soft: color-mix(in srgb, var(--ctp-peach) 12%, var(--surface));
+	--warning-line: color-mix(in srgb, var(--ctp-peach) 35%, var(--surface));
 	--warning: color-mix(in srgb, var(--ctp-peach) 25%, var(--ctp-text)); /* 4.9:1 on crust (warnings inside panels) and on its own soft tint (a "soon" date) */
-	--info: color-mix(in srgb, var(--ctp-sapphire) 50%, var(--ctp-text));
+	--info: color-mix(in srgb, var(--ctp-sapphire) 25%, var(--ctp-text));
 	/* Latte's yellow (#df8e1d) is 2.3:1 on base, too faint for a 3 px line: a darker
 	   yellow, 3.4:1 (3:1 is the floor for a graphic). The PDF/SVG export uses it on paper. */
 	--power-line: #a17c00;
@@ -218,6 +228,10 @@
 	--ctp-base: #303446;
 	--ctp-mantle: #292c3c;
 	--ctp-crust: #232634;
+	--muted: var(--ctp-subtext1);
+	--accent-text: color-mix(in srgb, var(--accent) 70%, var(--text));
+	--danger-text: color-mix(in srgb, var(--danger) 50%, var(--text));
+	--border-strong: var(--ctp-overlay1);
 }
 [data-theme='mocha'] {
 	--ctp-rosewater: #f5e0dc;
@@ -345,6 +359,9 @@ body {
 	font-size: 0.9em;
 }
 /* A badge inside already-small hint text keeps the hint's size, not 0.8 of it (11px floor). */
+.hint code {
+	font-size: max(11px, 0.85em);
+}
 .hint .badge {
 	font-size: inherit;
 }
@@ -375,7 +392,7 @@ body {
 	background: var(--surface-2);
 	text-decoration: none;
 }
-:where(button:disabled) {
+:where(button:disabled, button[aria-disabled="true"]) {
 	opacity: 0.5;
 	cursor: not-allowed;
 }
@@ -390,7 +407,7 @@ body {
 	background: var(--accent-hover);
 }
 :where(button).danger {
-	color: var(--danger);
+	color: var(--danger-text);
 	border-color: var(--danger-line);
 	background: var(--surface);
 }
@@ -399,7 +416,7 @@ body {
 }
 :where(button, a.button).small {
 	padding: 0.25rem 0.6rem;
-	font-size: 0.85em;
+	font-size: max(11px, 0.85em);
 }
 /* A one-word action (Delete, Remove, Save, Add) is its icon alone, in its semantic color
    on the page background; its aria-label and title keep the word (SPEC §13). */
@@ -470,7 +487,7 @@ body {
 	display: inline-flex;
 	flex-direction: column;
 	gap: var(--space-1);
-	font-size: 0.85em;
+	font-size: max(11px, 0.85em);
 	font-weight: 550;
 	color: var(--muted);
 }
@@ -502,7 +519,7 @@ body {
 }
 :where(legend) {
 	padding: 0 var(--space-1);
-	font-size: 0.85em;
+	font-size: max(11px, 0.85em);
 	font-weight: 600;
 	color: var(--muted);
 }
@@ -612,12 +629,22 @@ body {
 }
 :where(th) {
 	background: var(--surface-2);
-	font-size: 0.78em;
+	font-size: max(11px, 0.78em);
 	font-weight: 650;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
 	color: var(--muted);
 	white-space: nowrap;
+}
+tbody th[scope='row']:not(.mono) {
+	font-weight: normal;
+}
+tbody th[scope='row'] {
+	background: var(--surface);
+	font-size: inherit;
+	text-transform: none;
+	letter-spacing: normal;
+	color: var(--text);
 }
 :where(td) :where(ul) {
 	margin: 0;
@@ -651,12 +678,12 @@ body {
 }
 .badge[data-status='approved'] {
 	background: var(--success-soft);
-	color: var(--success);
+	color: var(--success-text);
 	border-color: var(--success-line);
 }
 .badge[data-status='rejected'] {
 	background: var(--danger-soft);
-	color: var(--danger);
+	color: var(--danger-text);
 	border-color: var(--danger-line);
 }
 /* A server hosting projects' VMs (SPEC §4, `<project>::vm`): its own hue, apart from
@@ -762,7 +789,7 @@ body {
 	border-radius: var(--radius);
 	background: var(--danger-soft);
 	border: 1px solid var(--danger-line);
-	color: var(--danger);
+	color: var(--danger-text);
 }
 /* A page's own error (or save confirmation) is main's last child: fixed at the top centre of
    the content pane (to the right of the sidebar, --aside-w), over everything, so a refusal
@@ -793,7 +820,7 @@ main > p:is([role='alert'], [role='status']) {
 	margin: 0;
 }
 :where(span[role='status']) {
-	color: var(--warning);
+	color: var(--warning-text);
 	font-size: 0.9em;
 }
 
@@ -801,7 +828,7 @@ main > p:is([role='alert'], [role='status']) {
 	margin: 0;
 }
 :where(dt) {
-	font-size: 0.85em;
+	font-size: max(11px, 0.85em);
 	font-weight: 600;
 	color: var(--muted);
 }
@@ -920,4 +947,106 @@ main > p:is([role='alert'], [role='status']) {
 		min-width: 44px;
 		justify-content: center;
 	}
+}
+
+/* Inline controls retain their original spacing on desktop. */
+button, a.button, summary, td a, th[scope="row"] a, th[aria-sort] button, .anchor {
+	min-height: 24px;
+	min-width: 24px;
+}
+td a, th[scope="row"] a, .anchor {
+	display: inline-flex;
+	align-items: center;
+}
+:where(input[type='checkbox'], input[type='radio']) {
+	min-width: 24px;
+	min-height: 24px;
+}
+@media (pointer: coarse) {
+	button, a.button, summary, td a, th[scope="row"] a, th[aria-sort] button, .anchor,
+	input[type='checkbox'], input[type='radio'] {
+		min-height: 44px;
+		min-width: 44px;
+	}
+	/* Links that stand alone (tabs, headings, list rows, spec-sheet values) get a finger-sized
+	   row; links inside running text keep their line (WCAG 2.5.8 inline exception). */
+	.tabs > :where(a, button),
+	main :where(h2, h3, h4, dd, li, .footprint, .tags, .row) > a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		min-width: 44px;
+	}
+}
+
+@media (max-width: 45rem) {
+	.stack, .stack tbody, .stack tr, .stack td, .stack th[scope='row'] {
+		display: block;
+	}
+	.stack thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	/* Each row reads as one block: its cells as label–value lines, rows divided by one border. */
+	.stack caption {
+		display: block;
+		text-align: start;
+	}
+	.stack tbody tr {
+		padding: var(--space-2) 0;
+	}
+	.stack tbody tr + tr {
+		border-top: 1px solid var(--border);
+	}
+	.stack :is(td, th[scope='row']) {
+		border-bottom: none;
+		padding-block: 0.2rem;
+	}
+	.table-wrap .stack :is(td, th[scope='row']) {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-align: start;
+	}
+	/* The label sits in a left gutter, so a cell's own content (text, badges, swatches) flows as usual. */
+	.stack td {
+		position: relative;
+		min-height: calc(1.9em + 0.4rem);
+		padding-inline-start: max(6rem, 38%);
+	}
+	.stack td[data-label]:empty {
+		display: none;
+	}
+	.stack td[data-label]::before {
+		content: attr(data-label);
+		position: absolute;
+		inset-inline-start: 0.85rem;
+		width: calc(max(6rem, 38%) - 1.35rem);
+		font-size: max(11px, 0.78em);
+		font-weight: 650;
+		line-height: 1.9;
+		color: var(--muted);
+	}
+	.inventory :is(th, td):nth-child(2) {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		background: var(--surface);
+	}
+	.inventory thead th:nth-child(2) {
+		background: var(--surface-2);
+	}
+}
+
+:where(label:has(input[type='date']), input[type='date']) {
+	min-width: 0;
+}
+:where(input[type='date']) {
+	width: 100%;
+}
+
+.field-error {
+	color: var(--danger-text);
 }

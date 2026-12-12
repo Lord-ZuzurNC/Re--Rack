@@ -1,8 +1,12 @@
 <script lang="ts">
+	import { focusAfterRemove, restoreFocus } from '#lib/focus';
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// Building templates (SPEC §15), a library: each saved one exported as a .rrtmp file or
 	// deleted (never the seeded default), a file imported as a new one. Using one is home's
 	// New building form, opened with it picked; saving one is the building editor's.
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
@@ -19,7 +23,7 @@
 	let me = $state<Me>();
 	const writable = $derived(me && canWriteTemplates(me.global_role));
 	let error = $state('');
-	let loading = $state(false);
+	const loading = $derived(templateLoad.loading);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let fileInput = $state<HTMLInputElement>();
 	let nameInput: HTMLInputElement;
@@ -54,22 +58,19 @@
 		}
 	}
 
-	onMount(() => {
-		loading = true;
-		void run(async () => {
-			[templates, me] = await Promise.all([
-				api<BuildingTemplate[]>('GET', 'building-templates'),
-				api<Me>('GET', 'me')
-			]);
-			loaded = true;
-		}).finally(() => (loading = false));
-	});
+	const templateLoad = task(() => api<BuildingTemplate[]>('GET', 'building-templates'), (value) => { templates = value; loaded = true; });
+	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
+	onMount(() => { void Promise.allSettled([templateLoad.run(), accountLoad.run()]); });
 
-	async function deleteTemplate(t: BuildingTemplate) {
+	async function deleteTemplate(t: BuildingTemplate, button: HTMLButtonElement) {
+		if (busy) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-delete-template]'));
 		if (!(await ask(`Delete template ${t.name}?`, 'Buildings already made from it keep their plan.'))) return;
 		run(async () => {
 			await api('DELETE', `building-templates/${t.id}`);
 			templates = templates.filter((x) => x.id !== t.id);
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById('templates-title'));
 			say(`Template ${t.name} deleted.`);
 		});
 	}
@@ -83,7 +84,9 @@
 		setTimeout(() => URL.revokeObjectURL(a.href));
 	}
 
+	let draftOpener: HTMLElement | null = null;
 	function openDraft(next: Draft, proposed: string, message = '') {
+		draftOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
 		draft = next;
 		name = proposed;
 		formError = message;
@@ -162,7 +165,7 @@
 
 <main>
 	<Bell />
-	<h1 id="templates-title">Building templates</h1>
+	<h1 id="templates-title" tabindex="-1">Building templates</h1>
 	<div class="grid">
 		<div class="card wide">
 			{#if writable}<p class="row">
@@ -172,8 +175,10 @@
 			<div class="sr-only" role="status">{loading ? 'Loading templates…' : !loaded || templates.length ? '' : 'No template yet.'}</div>
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 			<div class="table-wrap" role="region" aria-labelledby="templates-title" tabindex="0" aria-busy={loading}>
+			<Load task={templateLoad} label="Templates" />
+			<Load task={accountLoad} label="Template permissions" />
 			<!-- svelte-ignore a11y_no_redundant_roles (The explicit roles preserve table semantics when cells stack on phones.) -->
-			<table aria-labelledby="templates-title" role="table">
+			<table class="stack" aria-labelledby="templates-title" role="table">
 				<thead>
 					<tr>
 						<th scope="col">Plan</th>
@@ -189,19 +194,19 @@
 					{#each templates as t (t.id)}
 						<!-- svelte-ignore a11y_no_redundant_roles (Stacked table on phones.) -->
 						<tr data-template={t.name} role="row">
-							<td role="cell"><TemplateThumb layout={t.layout} label="Plan of {t.name}" /></td>
+							<td data-label="Plan" role="cell"><TemplateThumb layout={t.layout} label="Plan of {t.name}" /></td>
 							<th class="name" scope="row" role="rowheader">{t.name}</th>
-							<td class="tabular" role="cell" data-contents>{contentsText(t.layout)}</td>
-							<td class="tabular" role="cell"><span class="phone-label" aria-hidden="true">Created </span>{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
-							<td role="cell">{#if t.seeded}<span class="badge">default</span>{:else}<span class="phone-label" aria-hidden="true">Created by </span>{t.created_by_name || '—'}{/if}</td>
-							<td role="cell">
+							<td data-label="Contents" class="tabular" role="cell" data-contents>{contentsText(t.layout)}</td>
+							<td data-label="Created" class="tabular" role="cell">{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
+							<td data-label="Created by" role="cell">{#if t.seeded}<span class="badge">default</span>{:else}{t.created_by_name || '—'}{/if}</td>
+							<td data-label="Actions" role="cell">
 								<div class="row actions">
 									<button class="icon" onclick={() => exportTemplate(t)} aria-label="Export {t.name} as a {TEMPLATE_EXT} file" title="Export {TEMPLATE_EXT} file"><Icon name="download" /></button>
 									{#if me?.global_role === 'admin'}<a class="button small" href="/?new={t.id}" aria-label="Use {t.name} to create a building">Use</a>{/if}
 									{#if writable}
-										<button type="button" class="small" disabled={busy} onclick={() => openTemplateAction('Rename', t)} aria-label="Rename {t.name}">Rename</button>
-										<button type="button" class="small" disabled={busy} onclick={() => openTemplateAction('Duplicate', t)} aria-label="Duplicate {t.name}">Duplicate</button>
-										{#if !t.seeded}<button class="danger icon" onclick={() => deleteTemplate(t)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
+										<button type="button" class="small" aria-disabled={busy} onclick={() => { if (!busy) openTemplateAction('Rename', t); }} aria-label="Rename {t.name}">Rename</button>
+										<button type="button" class="small" aria-disabled={busy} onclick={() => { if (!busy) openTemplateAction('Duplicate', t); }} aria-label="Duplicate {t.name}">Duplicate</button>
+										{#if !t.seeded}<button class="danger icon" data-delete-template aria-disabled={busy} onclick={(e) => deleteTemplate(t, e.currentTarget)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
 									{/if}
 								</div>
 							</td>
@@ -216,7 +221,7 @@
 			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
 		</div>
 	</div>
-	<dialog bind:this={dialog} aria-labelledby="template-action-title" oncancel={(e) => { if (busy) e.preventDefault(); }}>
+	<dialog bind:this={dialog} aria-labelledby="template-action-title" onclose={() => restoreFocus(draftOpener, document.getElementById('templates-title'))} oncancel={(e) => { if (busy) e.preventDefault(); }}>
 		<form onsubmit={saveDraft} aria-labelledby="template-action-title">
 			<h2 id="template-action-title">{draftTitle}</h2>
 			<label>Name <input required bind:this={nameInput} bind:value={name} aria-invalid={nameTaken} aria-describedby={nameTaken || formError ? 'template-name-error' : undefined} /></label>
@@ -224,8 +229,8 @@
 				<p id="template-name-error" role="alert">{nameTaken ? 'This name is already in use. Choose another name.' : formError}</p>
 			{/if}
 			<p class="row actions">
-				<button disabled={busy || nameTaken || !name.trim()}>{busy ? 'Saving…' : draft?.action}</button>
-				<button type="button" disabled={busy} onclick={() => dialog.close()}>Cancel</button>
+				<button aria-disabled={busy || nameTaken || !name.trim()}>{busy ? 'Saving…' : draft?.action}</button>
+				<button type="button" aria-disabled={busy} onclick={() => { if (!busy) dialog.close(); }}>Cancel</button>
 			</p>
 		</form>
 	</dialog>
@@ -255,35 +260,6 @@
 	tbody tr:last-child .name {
 		border-bottom: none;
 	}
-	.phone-label {
-		display: none;
-	}
-	@media (max-width: 45rem) {
-		thead {
-			/* Keep the table's column headers available to assistive technology. */
-			position: absolute;
-			width: 1px;
-			height: 1px;
-			clip-path: inset(50%);
-			overflow: hidden;
-		}
-		table, tbody, tr, td, .name {
-			display: block;
-		}
-		tbody tr {
-			padding: var(--space-3) 0;
-			border-bottom: 1px solid var(--border);
-		}
-		tbody tr:last-child {
-			border-bottom: none;
-		}
-		tbody :is(th, td) {
-			border: none;
-			padding: var(--space-1) 0;
-		}
-		.phone-label {
-			display: inline;
-			color: var(--muted);
-		}
-	}
+
+	td[data-contents] { white-space: normal; }
 </style>
