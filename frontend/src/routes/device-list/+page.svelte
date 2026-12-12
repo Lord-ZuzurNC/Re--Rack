@@ -7,11 +7,8 @@
 	// device-list (SPEC §10): one row per object in scope, sortable on any column (the sort
 	// lives in the URL, as the filter does). A row's name
 	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
-	// other kind, never the container it sits in. Rows can be ticked, to export those alone as CSV. The
-	// URL's `kind` (a comma-separated list, the sidebar's Racks/Rackable/Not-Rackable) keeps
-	// only rows of those kinds (Views counts them, titles the list and shows the kind as a
-	// removable chip); the export gets it too. The Racks, Rackable and Not-Rackable
-	// lists also create an object of their kinds (CreateObject), the only place one is created.
+	// other kind. CSV and PDF follow the visible ticks or all visible rows.
+	// The URL's `kind` narrows the rows, columns, and available creation form.
 	import { slotFromQuery } from '#lib/rack';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -19,9 +16,12 @@
 	import CreateObject from '#lib/CreateObject.svelte';
 	import { kindTitle, OBJECT_KINDS } from '#lib/nav';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { chips, columnsFor, inScope, keyOf, locate, ofKinds, readFilter, readSort, rowOf, sortRows, toCsv, varying, withFilter, withSort, type Column, type Row } from '#lib/scope';
+	import { chips, columnsFor, exportQuery, keyOf, locate, matches, ofKinds, readFilter, readSort, rowOf, sortRows, toCsv, withFilter, withSort, type Column, type Row } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
 	import { plural } from '#lib/text';
+	import { exportColumns, inDeviceList, selectRows } from '#lib/device-export';
+	import { formatDate } from '#lib/dates';
+
 
 	const TITLES: Record<Column, string> = {
 		name: 'Name',
@@ -37,6 +37,10 @@
 		reservation: 'Reservation',
 		power: 'Power',
 		project: 'Project'
+	};
+	const COLUMN_HELP: Partial<Record<Column, string>> = {
+		free: 'Largest contiguous free run on the rack.',
+		rackSpace: 'The marked floor-plan position that holds the rack.'
 	};
 	const NUMERIC = new Set<Column>(['position', 'size', 'free', 'power']);
 	const IDS = new Set<Column>(['rack', 'position', 'rackSpace']); // identifiers: mono, on one line
@@ -69,28 +73,48 @@
 		return q.size ? `?${q}` : './';
 	});
 	const ticked = new SvelteSet<string>(); // row keys; read against the rows shown, so a filtered-out row is not exported
-	// Built here from the rows on screen: the ticked ones, or all of them. The BOM is for Excel.
-	function exportCsv(rows: Row[], cols: Column[]) {
+	let exportError = $state('');
+	const filename = (format: string) => `rerack-${(kindTitle(kind) || 'device-list').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${new Date().toISOString().slice(0, 10)}.${format}`;
+	function download(blob: Blob, format: string) {
 		const a = document.createElement('a');
-		a.href = URL.createObjectURL(new Blob(['\ufeff', toCsv(rows, cols, TITLES)], { type: 'text/csv;charset=utf-8' }));
-		a.download = 'rerack-device-list.csv';
+		a.href = URL.createObjectURL(blob);
+		a.download = filename(format);
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href));
 	}
+	function exportCsv(rows: Row[], cols: Column[]) {
+		download(new Blob(['\ufeff', toCsv(rows, cols, TITLES)], { type: 'text/csv;charset=utf-8' }), 'csv');
+	}
+	async function exportPdf(rows: Row[], picked: number, filter: ReturnType<typeof readFilter>) {
+		exportError = '';
+		try {
+			const q = exportQuery(page.url.searchParams, filter, 'pdf', { sort: sorted.col, desc: sorted.desc ? '1' : '0', ...(kind && { kind }) });
+			if (picked) {
+				for (const row of rows) q.append('selected', row.key);
+			}
+			const res = await fetch(`/api/v1/views/device-list/export?${q}`);
+			if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Export failed (${res.status}).`);
+			download(await res.blob(), 'pdf');
+		} catch (error) {
+			exportError = error instanceof Error ? error.message : String(error);
+		}
+	}
+
 </script>
 
-<Views view="device-list" title={kindTitle(kind)} {kinds} formats={['pdf']} extra={{ sort: sorted.col, desc: sorted.desc ? '1' : '0', ...(kind && { kind }) }}>
-	{#snippet children({ entries, projects, places, index, scope, breathing, filter })}
-		{@const rows = sortRows(
-			ofKinds(entries.filter((e) => inScope(e, scope)), kinds).map((e) => rowOf(e, locate(e, entries, places, index), projects, index)),
-			sorted.col,
-			sorted.desc
-		)}
-		<!-- Room and Building, when every row shares one, say so once above the table instead (SPEC §10). -->
-		{@const shown = varying(rows, columns)}
-		<!-- A row of a project in a milestone window today breathes in its color (SPEC §10). -->
-		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
-		{@const picked = rows.filter((r) => ticked.has(r.key))}
+<Views view="device-list" title={kindTitle(kind)} {kinds} formats={[]} bind:error={exportError}>
+	{#snippet children({ entries, projects, places, index, scope, breathing, filter, milestones, today })}
+		{@const candidates = ofKinds(entries, kinds)}
+		{@const visible = candidates.filter((e) => inDeviceList(e, scope, !kinds.length && !!filter.name))}
+		{@const asRow = (e: typeof entries[number]) => rowOf(e, locate(e, entries, places, index), projects, index)}
+		{@const rows = sortRows(visible.map(asRow), sorted.col, sorted.desc)}
+		{@const shown = exportColumns(columns, candidates.map(asRow))}
+		{@const selected = selectRows(rows, ticked)}
+		{@const fields = exportColumns(columns, selected.rows)}
+		{@const breathingRows = new Set(visible.filter((e) => breathes(e, breathing)).map(keyOf))}
+		{@const projectsByRow = new Map(visible.map((e) => [keyOf(e), e.item.project_id]))}
+		{@const nearest = candidates.reduce((best, e) => e.kind === 'rack' && matches(e, { ...filter, freeU: null }, { projects, free: scope.free, today })
+			? Math.max(best, scope.free.get(e.item.id) ?? 0) : best, -1)}
 		{#if canCreate && (kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable)}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
 			<p>
@@ -103,13 +127,15 @@
 				{/if}
 			</p>
 		{/if}
-		{#if shown.same.length}<p data-same>All in {shown.same.join(', ')}.</p>{/if}
-		<p class="row">
-			<span class="tabular muted" role="status" data-rows>{picked.length ? `${picked.length} of ${plural(rows.length, 'row')} selected` : plural(rows.length, 'row')}</span>
-			<button type="button" data-export="csv" class="tabular" disabled={!rows.length} onclick={() => exportCsv(picked.length ? picked : rows, shown.cols)}>
-				{picked.length ? `Export ${picked.length} selected (CSV)` : 'Export CSV'}
-			</button>
-		</p>
+		<div class="row results">
+			<span class="tabular muted" role="status" data-rows title="Visible objects matching the current filters">{selected.picked.length ? `${selected.picked.length} of ${plural(rows.length, 'row')} selected` : plural(rows.length, 'row')}{selected.hidden ? ` · +${selected.hidden} selected hidden by filters` : ''}</span>
+			{#if ticked.size}<button type="button" class="small clear-selection" onclick={() => ticked.clear()}>Clear selection</button>{/if}
+			<div class="row exports" role="group" aria-label={selected.picked.length ? 'Export selected rows' : 'Export all visible rows'}>
+				<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(selected.rows, fields)}>CSV</button>
+				<button type="button" data-export="pdf" disabled={!rows.length} onclick={() => exportPdf(selected.rows, selected.picked.length, filter)}>PDF</button>
+			</div>
+			{#if !rows.length}<span class="hint">Nothing to export</span>{/if}
+		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 		<div class="table-wrap" role="region" aria-label="Device inventory" tabindex="0"><table class="inventory">
 			<thead>
@@ -119,15 +145,15 @@
 							type="checkbox"
 							aria-label="Select all rows"
 							disabled={!rows.length}
-							checked={rows.length > 0 && picked.length === rows.length}
-							indeterminate={picked.length > 0 && picked.length < rows.length}
+							checked={rows.length > 0 && selected.picked.length === rows.length}
+							indeterminate={selected.picked.length > 0 && selected.picked.length < rows.length}
 							onchange={(e) => rows.forEach((r) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key)))}
 						/>
 					</th>
-					{#each shown.cols as c (c)}
-						<th class:num={NUMERIC.has(c)} aria-sort={sorted.col === c ? (sorted.desc ? 'descending' : 'ascending') : 'none'}>
-							<!-- The arrow repeats aria-sort for the eye; an idle column shows that it sorts once pointed at or focused. -->
-							<button type="button" onclick={() => sort(c)}>{TITLES[c]} <span class="arrow" aria-hidden="true">{sorted.col === c ? (sorted.desc ? '▼' : '▲') : '↕'}</span></button>
+					{#each shown as c (c)}
+						<th class:num={NUMERIC.has(c)} class:identifier={c === 'name'} aria-sort={sorted.col === c ? (sorted.desc ? 'descending' : 'ascending') : 'none'}>
+							<!-- The arrow shows the sort state and aria-sort announces it. -->
+							<button type="button" title={COLUMN_HELP[c]} aria-describedby={COLUMN_HELP[c] ? `inventory-help-${c}` : undefined} onclick={() => sort(c)}><span class="arrow" aria-hidden="true">{sorted.col === c ? (sorted.desc ? '▼' : '▲') : '↕'}</span> {TITLES[c]}</button>{#if COLUMN_HELP[c]}<span id="inventory-help-{c}" hidden>{COLUMN_HELP[c]}</span>{/if}
 						</th>
 					{/each}
 				</tr>
@@ -136,14 +162,14 @@
 				{#each rows as r (r.key)}
 					<tr data-row={r.key} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}">
 						<td class="pick"><input type="checkbox" aria-label="Select {r.name}" checked={ticked.has(r.key)} onchange={(e) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key))} /></td>
-						<th scope="row">{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</th>
-						{#each shown.cols.slice(1) as c (c)}<td class:tabular={NUMERIC.has(c) || c === 'reservation'} class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
+						<th class="identifier" scope="row">{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#each milestones.filter((event) => event.project_id === projectsByRow.get(r.key)) as event (event.id)}<span class="badge milestone"><span class="swatch" style:background={r.color}></span> <span class="mono">{projects.find((project) => project.id === event.project_id)?.tag}</span> · {event.name} · until {formatDate(event.to)}</span>{/each}</th>
+						{#each shown.slice(1) as c (c)}<td class:tabular={NUMERIC.has(c) || c === 'reservation'} class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
 					{@const what = WHAT.get(kind) ?? 'objects'}
-					<tr><td colspan={shown.cols.length + 1} data-empty>
+					<tr><td colspan={shown.length + 1} data-empty>
 						{#if chips(filter, projects).length || (kind && !WHAT.has(kind))}
-							No {what} with these filters. <a href={cleared} data-sveltekit-reset="false">Clear filters</a>
+							No {what} with these filters. {#if filter.freeU !== null && nearest >= 0}Largest run with the other filters: <strong>{nearest}U</strong>. {/if}<a href={cleared} data-sveltekit-reset="false">Clear filters</a>
 						{:else}
 							No {what} yet.
 						{/if}
@@ -178,17 +204,14 @@
 	td .swatch {
 		margin-inline-end: var(--space-2);
 	}
-	/* An idle column's arrow keeps its room, and shows once its button is pointed at or focused. */
+	/* Keep the idle sort control visible in muted ink. */
 	th[aria-sort='none'] .arrow {
-		visibility: hidden;
+		color: var(--muted);
 	}
-	th button:hover .arrow,
-	th button:focus-visible .arrow {
-		visibility: visible;
-	}
+
 	/* The header stays in view down a long list: the wrap scrolls, and is the box instead of the table. */
 	.table-wrap {
-		max-height: 100vh;
+		max-height: calc(100dvh - var(--bar-h, 0px) - 12rem);
 		overflow: auto;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
@@ -200,7 +223,7 @@
 		box-shadow: none;
 		overflow: visible;
 	}
-	th {
+	thead th {
 		position: sticky;
 		top: 0;
 		z-index: 1;
@@ -227,5 +250,19 @@
 	}
 	tr:not(.breathing):not(:hover) th[scope="row"] a:focus-visible {
 		color: var(--accent-text);
+	}
+	.results { margin-block: var(--space-3); }
+	.exports { flex-wrap: nowrap; }
+	thead th, td, th[scope="row"] { padding-inline: var(--space-2); }
+	td { white-space: nowrap; }
+	tbody tr:hover { --tint-base: var(--surface-2); }
+	tbody tr:hover .identifier { background: var(--surface-2); }
+	.milestone { display: block; width: fit-content; margin-top: var(--space-1); }
+	@media (max-width: 45rem) {
+		.results { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+		.results .exports { grid-column: 2; grid-row: 1; }
+		.clear-selection { justify-self: start; }
+		thead .identifier { background: var(--surface-2); z-index: 2; }
+		.name { max-width: 10rem; }
 	}
 </style>

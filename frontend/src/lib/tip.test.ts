@@ -25,6 +25,16 @@ describe('tipPosition beside an anchor `span` wide', () => {
 		expect(tipPosition(100, 100, 200, 100, 1000, 800, 16, 50)).toEqual({ left: 166, top: 116 });
 		expect(tipPosition(634, 100, 200, 100, 1000, 800, 16, 150)).toEqual({ left: 800, top: 116 }); // exactly fits
 	});
+	it('counts the room before the anchor up to the gap, not past it', () => {
+		// right of the anchor: 526 - (200 + 100 + 16) = 210; before it: 200 - 16 = 184
+		expect(tipPosition(200, 0, 300, 10, 526, 800, 16, 100).left).toBe(226);
+	});
+	it('uses the roomier side when an anchored panel fits on neither side', () => {
+		expect(tipPosition(150, 100, 430, 100, 640, 800, 16, 100)).toEqual({ left: 210, top: 116 });
+		expect(tipPosition(295, 100, 430, 100, 640, 800, 16, 100)).toEqual({ left: 0, top: 116 });
+		expect(tipPosition(220, 100, 300, 100, 540, 800, 16, 100)).toEqual({ left: 0, top: 116 });
+		expect(tipPosition(100, 100, 550, 100, 600, 800)).toEqual({ left: 0, top: 116 });
+	});
 	it('goes before the anchor without it, and never skips the span downwards', () => {
 		expect(tipPosition(635, 100, 200, 100, 1000, 800, 16, 150)).toEqual({ left: 419, top: 116 });
 	});

@@ -26,12 +26,14 @@ const (
 // building and floor global-visual shows (0, or one that does not exist: the
 // first), device-list's sort column (Columns; "": name) and direction, and the
 // object kinds it lists (none: all; the sidebar's Racks, Rackable, Not-Rackable).
+// Selected keys intersect the visible device list, with no keys meaning every visible row.
 type ViewQuery struct {
 	Filter          render.Filter
 	Building, Floor uint
 	Sort            string
 	Desc            bool
 	Kinds           []models.Kind
+	Selected        []string
 }
 
 type column struct{ Key, Title string }
@@ -147,10 +149,22 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		return d, render.Row(all), nil
 	}
 	d.Title, d.Landscape = "Device list", true
-	t := pdf.Table{Empty: "Nothing in scope."}
+	t := pdf.Table{Empty: "Nothing to export."}
 	var rows []map[string]string
+	selected := make(map[string]bool, len(q.Selected))
+	for _, key := range q.Selected {
+		selected[key] = true
+	}
+	visible := 0
 	for _, o := range shown {
-		if len(q.Kinds) == 0 || slices.Contains(q.Kinds, o.Kind) {
+		if len(q.Kinds) == 0 && q.Filter.Name != "" && !s.Items[o.Key()] {
+			continue
+		}
+		if len(q.Kinds) != 0 && !slices.Contains(q.Kinds, o.Kind) {
+			continue
+		}
+		visible++
+		if len(selected) == 0 || selected[o.Key()] {
 			rows = append(rows, row(o, at(o), inv))
 		}
 	}
@@ -164,15 +178,10 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 	}
 	cl := collate.New(language.Und, collate.Numeric)
 	slices.SortStableFunc(rows, func(a, b map[string]string) int { return cl.CompareString(key(a), key(b)) })
-	order := "ascending"
 	if q.Desc {
 		slices.Reverse(rows)
-		order = "descending"
 	}
-	cols, same := varying(rows, cols)
-	if len(same) > 0 {
-		d.Lines = append(d.Lines, "All in "+strings.Join(same, ", ")+".")
-	}
+	cols = exportColumns(rows, cols)
 	for _, c := range cols {
 		t.Header = append(t.Header, c.Title)
 	}
@@ -183,7 +192,10 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		}
 		t.Rows = append(t.Rows, cells)
 	}
-	t.Title = fmt.Sprintf("%s in scope, by %s %s", models.Plural(int64(len(t.Rows)), "object"), strings.ToLower(by.Title), order)
+	t.Title = models.Plural(int64(len(t.Rows)), "row")
+	if len(selected) > 0 && len(t.Rows) > 0 {
+		t.Title = fmt.Sprintf("%d of %s selected", len(t.Rows), models.Plural(int64(visible), "row"))
+	}
 	d.Tables = []pdf.Table{t}
 	return d, render.Drawing{}, nil
 }
@@ -317,23 +329,17 @@ func locator(inv inventory) func(render.Obj) loc {
 	}
 }
 
-// varying is cols less Room and Building where every row (2 or more) shares one
-// non-empty value, and those values (scope.ts varying).
-func varying(rows []map[string]string, cols []column) ([]column, []string) {
+// exportColumns mirrors device-export.ts and keeps location on every export.
+func exportColumns(rows []map[string]string, cols []column) []column {
 	var kept []column
-	var same []string
 	for _, c := range cols {
-		fixed := (c.Key == "room" || c.Key == "building") && len(rows) > 1 && rows[0][c.Key] != ""
-		for _, r := range rows {
-			fixed = fixed && r[c.Key] == rows[0][c.Key]
-		}
-		if fixed {
-			same = append(same, rows[0][c.Key])
-		} else {
+		if c.Key == "room" || c.Key == "building" || slices.ContainsFunc(rows, func(r map[string]string) bool {
+			return r[c.Key] != ""
+		}) {
 			kept = append(kept, c)
 		}
 	}
-	return kept, same
+	return kept
 }
 
 // row is o's device-list row (scope.ts rowOf), by column key. Size: a rack's
@@ -345,18 +351,26 @@ func row(o render.Obj, l loc, inv inventory) map[string]string {
 	switch {
 	case o.Kind == models.KindRack:
 		size = fmt.Sprintf("%dU", o.Height)
-		free = fmt.Sprintf("%g", render.FreeU(o.Height, render.ContentsOf(inv.objs, o.ID)))
+		free = fmt.Sprintf("%gU", render.LargestFreeRun(o.Height, render.ContentsOf(inv.objs, o.ID)))
+		l.rackName = ""
 	case l.rack != 0 && o.UPosition == nil:
 		position, size = "0U", fmt.Sprintf("%dU", o.SizeU)
+		if o.Kind == models.KindPowerSupply {
+			size = "0U"
+		}
 	case l.rack != 0:
 		position, size = fmt.Sprintf("U%g", *o.UPosition), fmt.Sprintf("%dU", o.SizeU)
 	}
 	reservation, until := "", ""
 	if o.ReservationTo != nil {
-		reservation, until = "until "+o.ReservationTo.UTC().Format(models.DateLayout), o.ReservationTo.UTC().Format(time.RFC3339)
+		prefix := "until "
+		if o.ReservationFrom != nil {
+			prefix = o.ReservationFrom.UTC().Format(models.DateLayout) + " – "
+		}
+		reservation, until = prefix+o.ReservationTo.UTC().Format(models.DateLayout), o.ReservationTo.UTC().Format(time.RFC3339)
 	}
 	power := ""
-	if o.Watts != nil {
+	if o.Watts != nil && (o.Kind != models.KindPowerSupply || *o.Watts != 0) {
 		power = fmt.Sprintf("%g W", *o.Watts)
 	}
 	project := "Internal"

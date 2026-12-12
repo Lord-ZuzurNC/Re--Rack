@@ -387,21 +387,29 @@ identify the project using a duplicate code beside the code field.
   An item move into a rack shows the destination faces and lets the user pick a free slot.
 - **Cascading deletion**: deleting a non-empty container offers to move its contents to a
   `stock-area` (default behavior) or delete everything.
-- **Rack page** (`/rack/?id=`): the rack's front and rear faces as rack-view draws them
-  (free U in their caption, a milestone on today named, half-depth ghosts), its pending
-  rack-position requests outlined dashed on their rails ("#12 name"), and each item's card
-  saying "reserved until <date>" when it is. A click on an empty U offers **Mount here**,
-  the Rackable list's creation dialog with the rack, U and rail preselected
-  (`/device-list/?kind=…&new=rack:<id>&u=<U>&rail=<face>`). **Reserve this slot** carries
-  the same U and rail into the request form when the reader can file for the rack's project,
-  or for any of the reader's projects if the rack is internal. Beside the faces: a link to
-  rack-view filtered on the rack's name, and one power line for the whole rack (its
-  power-supplies' load and maximum summed, and which are over theirs). Its title is the
-  rack's name alone, its kind a badge under it, with its rack-space or stock-area as a link
-  to the plan it is drawn on. The contents list a full-depth item once, under Front, with
-  a one-line stub at its place under Rear; a third column, *On the frame (0U)*, holds what
-  takes no U. A card names its item's project only when it differs from the rack's. A
-  kind is never said twice: "Rack 1", not "rack Rack 1".
+- **Rack page** (`/rack/?id=`): draws the front and rear faces, with half-depth ghosts,
+  today's milestone and dashed outlines for pending rack-position requests. The caption
+  gives the same free U as every view (a U taken on either rail is not free), the largest
+  free run with its position, and how much of the free space pending requests ask for
+  (each half-U counted once even when several requests claim it). Requests that overlap mounted equipment
+  have a narrow outline and name the blocking item in the linked request list.
+  **Free run** shows each contiguous stretch of physically unoccupied U on the selected
+  rail. Choosing a run or clicking a gap selects a position and outlines it as **Picked**.
+  The position selector within the run offers half-U steps, and pending claims are
+  named in the selector and selection status. On a phone the status and actions are
+  brought into view after tapping the face.
+  **Mount here** opens the creation dialog on the rack with the U and rail preselected.
+  The same role that can move the rack can mount there, with an admin required when the
+  chosen placement overlaps a pending request. A successful mount stays on the rack
+  and focuses the new item. **Reserve a slot** opens the request form for readers who
+  can file for the rack's project or for any of their projects on an internal rack.
+  It carries the selected U and rail and warns about pending claims before opening the form.
+  The power section shows load, known maximum draw, unplugged power supplies and overloads.
+  An item move opens under its card with this rack preselected. Use the main faces to
+  pick a position here and the preview faces to pick a position in another rack.
+  The rack title is its name, with its kind, height, shape and location below it. A full-depth
+  item has one card under Front and a stub under Rear. Items that take no U are grouped
+  under **On the frame (0U)**. Cards group ownership and tags under **Project and tags**.
 
 ## 8. Power
 
@@ -519,6 +527,7 @@ from an *Edit* button there, nowhere else.
   position. An empty rack-space's click on global-visual opens a rack-space request on it.
 - One paginated request list has **To decide**, **Mine** and **All requests** scopes
   with counts, status and project filters, and pending-first, newest or oldest sorting.
+  Links from a rack can filter the queue to that rack or to an individual request.
   Each entry names its target and, for a rack-position or rack-space request, where
   the item goes ("U30, 2U, front rail") or the rack it makes ("42U, 4-posts"). The entry
   explains who can decide it when the reader cannot and shows overrides next to the
@@ -554,17 +563,16 @@ one view to the next.
   the project tag named by a VM-host or shared-rack relation. A full relation tag such as
   `acme::vm` matches devices carrying that exact tag.
 - **name**: case-insensitive substring.
-- **free-U** (at least `n`): the object's rack has at least `n` free U. For a rack, that is
-  itself; for a mounted item, the rack it is in. Nothing outside a rack passes. A free U
-  is a half-U slot with no item on **any** rail: a rear-only item takes the slot. The count
-  is the total, not one contiguous block.
+- **free-U** (at least `n`): keeps racks with at least one contiguous free run of that
+  size. A free half-U for this filter has no mounted item on either available rail.
 - **power-usage** (at least `n` W): the declared `power_usage` in watts (§8 conversion), and
   for a `power-supply` its computed load. A rack has none, so it never passes on its own;
   nor does a value in `V`.
 - **reservation status**: `none` (no window), `upcoming` (before `from`), `active`, or
   `expired` (after `to`), with both ends counted as whole days.
 
-**In scope**, the same on all three views: an object that passes, or a rack holding one.
+**In scope**: an object that passes, or a rack holding one. A name search on the device
+list's All view requires each returned object's own name to match, racks included.
 global-visual lights the rack-spaces, tables and stock-areas holding something in scope
 (and dims the rest), a lit rack-space filled a neutral grey (`#c4c9cf`; yellow is the power
 cables'). An empty rack-space is free space: a dashed outline, never dimmed, whatever the
@@ -573,8 +581,9 @@ scope on the floor; rack contents show in the hover preview. rack-view draws the
 scope, dims their contents that are out of scope, and lists the in-scope objects outside
 any rack. device-list has one row per object in scope. Its *size* is a rack's own height
 or a mounted item's U count, its *position* a mounted item's U (`0U` on the frame), its
-*free U* a rack's, its *reservation* the window's end ("until 11 Dec 2026", sorting by date),
-its *power* the watts (a power-supply's load, anyone else's declared usage). A row opens the
+*free U* the largest contiguous run on a rack, and its *reservation* the dates of the
+window (sorting by release date). Its *power* is a power supply's load when positive or
+another object's declared watts. A row opens the
 object's own page (below). Its URL may also carry `kind`, a
 comma-separated list of object kinds: only rows of those kinds are listed (no rack is added
 for holding one), in its export too.
@@ -593,8 +602,8 @@ container). Top-right beside its title (the rack page's too), *Move*
 (its form, opened under the title, moves it to another container; §5 move scope applies)
 and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
 becomes of its contents, §7; an object's lists what goes with it, its reservation, power
-cables, what it feeds and the VMs it hosts, and then asks for a tick before it confirms). *Server position reservation* takes the reader to the request
-form with an eligible rack picked (§7). *VM hosting reservation* is available on an
+cables, what it feeds and the VMs it hosts, and then asks for a tick before it confirms).
+The rack's *Reserve a slot* action opens the request form (§7). *VM hosting reservation* is available on an
 `internal` server when the reader holds a project role. On an object with no reservation
 window, *Make a reservation* is available to readers with a role on that object's project
 and preselects that project. A server carrying `<project tag>::vm` relations (§4) says so under
@@ -670,24 +679,36 @@ neutral.
   `dark-blue`, `dark-green`, `purple` and `brown`. The U numbers run between the two faces,
   1 at the bottom. A half-depth item leaves the other face free: that face draws it as a
   dashed grey ghost reading "name · rail" (not on a 2-posts rack, which has no rear rails).
-  The SVG and PDF exports draw it the same. A legend under the racks names each mark.
-  Hovering an item shows name, project, color, extra dedicated info.
+  The SVG and PDF exports also draw these ghosts. The rack caption gives total free U
+  and the largest contiguous run with inclusive positions. The legend above the racks
+  explains project colors, pending outlines, the filter hatch, milestone rings and the
+  reservation markers. A diamond marks an active or upcoming reservation; an exclamation
+  mark beside it indicates an active reservation ending within seven days. The rack's
+  pending claims are shown on their rails, filtered by project when a project is selected.
+  On phones one Front/Rear control switches all the racks together. Item details open on
+  hover, keyboard focus or the first touch. They include an **Open** link and a **Reserve**
+  link for eligible objects and readers. A free U opens a prefilled rack-position request
+  for readers allowed to file for that rack.
 - **device-list**: table, one row per item. Columns: name, kind, rack, position, size,
   free U, rack-space, room, building, reservation, power, project; the project name follows
   a swatch of its color (grey and "Internal" for none, sorted after every project); counts
   and positions are right-aligned. The sort lives in the URL (`sort=<column>`, `desc=1`), as
-  the filter does. Its header stays in view down a long list, above it a row count. When every
-  row (2 or more) shares its room or building, that column goes and a line above the table
-  says it once ("All in Server room A, Paris DC1."); the export does the same.
-  The sidebar's three lists (§13) drop what is redundant there, and their exports do too:
-  Racks has no rack (a rack's own name), kind, position nor power; Rackable has no
-  rack-space (rack already says where it sits) nor free U; Not-Rackable, whose items never
-  sit in a rack, trades rack, position, size, free U and rack-space for **location**, the
-  stock-area or table it sits on, and has no kind. Any other kind filter keeps every column.
-  A row's name links to the item's detail page. Rows can be ticked (all at once from the
-  header); *Export CSV* saves the ticked rows, or all of them, as shown (columns and sort),
-  built in the browser. An empty list says whether nothing exists yet or the filters hide
-  it, with a link clearing them.
+  the filter does. The header stays in view down a long list, and one result count sits
+  beside CSV and PDF. All and Racks put Free U in the first filter row. On phones the
+  filter form folds under **Filters**, and the name column stays visible during horizontal
+  scrolling. Press `/` to focus the Name filter.
+  The sidebar's three lists (§13) drop redundant columns: Racks has no Rack, Kind, Position
+  or Power; Rackable has no Rack-space or Free U; Not-Rackable shows Location in place of
+  the rack columns and omits Kind. Columns empty across the list are omitted, with Room
+  and Building always included. Rack rows leave the Rack cell blank.
+  Checkboxes select individual rows or all visible rows. Filtering preserves hidden
+  ticks, reports how many are hidden and offers **Clear selection**. CSV and PDF export
+  the checked visible rows, or all visible rows if none are checked, in the same column
+  order and sort. Both always include Room and Building. Their filenames include the
+  list name and UTC date. The device-list PDF query may repeat `selected=<kind>:<id>`
+  to restrict the export to specific rows within the current filter. An empty list
+  offers to clear its filters and shows the largest available run when a Free U filter
+  is set. The export buttons are disabled with no visible rows.
 - **Milestone**: in the calendar view, the event is highlighted. The calendar's month is
   headed by its name ("December 2026"). Each day shows its reservations first (an object's
   window, or an approved VM-hosting request's), outlined in their project's color over the

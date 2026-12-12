@@ -9,8 +9,10 @@
 	import type { Proposal } from '#lib/requests';
 	import { columns, heightU, itemLabel, railsOf, type Placed, type Rail } from '#lib/rack';
 	import type { Project } from '#lib/ownership';
-	import { freeU, gridRow, keyOf, objectHref, projectColor, projectFill, type Entry, type Obj } from '#lib/scope';
+	import { freeU, freeRuns, largestRun, reservationStatus, gridRow, keyOf, objectHref, projectColor, projectFill, type Entry, type Obj } from '#lib/scope';
+	import { isPan } from '#lib/viewport';
 	import { breathes, type Milestone } from '#lib/milestones';
+	import { formatURange } from '#lib/rack-planning';
 	import { formatDate } from '#lib/dates';
 
 	let {
@@ -24,6 +26,11 @@
 		level = 3,
 		preview = false,
 		tipId,
+		phoneFace,
+		phone = false,
+		currentRack = false,
+		railSummary = false,
+		today = new Date().toISOString().slice(0, 10),
 		ongap,
 		onhover
 	}: {
@@ -37,37 +44,60 @@
 		level?: 0 | 2 | 3;
 		preview?: boolean;
 		tipId?: string;
+		phoneFace?: Rail;
+		phone?: boolean;
+		currentRack?: boolean;
+		railSummary?: boolean;
+		today?: string;
 		ongap?: (u: number, rail: Rail) => void; // a click on an empty face
 		onhover?: (e: Entry | null, ev: Event) => void; // ev: where, for a tooltip
 	} = $props();
 
 	const height = $derived(rack.height as number);
+	const largest = $derived(largestRun(height, contents));
+	// Same free figure as every other view (full depth, any rail taken); requests counted inside it.
+	const asked = $derived(freeRuns(height, contents, proposed.filter((p) => p.label.startsWith('#'))).reduce((sum, run) => sum + run.pendingU, 0));
+	const endSoon = $derived(new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10));
 	const cols = $derived(columns(contents));
 	const all = $derived<Entry[]>([{ kind: 'rack', item: rack }, ...contents]);
 	const lead = $derived(all.find((e) => breathes(e, breathing)));
 	const named = $derived(milestones.filter((m) => all.some((e) => e.item.project_id === m.project_id)));
 	const ghosts = (face: 'front' | 'rear') => (face === 'rear' && rack.shape === '2-posts' ? [] : contents.filter((p) => railsOf(p).length && !railsOf(p).includes(face)));
 	let pressed: { id: number; x: number; y: number } | null = null;
-	// The U under a click on the face itself (not on an item): 12px a U, under the face's 2px top border.
+	// The U under the pointer. Touch uses a whole row, with the position picker for half-U adjustment.
 	const gap = (ev: PointerEvent, face: Rail) => {
 		const start = pressed;
 		pressed = null;
-		if (start?.id !== ev.pointerId || Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) return;
+		if (start?.id !== ev.pointerId || isPan(ev.clientX - start.x, ev.clientY - start.y)) return;
 		if (!ongap || ev.target !== ev.currentTarget || (face === 'rear' && rack.shape === '2-posts')) return;
-		const top = (ev.currentTarget as HTMLElement).getBoundingClientRect().top + 2;
-		ongap(Math.min(height, Math.max(1, height - Math.floor((ev.clientY - top) / 12))), face);
+		const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+		const unit = (box.height - 4) / height;
+		const fromTop = (ev.clientY - box.top - 2) / unit;
+		const u = Math.min(height, Math.max(1, height - Math.floor(fromTop)));
+		const upperHalf = fromTop - Math.floor(fromTop) < 0.5;
+		const lowerHalfTaken = cols[face].some((item) => {
+			const start = item.item.u_position as number;
+			return start <= u && start + heightU(item) > u;
+		});
+		ongap(upperHalf && lowerHalfTaken ? u + 0.5 : u, face);
 	};
+	let touch = false;
 	const hover = (e: Entry | null) => (ev: Event) => onhover?.(e, ev);
 </script>
 
 <!-- `twin`: the rear copy of an item on both rails, drawn but one link only for keyboard and screen reader. -->
 {#snippet thing(e: Placed, style: string, twin = false)}
 	{@const fill = projectFill(e.item.project_id, projects)}
+	{@const item = e.item as unknown as Obj}
+	{@const status = reservationStatus(item, today)}
+	{@const near = status === 'active' && item.reservation_to != null && item.reservation_to.slice(0, 10) <= endSoon}
+	{@const project = projects.find((p) => p.id === item.project_id)}
+	{@const reservation = near ? 'reservation ending soon' : status === 'active' ? 'reserved' : status === 'upcoming' ? 'upcoming reservation' : status === 'expired' ? 'expired reservation' : 'no reservation'}
 	<svelte:element this={preview ? 'span' : 'a'}
 		href={preview ? undefined : objectHref(e)}
-		aria-label={preview ? undefined : itemLabel(e, rack.name)}
+		aria-label={preview ? undefined : `${itemLabel(e, rack.name)}, ${project?.project_name ?? 'no project'}, ${reservation}${item.reservation_to ? ` until ${formatDate(item.reservation_to)}` : ''}`}
 		aria-describedby={!twin && !preview ? tipId : undefined}
-		aria-hidden={twin || undefined}
+		aria-hidden={twin ? 'true' : undefined}
 		tabindex={twin ? -1 : undefined}
 		class="item"
 		class:tall={style !== '' && heightU(e) >= 2}
@@ -79,10 +109,17 @@
 		data-in-scope={!lit || lit.has(keyOf(e))}
 		data-color={fill.fill}
 		style="{style}; --breathe: {fill.fill}; background-color: {fill.fill}; color: {fill.ink}"
+		onpointerdown={(ev: PointerEvent) => (touch = ev.pointerType === 'touch')}
+		onclick={(ev: MouseEvent) => {
+			if (!onhover || !touch || ev.detail === 0) return;
+			ev.preventDefault();
+			onhover(e, ev);
+			touch = false;
+		}}
 		onmouseenter={hover(e)}
 		onfocus={hover(e)}
 		onmouseleave={hover(null)}
-		onblur={hover(null)}><span>{e.item.name}</span></svelte:element
+		onblur={hover(null)}><span class="mono">{e.item.name}</span>{#if status === 'active' || status === 'upcoming'}<b aria-hidden="true" class="reservation-mark">{near ? '◆!' : '◆'}</b>{/if}</svelte:element
 	>
 {/snippet}
 
@@ -90,36 +127,38 @@
 	data-rack={rack.name}
 	data-rack-id={rack.id}
 	class:breathing={!!lead}
+	class:coarse-rows={railSummary || phone}
 	data-breathing={!!lead}
 	style="--breathe: {projectColor(lead?.item.project_id, projects)}"
 >
 	<figcaption>
-		<svelte:element this={level && !preview ? `h${level}` : 'div'} class="rack-name">
+		{#if !currentRack}<svelte:element this={level && !preview ? `h${level}` : 'div'} class="rack-name">
 			{#if preview}
 				<span class="mono">{rack.name}</span>
 			{:else}
 				<a class="mono" href="/rack/?id={rack.id}" aria-describedby={tipId} onmouseenter={hover({ kind: 'rack', item: rack })} onfocus={hover({ kind: 'rack', item: rack })} onmouseleave={hover(null)} onblur={hover(null)}>{rack.name}</a>
 			{/if}
-		</svelte:element>
-		<span class="tabular">{height}U</span>, {rack.shape} · <span class="free tabular"><span data-free-u>{freeU(height, contents)}</span> U free</span>
+		</svelte:element>{/if}
+		{#if !currentRack}<span class="tabular">{height}U</span>, {rack.shape}{' · '}{/if}<span class="free tabular"><span data-free-u>{freeU(height, contents)}</span>U free{#if largest}{' · largest '}<span class="mono">{formatURange(largest)}</span> ({largest.size}U){/if}{#if railSummary && asked}, {asked}U asked for{/if}</span>
 		{#each named as m (m.id)}
-			<span class="milestone" data-milestone style="--swatch: {projectColor(m.project_id, projects)}">Milestone: {m.name} · until <span class="tabular">{formatDate(m.to)}</span></span>
+			<span class="milestone" data-milestone style="--swatch: {projectColor(m.project_id, projects)}"><span class="swatch" style="background: var(--swatch)"></span>
+				<span class="mono">{projects.find((p) => p.id === m.project_id)?.tag}</span> · {m.name} · until <span class="tabular">{formatDate(m.to)}</span></span>
 		{/each}
 	</figcaption>
 	<div>
-		<div class="faces">
+		<div class="faces" data-phone-face={phoneFace}>
 			{#each ['front', 'rear'] as const as face (face)}
 				{#if face === 'rear'}
-					<div aria-hidden="true">
+					<div class="scale" aria-hidden="true">
 						<div class="side">U</div>
-						<div class="ruler tabular" style="grid-template-rows: repeat({height * 2}, 6px)">
+						<div class="ruler tabular" style="grid-template-rows: repeat({height * 2}, calc(var(--u-height) / 2))">
 							{#each { length: height } as _, i (i)}<span class:major={(height - i) % 5 === 0} style="grid-row: span 2">{height - i}</span>{/each}
 						</div>
 					</div>
 				{/if}
-				<div role="group" aria-label={face === 'front' ? 'Front' : 'Rear'}>
+				<div class="rail" data-rail={face} role="group" aria-label={face === 'front' ? 'Front' : 'Rear'}>
 					<div class="side" aria-hidden="true">{face === 'front' ? 'Front' : 'Rear'}</div>
-					<div class="face" role="presentation" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, 6px)"
+					<div class="face" role="presentation" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, calc(var(--u-height) / 2))"
 						onpointerdown={(ev) => {
 							if (ongap && ev.isPrimary && ev.button === 0 && ev.target === ev.currentTarget)
 								pressed = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
@@ -131,10 +170,14 @@
 							<span class="ghost" class:roomy={heightU(p) > 1} data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
 						{/each}
 						{#each cols[face] as p (keyOf(p))}
-							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front'))}
+							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front') && !phone)}
 						{/each}
 						{#each proposed.filter((p) => p.rails.includes(face) && p.u >= 1 && p.u + p.size - 1 <= height) as p (p.label)}
-							<span class="proposed" class:roomy={p.size > 1} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
+							{@const overlaps = cols[face].some((item) => {
+								const u = item.item.u_position as number;
+								return u < p.u + p.size && p.u < u + heightU(item);
+							})}
+							<span class="proposed" class:overlaps class:roomy={p.size > 1} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
 						{/each}
 					</div>
 				</div>
@@ -152,6 +195,7 @@
 <style>
 	/* As wide as its faces: a long name or milestone wraps instead of pushing the next rack away. */
 	figure {
+		--u-height: 12px;
 		margin: 0;
 		flex: none;
 		width: min-content;
@@ -196,13 +240,13 @@
 		display: grid;
 		border-block: 2px solid transparent;
 		font-size: 11px;
-		line-height: 12px;
+		line-height: var(--u-height);
 		text-align: center;
 		color: var(--muted);
 		min-width: 2.2em;
 	}
 	.ruler .major { color: var(--text); font-weight: 600; }
-	.face :focus-visible { outline-color: var(--focus-on-paper); }
+	.face .item:focus-visible { outline-color: var(--focus-on-paper); }
 	.side {
 		font-size: 0.85em;
 		font-weight: 650;
@@ -229,7 +273,7 @@
 		width: 11em;
 		border: 2px solid var(--paper-frame);
 		border-radius: 4px;
-		background: repeating-linear-gradient(var(--paper) 0 11px, var(--paper-u-line) 11px 12px);
+		background: repeating-linear-gradient(var(--paper) 0 calc(var(--u-height) - 1px), var(--paper-u-line) calc(var(--u-height) - 1px) var(--u-height));
 		position: relative;
 	}
 	/* Every item, whatever its kind: filled with its project's color or the neutral grey
@@ -306,11 +350,11 @@
 	/* The slot a request asks for: over whatever is there, so a clash shows. */
 	.proposed {
 		grid-column: 1;
-		z-index: 1;
+		z-index: 2;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		overflow: hidden;
+		overflow: visible;
 		border: 1px dashed var(--plan-selection);
 		background: var(--paper-selection-fill);
 		color: var(--plan-paper-ink);
@@ -345,5 +389,27 @@
 		text-align: center;
 		font-size: 10px;
 		color: var(--paper-note-ink);
+	}
+	.item.ringed:not(.roomy) {
+		box-shadow: none;
+		outline: 1px solid currentColor;
+		outline-offset: 0;
+		z-index: 1;
+	}
+	.item:focus-visible { z-index: 3; }
+	.proposed[data-proposed="Picked"] { z-index: 3; }
+	.proposed.overlaps {
+		justify-self: end;
+		width: var(--space-2);
+		background: transparent;
+	}
+	.proposed.overlaps span { display: none; }
+	.reservation-mark { flex: none; padding-inline: 2px; }
+	@media (max-width: 45rem) {
+		.faces[data-phone-face="front"] [data-rail="rear"],
+		.faces[data-phone-face="rear"] [data-rail="front"] { display: none; }
+	}
+	@media (pointer: coarse) {
+		.coarse-rows { --u-height: 24px; }
 	}
 </style>

@@ -971,7 +971,9 @@ td a, th[scope="row"] a, .anchor {
 	/* Links that stand alone (tabs, headings, list rows, spec-sheet values) get a finger-sized
 	   row; links inside running text keep their line (WCAG 2.5.8 inline exception). */
 	.tabs > :where(a, button),
-	main :where(h2, h3, h4, dd, li, .footprint, .tags, .row) > a {
+	main :where(h2, h3, h4, dd, li, .footprint, .tags, .row, .head, .aside) > a,
+	main a.back,
+	main p > a:only-child {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;

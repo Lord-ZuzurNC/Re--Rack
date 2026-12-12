@@ -64,11 +64,13 @@
 	}
 </script>
 
+<span class="owner-line">
 {#if object && item.project_id !== inherited}<span data-owner>Project: <span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)}</span>{/if}
 {#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.length}<span data-relations>Hosts for: {#each split.relations as t (t)}<code>{t}</code> {/each}</span>{/if}
 <!-- Stays in place while its form is open: closing gives it the focus back. -->
 {#if editable}<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : 'Edit tags'}</button>{/if}
+</span>
 {#if editing}
 	<Panel onclose={() => (editing = false)}><form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership">
 		{#if object}
@@ -88,6 +90,7 @@
 {/if}
 
 <style>
+	.owner-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
 	/* Sits inline in its line, fields side by side. */
 	.ownership {
 		display: inline-flex;

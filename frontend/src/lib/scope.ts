@@ -445,8 +445,8 @@ export type Row = Record<Column, string> & { key: string; href: string; color: s
 
 /**
  * One device-list row. Size: a rack's height, a mounted object's U count. Position: its U
- * (`0U` on the frame), empty outside a rack. Free U: a rack's (freeU over `entries`).
- * Reservation: its end. Power: wattsOf, in W.
+ * (`0U` on the frame), empty outside a rack. Free U: the largest run.
+ * Reservation: its window, sorted by release date. Power: wattsOf, in W.
  */
 export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry[] | InventoryIndex): Row {
 	const { kind, item } = e;
@@ -457,12 +457,12 @@ export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry
 		href: objectHref(e),
 		name: item.name,
 		kind: KIND_LABELS[kind],
-		rack: l.rack?.name ?? '',
+		rack: kind === 'rack' ? '' : l.rack?.name ?? '',
 		position: kind !== 'rack' && l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '',
-		size: kind === 'rack' ? `${item.height}U` : l.rack ? `${heightU(e as Placed)}U` : '',
-		free: kind === 'rack' ? String(freeU(item.height as number, contentsOf(entries, item.id))) : '',
-		reservation: item.reservation_to ? `until ${formatDate(item.reservation_to)}` : '',
-		power: w === null ? '' : `${w} W`,
+		size: kind === 'rack' ? `${item.height}U` : l.rack ? `${item.mount_mode === '0u' ? 0 : heightU(e as Placed)}U` : '',
+		free: kind === 'rack' ? `${largestRun(item.height as number, contentsOf(entries, item.id))?.size ?? 0}U` : '',
+		reservation: item.reservation_to ? `${item.reservation_from ? `${formatDate(item.reservation_from)} – ` : 'until '}${formatDate(item.reservation_to)}` : '',
+		power: w === null || (kind === 'power-supply' && w === 0) ? '' : `${w} W`,
 		rackSpace: l.rackSpace?.name ?? '',
 		location: l.holder?.name ?? '',
 		room: l.room?.name ?? '',

@@ -21,7 +21,7 @@
 <dl data-info={item.name}>
 	{#if !own}
 		<dt>Name</dt>
-		<dd>{item.name}</dd>
+		<dd class="mono">{item.name}</dd>
 		<dt>Project</dt>
 		<dd data-info-project><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {ownerLabel(item.project_id ?? null, projects)} <span class="muted" data-info-color>({projects.find((p) => p.id === item.project_id)?.color.replace('-', ' ') ?? 'grey'})</span></dd>
 		<dt>Kind</dt>
@@ -57,7 +57,7 @@
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
 		{reservationStatus(item, today)}{#if item.reservation_to && !own}: {formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
-		{#if reserve}<a href={reserve} data-reserve>Make a reservation</a>{/if}
+		{#if reserve}<a href={reserve} data-reserve>Reserve</a>{/if}
 	</dd>
 	{#each milestones.filter((m) => m.project_id === item.project_id) as m (m.id)}
 		<dt>Milestone</dt>

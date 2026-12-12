@@ -4,6 +4,7 @@
 	// filter lives in the URL, so it carries over from one view to the next.
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { OBJECT_KINDS } from '#lib/nav';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import type { Project } from '#lib/ownership';
@@ -11,7 +12,7 @@
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
 	import { chips, countText, exportQuery, indexInventory, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
-	import { errorText } from './text';
+	import { errorText, plural } from './text';
 	import Callout from './Callout.svelte';
 
 	// `formats` the view exports in (SPEC §14), `extra` its own state the export needs (device-list's sort);
@@ -22,7 +23,8 @@
 		formats = ['svg', 'pdf'],
 		extra = {},
 		title = '',
-		kinds = []
+		kinds = [],
+		error = $bindable('')
 	}: {
 		view: string;
 		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[] }]>;
@@ -30,9 +32,21 @@
 		extra?: Record<string, string>;
 		title?: string;
 		kinds?: string[];
+		error?: string;
 	} = $props();
 
 	const VIEWS = { 'global-visual': 'Floor plan', 'rack-view': 'Rack view', 'device-list': 'Device list' };
+	const list = $derived(view === 'device-list');
+	const promoteFree = $derived(list && (!kinds.length || kinds.includes(OBJECT_KINDS.rack)));
+	let phoneFilters = $state(false);
+	let nameField = $state<HTMLInputElement>();
+	function focusName(e: KeyboardEvent) {
+		if (!list || !nameField || e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey ||
+			(e.target as Element | null)?.closest('input, select, textarea, [contenteditable], dialog')) return;
+		e.preventDefault();
+		phoneFilters = true;
+		requestAnimationFrame(() => nameField?.focus());
+	}
 	const heading = $derived(title || VIEWS[view as keyof typeof VIEWS]);
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -42,11 +56,11 @@
 	let events = $state<Milestone[]>([]);
 	const live = $derived(events.filter((ev) => covers(ev, today)));
 	const on = $derived(breathing(events, today));
-	let error = $state('');
 	const filter = $derived(readFilter(page.url.searchParams));
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today, inv.index));
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
 	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
+	const rackCount = $derived(shown.filter((e) => e.kind === 'rack').length);
 	const active = $derived(inv ? chips(filter, inv.projects) : []);
 	const query = $derived(withFilter(new URLSearchParams(), filter).toString());
 
@@ -117,9 +131,15 @@
 	};
 </script>
 
+<svelte:window onkeydown={focusName} />
+
 <svelte:head><title>{heading} - Re::Rack</title></svelte:head>
 
-<main>
+{#snippet freeField()}
+	<label title="Minimum size of one contiguous run on the rack.">Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
+{/snippet}
+
+<main class:rack-overview={view === 'rack-view'}>
 	<Bell />
 	<header class="head">
 		<h1>{heading}</h1>
@@ -131,7 +151,8 @@
 	</header>
 
 	{#if inv && s}
-		<form class="filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input}>
+		{#if list}<button class="phone-filter-toggle" type="button" aria-expanded={phoneFilters} aria-controls="view-filters" onclick={() => (phoneFilters = !phoneFilters)}>Filters ({active.length})</button>{/if}
+		<form class="filters" class:phone-folded={list && !phoneFilters} id="view-filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input}>
 			<label>
 				Project
 				<select name="project" value={filter.project}>
@@ -139,14 +160,15 @@
 					{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
 				</select>
 			</label>
-			<label>Name <input name="name" type="search" value={filter.name} /></label>
+			<label>Name <input bind:this={nameField} name="name" type="search" value={filter.name} /></label>
+			{#if promoteFree}{@render freeField()}{/if}
 			<button type="button" aria-expanded={more} aria-controls="more-filters" onclick={() => (more = !more)}>More filters</button>
 			<button type="button" onclick={clear}>Clear</button>
 			<!-- hidden, not removed: a filter set here stays in the form (and the URL) while folded -->
 			<div class="more" id="more-filters" hidden={!more}>
 				<label>Tag <input name="tag" list="filter-tags" value={filter.tag} /></label>
 				<datalist id="filter-tags">{#each tags as t (t)}<option value={t}></option>{/each}</datalist>
-				<label>Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
+				{#if !promoteFree}{@render freeField()}{/if}
 				<label>Power at least (W) <input name="power" type="number" min="0" step="any" value={filter.power ?? ''} /></label>
 				<label>
 					Reservation
@@ -158,7 +180,7 @@
 			</div>
 		</form>
 		<div class="bar">
-			<p role="status" data-scope-count>In scope: <span class="tabular">{countText(shown)}</span>.</p>
+			{#if !list}<p role="status" data-scope-count>Showing <span class="tabular">{view === 'rack-view' ? `${plural(rackCount, 'rack')}, ${plural(shown.length - rackCount, 'object')}` : countText(shown)}</span>.</p>{/if}
 			{#if kinds.length || active.length}
 				<ul class="chips" aria-label="Active filters">
 					{#if kinds.length}
@@ -169,9 +191,10 @@
 					{/each}
 				</ul>
 			{/if}
-			<p class="row">
-				{#each formats as f (f)}<button type="button" data-export={f} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
-			</p>
+			{#if formats.length}<p class="row">
+				{#each formats as f (f)}<button type="button" data-export={f} disabled={!shown.length} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
+				{#if !shown.length}<span class="hint">Nothing to export</span>{/if}
+			</p>{/if}
 		</div>
 	{/if}
 	<div class="muted loading" role="status">{loading ? 'Loading the inventory…' : ''}</div>
@@ -272,5 +295,11 @@
 		.filters input {
 			width: 100%;
 		}
+	}
+	.phone-filter-toggle { display: none; }
+	.rack-overview .head { margin-bottom: var(--space-2); }
+	@media (max-width: 45rem), (max-height: 30rem) {
+		.phone-filter-toggle { display: inline-flex; margin-bottom: var(--space-2); }
+		.filters.phone-folded { display: none; }
 	}
 </style>
