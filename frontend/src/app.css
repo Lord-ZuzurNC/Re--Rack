@@ -90,6 +90,9 @@
 	--paper-note-ink: #666;
 	--plan-in-scope: #c4c9cf;
 	--plan-rack-fill: #eee;
+	--plan-free-fill: #cde2d2;
+	--plan-hatch: #b6bdc5;
+	--plan-view-selection: #8839a6;
 	--plan-rack-edge: var(--paper-ghost-ink);
 	--plan-room: #3b6ea5;
 	--plan-table: #2e8b57;
@@ -978,6 +981,17 @@ td a, th[scope="row"] a, .anchor {
 		align-items: center;
 		min-height: 44px;
 		min-width: 44px;
+	}
+	/* A box inside its label: the label is the target, the box keeps its size. */
+	label > :is(input[type='checkbox'], input[type='radio']) {
+		min-height: 24px;
+		min-width: 24px;
+	}
+	label:has(> :is(input[type='checkbox'], input[type='radio'])) {
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
 	}
 }
 

@@ -28,6 +28,7 @@
 		label,
 		summary,
 		editable = false,
+		viewOnly = false,
 		selected = null,
 		marker = null,
 		preview = null,
@@ -49,6 +50,7 @@
 		rackColors,
 		free = null,
 		notes = new Map(),
+		rackNames = new Map(),
 		powerLinks = [],
 		scale = $bindable(SCALE),
 		onstageclick,
@@ -80,6 +82,7 @@
 		label: string;
 		summary: string;
 		editable?: boolean; // drag bodies, corners, rack-spaces and power-sockets
+		viewOnly?: boolean; // global visual presentation and controls
 		selected?: string | null; // "<kind>:<id>" from the editor picker or focused floor contents
 		marker?: Point | null; // floor-plan point to circle
 		preview?: readonly Point[] | null; // a dashed segment: where the next wall would go, or the socket line being drawn
@@ -100,6 +103,7 @@
 		breathing?: Map<string, string>; // "<kind>:<id>" -> color of the places holding a breathing project's object
 		rackColors: Map<number, string>; // rack-space id -> its rack's project color, the front edge's (neutral when empty)
 		free?: Set<number> | null; // empty rack-spaces (global-visual): a dashed outline, free to hold a rack
+		rackNames?: Map<number, string>;
 		notes?: Map<number, string>; // rack-space id -> a line under its name (its rack's free U)
 		powerLinks?: PowerLink[]; // rack-spaces whose rack's power-supply is cabled to a socket: a yellow line each (power.ts)
 		scale?: number; // px per mm; with `inset`, Ctrl+wheel and zoomTo change it, between MIN_SCALE and MAX_SCALE
@@ -116,7 +120,7 @@
 		onrackmove?: (r: RackSpace, e: Ev<DragEvent>) => void;
 		onrackrotate?: (r: RackSpace, angle: number) => void;
 		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
-		onrackclick?: (r: RackSpace) => void;
+		onrackclick?: (r: RackSpace, e: Ev<PointerEvent>, source: HTMLElement) => void;
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
 		onsocketmove?: (s: Socket, e: Ev<DragEvent>) => void;
 		onsocketend?: (s: Socket, e: Ev<DragEvent>) => void;
@@ -158,11 +162,12 @@
 		scroll = { x: inset.x - p.x, y: inset.y - p.y };
 		scale = next;
 	}
+	export const zoomBy = (factor: number) => zoomTo(scale * factor);
 	/** Bring a point in the floor frame into view from the DOM counterpart. */
-	export function showPoint(at: Point) {
+	export function showPoint(at: Point, focus = true) {
 		if (!inset) return;
 		scroll = { x: inset.x + at.x * scale - width / 2, y: inset.y + at.y * scale - height / 2 };
-		frame.focus();
+		if (focus) frame.focus();
 	}
 	/** Shows the floor whole, including contents that extend past older room outlines. */
 	export function fit() {
@@ -214,7 +219,10 @@
 		const action = planKey(e.key);
 		if (action === undefined) return;
 		e.preventDefault();
-		if (action === 'reset') zoomTo(SCALE);
+		if (action === 'reset') {
+			if (viewOnly) fit();
+			else zoomTo(SCALE);
+		}
 		else if (typeof action === 'number') zoomTo(scale * action);
 		else scroll = scrollBy(scroll, action.x, action.y);
 	}
@@ -247,7 +255,6 @@
 	// first finger readied on a shape is called off; one already moving is dropped where it is.
 	type Ts = Ev<TouchEvent>;
 	let fingers: { from: [Point, Point]; pan: Point; scale: number } | null = null;
-	let tapped: number | null = null; // the rack-space a finger's first tap previewed
 	const two = (e: Ts): [Point, Point] => {
 		const [a, b] = e.target.getStage()!.getPointersPositions();
 		return [a, b];
@@ -284,7 +291,7 @@
 		if (!inside && !pointers.size && !grab && !fingers && !dragOrigins.size) return;
 		grab = fingers = null;
 		panning = false;
-		hover = turning = tapped = null;
+		hover = turning = null;
 		pointers.clear();
 		cancelling = true;
 		for (const [node, at] of dragOrigins) node.position(at);
@@ -315,11 +322,14 @@
 		stock: color('--plan-stock'),
 		inScope: color('--plan-in-scope'),
 		rackFill: color('--plan-rack-fill'),
+		freeFill: color('--plan-free-fill'),
+		hatch: color('--plan-hatch'),
 		rackEdge: color('--plan-rack-edge'),
 		socket: color('--plan-socket'),
 		sharedSocket: color('--plan-socket-shared'),
 		bolt: color('--plan-bolt'),
-		selection: color('--plan-selection')
+		selection: color('--plan-selection'),
+		viewSelection: color('--plan-view-selection')
 	};
 	const readInk = (style: CSSStyleDeclaration) => {
 		const v = (name: string) => color(name, style);
@@ -367,11 +377,11 @@
 		const key = `${kind}:${id}`;
 		return (!lit || lit.has(key)) ? breathing.get(key) : undefined;
 	};
-	const hasGlow = $derived(
+	const hasGlow = $derived(!viewOnly && (
 		floorStock.some((s) => s.corners && glow('stock-area', s.id)) ||
 		contents.some((c) => c.tables.some((t) => t.corners && glow('table', t.id)) ||
 			c.stock.some((s) => s.corners && glow('stock-area', s.id)) ||
-			c.racks.some((r) => glow('rack-space', r.id)))
+			c.racks.some((r) => glow('rack-space', r.id))))
 	);
 
 	// Only the non-listening milestone layer redraws on a frame. Reduced motion holds at peak.
@@ -443,10 +453,6 @@
 		ondragend={(e) => dragOrigins.delete(e.target)}
 		onpointerclick={(e) => {
 			if (!solo(e) || grab?.panning) return;
-			if (e.evt.pointerType === 'touch' && e.target === e.target.getStage()) {
-				tapped = null;
-				onrackhover?.(null, e); // a finger's tap beside a rack-space hides its preview
-			}
 			onstageclick?.(e);
 		}}
 		onpointerdown={(e) => {
@@ -608,17 +614,9 @@
 							ondragend={(e) => { if (!cancelling) onrackend?.(r, e); }}
 							onpointerclick={(e) => {
 								if (!solo(e)) return;
-								// A finger cannot hover: its first tap shows what hovering would, its second is the click.
-								if (e.evt.pointerType === 'touch' && !editable && onrackhover && tapped !== r.id) {
-									tapped = r.id;
-									e.cancelBubble = true;
-									onrackhover(r, e);
-									return;
-								}
-								tapped = null;
 								if (!onrackclick) return;
 								e.cancelBubble = true;
-								onrackclick(r);
+								onrackclick(r, e, frame);
 							}}
 							onmouseenter={(e) => {
 								hover = 'move';
@@ -629,13 +627,41 @@
 								onrackhover?.(null, e);
 							}}
 						>
-							{@const dim = opacity('rack-space', r.id)}
+							{@const dim = viewOnly ? 1 : opacity('rack-space', r.id)}
 							{@const inScope = lit?.has(`rack-space:${r.id}`)}
-							<Rect x={rackBox.minX} y={rackBox.minY} width={rackBox.maxX - rackBox.minX} height={rackBox.maxY - rackBox.minY} fill={inScope ? diagram.inScope : diagram.rackFill} stroke={diagram.rackEdge} strokeWidth={2} strokeScaleEnabled={false} dash={free?.has(r.id) ? [6, 4] : undefined} opacity={dim} />
+							{@const empty = free?.has(r.id)}
+							{@const box = { x: rackBox.minX, y: rackBox.minY, width: rackBox.maxX - rackBox.minX, height: rackBox.maxY - rackBox.minY }}
+							<Rect {...box} fill={viewOnly && empty ? diagram.freeFill : inScope ? diagram.inScope : diagram.rackFill} stroke={diagram.rackEdge} strokeWidth={2} strokeScaleEnabled={false} dash={empty ? [6, 4] : undefined} opacity={dim} />
+							{#if viewOnly && !empty && !inScope}
+								<Group clip={box} listening={false}>
+									{#each Array.from({ length: 14 }, (_, i) => box.x - box.height + i * 120) as x (x)}
+										<Line points={[x, box.y + box.height, x + box.height, box.y]} stroke={diagram.hatch} strokeWidth={1} strokeScaleEnabled={false} />
+									{/each}
+								</Group>
+							{/if}
 							<!-- Thick edge = front of the rack-space. -->
 							<Line points={flat(RACK_FOOTPRINT.slice(0, 2))} stroke={rackColors.get(r.id) ?? diagram.rackEdge} strokeWidth={5} strokeScaleEnabled={false} opacity={dim} />
-							{#if selected === `rack-space:${r.id}`}{@render outline(flat(RACK_FOOTPRINT))}{/if}
-							{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, diagram.paperInk)}
+							{#if selected === `rack-space:${r.id}`}
+								{#if viewOnly}
+									<Line points={flat(RACK_FOOTPRINT)} closed stroke={diagram.paper} strokeWidth={6} strokeScaleEnabled={false} listening={false} />
+									<Line points={flat(RACK_FOOTPRINT)} closed stroke={diagram.viewSelection} strokeWidth={3} strokeScaleEnabled={false} listening={false} />
+								{:else}
+									{@render outline(flat(RACK_FOOTPRINT))}
+								{/if}
+							{/if}
+							{#if viewOnly}
+								{@const name = empty ? 'Free' : rackNames.get(r.id) ?? r.name}
+								{@const note = empty ? r.name : notes.get(r.id) ?? ''}
+								{@const milestone = breathing.has(`rack-space:${r.id}`)}
+								{@const font = Math.min(12 / scale, 125)}
+								<Text x={-250} y={-420} width={500} text={name} wrap="none" ellipsis fontSize={font} fontFamily={ink.mono} fontStyle="600" fill={diagram.paperInk} listening={false} />
+								<Text x={-250} y={-420 + 1.4 * font} text={note} fontSize={Math.min(font, 500 / Math.max(1, note.length) / 0.63)} fontFamily={ink.mono} fill={diagram.paperInk} listening={false} />
+								{#if milestone}
+									<Text x={-250} y={-420 + 2.8 * font} text="Milestone" fontSize={Math.min(font, 85)} fontFamily={ink.mono} fill={diagram.paperInk} listening={false} />
+								{/if}
+							{:else}
+								{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, diagram.paperInk)}
+							{/if}
 						</Group>
 						{#if editable && onrackrotate && selected === `rack-space:${r.id}`}
 							{@const front = midpoints(rackQuad(r))[0]}

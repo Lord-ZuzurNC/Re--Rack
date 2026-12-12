@@ -524,7 +524,8 @@ from an *Edit* button there, nowhere else.
   its own page.
   A server-position request draws the picked rack, front and rear, with the slot asked
   for as a dashed outline over what is there; clicking an empty U there sets the
-  position. An empty rack-space's click on global-visual opens a rack-space request on it.
+  position. On global-visual, **Request a rack here** in an empty rack-space's preview opens a
+  request with that rack-space selected, for readers who can file.
 - One paginated request list has **To decide**, **Mine** and **All requests** scopes
   with counts, status and project filters, and pending-first, newest or oldest sorting.
   Links from a rack can filter the queue to that rack or to an individual request.
@@ -573,11 +574,14 @@ one view to the next.
 
 **In scope**: an object that passes, or a rack holding one. A name search on the device
 list's All view requires each returned object's own name to match, racks included.
-global-visual lights the rack-spaces, tables and stock-areas holding something in scope
-(and dims the rest), a lit rack-space filled a neutral grey (`#c4c9cf`; yellow is the power
-cables'). An empty rack-space is free space: a dashed outline, never dimmed, whatever the
-scope. A rack-space holding a rack reads its rack's free U under its name. Its building tabs count the racks in scope, and it lists what is in
-scope on the floor; rack contents show in the hover preview. rack-view draws the racks in
+global-visual fills in-scope racks in neutral grey and hatches out-of-scope racks at full
+opacity. Empty rack-spaces have a fixed fill and a **Free** nameplate in every scope.
+Rack nameplates show the rack name and the chosen figure (free U and largest contiguous
+block, declared watts, or active and upcoming reservation count). Floor tabs and the
+selected floor's summary give the physical rack count, total free U and empty rack-space
+count regardless of scope. Floor contents lists each rack-space once, with a Scope column
+and an **Only in scope** toggle. The separate list holds the other floor contents.
+rack-view draws the racks in
 scope, dims their contents that are out of scope, and lists the in-scope objects outside
 any rack. device-list has one row per object in scope. Its *size* is a rack's own height
 or a mounted item's U count, its *position* a mounted item's U (`0U` on the frame), its
@@ -642,9 +646,9 @@ the calendar's milestone-events, the Reports page's project report and schedule)
 page it was opened from (the Racks list, a building's editor, Templates...), not to a fixed
 page; opened directly, it returns to that page's Back link target.
 
-**Hover details.** Hovering a rack-space on global-visual previews its rack; hovering (or
-focusing) an object on rack-view shows its details. Both are tooltips that follow the
-pointer, flipping to its other side near a screen edge so they never leave the screen.
+**Hover details.** Hovering a rack-space on global-visual previews its rack in a
+non-interactive panel confined to the plan frame. On rack-view, hovering or focusing an
+object shows its details beside the pointer or focus target.
 
 **Project color.** Every project has a `color`, required at creation and editable
 afterwards like `project_name`. It is one of 10 exact lowercase names (anything else, other
@@ -664,12 +668,18 @@ in its owning project's color — on the global-visual plan (and its export), a 
 thick front edge of its rack-space, in its project's color; an empty rack-space's edge is
 neutral.
 
-- **global-visual**: one tab per building, one sub-tab per floor. Architect-style plan
-  showing room, rack-space, power-socket, over a faint grid (its dots at 40% opacity,
-  there to align by, secondary to the building; the building editor's stays solid).
-  Hovering a rack expands a quick preview (rack-view); clicking it opens the rack's page,
-  clicking an empty rack-space opens a rack-space request for it. A legend under the plan
-  names each mark.
+- **global-visual**: building and floor tabs lead to a plan showing rooms, rack-spaces and
+  power sockets on a faint grid (40% opacity). The plan fits on entry and floor change.
+  **Fit** and 0 fit it again, and the plan toolbar includes zoom and rack-note controls.
+  A click, tap or focus on a table rack link opens the interactive front and rear rack
+  preview. A desktop table preview appears beside its row. On phones the
+  preview appears as a bottom sheet, with the tapped rack visible above it. **Open rack**
+  goes to the rack. **Reserve** starts a rack-position request for eligible readers,
+  prefilled at the start of the largest free block when one exists. Empty rack-spaces
+  offer **Request a rack here** to readers who may file. Close, Escape and an outside tap
+  dismiss the preview. Changing a filter or floor clears the plan selection. The plan key
+  names each mark and lists device-appropriate controls. A floor with no rooms or stock
+  areas has an empty state that links authorized readers to the building editor.
 - **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
   drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
@@ -728,11 +738,11 @@ neutral.
   project's color during the milestone window: on rack-view a rack's frame with a soft glow
   growing and fading around it, its items in that project held still with a ring in their text
   color, and the rack's caption naming the milestone and its end ("Milestone: Orion go-live ·
-  until 11 Dec 2026"), as an item's tooltip does, a device-list or global-visual list row with its background
+  until 11 Dec 2026"), as an item's tooltip does, a device-list row with its background
   swinging between transparent and a light tint, and the calendar's chip of an event on
   today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
-  reduced motion it holds still at its peak. The building plan's canvas fades its outline of
-  the places holding them on the same 2.4 s cycle.
+  reduced motion it holds still at its peak. Global-visual marks a rack with a **Milestone**
+  label on the plan and in the table when its project or contents have a milestone today.
 
 ## 11. Alerts & Notifications
 
@@ -808,7 +818,7 @@ viewing one is not enough.
 - **Scope.** A project's chapter shows exactly what the views show with the project filter
   set (§10): its own objects, the objects carrying its `::srv`/`::vm` relation, and the racks
   holding any of those. The building view is the plan of every floor holding something in
-  that scope (lit; the rest dimmed, as in global-visual), plus the front/rear elevation of
+  that scope (lit, with the rest dimmed in the export), plus the front/rear elevation of
   every rack in scope (out-of-scope contents dimmed, as in rack-view), in project colors.
   The items list is name, kind, rack and owning project.
 - **In use vs. inventory only.** A project is in use when one of its own objects, or the

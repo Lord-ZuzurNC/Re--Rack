@@ -321,10 +321,11 @@ export type RackNote = keyof typeof RACK_NOTES;
  * way or to come.
  */
 export function rackNote(rack: Entry, entries: Entry[] | InventoryIndex, show: RackNote, today: string): string {
-	const inside: Entry[] = contentsOf(entries, rack.item.id);
-	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))} W`;
-	if (show === 'reservations') return plural([rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length, 'reservation');
-	return `${freeU(rack.item.height as number, inside as Placed[])}U free`;
+	const inside = contentsOf(entries, rack.item.id);
+	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))}W`;
+	if (show === 'reservations') return `${[rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length} res.`;
+	const height = rack.item.height as number;
+	return `${freeU(height, inside)}U · ${largestRun(height, inside)?.size ?? 0}U block`;
 }
 
 /** Everything loaded for a view. */

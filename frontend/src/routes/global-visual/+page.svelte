@@ -1,58 +1,55 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import { api } from '#lib/api';
+	import { floorFigures, floorSpaceRows, type FloorSpaceRow } from '#lib/floor-plan';
+	import type { Point } from '#lib/geometry/grid';
+	import { breathes, breathingPlaces } from '#lib/milestones';
 	import type { Project } from '#lib/ownership';
+	import { offset, roomOrigin, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import type PlanComponent from '#lib/Plan.svelte';
+	import { powerLinks } from '#lib/power';
+	import RackFaces from '#lib/RackFaces.svelte';
+	import { slotReserveHref } from '#lib/requests';
+	import type { Me } from '#lib/roles';
+	import { chips, COLORS, contentsOf, inScope, keyOf, KIND_LABELS, largestRun, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Place, type RackNote } from '#lib/scope';
+	import Tip from '#lib/Tip.svelte';
+	import Views from '#lib/Views.svelte';
 
 	let fileable = $state<Project[]>([]);
-	onMount(() => { void api<Project[]>('GET', 'me/projects').then((value) => { fileable = value; }, () => {}); });
-	// global-visual (SPEC §10): one tab per building, one sub-tab per floor, the floor's
-	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
-	// Hovering a rack-space that holds a rack previews that rack, front and rear, in a tooltip
-	// beside the pointer; clicking it opens that rack, or, on an empty (dashed) rack-space,
-	// a request for a rack there. A finger's first tap previews, its second opens; the keyboard
-	// gets the same preview on a rack's link under Floor contents. Buildings and floors are links,
-	// so Back returns to the one before. The plan fills its frame and pans and zooms as the editor's does.
-	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
-	import type { KonvaEventObject } from 'konva/lib/Node';
-	import Views from '#lib/Views.svelte';
-	import type PlanComponent from '#lib/Plan.svelte';
-	import RackFaces from '#lib/RackFaces.svelte';
-	import Tip from '#lib/Tip.svelte';
-	import type { Point } from '#lib/geometry/grid';
-	import { anchorOf } from '#lib/tip';
-	import { plural } from '#lib/text';
-	import { offset, roomOrigin, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
-	import { chips, COLORS, contentsOf, freeU, inScope, keyOf, KIND_LABELS, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Entry, type Location, type Place, type RackNote } from '#lib/scope';
-	import { breathes, breathingPlaces } from '#lib/milestones';
-	import { powerLinks } from '#lib/power';
+	let canDraw = $state(false);
+	onMount(() => {
+		void api<Project[]>('GET', 'me/projects').then((value) => { fileable = value; }, () => {});
+		void api<Me>('GET', 'me').then(({ global_role }) => {
+			canDraw = global_role === 'admin' || global_role === 'tech';
+		}, () => {});
+	});
 
-	function rackCounts(racks: Entry[], where: (entry: Entry) => Location) {
-		const counts = { building: new Map<number, number>(), floor: new Map<number, number>() };
-		for (const rack of racks) {
-			const location = where(rack);
-			for (const kind of ['building', 'floor'] as const) {
-				const place = location[kind];
-				if (place) counts[kind].set(place.id, (counts[kind].get(place.id) ?? 0) + 1);
-			}
-		}
-		return counts;
-	}
-
-	// `rack`: none on an empty rack-space a finger tapped. `touch`: says what the second tap does.
-	type Preview = { rack?: Entry; name: string; touch: boolean };
-	let tip: ReturnType<typeof Tip<Preview>>;
-	const canvasTrigger = new EventTarget();
-	let show = $state<RackNote>('free'); // the line under each rack's name on the plan
+	let tip: ReturnType<typeof Tip<FloorSpaceRow>>;
+	let show = $state<RackNote>('free');
+	let onlyScope = $state(false);
 	let planModule: Promise<typeof import('#lib/Plan.svelte')>;
 	const loadPlan = () => (planModule ??= import('#lib/Plan.svelte'));
 	let plan: PlanComponent | undefined = $state();
-	let focusedSpace = $state<number | null>(null);
 	let shownSpace = $state<number | null>(null);
-	const leave = () => {
-		focusedSpace = shownSpace = null;
+	let phone = $state(false);
+	onMount(() => {
+		const media = matchMedia('(max-width: 45rem)');
+		const update = () => { phone = media.matches; };
+		update();
+		media.addEventListener('change', update);
+		return () => media.removeEventListener('change', update);
+	});
+	function clearSelection() {
+		shownSpace = null;
 		tip?.dismiss();
-	};
+	}
+	$effect(() => {
+		// Floor, building and inventory filters live in the URL, including Back/Forward.
+		page.url.search;
+		clearSelection();
+	});
+
 	const tab = (key: string, id: number) => {
 		const q = new URLSearchParams(page.url.searchParams);
 		q.set(key, String(id));
@@ -60,144 +57,189 @@
 		return `?${q}`;
 	};
 	const param = (k: string) => Number(page.url.searchParams.get(k));
+	const requestRack = (id: number) => `/requests/?type=rack-space&rack_space=${id}`;
+	function rackPoint(space: RackSpace, room?: Room) {
+		return room?.corners && space.x !== null && space.y !== null
+			? offset({ x: space.x, y: space.y }, roomOrigin(room.corners))
+			: null;
+	}
+
+	function focusPreview(row: FloorSpaceRow, source: HTMLElement) {
+		const tableRow = source.closest('tr');
+		if (!tableRow) return;
+		const { left, bottom } = source.getBoundingClientRect();
+		void tip?.open(row, { x: left, y: bottom }, source, { row: tableRow });
+	}
+
+	function blurPreview(event: FocusEvent) {
+		if (!(event.relatedTarget as Element | null)?.closest?.('#rack-preview')) tip?.dismiss();
+	}
 </script>
 
 <Views view="global-visual">
 	{#snippet children({ entries, places, index, projects, cables, scope, filter, today, breathing, milestones })}
-		{@const shown = entries.filter((e) => inScope(e, scope))}
-		{@const where = (e: Entry) => locate(e, entries, places, index)}
 		{@const building = places.building.find((b) => b.id === param('building')) ?? places.building[0]}
 		{@const floors = places.floor.filter((f) => f.building_id === building?.id)}
 		{@const floor = floors.find((f) => f.id === param('floor')) ?? floors[0]}
-		{@const here = shown.filter((e) => e.item.parent_type !== 'rack' && where(e).floor?.id === floor?.id)}
-		{@const racks = entries.filter((e) => e.kind === 'rack')}
-		{@const rackIn = (rs: RackSpace) => index.byParent.get(`rack-space:${rs.id}`)?.find((r) => r.kind === 'rack')}
-		{@const rackHref = (rs: RackSpace) => {
-			const rack = rackIn(rs);
-			return rack ? objectHref(rack) : `/requests/?type=rack-space&rack_space=${rs.id}`;
+		{@const allRooms = places.room as Room[]}
+		{@const rooms = allRooms.filter((r) => r.floor_id === floor?.id)}
+		{@const rackSpaces = places['rack-space'] as RackSpace[]}
+		{@const rowsAt = (id: number) => {
+			const roomIds = new Set(allRooms.filter((room) => room.floor_id === id).map((room) => room.id));
+			return floorSpaceRows(rackSpaces.filter((space) => roomIds.has(space.room_id)), index, scope);
 		}}
-		{@const counts = rackCounts(racks.filter((e) => inScope(e, scope)), where)}
-		{@const racksAt = (key: 'building' | 'floor', id: number) => plural(counts[key].get(id) ?? 0, 'rack')}
 		<div class="row where">
-		{#if places.building.length > 1}
-			<nav aria-label="Buildings" class="tabs">
-				{#each places.building as b (b.id)}
-					<a href={tab('building', b.id)} data-sveltekit-reset="false" aria-current={b.id === building?.id ? 'page' : undefined} onclick={leave}>{b.name} <span class="tabular muted">· {racksAt('building', b.id)} in scope</span></a>
-				{/each}
-			</nav>
-		{:else if building}
-			<!-- One building: nothing to pick, so no tab bar. -->
-			<p data-building><strong>{building.name}</strong> <span class="tabular muted">· {racksAt('building', building.id)} in scope</span></p>
-		{/if}
-		{#if building}
-			<span class="muted" aria-hidden="true">›</span>
+			{#if places.building.length > 1}
+				<nav aria-label="Buildings" class="tabs">
+					{#each places.building as b (b.id)}
+						<a href={tab('building', b.id)} data-sveltekit-reset="false" aria-current={b.id === building?.id ? 'page' : undefined}>{b.name}</a>
+					{/each}
+				</nav>
+			{:else if building}
+				<p data-building><strong>{building.name}</strong></p>
+			{/if}
 			{#if floors.length}
 				<nav aria-label="Floors" class="tabs">
 					{#each floors as f (f.id)}
-						<a href={tab('floor', f.id)} data-sveltekit-reset="false" aria-current={f.id === floor?.id ? 'page' : undefined} onclick={leave}>{f.name} <span class="tabular muted">· {racksAt('floor', f.id)}</span></a>
+						<a href={tab('floor', f.id)} data-sveltekit-reset="false" aria-current={f.id === floor?.id ? 'page' : undefined}>
+							{f.name} <span class="tabular muted">· {floorFigures(rowsAt(f.id))}</span>
+						</a>
 					{/each}
 				</nav>
-			{:else}
-				<p>No floor in {building.name}. <a href="/building/?id={building.id}">Add one in the building editor</a>.</p>
+			{:else if building}
+				<p>No floor in {building.name}.{#if canDraw} <a href="/building/?id={building.id}">Add one in the building editor</a>.{/if}</p>
 			{/if}
-		{/if}
-		{#if floor}
-			<label class="show">Show on each rack <select bind:value={show}>{#each Object.entries(RACK_NOTES) as [k, label] (k)}<option value={k}>{label}</option>{/each}</select></label>
-		{/if}
 		</div>
-		{#if floor}
-			{@const rooms = (places.room as Room[]).filter((r) => r.floor_id === floor.id)}
-			{@const rackSpaces = places['rack-space'] as RackSpace[]}
-			{@const sockets = places['power-socket'] as Socket[]}
+		{#if building && floor}
+			{@const editor = `/building/?id=${building.id}&floor=${floor.id}`}
+			{@const rows = rowsAt(floor.id)}
+			{@const roomById = new Map(rooms.map((room) => [room.id, room]))}
+			{@const visibleRows = onlyScope ? rows.filter((row) => row.scope === 'In scope') : rows}
+			{@const rowBySpace = new Map(rows.map((row) => [row.space.id, row]))}
+			{@const spaces = rows.map((row) => row.space)}
+			{@const here = entries.filter((e) => e.kind !== 'rack' && e.item.parent_type !== 'rack' && inScope(e, scope) && locate(e, entries, places, index).floor?.id === floor.id)}
+			{@const racks = entries.filter((e) => e.kind === 'rack')}
+			{@const sockets = (places['power-socket'] as Socket[]).filter((socket) => roomById.has(socket.room_id))}
+			{@const tables = (places.table as Shaped[]).filter((table) => roomById.has(table.room_id))}
+			{@const stockAreas = (places['stock-area'] as unknown as StockArea[]).filter((area) => area.parent_type === 'room' ? roomById.has(area.parent_id) : area.parent_id === floor.id)}
 			{@const lit = litPlaces(entries, scope)}
 			{@const planBreathing = breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
-			{@const capacity = (rack: Entry) => freeU(rack.item.height as number, contentsOf(index, rack.item.id))}
-			{@const roomIds = new Set(rooms.map((room) => room.id))}
-			{@const spaces = rackSpaces.filter((rs) => roomIds.has(rs.room_id))}
-			{@const highlighted = focusedSpace ?? shownSpace}
-			<div class="frame" id="floor-plan">
-			{#await loadPlan() then { default: Plan }}
-			<Plan
-				bind:this={plan}
-				label="Floor plan for {floor.name}"
-				summary="{building?.name}, {floor.name}. Rooms, rack-spaces and power connections. See Floor contents for rack links and empty rack-space requests."
-				walls={(building as Place & { walls: Point[] | null }).walls ?? []}
-				floorId={floor.id}
-				{rooms}
-				tables={places.table as Shaped[]}
-				stockAreas={places['stock-area'] as unknown as StockArea[]}
-				rackSpaces={spaces}
-				{sockets}
-				inset={{ x: 16, y: 16 }}
-				{lit}
-				selected={highlighted === null ? null : `rack-space:${highlighted}`}
-				gridOpacity={0.4}
-				free={new Set(spaces.filter((rs) => !rackIn(rs)).map((rs) => rs.id))}
-				notes={new Map(racks.filter((r) => r.item.parent_type === 'rack-space').map((r) => [r.item.parent_id as number, rackNote(r, index, show, today)]))}
-				onrackclick={(rs) => { if (!rackIn(rs) && !fileable.length) return; tip?.dismiss(); void goto(rackHref(rs)); }}
-				onstageclick={() => { shownSpace = null; tip?.dismiss(); }}
-				rackColors={rackSpaceColors(entries, projects)}
-				powerLinks={powerLinks(racks.map((e) => e.item), entries.filter((e) => e.kind === 'power-supply').map((e) => e.item), cables)}
-				breathing={planBreathing}
-				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
-					const rack = rs ? rackIn(rs) : undefined;
-					const touch = (e.evt as PointerEvent).pointerType === 'touch';
-					if (rs && (rack || (touch && fileable.length))) tip?.show({ rack, name: rs.name, touch }, { x: e.evt.clientX, y: e.evt.clientY }, canvasTrigger);
-					else tip?.leave(canvasTrigger);
-				}}
-			/>
-			{/await}
-			</div>
-			<p class="hint legend" data-legend>
-				<span class="key lit"></span> in scope · <span class="key out"></span> out of scope · <span class="key free"></span> empty rack-space (free in any scope), click to request a rack ·
-				<span class="key edge" style:--edge-swatch={COLORS['dark-blue']}></span> front edge, its rack's project color · <span class="key power"></span> power cable · glow: a milestone today. Click a rack to open it; a finger's first
-				tap previews it, the second opens it; a rack's link under Floor contents previews it on focus. Drag
-				or use arrow keys to pan. Zoom with Ctrl+wheel, pinch, or +/−. Press 0 to reset zoom.
-			</p>
-			<p class="sr-only" aria-live="polite">{shownSpace === null ? '' : `${spaces.find((rs) => rs.id === shownSpace)?.name} shown on the plan.`}</p>
-			<section class="card" aria-labelledby="floor-contents">
-				<h2 id="floor-contents">Floor contents</h2>
-				{#each rooms as room (room.id)}
-					{@const roomSpaces = spaces.filter((rs) => rs.room_id === room.id)}
-					{@const roomSockets = sockets.filter((s) => s.room_id === room.id)}
-					<h3 id="plan-room-{room.id}">{room.name}</h3>
-					{#if roomSockets.length}
-						<p>Power-sockets
-							{#each roomSockets as socket, i (socket.id)}{i ? ', ' : ' '}<span class="mono">{socket.name}</span>{/each}
-						</p>
-					{/if}
-					{#if roomSpaces.length}
+			<p class="sr-only" role="status">{floor.name} · {floorFigures(rows)}</p>
+			{#if !rooms.length && !stockAreas.length}
+				<p class="card" data-empty>No rooms on {floor.name}.{#if canDraw} <a href={editor}>Draw rooms in the building editor</a>.{/if}</p>
+			{:else}
+				<div class="plan-shell" id="floor-plan">
+					<div class="toolbar">
+						<div class="segments" role="group" aria-label="Show on each rack">
+							{#each Object.keys(RACK_NOTES) as key (key)}
+								<button type="button" class="small" aria-pressed={show === key} onclick={() => (show = key as RackNote)}>{RACK_NOTES[key as RackNote]}</button>
+							{/each}
+						</div>
+						<div class="segments" role="group" aria-label="Plan zoom">
+							<button type="button" class="small" aria-label="Zoom out" onclick={() => plan?.zoomBy(1 / 1.2)}>−</button>
+							<button type="button" class="small" aria-label="Zoom in" onclick={() => plan?.zoomBy(1.2)}>+</button>
+							<button type="button" class="small" aria-keyshortcuts="0" onclick={() => plan?.fit()}>Fit</button>
+						</div>
+					</div>
+					<div class="frame">
+						{#await loadPlan() then { default: Plan }}
+							<Plan
+								bind:this={plan}
+								viewOnly
+								label="Plan for {floor.name}"
+								summary="{building.name}, {floor.name}. Rooms, rack-spaces and power connections. See Floor contents for rack links and empty rack-spaces."
+								keys="Arrow keys pan, plus and minus zoom, and 0 fits the floor."
+								walls={(building as Place & { walls: Point[] | null }).walls ?? []}
+								floorId={floor.id}
+								fitOn="{building.id}:{floor.id}"
+								{rooms}
+								{tables}
+								{stockAreas}
+								rackSpaces={spaces}
+								{sockets}
+								inset={{ x: 16, y: 16 }}
+								{lit}
+								selected={shownSpace === null ? null : `rack-space:${shownSpace}`}
+								gridOpacity={0.4}
+								free={new Set(rows.filter(({ rack }) => !rack).map(({ space }) => space.id))}
+								rackNames={new Map(rows.flatMap(({ rack, space }) => rack ? [[space.id, rack.item.name]] : []))}
+								notes={new Map(rows.flatMap(({ rack, space }) => rack ? [[space.id, rackNote(rack, index, show, today)]] : []))}
+								onrackclick={(space, { evt }, source) => {
+									const row = rowBySpace.get(space.id);
+									if (!row) return;
+									shownSpace = space.id;
+									if (phone) {
+										const point = rackPoint(space, roomById.get(space.room_id));
+										if (point) plan?.showPoint(point, false);
+										source.scrollIntoView({ block: 'start', behavior: 'instant' });
+									}
+									void tip?.open(row, { x: evt.clientX, y: evt.clientY }, source, { bounds: source });
+								}}
+								onstageclick={clearSelection}
+								rackColors={rackSpaceColors(entries, projects)}
+								powerLinks={powerLinks(racks.map((e) => e.item), entries.filter((e) => e.kind === 'power-supply').map((e) => e.item), cables)}
+								breathing={planBreathing}
+								onrackhover={(space, { evt }) => {
+									const frame = (evt.target as Element | null)?.closest<HTMLElement>('.plan');
+									const row = space && rowBySpace.get(space.id);
+									if (!frame) return;
+									if (!phone && row?.rack) tip?.show(row, { x: evt.clientX, y: evt.clientY }, frame, false, frame);
+									else tip?.leave(frame);
+								}}
+							/>
+						{/await}
+					</div>
+				</div>
+				<ul class="legend" aria-label="Plan key" data-legend>
+					<li><span class="key lit"></span> In scope</li>
+					<li><svg class="key out" viewBox="0 0 24 12" aria-hidden="true"><path d="M0 10 10 0 M3 12 15 0 M8 12 20 0 M13 12 24 1 M18 12 24 6" /></svg> Out of scope</li>
+					<li><span class="key free"></span> Free rack-space</li>
+					<li><span class="key edge" style:--edge-swatch={COLORS['dark-blue']}></span> Front edge in project color</li>
+					<li><span class="key power"></span> Power cable</li>
+					<li>Milestone = active today</li>
+				</ul>
+				<p class="hint">{phone ? 'Tap to preview. Drag to pan, pinch or use + and − to zoom.' : 'Click to preview, or focus a rack link in the table. Drag or use arrow keys to pan. Ctrl+wheel or + and − zoom. Press 0 to fit.'}</p>
+				<p class="sr-only" aria-live="polite">{shownSpace === null ? '' : `${rowBySpace.get(shownSpace)?.space.name} shown on the plan.`}</p>
+				<section class="card" aria-labelledby="floor-contents">
+					<div class="row contents-head">
+						<h2 id="floor-contents">Floor contents</h2>
+						<label class="scope-toggle"><input type="checkbox" bind:checked={onlyScope} onchange={clearSelection} /> Only in scope</label>
+					</div>
+					{#if visibleRows.length}
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-						<div class="table-wrap" role="region" aria-labelledby="plan-room-{room.id}" tabindex="0">
-							<table class="stack" aria-labelledby="plan-room-{room.id}">
+						<div class="table-wrap" role="region" aria-label="Rack-spaces" tabindex="0">
+							<table class="stack" aria-label="Rack-spaces">
 								<thead>
 									<tr>
-										<th scope="col">Rack-space</th><th scope="col">Rack</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Scope</th><th scope="col">Plan</th>
+										<th scope="col">Rack-space</th><th scope="col">Room</th><th scope="col">Rack</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Scope</th><th scope="col">Plan</th>
 									</tr>
 								</thead>
 								<tbody>
-									{#each roomSpaces as rs (rs.id)}
-										{@const rack = rackIn(rs)}
+									{#each visibleRows as row (row.space.id)}
+										{@const { space, rack } = row}
+										{@const room = roomById.get(space.room_id)}
+										{@const point = rackPoint(space, room)}
 										{@const project = rack && projects.find((p) => p.id === rack.item.project_id)}
-										{@const onPlan = room.corners && rs.x !== null && rs.y !== null ? offset({ x: rs.x, y: rs.y }, roomOrigin(room.corners)) : null}
-										{@const inFilter = lit.has(`rack-space:${rs.id}`)}
 										<tr>
-											<th scope="row" class="mono">{rs.name}</th>
-											<td data-label="Rack">{#if rack || fileable.length}<a href={rackHref(rs)} class:mono={rack} aria-label={rack ? `Open rack ${rack.item.name}` : `Request a rack in ${rs.name}`}
-												aria-describedby={rack ? 'rack-preview' : undefined}
-												onfocus={(ev) => { focusedSpace = rs.id; if (rack) tip?.show({ rack, name: rs.name, touch: false }, anchorOf(ev), ev.currentTarget, true); }}
-												onblur={(ev) => { focusedSpace = null; tip?.leave(ev.currentTarget, true); }}>{rack ? rack.item.name : 'Request a rack'}</a>{:else}—{/if}</td>
+											<th scope="row" class="mono">{space.name}</th>
+											<td data-label="Room">{room?.name}</td>
+											<td data-label="Rack">
+												{#if rack}
+													<a href={objectHref(rack)} class="mono" aria-haspopup="dialog"
+														onfocus={(ev) => focusPreview(row, ev.currentTarget)} onblur={blurPreview}>{rack.item.name}</a>
+												{:else if fileable.length}
+													<a href={requestRack(space.id)} aria-haspopup="dialog"
+														onfocus={(ev) => focusPreview(row, ev.currentTarget)} onblur={blurPreview}>Request a rack</a>
+												{:else}—{/if}
+											</td>
 											<td data-label="Project">{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
-											<td data-label="Free U" class="tabular">{rack ? capacity(rack) : '—'}</td>
-											<td data-label="Scope">{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)}{' · Milestone today'}{/if}</td>
+											<td data-label="Free U" class="tabular">{rack ? row.freeU : '—'}</td>
+											<td data-label="Scope">{row.scope}{#if planBreathing.has(`rack-space:${space.id}`)} · Milestone today{/if}</td>
 											<td data-label="Plan">
-												{#if onPlan}
-													<button class="small" aria-label="Show {rs.name} on plan" aria-controls="floor-plan"
-														onfocus={() => (focusedSpace = rs.id)} onblur={() => (focusedSpace = null)}
-														onclick={() => { shownSpace = rs.id; plan?.showPoint(onPlan); }}>Show on plan</button>
-												{:else}
-													Unplaced
-												{/if}
+												{#if point}
+													<button class="small" aria-label="Show {space.name} on plan" aria-controls="floor-plan"
+														onclick={() => { shownSpace = space.id; plan?.showPoint(point); }}>Show on plan</button>
+												{:else}Unplaced{/if}
 											</td>
 										</tr>
 									{/each}
@@ -205,57 +247,64 @@
 							</table>
 						</div>
 					{:else}
-						<p class="hint">No rack-spaces in this room.</p>
+						<p class="hint">
+							{onlyScope ? 'No racks in scope.' : 'No rack-spaces on this floor.'}
+							{#if onlyScope && chips(filter, projects).length}
+								<a href="?{withFilter(page.url.searchParams, readFilter(new URLSearchParams()))}" data-sveltekit-reset="false">Clear filters</a>
+							{/if}
+						</p>
 					{/if}
-				{:else}
-					<p class="hint">No rooms on this floor.</p>
-				{/each}
-			</section>
-			<section class="card" aria-labelledby="in-scope-title">
-				<h2 id="in-scope-title">In scope on {floor.name}</h2>
-				{#if here.length}
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-					<div class="table-wrap" role="region" aria-labelledby="in-scope-title" tabindex="0">
-						<table class="stack" aria-labelledby="in-scope-title">
-							<thead>
-								<tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Place</th></tr>
-							</thead>
-							<tbody>
-								{#each here as e (keyOf(e))}
-									{@const l = where(e)}
-									{@const project = projects.find((p) => p.id === e.item.project_id)}
-									<tr data-scope={e.kind} class="tint" class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">
-										<th scope="row"><a href={objectHref(e)} class="mono">{e.item.name}</a>{#if breathes(e, breathing)}{' · Milestone today'}{/if}</th>
-										<td data-label="Kind">{KIND_LABELS[e.kind]}</td>
-										<td data-label="Project">{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
-										<td data-label="Free U" class="tabular">{e.kind === 'rack' ? capacity(e) : '—'}</td>
-										<td data-label="Place"><span class:mono={l.rackSpace}>{l.holder?.name ?? '—'}</span>{l.room ? `, ${l.room.name}` : ''}</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
-				{:else}
-					<p data-empty>
-						Nothing in scope on {floor.name}.
-						{#if chips(filter, projects).length}
-							<a href="?{withFilter(page.url.searchParams, readFilter(new URLSearchParams()))}" data-sveltekit-reset="false">Clear filters</a>
-						{:else}
-							<a href="/building/?id={building?.id}&floor={floor.id}">Place racks in the building editor</a>
-						{/if}
-					</p>
+				</section>
+				{#if here.length || tables.length || stockAreas.length || sockets.length}
+					<section class="card" aria-labelledby="other-contents">
+						<h2 id="other-contents">Other floor contents</h2>
+						<ul>
+							{#each tables as table (table.id)}
+								<li><span class="mono">{table.name}</span> · Table · {roomById.get(table.room_id)?.name}</li>
+							{/each}
+							{#each stockAreas as area (area.id)}
+								<li><span class="mono">{area.name}</span> · Stock area · {area.parent_type === 'room' ? roomById.get(area.parent_id)?.name : floor.name}</li>
+							{/each}
+							{#each sockets as socket (socket.id)}
+								<li><span class="mono">{socket.name}</span> · Power socket · {roomById.get(socket.room_id)?.name}</li>
+							{/each}
+							{#each here as e (keyOf(e))}
+								{@const location = locate(e, entries, places, index)}
+								{@const project = projects.find((p) => p.id === e.item.project_id)}
+								<li>
+									<a href={objectHref(e)} class="mono">{e.item.name}</a> · {KIND_LABELS[e.kind]}
+									{#if project} · <span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{/if}
+									{#if location.holder} · {location.holder.name}{/if}
+									{#if breathes(e, breathing)} · Milestone today{/if}
+								</li>
+							{/each}
+						</ul>
+					</section>
 				{/if}
-			</section>
+			{/if}
 		{/if}
-		<Tip id="rack-preview" bind:this={tip}>
-			{#snippet children(preview: Preview)}
-				<div data-preview={preview.rack?.item.name ?? preview.name}>
-					{#if preview.rack}
-						<RackFaces {projects} rack={preview.rack.item} contents={contentsOf(index, preview.rack.item.id)} lit={scope.items} {breathing} {milestones} preview />
-					{:else}
-						<p>Empty rack-space <span class="mono">{preview.name}</span></p>
+		<Tip id="rack-preview" bind:this={tip} planPreview bottomSheet={phone}>
+			{#snippet children({ rack, space }: FloorSpaceRow, actionable: boolean)}
+				{@const contents = rack ? contentsOf(index, rack.item.id) : []}
+				{@const run = rack && largestRun(rack.item.height as number, contents)}
+				{@const reserve = rack && slotReserveHref('rack', rack.item, fileable, run ? { u: run.from, rail: 'front' } : undefined)}
+				<div data-preview={rack?.item.name ?? space.name}>
+					{#if actionable}
+						<div class="row actions">
+							{#if rack}
+								<a class="button" href={objectHref(rack)}>Open rack</a>
+								{#if reserve}<a class="button" href={reserve}>Reserve</a>{/if}
+							{:else if fileable.length}
+								<a class="button" href={requestRack(space.id)}>Request a rack here</a>
+							{/if}
+							<button type="button" onclick={() => tip?.close()}>Close</button>
+						</div>
 					{/if}
-					{#if preview.touch}<p class="hint">Tap again to {preview.rack ? 'open this rack' : 'request a rack here'}.</p>{/if}
+					{#if rack}
+						<RackFaces {projects} rack={rack.item} {contents} lit={scope.items} {breathing} {milestones} preview />
+					{:else}
+						<p>Empty rack-space <span class="mono">{space.name}</span></p>
+					{/if}
 				</div>
 			{/snippet}
 		</Tip>
@@ -263,48 +312,87 @@
 </Views>
 
 <style>
-	/* One row: the building, then its floors. */
 	.where {
-		margin-bottom: var(--space-4);
+		margin-bottom: var(--space-3);
 	}
-	.where p {
+	.where p, .contents-head h2 {
 		margin: 0;
-	}
-	.show {
-		margin-left: auto;
 	}
 	.tabs {
 		display: flex;
+		flex-wrap: wrap;
 		width: fit-content;
 		margin-bottom: 0;
 	}
 	section {
 		margin-top: var(--space-5);
 	}
-	.frame {
-		height: min(70vh, 44rem);
+	section > h2 {
+		margin-top: 0;
+	}
+	.plan-shell {
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius);
-		overflow: hidden;
 		background: var(--surface);
+		overflow: hidden;
 	}
-	/* The plan's own inks (Plan.svelte): themed, but for the fixed in-scope fill and project colour. */
+	.toolbar, .contents-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+	.toolbar {
+		padding: var(--space-2);
+		border-bottom: 1px solid var(--border);
+	}
+	.contents-head {
+		margin-bottom: var(--space-3);
+	}
+	.segments {
+		display: inline-flex;
+		gap: var(--space-1);
+	}
+	.segments [aria-pressed='true'] {
+		background: var(--accent-soft);
+		border-color: var(--accent-text);
+		color: var(--accent-text);
+	}
+	.frame {
+		height: min(70svh, 44rem);
+	}
+	.frame :global(.plan) {
+		scroll-margin-top: var(--bar-h, 0px);
+	}
+	.legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		padding: 0;
+		list-style: none;
+		color: var(--muted);
+	}
+	.legend li, .scope-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
 	.key {
 		display: inline-block;
 		width: 1.6em;
 		height: 0.9em;
-		vertical-align: -0.1em;
-		border: 1px solid var(--muted);
+		border: 1px solid var(--border-strong);
 	}
 	.key.lit {
 		background: var(--plan-in-scope);
 	}
 	.key.out {
 		background: var(--plan-rack-fill);
-		opacity: 0.25;
+		stroke: var(--plan-rack-edge);
 	}
 	.key.free {
-		background: var(--plan-rack-fill);
+		background: var(--plan-free-fill);
 		border-style: dashed;
 	}
 	.key.edge {
@@ -315,9 +403,22 @@
 		height: 0;
 		border: none;
 		border-top: 3px solid var(--power-line);
-		vertical-align: 0.25em;
 	}
-	section h2 {
-		margin-top: 0;
+	.actions {
+		position: sticky;
+		top: calc(-1 * var(--space-3));
+		padding-block: var(--space-2);
+		background: var(--surface);
+		z-index: 1;
+	}
+	@media (max-width: 45rem) {
+		.frame {
+			height: 55svh;
+		}
+	}
+	@media (pointer: coarse) {
+		.scope-toggle {
+			min-height: 44px;
+		}
 	}
 </style>

@@ -49,6 +49,29 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.18b',
+		date: '2026-12-12',
+		summary: 'The floor plan shows where there is room, and acts on a rack from where you see it.',
+		changes: {
+			new: [
+				'On the floor plan, clicking a rack opens its faces with Open rack, Reserve and Close; on an empty rack-space, Request a rack here.',
+				'Floor tabs show the racks, free U and empty rack-spaces of each floor.',
+				'Empty rack-spaces are drawn and labelled "Free".',
+				'Zoom buttons and Fit on the plan; the plan opens fitted to the floor.'
+			],
+			changed: [
+				'On a phone, the rack preview opens as a panel at the bottom, with the rack still visible above it.',
+				'One rack table, with a Scope column and an "Only in scope" switch; the second list keeps tables, stock areas and other objects.',
+				'Hovering a rack shows its preview without covering the floor tabs or filters.',
+				'The plan names racks first, and a rack in a milestone says "Milestone".'
+			],
+			fixed: [
+				'Racks outside the filter are hatched and still readable in every theme.',
+				'The free U on a rack is no longer cut off.'
+			]
+		}
+	},
+	{
 		version: '0.9.17b',
 		date: '2026-12-12',
 		summary: 'Plan from the rack faces: see what is free and asked for, and reserve a slot in one click.',

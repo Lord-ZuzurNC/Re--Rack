@@ -11,7 +11,7 @@
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
-	import { chips, countText, exportQuery, indexInventory, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { chips, exportQuery, indexInventory, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText, plural } from './text';
 	import Callout from './Callout.svelte';
 
@@ -180,7 +180,7 @@
 			</div>
 		</form>
 		<div class="bar">
-			{#if !list}<p role="status" data-scope-count>Showing <span class="tabular">{view === 'rack-view' ? `${plural(rackCount, 'rack')}, ${plural(shown.length - rackCount, 'object')}` : countText(shown)}</span>.</p>{/if}
+			{#if view === 'rack-view'}<p role="status" data-scope-count>Showing <span class="tabular">{plural(rackCount, 'rack')}, {plural(shown.length - rackCount, 'object')}</span>.</p>{/if}
 			{#if kinds.length || active.length}
 				<ul class="chips" aria-label="Active filters">
 					{#if kinds.length}
