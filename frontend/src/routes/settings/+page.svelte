@@ -1,10 +1,13 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// Settings (SPEC §13), as tabs: Your account, the logged-in account's name, roles and alert
 	// preferences (SPEC §11: which channels reach it); for an admin also Accounts and Project
 	// roles (SPEC §5: only an admin manages accounts). A non-admin sees its own account alone,
 	// with no tab bar, and never loads the other accounts.
 	import Icon from '#lib/Icon.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
@@ -40,7 +43,7 @@
 	let projects = $state<Project[]>([]);
 	let newAccount = $state({ email: '', global_role: 'tech' });
 	// The New user modal's second step: the account the server holds pending its code.
-	let newDialog: HTMLDialogElement;
+	let newDialog = $state<HTMLDialogElement>(null!);
 	let pending = $state<Pending | null>(null);
 	let code = $state('');
 	let newError = $state('');
@@ -82,17 +85,12 @@
 		}
 	}
 	// Roles and projects are everyone's to read (the account sees its own); the accounts an admin's.
-	const loadAdmin = async () => {
-		[memberships, projects, accounts] = await Promise.all([api<Membership[]>('GET', 'project-memberships'), api<Project[]>('GET', 'projects'), admin ? api<Account[]>('GET', 'accounts') : []]);
-	};
-	onMount(() => {
-		run(async () => {
-			me = await api<Account>('GET', 'me');
-			prefs = prefsOf(me);
-			displayName = me.display_name;
-			await loadAdmin();
-		});
-	});
+	const membershipsLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
+	const projectsLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
+	const accountsLoad = task(() => api<Account[]>('GET', 'accounts'), (value) => { accounts = value; });
+	const meLoad = task(() => api<Account>('GET', 'me'), (value) => { me = value; prefs = prefsOf(value); displayName = value.display_name; if (admin) void accountsLoad.run(); });
+	const loadAdmin = () => Promise.allSettled([membershipsLoad.run(), projectsLoad.run(), ...(admin ? [accountsLoad.run()] : [])]);
+	onMount(() => { void Promise.allSettled([meLoad.run(), membershipsLoad.run(), projectsLoad.run()]); });
 
 	const savePrefs = (e: SubmitEvent) => {
 		e.preventDefault();
@@ -106,6 +104,7 @@
 	};
 	// As run, but the error shows in the modal; a 404 (expired, or out of attempts) goes
 	// back to the first step.
+	let mailBusy = $state(false);
 	async function inModal(fn: () => Promise<void>) {
 		try {
 			newError = '';
@@ -125,8 +124,17 @@
 	const requestAccount = (e: SubmitEvent) => {
 		e.preventDefault();
 		inModal(async () => {
-			pending = await api<Pending>('POST', 'accounts', newAccount);
-			code = '';
+			if (mailBusy) return;
+			mailBusy = true;
+			try {
+				pending = await api<Pending>('POST', 'accounts', newAccount);
+				code = '';
+				newNote = `A code was mailed to ${pending.email}. Enter it to confirm the new user.`;
+				await tick();
+				newDialog.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')?.focus();
+			} finally {
+				mailBusy = false;
+			}
 		});
 	};
 	// Asking again for the same address starts over with a new code (the server drops the old one).
@@ -193,6 +201,10 @@
 {/snippet}
 
 <main>
+	<Load task={meLoad} label="Account settings" />
+	<Load task={membershipsLoad} label="Project roles" />
+	<Load task={projectsLoad} label="Project names" />
+	{#if admin}<Load task={accountsLoad} label="Accounts" />{/if}
 	<h1>Settings</h1>
 	{#if me}
 		{@const tabs = tabsFor(me)}
@@ -237,20 +249,20 @@
 					<button type="button" class="primary small" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New user</button>
 				</div>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table aria-labelledby="accounts-title">
+				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table class="stack" aria-labelledby="accounts-title">
 					<thead><tr><th scope="col">Email</th><th scope="col">Global role</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email} class:off={a.deactivated}>
-								<td><span class="email">{a.email}</span>{#if a.deactivated} <span class="badge">deactivated</span>{/if}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td>
+								<td data-label="Email"><span class="email">{a.email}</span>{#if a.deactivated} <span class="badge">deactivated</span>{/if}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
+								<td data-label="Global role">
 									<select aria-label="Global role of {a.email}" aria-describedby={a.id === me.id ? 'own-row-why' : undefined} value={a.global_role} disabled={a.id === me.id} onchange={(e) => setRole(a, e.currentTarget)}>
 										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}
 									</select>
 									{#if a.id === me.id}<br /><span class="hint" id="own-row-why">Your own account: another admin changes or closes it.</span>{/if}
 								</td>
-								<td class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
-								<td class="row-actions">
+								<td data-label="Last login" class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
+								<td data-label="Actions" class="row-actions">
 									{#if a.id !== me.id}
 										{#if !a.deactivated}
 											<button class="small" onclick={() => setActive(a, false)}>Deactivate</button>
@@ -282,7 +294,7 @@
 						<p class="hint">A 6-digit code is mailed to this address. The account is created once you enter it, in the next step.</p>
 						{#if newError}<p role="alert">{newError}</p>{/if}
 						<p class="row actions">
-							<button class="primary">Mail a code</button>
+							<button class="primary" aria-disabled={mailBusy}>Mail a code</button>
 							<button type="button" onclick={() => newDialog.close()}>Cancel</button>
 						</p>
 					</form>
@@ -307,14 +319,14 @@
 				<h2 id="permissions-title">Project roles</h2>
 				<p class="hint">Who holds which role, everywhere. Roles are granted and changed on each project, by an admin or that project's project-manager: see <a href="/projects/">Projects</a>.</p>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-				<div class="table-wrap" role="region" aria-labelledby="permissions-title" tabindex="0"><table aria-labelledby="permissions-title">
+				<div class="table-wrap" role="region" aria-labelledby="permissions-title" tabindex="0"><table class="stack" aria-labelledby="permissions-title">
 					<thead><tr><th scope="col">Email</th><th scope="col">Global role</th><th scope="col">Project roles</th></tr></thead>
 					<tbody>
 						{#each accounts as a (a.id)}
 							<tr data-account={a.email}>
-								<td>{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td>{a.global_role}</td>
-								<td>{@render roleChips(a.id, 'permissions-title')}</td>
+								<td data-label="Email">{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
+								<td data-label="Global role">{a.global_role}</td>
+								<td data-label="Project roles">{@render roleChips(a.id, 'permissions-title')}</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -380,6 +392,7 @@
 		max-width: 22rem;
 	}
 	.roles code {
+		font-size: inherit;
 		border: none;
 		background: none;
 		padding: 0;

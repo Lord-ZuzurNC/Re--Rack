@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	import { canWriteTemplates, type Me } from '#lib/roles';
+
+	const account = getContext<() => Me | undefined>('account');
+	const canCreate = $derived(canWriteTemplates(account()?.global_role ?? ''));
 	// device-list (SPEC §10): one row per object in scope, sortable on any column (the sort
 	// lives in the URL, as the filter does). A row's name
 	// opens the object's own page (objectHref): the rack page for a rack, /object/ for any
@@ -86,7 +91,7 @@
 		<!-- A row of a project in a milestone window today breathes in its color (SPEC §10). -->
 		{@const breathingRows = new Set(entries.filter((e) => breathes(e, breathing)).map(keyOf))}
 		{@const picked = rows.filter((r) => ticked.has(r.key))}
-		{#if kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable}
+		{#if canCreate && (kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable)}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
 			<p>
 				{#if kind === OBJECT_KINDS.rack}
@@ -106,7 +111,7 @@
 			</button>
 		</p>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-		<div class="table-wrap" role="region" aria-label="Device inventory" tabindex="0"><table>
+		<div class="table-wrap" role="region" aria-label="Device inventory" tabindex="0"><table class="inventory">
 			<thead>
 				<tr>
 					<th class="pick">
@@ -131,7 +136,7 @@
 				{#each rows as r (r.key)}
 					<tr data-row={r.key} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}">
 						<td class="pick"><input type="checkbox" aria-label="Select {r.name}" checked={ticked.has(r.key)} onchange={(e) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key))} /></td>
-						<td>{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</td>
+						<th scope="row">{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}{' · Milestone today'}{/if}</th>
 						{#each shown.cols.slice(1) as c (c)}<td class:tabular={NUMERIC.has(c) || c === 'reservation'} class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
@@ -220,7 +225,7 @@
 		color: var(--text);
 		text-decoration: underline;
 	}
-	tr:not(.breathing):not(:hover) td a:focus-visible {
+	tr:not(.breathing):not(:hover) th[scope="row"] a:focus-visible {
 		color: var(--accent-text);
 	}
 </style>

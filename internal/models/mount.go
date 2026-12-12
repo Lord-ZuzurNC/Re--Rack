@@ -225,7 +225,7 @@ func checkMount(tx *gorm.DB, m mounted) error {
 	}
 	err = placement.CanPlace(rack.halfUHeight(), rack.shape(), existing, *o)
 	if ce, ok := errors.AsType[*placement.ConflictError](err); ok {
-		return fmt.Errorf("%w: U%v-U%v overlaps %s in %s. %s", ErrConflict, o.Start.Float(), (o.Start + o.Span).Float(),
+		return fmt.Errorf("%w: %s overlaps %s in %s. %s", ErrConflict, o.RangeLabel(),
 			Label(others[ce.Index]), Label(&rack), slotRecovery(rack, existing, *o))
 	}
 	if errors.Is(err, placement.ErrOutOfBounds) {

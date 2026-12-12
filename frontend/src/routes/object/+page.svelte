@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// An object's own page, /object/?kind=<kind>&id=<id> (SPEC §10): a server, equipment,
 	// power-supply or non-rack-equipment with its attributes (and an Edit form for the ones a
 	// new object is given, changed where it is: name, size, depth, power; where it sits, rail
@@ -29,7 +33,7 @@
 	import { errorText, named } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
-	import { canMove, type Me, type Membership } from '#lib/roles';
+	import { canMove, canPlan, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
 
 	const today = new Date().toISOString().slice(0, 10);
@@ -37,6 +41,7 @@
 	const kind = $derived(page.url.searchParams.get('kind') as ObjKind);
 	const id = $derived(Number(page.url.searchParams.get('id')));
 	let item = $state<Obj | null>(null);
+	let invalidEdit = $state('');
 	let racks = $state<Obj[]>([]);
 	let places = $state<Places>({});
 	let projects = $state<Project[]>([]);
@@ -45,9 +50,6 @@
 	let cables = $state<Cable[]>([]);
 	let requests = $state<Request[]>([]);
 	let events = $state<Milestone[]>([]);
-	let mounted = $state<Placed[]>([]); // everything in its rack, for the rack slice
-	let around = $state<Entry[]>([]); // what it sits among (its rack's contents, else its kind in the same place): previous and next
-	let fedObjects = $state<Entry[]>([]); // a power-supply's possible consumers, for its Feeds row
 	let error = $state('');
 	let me = $state<Me | null>(null);
 	let memberships = $state<Membership[]>([]);
@@ -96,28 +98,39 @@
 		}
 	}
 
+	const itemLoad = task(() => api<Obj>('GET', `${OBJ_PATHS[kind]}/${id}`), (value) => { setItem(value); });
+	const rackLoad = task(() => api<Obj[]>('GET', 'racks'), (value) => { racks = value; });
+	const projectLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
+	const supplyLoad = task(() => api<PowerItem[]>('GET', 'power-supplies'), (value) => { supplies = value; });
+	const cableLoad = task(() => api<Cable[]>('GET', 'power-cables'), (value) => { cables = value; });
+	const requestLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
+	const eventLoad = task(() => api<Milestone[]>('GET', 'milestone-events'), (value) => { events = value; });
+	const memberLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
+	const fileableLoad = task(() => api<Project[]>('GET', 'me/projects'), (value) => { fileable = value; });
+	const meLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
+
+	const placeLoads = Object.entries(PLACE_PATHS).map(([name, path]) => ({
+		path,
+		task: task(() => api<Places[string]>('GET', path), (value) => { places[name] = value; })
+	}));
+	let peers = $state<Entry[]>([]);
+	const peerLoads = (['server', 'equipment', 'non-rack-equipment'] as const).map((peerKind) => ({
+		peerKind,
+		task: task(() => api<Obj[]>('GET', OBJ_PATHS[peerKind]), (value) => {
+			peers = [...peers.filter((entry) => entry.kind !== peerKind), ...value.map((item) => ({ kind: peerKind, item }))];
+		})
+	}));
+	const nearby = $derived(item ? [...peers, ...supplies.map((item) => ({ kind: 'power-supply' as const, item: item as Obj }))].filter(({ item: other }) =>
+		other.parent_type === item?.parent_type && other.parent_id === item?.parent_id) : []);
+	const mounted = $derived(item?.parent_type === 'rack' ? nearby as Placed[] : []);
+	const around = $derived(item?.parent_type === 'rack' ? nearby : nearby.filter((e) => e.kind === kind));
+	const fedObjects = $derived(peers);
 	async function load() {
-		const [it, rs, pl, pr, sp, cb, rq, ev] = await Promise.all([
-			api<Obj>('GET', `${OBJ_PATHS[kind]}/${id}`),
-			api<Obj[]>('GET', 'racks'),
-			Promise.all(Object.entries(PLACE_PATHS).map(async ([k, path]) => [k, await api('GET', path)])),
-			api<Project[]>('GET', 'projects'),
-			api<PowerItem[]>('GET', 'power-supplies'),
-			api<Cable[]>('GET', 'power-cables'),
-			api<Request[]>('GET', 'requests'),
-			api<Milestone[]>('GET', 'milestone-events')
-		]);
-		// The rack slice (SPEC §10): what shares its rack, by kind. A power-supply's Feeds row names any consumer.
-		const all = (k: ObjKind) => (k === 'power-supply' ? (sp as unknown as Obj[]) : api<Obj[]>('GET', OBJ_PATHS[k]));
-		const feeder = kind === 'power-supply';
-		const [sv, eq, nr] = await Promise.all([it.parent_type === 'rack' || feeder ? all('server') : [], it.parent_type === 'rack' || feeder ? all('equipment') : [], feeder ? all('non-rack-equipment') : []]);
-		const beside = (k: ObjKind, l: Obj[]) => l.filter((o) => o.parent_type === it.parent_type && o.parent_id === it.parent_id).map((o) => ({ kind: k, item: o }) as Entry);
-		const inRack = it.parent_type === 'rack' ? [...beside('server', sv), ...beside('equipment', eq), ...beside('power-supply', sp as unknown as Obj[])] : [];
-		mounted = inRack as unknown as Placed[];
-		around = it.parent_type === 'rack' ? inRack : beside(kind, await all(kind));
-		fedObjects = [...sv.map((o) => ({ kind: 'server', item: o })), ...eq.map((o) => ({ kind: 'equipment', item: o })), ...nr.map((o) => ({ kind: 'non-rack-equipment', item: o }))] as Entry[];
-		[me, memberships, fileable] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships'), api<Project[]>('GET', 'me/projects')]);
-		[item, racks, places, projects, supplies, cables, requests, events] = [it, rs, Object.fromEntries(pl), pr, sp, cb, rq, ev];
+		await Promise.allSettled([itemLoad.run(), rackLoad.run(), projectLoad.run(), supplyLoad.run(), cableLoad.run(), requestLoad.run(), eventLoad.run(), memberLoad.run(), fileableLoad.run(), meLoad.run(), ...placeLoads.map(({ task }) => task.run()), ...peerLoads.map(({ task }) => task.run())]);
+	}
+
+	function setItem(it: Obj) {
+		item = it;
 		moveTo = '';
 		moveChecked = deleteChecked = false;
 		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
@@ -131,12 +144,19 @@
 		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replace: true });
 		[item, editing, open] = [null, false, null];
 		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);
-		run(load);
+		untrack(() => { void run(load); });
 	});
 
 	// The whole object as it is, with the edited fields over it: PUT replaces it in place.
 	function save(e: SubmitEvent) {
 		e.preventDefault();
+		const form = e.currentTarget as HTMLFormElement;
+		const invalid = form.querySelector<HTMLInputElement>(':invalid');
+		invalidEdit = invalid?.id ?? '';
+		if (invalid) {
+			invalid.focus();
+			return;
+		}
 		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, item?.parent_type === 'rack');
 		run(async () => {
 			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, name: ed.name, ...mount, ...powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit) });
@@ -188,8 +208,20 @@
 <svelte:head><title>{item?.name ?? 'Object'} - Re::Rack</title></svelte:head>
 
 <main>
+	{#each placeLoads as { path, task } (path)}<Load {task} label={path} />{/each}
+	{#each peerLoads as { peerKind, task } (peerKind)}<Load {task} label={OBJ_PATHS[peerKind]} />{/each}
+	<Load task={itemLoad} label="Object" />
+	<Load task={rackLoad} label="Racks" />
+	<Load task={projectLoad} label="Projects" />
+	<Load task={supplyLoad} label="Power supplies" />
+	<Load task={cableLoad} label="Power cables" />
+	<Load task={requestLoad} label="Requests" />
+	<Load task={eventLoad} label="Milestones" />
+	<Load task={memberLoad} label="Project roles" />
+	<Load task={fileableLoad} label="Available projects" />
+	<Load task={meLoad} label="Object permissions" />
 	{#if item && entry}
-		<PageHead notifications {open} may={!!me && canMove(me, memberships, item.project_id)} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
+		<PageHead notifications {open} may={editable} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
 			<h1 class="mono">{item.name}</h1>
 			<p class="row muted">
 				<span class="badge" data-kind>{KIND_LABELS[kind]}</span>
@@ -257,20 +289,20 @@
 			<section class="card" aria-label="Details">
 				<h2>Details</h2>
 				<!-- Stays in place while its form is open: closing gives it the focus back. -->
-				<p><button type="button" class="small" data-edit aria-expanded={editing} onclick={() => (editing ? stopEdit() : (editing = true))}>Edit</button></p>
+				{#if editable}<p><button type="button" class="small" data-edit aria-expanded={editing} onclick={() => (editing ? stopEdit() : (editing = true))}>Edit</button></p>{/if}
 				{#if editing}
-					<Panel onclose={stopEdit}><form onsubmit={save} aria-label="Edit">
-						<label>Name <input required bind:value={ed.name} /></label>
-						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace />{/if}
+					<Panel onclose={stopEdit}><form onsubmit={save} novalidate aria-label="Edit">
+						<label>Name <input id="object-name" aria-invalid={invalidEdit === 'object-name'} aria-describedby={invalidEdit === 'object-name' ? 'object-name-error' : undefined} required bind:value={ed.name} />{#if invalidEdit === 'object-name'}<span class="field-error" id="object-name-error">Enter a name.</span>{/if}</label>
+						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace {invalidEdit} />{/if}
 						<label>Power input <select aria-label="Power input" bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
 						<!-- A power-supply's maximum draw has one place: its Power card. -->
 						{#if kind !== 'power-supply'}
 							<div class="draw">
-								<label>Power draw <input type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} /></label>
+								<label>Power draw <input id="object-power" aria-invalid={invalidEdit === 'object-power'} aria-describedby={invalidEdit === 'object-power' ? 'object-power-error' : undefined} type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} />{#if invalidEdit === 'object-power'}<span id="object-power-error" class="field-error">Enter zero or more.</span>{/if}</label>
 								<select aria-label="Unit" bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
 							</div>
 						{/if}
-						<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth} To change depth, move the item out of the rack first.{/if}</p>
+						<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth}{' '}To change depth, move the item out of the rack first.{/if}</p>
 						<p class="row">
 							<button class="primary">Save</button>
 							<button type="button" onclick={stopEdit}>Cancel</button>
@@ -302,7 +334,7 @@
 
 			<section class="card owner-card" aria-label="Project and tags">
 				<h2>Project and tags</h2>
-				<p><Ownership path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} /></p>
+				<p><Ownership {editable} path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} /></p>
 			</section>
 
 			{#if hosts.length}
@@ -312,7 +344,7 @@
 						{#each hosts as p (p.id)}
 							<li>
 								<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>
-								<button class="small" onclick={() => stopHosting(p)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>
+								{#if me && canPlan(me, memberships, p.id)}<button class="small" onclick={() => stopHosting(p)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>{/if}
 							</li>
 						{/each}
 					</ul>
@@ -321,7 +353,7 @@
 
 			<section class="card wide" aria-label="Power">
 				<h2>Power</h2>
-				<Cables {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
+				<Cables {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
 			</section>
 		</div>
 	{:else}

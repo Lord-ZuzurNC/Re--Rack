@@ -2,7 +2,7 @@
 // and device-list all read their in-scope set from scope() here, so one filter selection
 // means the same racks and items on every view. Placement and power stay the server's:
 // this only reads what the API returns (u_position, load_watts...).
-import { heightU, PATHS, railsOf, type Item, type Kind, type Placed } from './rack';
+import { heightU, PATHS, railsOf, type Item, type Kind, type Placed, type Rail } from './rack';
 import type { Owned, Project, ProjectColor } from './ownership';
 import { watts, type Cable } from './power';
 import { OBJECT_KINDS } from './nav';
@@ -77,6 +77,9 @@ const KEYS: [keyof Filter, string][] = [
 	['reservation', 'reservation']
 ];
 
+const freeThreshold = (value: number | null): number | null =>
+	Number.isFinite(value) && (value as number) >= 0 ? value : null;
+
 export function readFilter(q: URLSearchParams): Filter {
 	const num = (k: string) => {
 		const v = Number(q.get(k) || NaN);
@@ -87,7 +90,7 @@ export function readFilter(q: URLSearchParams): Filter {
 		project: q.get('project') ?? '',
 		tag: (q.get('tag') ?? '').trim(),
 		name: (q.get('name') ?? '').trim(),
-		freeU: num('free_u'),
+		freeU: freeThreshold(num('free_u')),
 		power: num('power'),
 		reservation: RESERVATIONS.includes(r) ? r : ''
 	};
@@ -175,32 +178,74 @@ export const contentsOf = (entries: Entry[] | InventoryIndex, rackId: number): P
 		? entries.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === rackId)
 		: entries.byParent.get(`rack:${rackId}`) ?? []) as Placed[];
 
-/**
- * Free U of a rack of `height`: the half-U slots no item covers on any rail, in U. A U
- * with only a rear item in it is not free (it would refuse a full-depth one). Counted
- * in total, not as one contiguous block.
- */
-export function freeU(height: number, contents: Placed[]): number {
+/** A placement interval on the rack grid. An omitted rail list applies to both rails. */
+export type Slot = { u: number; size: number; rails?: readonly string[] };
+export type Run = { from: number; to: number; size: number; pendingU: number };
+
+function occupy(taken: Set<number>, u: number, size: number): void {
+	for (let half = 2 * u; half < 2 * (u + size); half++) taken.add(half);
+}
+
+function occupied(contents: Placed[], rail?: Rail): Set<number> {
 	const taken = new Set<number>();
 	for (const p of contents) {
-		if (!railsOf(p).length) continue;
-		const u = p.item.u_position as number;
-		for (let s = u * 2; s < (u + heightU(p)) * 2; s++) taken.add(s);
+		const rails = railsOf(p);
+		if (rail ? rails.includes(rail) : rails.length) occupy(taken, p.item.u_position as number, heightU(p));
 	}
-	return height - taken.size / 2;
+	return taken;
+}
+
+/** Total free capacity for full-depth items, including disconnected half-U slots. */
+export function freeU(height: number, contents: Placed[]): number {
+	return height - occupied(contents).size / 2;
+}
+
+/** Contiguous free intervals, lowest U first. With a rail, measure only that rail. */
+// Stryker disable next-line ArrayDeclaration: equivalent, a junk default slot claims no U
+export function freeRuns(height: number, contents: Placed[], pending: Slot[] = [], rail?: Rail): Run[] {
+	const taken = occupied(contents, rail);
+	const claimed = new Set<number>();
+	for (const slot of pending) {
+		if (!rail || !slot.rails || slot.rails.includes(rail)) occupy(claimed, slot.u, slot.size);
+	}
+	const runs: Run[] = [];
+	let current: Run | undefined;
+	for (let half = 2; half < 2 * (height + 1); half++) {
+		if (taken.has(half)) {
+			current = undefined;
+			continue;
+		}
+		const u = half / 2;
+		if (!current) {
+			current = { from: u, to: u, size: 0, pendingU: 0 };
+			runs.push(current);
+		}
+		current.to = Math.max(current.from, Math.floor(u));
+		current.size += 0.5;
+		if (claimed.has(half)) current.pendingU += 0.5;
+	}
+	return runs;
+}
+
+/** The largest interval. Equal sizes keep the one with the lowest starting U. */
+export function largestRun(height: number, contents: Placed[], pending?: Slot[], rail?: Rail): Run | undefined {
+	let largest: Run | undefined;
+	for (const run of freeRuns(height, contents, pending, rail)) {
+		if (!largest || run.size > largest.size) largest = run;
+	}
+	return largest;
 }
 
 export interface Ctx {
 	projects: Project[];
-	free: Map<number, number>; // rack id -> free U
+	free: Map<number, number>; // rack id -> largest contiguous run in U
 	today: string;
 }
 
 /**
  * Whether one object passes `f`. Project: owned by it, or carrying its relation tag
  * (`<tag>::srv`/`::vm`, shared infrastructure it uses). Tag: on the object, or the tag or
- * a shared tag of its owning project, or a project tag named by a relation. Name: a case-insensitive substring. Free U: its rack (itself
- * or the one it is mounted in) has that many; nothing outside a rack passes. Power: wattsOf
+ * a shared tag of its owning project, or a project tag named by a relation. Name: a case-insensitive substring. Free U: only racks with a contiguous run of at least that size pass. Power: wattsOf
  * at least that. Reservation: reservationStatus equal.
  */
 export function matches(e: Entry, f: Filter, ctx: Ctx): boolean {
@@ -208,6 +253,7 @@ export function matches(e: Entry, f: Filter, ctx: Ctx): boolean {
 	const own = ctx.projects.find((p) => p.id === item.project_id);
 	const wanted = ctx.projects.find((p) => String(p.id) === f.project);
 	const w = wattsOf(e);
+	const minimumFree = freeThreshold(f.freeU);
 	const related = (
 		(e.kind === 'server' && item.tags.includes(`${f.tag}::vm`)) ||
 		(e.kind === 'rack' && item.tags.includes(`${f.tag}::srv`))
@@ -216,7 +262,7 @@ export function matches(e: Entry, f: Filter, ctx: Ctx): boolean {
 		(!f.project || (!!wanted && (own === wanted || item.tags.some((t) => t.startsWith(`${wanted.tag}::`))))) &&
 		(!f.tag || item.tags.includes(f.tag) || own?.tag === f.tag || !!own?.tags?.includes(f.tag) || related) &&
 		item.name.toLowerCase().includes(f.name.toLowerCase()) &&
-		(f.freeU === null || (ctx.free.get(rackOf(e) as number) ?? -Infinity) >= f.freeU) &&
+		(minimumFree === null || (e.kind === 'rack' && (ctx.free.get(item.id) ?? -Infinity) >= minimumFree)) &&
 		(f.power === null || (w !== null && w >= f.power)) &&
 		(!f.reservation || reservationStatus(item, ctx.today) === f.reservation)
 	);
@@ -230,7 +276,7 @@ export interface Scope {
 
 /** The one in-scope set every view shows. */
 export function scope(entries: Entry[], projects: Project[], f: Filter, today: string, index = indexInventory(entries, {})): Scope {
-	const free = new Map(entries.filter((e) => e.kind === 'rack').map((r) => [r.item.id, freeU(r.item.height as number, contentsOf(index, r.item.id))]));
+	const free = new Map(entries.filter((e) => e.kind === 'rack').map((r) => [r.item.id, largestRun(r.item.height as number, contentsOf(index, r.item.id))?.size ?? 0]));
 	const hits = entries.filter((e) => matches(e, f, { projects, free, today }));
 	return { items: new Set(hits.map(keyOf)), racks: new Set(hits.map(rackOf).filter((r) => r !== null)), free };
 }

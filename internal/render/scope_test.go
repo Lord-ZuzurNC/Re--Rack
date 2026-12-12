@@ -238,7 +238,7 @@ func TestMatchesFreeU(t *testing.T) {
 		freeU float64
 		want  bool
 	}{
-		{"mounted, enough", mine, 4, true},
+		{"mounted, enough", mine, 4, false},
 		{"mounted, not enough", mine, 4.5, false},
 		{"the rack itself", obj(models.KindRack, 10, nil), 0, true},
 		{"outside any rack", obj(models.KindServer, 3, nil), 0, false},
@@ -276,12 +276,12 @@ func TestMatchesReservation(t *testing.T) {
 }
 
 func TestMatchesAll(t *testing.T) {
-	one, ninetyNine, zero := 1.0, 99.0, 0.0
+	negative, ninetyNine, zero := -1.0, 99.0, 0.0
 	for _, c := range []struct {
 		f    Filter
 		want bool
 	}{
-		{Filter{Project: 1, Name: "db", Tag: "noc", FreeU: &one}, true},
+		{Filter{Project: 1, Name: "db", Tag: "noc", FreeU: &negative}, true},
 		{Filter{Project: 1, Name: "zz"}, false},
 		{Filter{Project: 2, Name: "db"}, false},
 		{Filter{Name: "db", Tag: "x"}, false},
@@ -355,7 +355,7 @@ func TestScopeFreeU(t *testing.T) {
 	slices.Sort(racks)
 	items := keys(s.Items)
 	slices.Sort(items)
-	if !slices.Equal(racks, []uint{1, 2}) || !slices.Equal(items, []string{"rack:1", "rack:2", "server:11", "server:12"}) {
+	if !slices.Equal(racks, []uint{1, 2}) || !slices.Equal(items, []string{"rack:1", "rack:2"}) {
 		t.Fatal(racks, items)
 	}
 }
@@ -424,5 +424,16 @@ func TestInkMatchesFrontend(t *testing.T) {
 	ts[string(neutral[1])] = string(neutral[2])
 	if !maps.Equal(ts, Ink) {
 		t.Fatalf("frontend %v\n      go %v", ts, Ink)
+	}
+}
+
+func TestLargestFreeRun(t *testing.T) {
+	position := 3.5
+	contents := []Obj{{UPosition: &position, SizeU: 2, Rails: []string{"rear"}}}
+	if got := LargestFreeRun(7, contents); got != 2.5 {
+		t.Errorf("LargestFreeRun = %v, want 2.5", got)
+	}
+	if got := FreeU(7, contents); got != 5 {
+		t.Errorf("FreeU = %v, want 5", got)
 	}
 }

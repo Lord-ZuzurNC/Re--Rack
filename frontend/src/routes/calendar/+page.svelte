@@ -188,27 +188,27 @@
 		data-kind={ev.kind}
 		style="--breathe: {c.fill}; --span: {slot?.span ?? 1}; {ev.kind === 'milestone' ? `background: ${c.fill}; color: ${c.ink}` : ''}"
 		title="{ev.label}, {name(ev.project_id)}{ev.where ? `, ${ev.where}` : ''}{ev.kind === 'milestone' ? '' : `, ${ev.kind === 'pending' ? 'requested ' : ''}until ${formatDate(ev.to)}`}"
-		><span class="full" class:sr-only={cont}>{ev.kind === 'reservation' ? 'Reserved · ' : ''}{ev.label}{#if ev.where}<span class="where"> · {ev.where}</span>{/if}</span>{#if cont}<span aria-hidden="true">&nbsp;</span>{:else}<span class="code mono" aria-hidden="true">{code(ev.project_id)}</span>{/if}</svelte:element
+		><span class="full" class:sr-only={cont}>{ev.kind === 'reservation' ? 'Reserved · ' : ''}{ev.label}{#if ev.where}{' '}<span class="where">· {ev.where}</span>{/if}</span>{#if cont}<span aria-hidden="true">&nbsp;</span>{:else}<span class="code mono" aria-hidden="true">{code(ev.project_id)}</span>{/if}</svelte:element
 	>
 {/snippet}
 
 {#snippet table(list: Milestone[])}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-	<div class="table-wrap" role="region" aria-label="Upcoming milestones" tabindex="0"><table class="milestones">
+	<div class="table-wrap" role="region" aria-label="Upcoming milestones" tabindex="0"><table class="stack milestones">
 		<thead><tr><th scope="col">Name</th><th scope="col">Project</th><th scope="col">Date</th><th scope="col">Alert</th><th></th></tr></thead>
 		<tbody>
 			{#each list as ev (ev.id)}
 				{@const d = due(ev, today)}
 				{@const state = d === 'past' ? 'Past' : covers(ev, today) ? 'Under way' : d === 'soon' ? 'Soon' : ''}
 				<tr data-milestone={ev.name}>
-					<td>{ev.name}</td>
-					<td><span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span> {name(ev.project_id)}</td>
-					<td class="tabular" data-due={d || undefined}>
+					<td data-label="Name">{ev.name}</td>
+					<td data-label="Project"><span class="swatch" style="background: {projectColor(ev.project_id, projects)}"></span> {name(ev.project_id)}</td>
+					<td data-label="Date" class="tabular" data-due={d || undefined}>
 						{formatDate(ev.from)}{ev.to.slice(0, 10) === ev.from.slice(0, 10) ? '' : ` to ${formatDate(ev.to)}`}
 						{#if state}<span class="badge" class:accent={state === 'Under way'} data-state={state}>{state}</span>{/if}
 					</td>
-					<td class="tabular">{plural(ev.advance_days, 'day')} before</td>
-					<td>
+					<td data-label="Alert" class="tabular">{plural(ev.advance_days, 'day')} before</td>
+					<td data-label="Actions">
 						{#if plans(ev.project_id)}
 							<span class="row">
 								<button type="button" onclick={() => edit(ev)} aria-label="Edit milestone {ev.name}">Edit</button>
@@ -289,7 +289,7 @@
 									{/each}
 									{#if more}
 										<button type="button" class="more tabular" data-more tabindex="-1" aria-label="{plural(more, 'more milestone')}" title="{plural(more, 'more milestone')}" aria-expanded={open === day} aria-controls="day-{day}" onclick={() => show(day)}>
-											+{more}<span> {more === 1 ? 'milestone' : 'milestones'}</span>
+											+{more}{' '}<span>{more === 1 ? 'milestone' : 'milestones'}</span>
 										</button>
 									{/if}
 									{#if open === day}
@@ -356,7 +356,7 @@
 				</select>
 			</label>
 			<label>Name <input required bind:value={form.name} /></label>
-			<label>From <input type="date" required bind:value={form.from} /></label>
+			<label>From <input type="date" required max={form.to || undefined} bind:value={form.from} /></label>
 			<label>To <input type="date" required min={form.from} bind:value={form.to} /></label>
 			<label>Alert, days before it starts <input type="number" min="0" required bind:value={form.advance_days} /></label>
 			{#if newError}<p role="alert">{newError}</p>{/if}
@@ -414,7 +414,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.frozen .when.now {
-		color: var(--warning);
+		color: var(--warning-text);
 		font-weight: 600;
 	}
 	.pick {
@@ -537,7 +537,7 @@
 		background: var(--surface); /* the cells' own lines do not cross a span */
 		color: var(--text);
 		border-style: solid;
-		border-color: var(--border-strong);
+		border-color: var(--event-line);
 		text-decoration: none;
 	}
 	.event.pending {
@@ -592,7 +592,7 @@
 		border: 0;
 		background: none;
 		box-shadow: none;
-		font-size: 0.78em;
+		font-size: max(11px, 0.78em);
 		font-weight: 600;
 		color: var(--muted);
 		text-align: left;
@@ -643,7 +643,7 @@
 	}
 	.badge[data-state='Past'] {
 		background: var(--danger-soft);
-		color: var(--danger);
+		color: var(--danger-text);
 		border-color: var(--danger-line);
 	}
 	details {

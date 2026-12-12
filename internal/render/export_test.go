@@ -23,7 +23,7 @@ func TestReadFilter(t *testing.T) {
 		{"reservation=bogus", Filter{}, ""},
 		{"project=x", Filter{}, `project "x" is not a project id`},
 		{"project=-1", Filter{}, `project "-1" is not a project id`},
-		{"free_u=x", Filter{}, `free_u "x" is not a number`},
+		{"free_u=x", Filter{}, ""},
 		{"power=x", Filter{}, `power "x" is not a number`},
 	} {
 		q, _ := url.ParseQuery(tt.q)

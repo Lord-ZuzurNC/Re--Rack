@@ -95,24 +95,14 @@ export interface ScheduleForm {
 	paused: boolean;
 	mode: 'since' | 'last' | 'range';
 	last: number;
-	from: string; // DD/MM/YYYY
+	from: string; // YYYY-MM-DD
 	to: string;
 }
 
 /** An empty form: weekly, bundling what fired since the previous run, which never goes stale. */
 export const newForm = (): ScheduleForm => ({ scope: '', cadence: 'weekly', paused: false, mode: 'since', last: 10, from: '', to: '' });
 
-const reportDay = (iso: string | null): string => (iso ?? '').slice(0, 10).split('-').reverse().join('/');
-
-/** A real DD/MM/YYYY date as an ISO day, or an empty string when invalid. */
-export function parseReportDay(value: string): string {
-	const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
-	if (!parts) return '';
-	const [, day, month, year] = parts;
-	const iso = `${year}-${month}-${day}`;
-	const date = new Date(`${iso}T00:00:00Z`);
-	return !iso.startsWith('0000') && Number.isFinite(date.getTime()) && date.toISOString().startsWith(iso) ? iso : '';
-}
+const reportDay = (iso: string | null): string => (iso ?? '').slice(0, 10);
 
 /** The form editing `s`: what it holds, the windows it does not use left as a new form's. */
 export const formOf = (s: Schedule): ScheduleForm => ({
@@ -131,6 +121,6 @@ export function scheduleBody(f: ScheduleForm): Record<string, unknown> {
 	const body: Record<string, unknown> = { project_id: Number(f.scope) || null, cadence: f.cadence, paused: f.paused };
 	if (f.mode === 'since') body.since_previous = true;
 	else if (f.mode === 'last') body.last_alerts = f.last;
-	else Object.assign(body, { alerts_from: `${parseReportDay(f.from)}T00:00:00Z`, alerts_to: `${parseReportDay(f.to)}T00:00:00Z` });
+	else Object.assign(body, { alerts_from: `${f.from}T00:00:00Z`, alerts_to: `${f.to}T00:00:00Z` });
 	return body;
 }

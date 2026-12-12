@@ -1,4 +1,8 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
+	import { focusAfterRemove, restoreFocus } from '#lib/focus';
 	// Projects (SPEC §4-5): one card each, with its team. Renaming, recolouring and deleting a
 	// project, and granting, changing or removing roles on it, take an admin or that
 	// project's project-manager: everyone else reads.
@@ -15,7 +19,7 @@
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { type Membership } from '#lib/roles';
-	import { ask, say } from '#lib/notice.svelte';
+	import { ask, dismissForm, say } from '#lib/notice.svelte';
 
 	type ProjectCard = Project & { project_code: string; tags: string[]; delete_blockers: ProjectDeleteBlocker[] | null };
 	let projects = $state<ProjectCard[]>([]);
@@ -58,7 +62,7 @@
 	const projectTag = $derived(project.tag || tagOf(project.name));
 	const projectColor = $derived(project.color || freeColor(projects));
 	let error = $state('');
-	let loading = $state(false);
+	const loading = $derived(projectLoad.loading);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let newError = $state(''); // the modal's own, shown inside it
 	let newDialog: HTMLDialogElement;
@@ -82,25 +86,17 @@
 		}
 	}
 
-	onMount(() => {
-		loading = true;
-		void run(async () => {
-			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
-			let objs: Entry[][];
-			const [list, ...rest] = await Promise.all([
-				api<ProjectCard[]>('GET', 'projects'),
-				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
-				api<{ id: number; global_role: string }>('GET', 'me'),
-				api<Person[]>('GET', 'people'),
-				api<Membership[]>('GET', 'project-memberships')
-			]);
-			// Before projects: a card's team form reads joining[p.id] as soon as the card renders.
-			joining = Object.fromEntries(list.map((p) => [p.id, { accounts: [], role: 'engineer' }]));
-			[projects, objs, me, people, memberships] = [list, ...rest];
-			entries = objs.flat();
-			loaded = true;
-		}).finally(() => (loading = false));
-	});
+	const projectLoad = task(() => api<ProjectCard[]>('GET', 'projects'), (value) => { joining = Object.fromEntries(value.map((p) => [p.id, { accounts: [], role: 'engineer' }])); projects = value; loaded = true; });
+	const accountLoad = task(() => api<{ id: number; global_role: string }>('GET', 'me'), (value) => { me = value; });
+	const peopleLoad = task(() => api<Person[]>('GET', 'people'), (value) => { people = value; });
+	const teamsLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
+	const inventoryLoads = (Object.keys(OBJ_PATHS) as ObjKind[]).map((kind) => ({
+		kind,
+		task: task(() => api<Obj[]>('GET', OBJ_PATHS[kind]), (value) => {
+			entries = [...entries.filter((entry) => entry.kind !== kind), ...value.map((item) => ({ kind, item }))];
+		})
+	}));
+	onMount(() => { void Promise.allSettled([projectLoad.run(), accountLoad.run(), peopleLoad.run(), teamsLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
 
 	// A project's own tag is derived from its name (by the server too), unless the user edits
 	// the live preview; tags are shared ones such as "acme" (never "internal": that one marks
@@ -135,10 +131,15 @@
 	let editError = $state('');
 	let saving = $state(false);
 	const editCodeOwner = $derived(usingCode(edit.code, editing?.id));
+	let editInitial = '';
+	let editOpener: HTMLElement | null = null;
+	const cancelEdit = () => dismissForm(dialog, JSON.stringify(edit) !== editInitial, saving);
 	const openEdit = async (p: ProjectCard, focusColor = false) => {
+		editOpener = document.activeElement as HTMLElement | null;
 		editing = p;
 		edit = { code: p.project_code, name: p.project_name, tag: p.tag, tags: [...p.tags], color: p.color };
 		editError = '';
+		editInitial = JSON.stringify(edit);
 		dialog.showModal();
 		if (focusColor) {
 			await tick();
@@ -161,7 +162,9 @@
 
 	// If another writer adds a reference after the card loaded, its refusal
 	// refreshes the same reasons used to disable Delete.
-	async function deleteProject(p: ProjectCard) {
+	async function deleteProject(p: ProjectCard, button: HTMLButtonElement) {
+		if (granting === p.id || p.delete_blockers?.length) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-delete-project]:not(:disabled)'));
 		if (!(await ask(`Delete project ${p.project_name}?`, 'This also removes its alert history and relation tags.'))) return;
 		run(async () => {
 			try {
@@ -172,6 +175,8 @@
 				return;
 			}
 			projects = projects.filter((x) => x.id !== p.id);
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById('projects-title'));
 			say(`Project ${p.project_name} deleted.`);
 		});
 	}
@@ -233,11 +238,15 @@
 				await reloadTeam();
 			}
 		});
-	async function removeMember(m: Membership, p: Project) {
+	async function removeMember(m: Membership, p: Project, button: HTMLButtonElement) {
+		if (granting !== null) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-remove-member="${p.id}"]`));
 		if (!(await ask(`Remove ${label(m.account_id)} from ${p.project_name}?`, `They lose their ${m.role} role on it; their requests and decisions stay.`, 'Remove'))) return;
 		run(async () => {
 			await api('DELETE', `project-memberships/${m.id}`);
 			await reloadTeam();
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById(`project-${p.id}`));
 			say(`${label(m.account_id)} removed from ${p.project_name}.`);
 		});
 	}
@@ -246,7 +255,12 @@
 <svelte:head><title>Projects · Re::Rack</title></svelte:head>
 
 <main>
-	<h1>Projects</h1>
+	<Load task={projectLoad} label="Projects" />
+	<Load task={accountLoad} label="Project permissions" />
+	<Load task={peopleLoad} label="People" />
+	<Load task={teamsLoad} label="Project teams" />
+	{#each inventoryLoads as { kind, task } (kind)}<Load {task} label={OBJ_PATHS[kind]} />{/each}
+	<h1 id="projects-title" tabindex="-1">Projects</h1>
 	<Bell />
 	{#if canCreate && projects.length}
 		<p class="projects">{@render newButton()}</p>
@@ -267,12 +281,12 @@
 						{:else}
 							<span class="swatch" style="background: {COLORS[p.color]}" aria-hidden="true"></span>
 						{/if}
-						<h2><span class="code mono">{p.project_code}</span> {p.project_name}</h2>
+						<h2 id="project-{p.id}" tabindex="-1"><span class="code mono">{p.project_code}</span> {p.project_name}</h2>
 					</div>
 					{#if canManage(p.id)}
 						<span class="row">
 							<button type="button" class="small" onclick={() => openEdit(p)} aria-label="Edit {p.project_name}">Edit</button>
-							<button class="danger icon" onclick={() => deleteProject(p)} aria-label="Delete {p.project_name}" title="Delete" disabled={blocks.length > 0 || granting === p.id}
+							<button class="danger icon" data-delete-project onclick={(e) => deleteProject(p, e.currentTarget)} aria-label="Delete {p.project_name}" title="Delete" disabled={blocks.length > 0} aria-disabled={granting === p.id || blocks.length > 0}
 								aria-describedby={blocks.length ? `delete-blockers-${p.id}` : undefined}><Icon name="trash" /></button>
 						</span>
 					{/if}
@@ -323,7 +337,7 @@
 								<select disabled={granting !== null} aria-label="Role of {label(m.account_id)} on {p.project_name}" value={m.role} onchange={(e) => changeRole(m, e.currentTarget)}>
 									{#each ROLES as r (r)}<option>{r}</option>{/each}
 								</select>
-								<button class="danger icon" disabled={granting !== null} onclick={() => removeMember(m, p)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
+								<button class="danger icon" aria-disabled={granting !== null} data-remove-member={p.id} onclick={(e) => removeMember(m, p, e.currentTarget)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
 							</li>
 						{/each}
 					</ul>
@@ -379,7 +393,7 @@
 	{#snippet newButton()}
 		<button type="button" class="primary" data-new onclick={() => { newError = ''; newDialog.showModal(); }}><Icon name="plus" size={16} /> New project</button>
 	{/snippet}
-	<dialog bind:this={dialog} oncancel={(e) => { if (saving) e.preventDefault(); }} aria-labelledby="edit-title" onclose={() => (editing = null)}>
+	<dialog bind:this={dialog} oncancel={(e) => { e.preventDefault(); void cancelEdit(); }} aria-labelledby="edit-title" onclose={() => { restoreFocus(editOpener, document.getElementById('projects-title')); editing = null; }}>
 		<form onsubmit={saveEdit} aria-label="Edit project">
 			<h2 id="edit-title">Edit {editing?.project_name}</h2>
 			<label>Code <input class="mono" required bind:value={edit.code} aria-invalid={!!editCodeOwner} aria-describedby={editCodeOwner ? 'edit-code-error' : undefined} /></label>
@@ -394,8 +408,8 @@
 			</span>
 			{#if editError}<p role="alert">{editError}</p>{/if}
 			<p class="row actions">
-				<button disabled={!!editCodeOwner || saving}>{saving ? 'Saving…' : 'Save'}</button>
-				<button type="button" disabled={saving} onclick={() => dialog.close()}>Cancel</button>
+				<button aria-disabled={!!editCodeOwner || saving}>{saving ? 'Saving…' : 'Save'}</button>
+				<button type="button" aria-disabled={saving} onclick={cancelEdit}>Cancel</button>
 			</p>
 		</form>
 	</dialog>
@@ -483,6 +497,12 @@
 	.color-shortcut {
 		min-width: 24px;
 		min-height: 24px;
+	}
+	@media (pointer: coarse) {
+		.color-shortcut {
+			min-width: 44px;
+			min-height: 44px;
+		}
 	}
 	.code {
 		display: block;
@@ -580,7 +600,7 @@
 		gap: var(--space-1);
 	}
 	.caption {
-		font-size: 0.85em;
+		font-size: max(11px, 0.85em);
 		font-weight: 550;
 		color: var(--muted);
 	}

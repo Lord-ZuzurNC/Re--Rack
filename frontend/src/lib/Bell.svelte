@@ -6,7 +6,7 @@
 	import { api } from '#lib/api';
 	import { formatUTC } from '#lib/dates';
 	import { KIND_LABELS, objectHref, type ObjKind } from '#lib/scope';
-	import { errorText } from '#lib/text';
+	import { errorText, plural } from '#lib/text';
 
 	let { inline = false }: { inline?: boolean } = $props();
 	const id = $props.id();
@@ -99,7 +99,7 @@
 		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
 		<span class="count tabular" class:none={!unread} data-unread>{unread}</span>
 	</button>
-	<div class="sr-only" role="status">{!loaded ? 'Loading notifications…' : error ? '' : list.length ? `${unread} unread notifications.` : 'No notifications yet.'}</div>
+	<div class="sr-only" role="status">{!loaded ? 'Loading notifications…' : error ? '' : list.length ? `${plural(unread, 'unread notification')}.` : 'No notifications yet.'}</div>
 	<div {id} class="panel" popover="auto" role="region" aria-labelledby={`${id}-title`} tabindex="-1" bind:this={menu} onbeforetoggle={place} ontoggle={toggled}>
 		<h2 id={`${id}-title`}>Notifications</h2>
 		<div class="actions">

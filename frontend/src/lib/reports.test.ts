@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from './ownership';
-import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, REPORT_TYPES, reportCoverage, pdfSize, parseReportDay, scheduleBody, scopeName, windowOf, type Schedule, type ScheduleForm } from './reports';
+import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, REPORT_TYPES, reportCoverage, pdfSize, scheduleBody, scopeName, windowOf, type Schedule, type ScheduleForm } from './reports';
 
 const projects: Project[] = [{ id: 3, project_name: 'Acme', tag: 'acme', color: 'red' }];
 
@@ -54,12 +54,12 @@ describe('the form', () => {
 		expect(formOf({ ...made, project_id: null, paused: false, last_alerts: 4 })).toEqual({ scope: '0', cadence: 'daily', paused: false, mode: 'last', last: 4, from: '', to: '' });
 	});
 	it('is filled from a fixed range, by day', () => {
-		expect(formOf({ ...made, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toMatchObject({ mode: 'range', last: 10, from: '01/01/2026', to: '01/02/2026' });
+		expect(formOf({ ...made, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toMatchObject({ mode: 'range', last: 10, from: '2026-01-01', to: '2026-02-01' });
 	});
 });
 
 describe('scheduleBody', () => {
-	const f: ScheduleForm = { scope: '3', cadence: 'weekly', paused: false, mode: 'last', last: 10, from: '01/01/2026', to: '01/02/2026' };
+	const f: ScheduleForm = { scope: '3', cadence: 'weekly', paused: false, mode: 'last', last: 10, from: '2026-01-01', to: '2026-02-01' };
 	it('sends the last n only', () => {
 		expect(scheduleBody(f)).toEqual({ project_id: 3, cadence: 'weekly', paused: false, last_alerts: 10 });
 	});
@@ -96,25 +96,5 @@ describe('report history details', () => {
 
 	it('shows the PDF size in bytes or rounded KiB', () => {
 		expect([0, 1023, 1024, 1537].map(pdfSize)).toEqual(['0 B', '1023 B', '1 KiB', '2 KiB']);
-	});
-});
-
-describe('fixed report dates', () => {
-	it.each([
-		['29/02/2024', '2024-02-29'],
-		['31/12/2026', '2026-12-31'],
-		[' 01/02/2026 ', '2026-02-01'],
-		['29/02/2025', ''],
-		['31/04/2026', ''],
-		['00/01/2026', ''],
-		['01/13/2026', ''],
-		['1/2/2026', ''],
-		['2026-02-01', ''],
-		['01/01/0000', ''],
-		['a01/02/2026', ''],
-		['01/02/2026a', ''],
-		['', '']
-	])('parses %j as %j', (input, expected) => {
-		expect(parseReportDay(input)).toBe(expected);
 	});
 });

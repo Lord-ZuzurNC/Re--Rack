@@ -1,4 +1,8 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+
+	let buildingLoads = $state<{ label: string; task: ReturnType<typeof loadTask> }[]>([]);
 	// Building plan editor, /building/?id=<building>&floor=<floor>.
 	// The ribbon, tool hints and details frame the plan (SPEC §6, Editor layout).
 	// Every coordinate is in millimetres. Walls and room corners are on one plan shared by
@@ -270,21 +274,40 @@
 	async function load() {
 		const all = <T,>(path: string) => api<T[]>('GET', path);
 		const [first, want, epoch] = [building === null, id, buildingEpoch];
-		const got = await Promise.all([
-			api<Building>('GET', `buildings/${id}`),
-			all<Floor>('floors').then((l) => l.filter((f) => f.building_id === want)),
-			all<Room>('rooms'),
-			all<Shaped>('tables'),
-			all<StockArea>('stock-areas'),
-			all<RackSpace>('rack-spaces'),
-			all<Socket>('power-sockets'),
-			all<Rack>('racks'),
-			all<Project>('projects'),
-			all<Supply>('power-supplies'),
-			all<Cable>('power-cables')
-		]);
-		if (epoch !== buildingEpoch) return; // the page moved on to another building meanwhile: its own load fills it
-		[building, floors, rooms, tables, stockAreas, rackSpaces, sockets, racks, projects, supplies, cables] = got;
+		const task = <T,>(label: string, request: () => Promise<T>, apply: (data: T) => void) => ({
+			label,
+			task: loadTask(request, (data) => {
+				if (epoch !== buildingEpoch) return;
+				apply(data);
+				if (!building || !first) return;
+				if (walls.length && floors.length && mode === 'walls') mode = 'edit';
+			}, () => { void goto('/login/'); })
+		});
+		buildingLoads = [
+			task('Building', () => api<Building>('GET', `buildings/${want}`), (value) => {
+				building = value;
+				if (!first) return;
+				walls = value.walls ?? [];
+				roomId = Number(page.url.searchParams.get('room')) || roomId;
+				if (page.url.searchParams.has('room')) details = true;
+			}),
+			task('Floors', () => all<Floor>('floors'), (value) => { floors = value.filter((f) => f.building_id === want); }),
+			task('Rooms', () => all<Room>('rooms'), (value) => { rooms = value; }),
+			task('Tables', () => all<Shaped>('tables'), (value) => { tables = value; }),
+			task('Stock areas', () => all<StockArea>('stock-areas'), (value) => { stockAreas = value; }),
+			task('Rack spaces', () => all<RackSpace>('rack-spaces'), (value) => { rackSpaces = value; }),
+			task('Power sockets', () => all<Socket>('power-sockets'), (value) => { sockets = value; }),
+			task('Racks', () => all<Rack>('racks'), (value) => { racks = value; }),
+			task('Projects', () => all<Project>('projects'), (value) => { projects = value; }),
+			task('Power supplies', () => all<Supply>('power-supplies'), (value) => { supplies = value; }),
+			task('Power cables', () => all<Cable>('power-cables'), (value) => { cables = value; }),
+			task('Building permissions', () => api<Me>('GET', 'me'), (value) => {
+				templateWriter = canWriteTemplates(value.global_role);
+				admin = value.global_role === 'admin';
+			})
+		];
+		await Promise.allSettled(buildingLoads.map(({ task }) => task.run()));
+		if (epoch !== buildingEpoch) return;
 		const previous = new Map(bodies);
 		bodies.clear();
 		for (const path of SHAPE_PATHS) {
@@ -295,14 +318,6 @@
 			return bodies.has(key) && JSON.stringify(bodies.get(key)) === JSON.stringify(previous.get(key));
 		};
 		history = { past: history.past.filter(current), future: history.future.filter(current) };
-		if (first) {
-			walls = building.walls ?? [];
-			// A building already drawn opens ready to edit, not to redraw its walls, and whole in the window.
-			if (walls.length && floors.length) mode = 'edit';
-			// ?room= (a link from device-list) picks the room; otherwise the floor's first.
-			roomId = Number(page.url.searchParams.get('room')) || roomId;
-			if (page.url.searchParams.has('room')) details = true; // the link is to that room: show it
-		}
 	}
 
 	// Another building's page is this same component with another ?id= (a floor switch keeps
@@ -321,10 +336,8 @@
 			deleteIssue = null;
 			const from = Number(page.url.searchParams.get('from'));
 			run(async () => {
-				const [, me] = await Promise.all([load(), api<Me>('GET', 'me')]);
-				templateWriter = canWriteTemplates(me.global_role);
+				await load();
 				if (from) landed = await api<BuildingTemplate>('GET', `building-templates/${from}`).then((t) => `Created from template ${t.name}: ${contentsText(t.layout)}.`, () => '');
-				admin = (await api<{ global_role: string }>('GET', 'me')).global_role === 'admin';
 			});
 		});
 	});
@@ -723,7 +736,7 @@
 				if (epoch !== buildingEpoch) return;
 				rooms.push(r);
 				if (floorId === floor_id) pick(`room:${r.id}`);
-				say(`Added room ${r.name}.`);
+				say(`Added ${r.name}.`);
 			} else if (tool === 'table') {
 				const t = await create<Shaped>('tables', { name: `Table ${tables.length + 1}`, room_id: room!.id, corners });
 				if (epoch !== buildingEpoch) return;
@@ -1022,8 +1035,15 @@
 		save(t.path, t.item);
 	}
 	// A typed number, applied, then the field shows what was kept (snapped, clamped or refused).
-	const typed = (fn: (n: number) => void, shown: () => number | null) => (e: Event & { currentTarget: HTMLInputElement }) => {
+	let invalidNumber = $state('');
+	const typed = (fn: (n: number) => void, shown: () => number | null, field = '') => (e: Event & { currentTarget: HTMLInputElement }) => {
 		const n = e.currentTarget.valueAsNumber;
+		if (field && (!Number.isFinite(n) || n < 100)) {
+			invalidNumber = field;
+			e.currentTarget.focus();
+			return;
+		}
+		invalidNumber = '';
 		if (Number.isFinite(n)) fn(n);
 		e.currentTarget.value = String(shown() ?? '');
 	};
@@ -1132,6 +1152,7 @@
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
 <main>
+	{#each buildingLoads as { label, task } (label)}<Load {task} {label} />{/each}
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
 		{#if admin}<button type="button" class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
@@ -1421,7 +1442,7 @@
 					</section>
 				{:else if pickable.some((g) => g.items.length)}
 				<section>
-				<form class="fields" onsubmit={(e) => e.preventDefault()} aria-label="Selected shape">
+				<form class="fields" novalidate onsubmit={(e) => e.preventDefault()} aria-label="Selected shape">
 					<label class="wide">Select
 						<select aria-label="Select from floor contents" value={picked} onchange={(e) => pick(e.currentTarget.value)} data-pick>
 							{#if !picked}<option value="" disabled>Pick a shape</option>{/if}
@@ -1459,8 +1480,8 @@
 									<label>X (mm) <input type="number" step="100" value={b.minX} data-x onchange={typed((n) => reshape(t, moveTo(c, { x: n, y: b.minY }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minX)} /></label>
 									<label>Y (mm) <input type="number" step="100" value={b.minY} data-y onchange={typed((n) => reshape(t, moveTo(c, { x: b.minX, y: n }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minY)} /></label>
 									{#if isRect(c)}
-										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; })} /></label>
-										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; })} /></label>
+										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w aria-invalid={invalidNumber === 'width'} aria-describedby={invalidNumber === 'width' ? 'plan-width-error' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; }, 'width')} />{#if invalidNumber === 'width'}<span class="field-error" id="plan-width-error">Enter at least 100 mm.</span>{/if}</label>
+										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d aria-invalid={invalidNumber === 'depth'} aria-describedby={invalidNumber === 'depth' ? 'plan-depth-error' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; }, 'depth')} />{#if invalidNumber === 'depth'}<span class="field-error" id="plan-depth-error">Enter at least 100 mm.</span>{/if}</label>
 									{:else}
 										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall.</p>
 									{/if}

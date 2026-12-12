@@ -25,7 +25,7 @@
 			<h2 id="confirm-title">{asking.q.title}</h2>
 			{#if asking.q.body}<p id="confirm-body">{asking.q.body}</p>{/if}
 			<p class="row actions">
-				<button class="danger" onclick={() => (yes = true)}>{asking.q.action}</button>
+				<button class:danger={asking.q.tone === 'danger'} onclick={() => (yes = true)}>{asking.q.action}</button>
 				<!-- svelte-ignore a11y_autofocus -->
 				<button type="button" autofocus onclick={() => dialog.close()}>Cancel</button>
 			</p>

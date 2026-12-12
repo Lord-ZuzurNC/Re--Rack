@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	import { canWriteTemplates, type Me } from '#lib/roles';
+
+	const account = getContext<() => Me | undefined>('account');
+	const canCreate = $derived(canWriteTemplates(account()?.global_role ?? ''));
 	// rack-view (SPEC §10): every rack in scope side by side, front and rear, grouped by
 	// building and room, scrolling horizontally (a focusable region: the arrow keys scroll it,
 	// "Go to rack" jumps, a line says when racks are hidden either side). Hovering or focusing
@@ -86,7 +91,7 @@
 					<a class="button" href="./" data-sveltekit-reset="false">Clear filters</a>
 				{:else}
 					<p>No rack or object exists yet.</p>
-					<a class="button" href="/device-list/?kind=rack">Create a rack</a>
+					{#if canCreate}<a class="button" href="/device-list/?kind=rack">Create a rack</a>{/if}
 				{/if}
 			</section>
 		{:else}

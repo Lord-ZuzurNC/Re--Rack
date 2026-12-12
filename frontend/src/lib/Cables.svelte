@@ -23,6 +23,7 @@
 		racks = [],
 		objects = [],
 		brief = false,
+		editable = true,
 		run,
 		reload
 	}: {
@@ -34,6 +35,7 @@
 		racks?: { id: number; name: string }[]; // every rack: where the picker's power-supplies are
 		objects?: { kind: string; item: { id: number; name: string; power_usage?: Power | null } }[]; // what a power-supply's Feeds row names
 		brief?: boolean;
+		editable?: boolean;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
 		reload: () => Promise<void>; // after a plug or an unplug
 	} = $props();
@@ -43,7 +45,7 @@
 	let picking = $state(false);
 	let toggle = $state<HTMLButtonElement>();
 	let cableCount = $state<HTMLElement>();
-	let cableControls = $state<HTMLElement>();
+
 	const mine = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === item.id));
 	const taken = $derived(mine.map((c) => `${c.provider_kind}:${c.provider_id}`));
 	const offers = $derived(providers(kind));
@@ -65,14 +67,14 @@
 
 	function plug(provider_kind: string, provider_id: number) {
 		run(async () => {
-			const cable = await api<Cable>('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
+			await api<Cable>('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
 			const returnFocus = document.activeElement?.closest(`[id="${pickerId}"]`) != null;
 			picking = false;
 			if (returnFocus) cableCount?.focus();
 			await reload();
 			await tick();
 			if (returnFocus && document.activeElement === cableCount) {
-				(toggle ?? cableControls?.querySelector<HTMLButtonElement>(`[data-unplug="${cable.id}"]`))?.focus();
+				toggle?.focus();
 			}
 			say(`${item.name} plugged in.`);
 		});
@@ -126,7 +128,7 @@
 		<dd>
 			<span class="tabular">{drawText(item.maximum_draw)}</span>
 			<!-- Stays in place while its form is open: closing gives it the focus back. -->
-			<button type="button" class="small" aria-label="Edit maximum draw of {item.name}" aria-expanded={drawing} onclick={() => (drawing ? (drawing = false) : editDraw())}>Edit</button>
+			{#if editable}<button type="button" class="small" aria-label="Edit maximum draw of {item.name}" aria-expanded={drawing} onclick={() => (drawing ? (drawing = false) : editDraw())}>Edit</button>{/if}
 			{#if drawing}
 				<Panel onclose={() => (drawing = false)}><form class="draw" onsubmit={setDraw} aria-label="Maximum draw of {item.name}">
 					<input type="number" min="0" step="any" placeholder="none" aria-label="Maximum draw" bind:value={draw} />
@@ -157,10 +159,10 @@
 		</dd>
 	{/if}
 	<dt>Cables</dt>
-	<dd bind:this={cableControls}>
+	<dd>
 		<span class="row">
 			<span class="tabular" bind:this={cableCount} tabindex="-1" aria-label="{mine.length} of {maxCables(item.power_mode)} cables connected">{mine.length} of {maxCables(item.power_mode)}</span>
-			{#if mine.length < maxCables(item.power_mode)}
+			{#if editable && mine.length < maxCables(item.power_mode)}
 				<button bind:this={toggle} class="icon" aria-label="Plug {me} into…" title="Plug into…" aria-expanded={picking} aria-controls={pickerId} onclick={() => (picking = !picking)} onkeydown={close}>
 					<Icon name="cord" />
 				</button>
@@ -199,11 +201,11 @@
 			{@const to = c.provider_kind === 'power-supply' ? named('power-supply', supplyName(c.provider_id)) : named('power-socket', socketOf(c.provider_id)?.name ?? `#${c.provider_id}`)}
 			{@const shared = c.provider_kind === 'power-socket' && socketOf(c.provider_id)?.shared_socket}
 			<span class="cable">
-				<span class="to" title="to {to}{shared ? `, shared socket: ${onSocket(c.provider_id)} cables on it` : ''}">
+				<span class="to" title="to {to}{shared ? `, shared socket: ${plural(onSocket(c.provider_id), 'cable')} on it` : ''}">
 					to {to}
-					{#if shared}<strong data-shared-socket>Shared socket: {onSocket(c.provider_id)} cables on it.</strong>{/if}
+					{#if shared}<strong data-shared-socket>Shared socket: {plural(onSocket(c.provider_id), 'cable')} on it.</strong>{/if}
 				</span>
-				<button class="small" data-unplug={c.id} onclick={() => unplug(c, to)} aria-label="Unplug from {to}">Unplug</button>
+				{#if editable}<button class="small" data-unplug={c.id} onclick={() => unplug(c, to)} aria-label="Unplug from {to}">Unplug</button>{/if}
 			</span>
 		{/each}
 	</dd>

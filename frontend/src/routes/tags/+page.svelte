@@ -1,7 +1,10 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	import Bell from '#lib/Bell.svelte';
 	// The tag directory and its admin tools (SPEC §4 and §13).
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
@@ -55,25 +58,13 @@
 	});
 	const currentPreview = $derived(preview?.from === rename.from && preview.to === rename.to.trim() ? preview : null);
 
-	async function load() {
-		const [catalog, allProjects, me] = await Promise.all([
-			api<{ uses: TagUse[]; matches: TagUse[] }>('GET', 'tags?matches=1'),
-			api<Project[]>('GET', 'projects'),
-			api<{ global_role: string }>('GET', 'me')
-		]);
-		uses = catalog.uses;
-		matches = catalog.matches;
-		projects = allProjects;
-		admin = me.global_role === 'admin';
-		loaded = true;
-	}
-
+	const tagLoad = task(() => api<{ uses: TagUse[]; matches: TagUse[] }>('GET', 'tags?matches=1'), (value) => { uses = value.uses; matches = value.matches; loaded = true; });
+	const projectLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
+	const accessLoad = task(() => api<{ global_role: string }>('GET', 'me'), (value) => { admin = value.global_role === 'admin'; });
+	const load = () => Promise.allSettled([tagLoad.run(), projectLoad.run(), accessLoad.run()]);
 	onMount(() => {
 		search = page.url.searchParams.get('q') ?? '';
-		load().catch((err) => {
-			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			error = errorText(err);
-		});
+		void load();
 	});
 
 	async function send(apply: boolean) {
@@ -86,6 +77,8 @@
 			if (!apply) return void (preview = result);
 			say(`“${from}” is now “${to}” on ${plural(result.renamed + result.merged, 'item')}.`);
 			rename = { from: '', to: '' };
+			await tick();
+			document.querySelector<HTMLButtonElement>('[data-preview-button]')?.focus();
 			await load();
 		} catch (err) {
 			error = errorText(err);
@@ -98,6 +91,9 @@
 <svelte:head><title>Tags - Re::Rack</title></svelte:head>
 
 <main>
+	<Load task={tagLoad} label="Tags" />
+	<Load task={projectLoad} label="Project names" />
+	<Load task={accessLoad} label="Tag permissions" />
 	<header class="page-title"><h1>Tags</h1><Bell inline /></header>
 	<p class="hint">A project’s own tag identifies it. Shared tags describe projects, devices and containers. Devices match their own tags and their project’s tags. Container tags describe the container itself.</p>
 	<p class="hint"><code class="mono">internal</code> marks devices without a project and is set by admins. Approved requests tag shared racks and VM hosts for the project using them.</p>
@@ -114,7 +110,7 @@
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to the horizontal scroll region) -->
 		<div class="table-wrap" role="region" aria-labelledby="tag-inventory" tabindex="0">
-			<table>
+			<table class="stack">
 				<caption id="tag-inventory">Tag inventory</caption>
 				<thead>
 					<tr>
@@ -129,27 +125,27 @@
 				<tbody>
 					{#each shown as r (r.word)}
 						<tr data-tag={r.word}>
-							<td class="word">
+							<td data-label="Tag" class="word">
 								<a href={tagHref(r.word)}><code class="mono">{r.word}</code></a>
 								{#if r.word === 'internal'}<span class="badge">Admin only</span>{/if}
 							</td>
-							<td>
+							<td data-label="Tagged directly">
 								<ul class="direct">
 									{#each Object.entries(r.on) as [kind, n] (kind)}
 										<li><span class="tabular num">{n}</span> <span>{n === 1 ? kindName(kind) : (KIND_PLURALS[kind] ?? `${kindName(kind)}s`)}</span></li>
 									{:else}<li class="muted">–</li>{/each}
 								</ul>
 							</td>
-							<td class="tabular num">
+							<td data-label="Matching devices" class="tabular num">
 								<a href={tagHref(r.word)} aria-label="{plural(r.devices, 'device')} matching {r.word}">{r.devices}</a>
 							</td>
-							<td class="tabular num">
+							<td data-label="VM hosts" class="tabular num">
 								{#if r.vm}<a href={tagHref(`${r.word}::vm`)} aria-label="{plural(r.vm, 'VM host')} for {r.word}">{r.vm}</a>{:else}0{/if}
 							</td>
-							<td class="tabular num">
+							<td data-label="Shared racks" class="tabular num">
 								{#if r.srv}<a href={tagHref(`${r.word}::srv`)} aria-label="{plural(r.srv, 'shared rack')} for {r.word}">{r.srv}</a>{:else}0{/if}
 							</td>
-							<td class="projects">
+							<td data-label="Projects" class="projects">
 								{#if r.project}
 									<div><span class="swatch" style="background: {COLORS[r.project.color]}"></span> <a href="/device-list/?project={r.project.id}">{r.project.project_name}</a> <span class="muted">(own)</span></div>
 								{/if}
@@ -183,7 +179,7 @@
 					</select>
 				</label>
 				<label>New name <input class="mono" required spellcheck="false" autocapitalize="off" disabled={busy} bind:value={rename.to} oninput={() => (preview = null)} /></label>
-				<button type="submit" class="secondary" disabled={busy}>Preview</button>
+				<button type="submit" data-preview-button class="secondary" aria-disabled={busy}>Preview</button>
 			</form>
 			{#if currentPreview}
 				<div class="preview">
@@ -199,7 +195,7 @@
 						{/if}
 					</div>
 					<p class="row">
-						<button type="button" class="primary" disabled={busy} onclick={() => send(true)}>Apply to {plural(currentPreview.renamed + currentPreview.merged, 'item')}</button>
+						<button type="button" class="primary" aria-disabled={busy} onclick={() => send(true)}>Apply to {plural(currentPreview.renamed + currentPreview.merged, 'item')}</button>
 						<button type="button" onclick={() => (preview = null)}>Cancel</button>
 					</p>
 				</div>

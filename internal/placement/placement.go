@@ -74,6 +74,15 @@ type Occupant struct {
 // end is the first half-U above o.
 func (o Occupant) end() HalfU { return o.Start + o.Span }
 
+// RangeLabel gives the first position and the last occupied numbered U.
+func (o Occupant) RangeLabel() string {
+	last := (o.end() - 1) / U * U
+	if last <= o.Start {
+		return fmt.Sprintf("U%v", o.Start.Float())
+	}
+	return fmt.Sprintf("U%v–U%v", o.Start.Float(), last.Float())
+}
+
 // PowerSupplyAt is the U-mounted placement of a power-supply: a single-rail
 // item on the rear rail. Its other mount, 0U, goes through CanPlaceZeroU.
 func PowerSupplyAt(start, span HalfU) Occupant {
@@ -101,8 +110,7 @@ type ConflictError struct {
 }
 
 func (e *ConflictError) Error() string {
-	return fmt.Sprintf("conflicts with occupant %d at U%v-U%v",
-		e.Index, e.Occupant.Start.Float(), e.Occupant.end().Float())
+	return fmt.Sprintf("conflicts with occupant %d at %s", e.Index, e.Occupant.RangeLabel())
 }
 
 // CanPlace reports whether candidate may be mounted in a rack of the given
@@ -139,8 +147,7 @@ func CanPlace(height HalfU, shape Shape, existing []Occupant, candidate Occupant
 	// Positions are 1-based, so the top unit Un ends at height+U. Comparing the
 	// span to the room left, rather than the end to the top, cannot overflow.
 	if candidate.Start < U || candidate.Span > height+U-candidate.Start {
-		return fmt.Errorf("%w: U%v-U%v in a %vU rack", ErrOutOfBounds,
-			candidate.Start.Float(), candidate.end().Float(), height.Float())
+		return fmt.Errorf("%w: %s in a %vU rack", ErrOutOfBounds, candidate.RangeLabel(), height.Float())
 	}
 	for i, o := range existing {
 		if sharesRail(o, candidate) && o.Start < candidate.end() && candidate.Start < o.end() {

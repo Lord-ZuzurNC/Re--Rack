@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// Rack detail (SPEC §7): rack faces, contents, and move and reservation shortcuts.
 	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -56,7 +59,6 @@
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let rack = $state<Rack | null>(null);
 	let racks = $state<Rack[]>([]);
-	let inventory = $state<Placed[]>([]);
 	const contents = $derived(inventory.filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id));
 	let rackSpaces = $state<InRoom[]>([]);
 	let stockAreas = $state<StockArea[]>([]);
@@ -180,29 +182,36 @@
 		}
 	}
 
+	const all = <T,>(path: string) => api<T[]>('GET', path);
+	const rackLoad = task(() => api<Rack>('GET', `racks/${id}`), (value) => { rack = value; });
+	const racksLoad = task(() => all<Rack>('racks'), (value) => { racks = value; });
+	let servers = $state<Item[]>([]);
+	let equipment = $state<Item[]>([]);
+	const inventory = $derived([
+		...servers.map((item) => ({ kind: 'server' as const, item })),
+		...equipment.map((item) => ({ kind: 'equipment' as const, item })),
+		...supplies.map((item) => ({ kind: 'power-supply' as const, item }))
+	]);
+	const serverLoad = task(() => all<Item>('servers'), (value) => { servers = value; });
+	const equipmentLoad = task(() => all<Item>('equipment'), (value) => { equipment = value; });
+	const supplyLoad = task(() => all<Item>('power-supplies'), (value) => { supplies = value; });
+	const spaceLoad = task(() => all<InRoom>('rack-spaces'), (value) => { rackSpaces = value; });
+	const stockLoad = task(() => all<StockArea>('stock-areas'), (value) => { stockAreas = value; });
+	const socketLoad = task(() => all<Socket>('power-sockets'), (value) => { sockets = value; });
+	const projectLoad = task(() => all<Project>('projects'), (value) => { projects = value; });
+	const cableLoad = task(() => all<Cable>('power-cables'), (value) => { cables = value; });
+	const looseLoad = task(() => all<Item>('non-rack-equipment'), (value) => { loose = value; });
+	const roomLoad = task(() => all<Place>('rooms'), (value) => { upward.room = value; });
+	const floorLoad = task(() => all<Place>('floors'), (value) => { upward.floor = value; });
+	const buildingLoad = task(() => all<Place>('buildings'), (value) => { upward.building = value; });
+	const memberLoad = task(() => all<Membership>('project-memberships'), (value) => { memberships = value; });
+	const requestLoad = task(() => all<Request>('requests'), (value) => { requests = value; });
+	const eventLoad = task(() => all<Milestone>('milestone-events'), (value) => { events = value; });
+	const filingLoad = task(() => all<Project>('me/projects'), (value) => { fileable = value; });
+	const meLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
 	async function load() {
-		const all = <T,>(path: string) => api<T[]>('GET', path);
-		const placed = (kind: Kind) => (l: Item[]) => l.map((item) => ({ kind, item }));
-		const [r, rs, s, e, ps, sp, sa, so, pr, cb, nr, room, floor, building] = await Promise.all([
-			api<Rack>('GET', `racks/${id}`),
-			all<Rack>('racks'),
-			all<Item>('servers').then(placed('server')),
-			all<Item>('equipment').then(placed('equipment')),
-			all<Item>('power-supplies'),
-			all<InRoom>('rack-spaces'),
-			all<StockArea>('stock-areas'),
-			all<Socket>('power-sockets'),
-			all<Project>('projects'),
-			all<Cable>('power-cables'),
-			all<Item>('non-rack-equipment'),
-			all<Place>('rooms'),
-			all<Place>('floors'),
-			all<Place>('buildings')
-		]);
-		[me, memberships, requests, events, fileable] = await Promise.all([api<Me>('GET', 'me'), all<Membership>('project-memberships'), all<Request>('requests'), all<Milestone>('milestone-events'), all<Project>('me/projects')]);
-		[rack, racks, inventory, rackSpaces, stockAreas, sockets, projects] = [r, rs, [...s, ...e, ...placed('power-supply')(ps)], sp, sa, so, pr];
+		await Promise.allSettled([rackLoad.run(), racksLoad.run(), serverLoad.run(), equipmentLoad.run(), supplyLoad.run(), spaceLoad.run(), stockLoad.run(), socketLoad.run(), projectLoad.run(), cableLoad.run(), looseLoad.run(), roomLoad.run(), floorLoad.run(), buildingLoad.run(), memberLoad.run(), requestLoad.run(), eventLoad.run(), filingLoad.run(), meLoad.run()]);
 		gap = null;
-		[supplies, cables, loose, upward] = [ps, cb, nr, { room, floor, building }];
 	}
 
 	onMount(() => {
@@ -237,7 +246,7 @@
 		const mount = placeFields(item.kind, parent_type === 'rack' ? mv : null);
 		const moved = item.item.name;
 		const stakes = moveStakes(item.kind, item.item, requests, events, projects.find((p) => p.id === item.item.project_id)?.project_name ?? 'Its project', today);
-		if (stakes.length && !(await ask(`Move ${moved}?`, stakes.join(' '), 'Move anyway'))) return;
+		if (stakes.length && !(await ask(`Move ${moved}?`, stakes.join(' '), 'Move anyway', 'default'))) return;
 		run(async () => {
 			await saveMove(`${PATHS[item.kind]}/${item.item.id}`, { ...item.item, parent_type, parent_id: Number(pid), ...mount });
 			moving = null;
@@ -278,6 +287,25 @@
 <svelte:head><title>{rack?.name ?? 'Rack'} - Re::Rack</title></svelte:head>
 
 <main>
+	<Load task={rackLoad} label="Rack" />
+	<Load task={racksLoad} label="Racks" />
+	<Load task={serverLoad} label="Servers" />
+	<Load task={equipmentLoad} label="Equipment" />
+	<Load task={supplyLoad} label="Power supplies" />
+	<Load task={spaceLoad} label="Rack spaces" />
+	<Load task={stockLoad} label="Stock areas" />
+	<Load task={socketLoad} label="Power sockets" />
+	<Load task={projectLoad} label="Projects" />
+	<Load task={cableLoad} label="Power cables" />
+	<Load task={looseLoad} label="Non-rack equipment" />
+	<Load task={roomLoad} label="Rooms" />
+	<Load task={floorLoad} label="Floors" />
+	<Load task={buildingLoad} label="Buildings" />
+	<Load task={memberLoad} label="Project roles" />
+	<Load task={requestLoad} label="Requests" />
+	<Load task={eventLoad} label="Milestones" />
+	<Load task={filingLoad} label="Available projects" />
+	<Load task={meLoad} label="Rack permissions" />
 	{#if rack}
 		<PageHead {open} may={may(rack.project_id)} onmove={() => { rackMoveError = ''; open = open === 'move' ? null : 'move'; }} ondelete={startDelete} reserve={reserveSlot} reserveLabel="Server position reservation">
 			<h1 class="mono">{rack.name}</h1>
@@ -393,7 +421,7 @@
 				<div role="status">{gap ? `U${gap.u} on the ${gap.rail} rail is free.` : freePositions.length ? '' : `No free positions on the ${gapRail} rail.`}</div>
 				{#if gap}
 					<p class="row" data-gap>
-						<a class="button primary" href="/device-list/?kind={OBJECT_KINDS.rackable}&new=rack:{rack.id}&u={gap.u}&rail={gap.rail}" data-mount>Mount here</a>
+						{#if may(rack.project_id)}<a class="button primary" href="/device-list/?kind={OBJECT_KINDS.rackable}&new=rack:{rack.id}&u={gap.u}&rail={gap.rail}" data-mount>Mount here</a>{/if}
 						{#if reserveSlot}<a class="button" href={reserveSlot}>Reserve this slot</a>{/if}
 					</p>
 				{/if}

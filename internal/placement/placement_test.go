@@ -222,11 +222,11 @@ func TestCanPlaceReasonOrder(t *testing.T) {
 
 func TestErrorMessages(t *testing.T) {
 	err := CanPlace(u(12), FourPosts, []Occupant{front(1, 1), front(2.5, 1.5)}, front(3, 1))
-	if got, want := err.Error(), "conflicts with occupant 1 at U2.5-U4"; got != want {
+	if got, want := err.Error(), "conflicts with occupant 1 at U2.5–U3"; got != want {
 		t.Errorf("conflict message %q; want %q", got, want)
 	}
 	err = CanPlace(u(12), FourPosts, nil, front(11.5, 2))
-	if got, want := err.Error(), "placement is outside the rack: U11.5-U13.5 in a 12U rack"; got != want {
+	if got, want := err.Error(), "placement is outside the rack: U11.5–U13 in a 12U rack"; got != want {
 		t.Errorf("bounds message %q; want %q", got, want)
 	}
 }
@@ -271,6 +271,22 @@ func TestCanPlaceZeroU(t *testing.T) {
 	for _, shape := range []Shape{-1, 2} {
 		if err := CanPlaceZeroU(shape); !errors.Is(err, ErrUnknownShape) {
 			t.Errorf("0U on shape %d: got %v; want ErrUnknownShape", shape, err)
+		}
+	}
+}
+
+func TestRangeLabel(t *testing.T) {
+	for _, tc := range []struct {
+		start, span HalfU
+		want        string
+	}{
+		{10, 4, "U5–U6"},
+		{42, 2, "U21"},
+		{11, 1, "U5.5"},
+		{11, 2, "U5.5–U6"},
+	} {
+		if got := (Occupant{Start: tc.start, Span: tc.span}).RangeLabel(); got != tc.want {
+			t.Errorf("RangeLabel(%v, %v) = %q, want %q", tc.start, tc.span, got, tc.want)
 		}
 	}
 }

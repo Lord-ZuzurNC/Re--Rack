@@ -10,10 +10,13 @@ export function say(text: string): void {
 	notice.n++;
 }
 
+export type Tone = 'danger' | 'default';
+
 export interface Question {
 	title: string;
 	body: string;
 	action: string;
+	tone: Tone;
 	answer: (yes: boolean) => void;
 }
 
@@ -23,8 +26,14 @@ export const asking = $state<{ q: Question | null }>({ q: null });
  * Asks before a destructive step: `title` names the item ("Delete project Orion?"), `body`
  * says what follows, `action` labels the danger button. Resolves true only if it is pressed.
  */
-export const ask = (title: string, body = '', action = 'Delete'): Promise<boolean> =>
+export const ask = (title: string, body = '', action = 'Delete', tone: Tone = 'danger'): Promise<boolean> =>
 	new Promise((answer) => {
 		asking.q?.answer(false);
-		asking.q = { title, body, action, answer };
+		asking.q = { title, body, action, tone, answer };
 	});
+
+/** Cancel a form, confirming first if the current values differ from the opening values. */
+export async function dismissForm(dialog: HTMLDialogElement, dirty: boolean, busy = false): Promise<void> {
+	if (busy) return;
+	if (!dirty || await ask('Discard changes?', '', 'Discard')) dialog.close();
+}

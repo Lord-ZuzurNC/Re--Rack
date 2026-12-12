@@ -57,7 +57,7 @@ typography:
     fontWeight: 550
   overline:
     fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
-    fontSize: "0.78em"
+    fontSize: "max(11px, 0.78em)"
     fontWeight: 650
     letterSpacing: "0.04em"
   identifier:
@@ -249,7 +249,7 @@ anything you would type, search for or read off a label on the rack.
 - **Body** (400, 14px, 1.5): everything else. Headings use `text-wrap: balance`, paragraphs
   `text-wrap: pretty`.
 - **Label** (550, 0.85em, muted): form labels above their field, `dt`, `legend`.
-- **Overline** (650, 0.78em, +0.04em, uppercase, muted): table headers. The sidebar's group
+- **Overline** (650, at least 11px, +0.04em, uppercase, muted): table headers. The sidebar's group
   headings use the same treatment at 0.7rem and +0.08em.
 - **Identifier** (JetBrains Mono 600, inherits size): the `.mono` class.
 
@@ -290,8 +290,7 @@ higher.
 - **Card** (`--shadow`: `0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05)`):
   cards and pinned callouts.
 - **Floating** (`--shadow-lg`: `0 12px 32px rgb(16 24 40 / 0.14)`): dialogs, over a 50% black backdrop.
-- **Focus ring** (`--ring`: `0 0 0 3px` Mauve at 35%): inputs and selects on focus. Everything
-  else gets a 2px Mauve outline offset by 2px.
+- **Focus ring** (`--ring`: `0 0 0 3px` Mauve at 35%): inputs and selects on focus. Other controls get a 2px Mauve outline offset by 2px. Rack paper uses a dark, fixed ring.
 
 ### Named Rules
 **The Three Shadows Rule.** Only these three shadows plus the focus ring exist. A new surface
@@ -319,7 +318,8 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Danger:** danger text and a danger-line border on the surface; hover tints danger-soft.
 - **Icon:** a one-word action (Delete, Remove, Save, Add) shown as its icon alone, no border
   or shadow, in Mauve or danger. Its `aria-label` and `title` keep the word.
-- **Small:** 0.25rem by 0.6rem padding, 0.85em text.
+- **Small:** 0.25rem by 0.6rem padding, 0.85em text with an 11px floor.
+- **Targets:** At least 24 × 24px, increasing to 44 × 44px for coarse pointers.
 - **Disabled:** 50% opacity, not-allowed cursor.
 - **Transitions:** background, border and shadow over 0.12s.
 
@@ -360,7 +360,8 @@ cells are raised overlines; rows are divided by quiet borders; the last row has 
 
 ### Dialogs
 Creation modals are a `<dialog>` opened with `showModal()`, one form inside, 34rem wide at
-most, 14px radius, the floating shadow over a 50% black backdrop.
+most, 14px radius, the floating shadow over a 50% black backdrop. Confirmations use a danger button for destructive
+actions and the primary button for other decisions.
 
 ### Rack Face (signature)
 A 9em-wide column on white paper with a light grey line every U (12px a U), in a 2px

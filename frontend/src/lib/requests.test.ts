@@ -73,12 +73,13 @@ describe('vmRequest, targetOf', () => {
 		expect(vmRequest({ ...filing, from: '', to: '' }, 7)).toEqual({ type: 'vm', project_id: 3, reservation_from: null, reservation_to: null, server_id: 7, item: { name: filing.name } });
 	});
 	it.each<[Partial<Request>, string]>([
-		[{ type: 'rack-space', rack_space_id: 4, target_name: 'RS4' }, 'rack-space RS4'],
+		[{ type: 'rack-space', rack_space_id: 4, target_name: 'RS4' }, 'rack space RS4'],
 		[{ type: 'rack-position', rack_id: 5, target_name: 'R01' }, 'rack R01'],
+		[{ type: 'rack-position', rack_id: 5, target_name: 'Rack 3' }, 'Rack 3'],
 		[{ type: 'vm', server_id: 6, target_name: 'host' }, 'server host'],
 		[{ type: 'item-reservation', item_kind: 'equipment', item_id: 8, target_name: 'sw1' }, 'equipment sw1'],
 		[{ type: 'rack-position', rack_id: 5, target_name: '' }, 'rack #5'], // gone since: its id
-		[{ type: 'rack-space', rack_space_id: 4, target_name: '' }, 'rack-space #4'],
+		[{ type: 'rack-space', rack_space_id: 4, target_name: '' }, 'rack space #4'],
 		[{ type: 'vm', server_id: 6, target_name: '' }, 'server #6'],
 		[{ type: 'item-reservation', item_kind: 'server', item_id: 8, target_name: '' }, 'server #8']
 	])('%j -> %s', (r, want) => {

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
+	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// Home: a "Today" strip of what needs a look (requests to decide, for whoever leads a
 	// project; reservations under way and ending soon; power alerts), then every building with
 	// its counts and free U, sortable, and filtered by name past 8 of them; with none yet, what
@@ -27,7 +30,9 @@
 	let buildings = $state<{ id: number; name: string }[]>([]);
 	let entries = $state<Entry[]>([]);
 	let requests = $state<Request[]>([]);
-	let lead = $state(false); // leads a project: decides its requests
+	let me = $state<Me>();
+	let memberships = $state<Membership[]>([]);
+	const lead = $derived(!!me && leadsAny(me, memberships));
 	const racks = $derived(entries.filter((e) => e.kind === 'rack').map(({ item }) => ({ parent_type: item.parent_type, parent_id: item.parent_id as number, free: freeU(item.height as number, contentsOf(entries, item.id)) })));
 	let lists = $state<Omit<Lists, 'racks'>>({ floors: [], rooms: [], stockAreas: [], rackSpaces: [] });
 	const counts = $derived(buildingCounts({ ...lists, racks }));
@@ -73,32 +78,22 @@
 		}
 	}
 
-	onMount(() => {
-		run(async () => {
-			let floors, rooms, stockAreas, rackSpaces, objs: Entry[][], me: Me, ms: Membership[];
-			const kinds = Object.keys(OBJ_PATHS) as ObjKind[];
-			[buildings, floors, rooms, stockAreas, rackSpaces, objs, requests, me, ms] = await Promise.all([
-				api('GET', 'buildings'),
-				api('GET', 'floors'),
-				api('GET', 'rooms'),
-				api('GET', 'stock-areas'),
-				api('GET', 'rack-spaces'),
-				Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item }))))),
-				api<Request[]>('GET', 'requests'),
-				api<Me>('GET', 'me'),
-				api<Membership[]>('GET', 'project-memberships')
-			]);
-			lists = { floors, rooms, stockAreas, rackSpaces };
-			entries = objs.flat();
-			lead = leadsAny(me, ms);
-			loaded = true;
-			admin = me.global_role === 'admin';
-			if (!admin) return;
-			templates = await api('GET', 'building-templates');
-			const asked = Number(page.url.searchParams.get('new'));
-			if (page.url.searchParams.has('new')) await openNew(templates.some((t) => t.id === asked) ? asked : null);
-		});
-	});
+	const buildingsLoad = task(() => api<typeof buildings>('GET', 'buildings'), (value) => { buildings = value; loaded = true; });
+	const floorsLoad = task(() => api<typeof lists.floors>('GET', 'floors'), (value) => { lists.floors = value; });
+	const roomsLoad = task(() => api<typeof lists.rooms>('GET', 'rooms'), (value) => { lists.rooms = value; });
+	const stockLoad = task(() => api<typeof lists.stockAreas>('GET', 'stock-areas'), (value) => { lists.stockAreas = value; });
+	const spacesLoad = task(() => api<typeof lists.rackSpaces>('GET', 'rack-spaces'), (value) => { lists.rackSpaces = value; });
+	const requestsLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
+	const membershipLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
+	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; admin = value.global_role === 'admin'; if (admin) void templatesLoad.run(); });
+	const templatesLoad = task(() => api<typeof templates>('GET', 'building-templates'), (value) => { templates = value; const asked = Number(page.url.searchParams.get('new')); if (page.url.searchParams.has('new')) void openNew(templates.some((t) => t.id === asked) ? asked : null); });
+	const inventoryLoads = (Object.keys(OBJ_PATHS) as ObjKind[]).map((kind) => ({
+		kind,
+		task: task(() => api<Obj[]>('GET', OBJ_PATHS[kind]), (value) => {
+			entries = [...entries.filter((entry) => entry.kind !== kind), ...value.map((item) => ({ kind, item }))];
+		})
+	}));
+	onMount(() => { void Promise.allSettled([buildingsLoad.run(), floorsLoad.run(), roomsLoad.run(), stockLoad.run(), spacesLoad.run(), requestsLoad.run(), membershipLoad.run(), accountLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
 
 	// The form, fresh: the asked template, else the only one, else none picked yet.
 	async function openNew(picked: number | null = null) {
@@ -133,10 +128,18 @@
 <svelte:head><title>Buildings - Re::Rack</title></svelte:head>
 
 <main>
+	<Load task={floorsLoad} label="Floors" />
+	<Load task={roomsLoad} label="Rooms" />
+	<Load task={stockLoad} label="Stock areas" />
+	<Load task={spacesLoad} label="Rack spaces" />
+	<Load task={requestsLoad} label="Requests" />
+	<Load task={membershipLoad} label="Project roles" />
+	<Load task={accountLoad} label="Building permissions" />
 	<h1>Buildings</h1>
 	<Bell />
 	<!-- Today: what needs a look now, each a link to where it is dealt with. -->
 	<section class="today" aria-label="Today">
+		{#each inventoryLoads as { kind, task } (kind)}<Load {task} label={OBJ_PATHS[kind]} />{/each}
 		{#snippet tile(n: number, label: string, href: string, key: string, hot: boolean)}
 			<a class="tile card" class:hot={hot && n > 0} {href} data-tile={key}><strong class="tabular">{loaded ? n : '…'}</strong><span>{label}</span></a>
 		{/snippet}
@@ -146,12 +149,13 @@
 		{@render tile(t.power, t.power === 1 ? 'power alert' : 'power alerts', '/device-list/?kind=power-supply', 'power', true)}
 	</section>
 	<section class="buildings" aria-label="Buildings">
+		<Load task={buildingsLoad} label="Buildings" />
+		{#if admin}<Load task={templatesLoad} label="Building templates" />{/if}
 		{#snippet newBuilding()}
 			<button type="button" class="primary" data-new onclick={() => openNew()}><Icon name="plus" size={16} /> New building</button>
 		{/snippet}
-		{#if !loaded}
-			<p class="muted" role="status">Loading…</p>
-		{:else if !buildings.length}
+		{#if loaded}
+		{#if !buildings.length}
 			<!-- The first run: what the app is for, and the one next step this role has. -->
 			<div class="empty" data-empty>
 				<span class="motif"><Logo size={48} /></span>
@@ -172,7 +176,7 @@
 				</p>
 			{/if}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-			<div class="table-wrap" role="region" aria-label="Buildings" tabindex="0"><table>
+			<div class="table-wrap" role="region" aria-label="Buildings" tabindex="0"><table class="stack">
 				<thead>
 					<tr>
 						{#each COLS as [c, label] (c)}
@@ -185,12 +189,12 @@
 				<tbody>
 					{#each rows as b (b.id)}
 						<tr>
-							<td><a class="name" href="/building/?id={b.id}" title={b.name}>{b.name}</a></td>
-							<td class="num">{b.floors}</td>
-							<td class="num">{b.rooms}</td>
-							<td class="num">{b.stock}</td>
-							<td class="num">{b.racks} of {b.spaces}<span class="sr-only"> rack-spaces</span></td>
-							<td class="num" data-free>{b.free}</td>
+							<td data-label="Name"><a class="name" href="/building/?id={b.id}" title={b.name}>{b.name}</a></td>
+							<td data-label="Floors" class="num">{b.floors}</td>
+							<td data-label="Rooms" class="num">{b.rooms}</td>
+							<td data-label="Stock areas" class="num">{b.stock}</td>
+							<td data-label="Racks" class="num">{b.racks} of {b.spaces}<span class="sr-only"> rack-spaces</span></td>
+							<td data-label="Free U" class="num" data-free>{b.free}</td>
 						</tr>
 					{:else}
 						<tr><td colspan={COLS.length} class="muted">No building matches “{filter.trim()}”.</td></tr>
@@ -198,6 +202,7 @@
 				</tbody>
 			</table></div>
 		{/if}
+	{/if}
 	</section>
 	<dialog bind:this={dialog} aria-labelledby="new-building-title">
 		<form onsubmit={create} aria-label="New building">

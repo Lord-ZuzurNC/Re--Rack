@@ -1,4 +1,10 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { api } from '#lib/api';
+	import type { Project } from '#lib/ownership';
+
+	let fileable = $state<Project[]>([]);
+	onMount(() => { void api<Project[]>('GET', 'me/projects').then((value) => { fileable = value; }, () => {}); });
 	// global-visual (SPEC §10): one tab per building, one sub-tab per floor, the floor's
 	// plan (the building editor's, read-only) with what is in scope lit and the rest dimmed.
 	// Hovering a rack-space that holds a rack previews that rack, front and rear, in a tooltip
@@ -17,7 +23,7 @@
 	import { anchorOf } from '#lib/tip';
 	import { plural } from '#lib/text';
 	import { offset, roomOrigin, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
-	import { chips, COLORS, contentsOf, inScope, keyOf, KIND_LABELS, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Entry, type Location, type Place, type RackNote } from '#lib/scope';
+	import { chips, COLORS, contentsOf, freeU, inScope, keyOf, KIND_LABELS, litPlaces, locate, objectHref, projectColor, rackNote, RACK_NOTES, rackSpaceColors, readFilter, withFilter, type Entry, type Location, type Place, type RackNote } from '#lib/scope';
 	import { breathes, breathingPlaces } from '#lib/milestones';
 	import { powerLinks } from '#lib/power';
 
@@ -105,7 +111,7 @@
 			{@const sockets = places['power-socket'] as Socket[]}
 			{@const lit = litPlaces(entries, scope)}
 			{@const planBreathing = breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
-			{@const capacity = (rack: Entry) => scope.free.get(rack.item.id)}
+			{@const capacity = (rack: Entry) => freeU(rack.item.height as number, contentsOf(index, rack.item.id))}
 			{@const roomIds = new Set(rooms.map((room) => room.id))}
 			{@const spaces = rackSpaces.filter((rs) => roomIds.has(rs.room_id))}
 			{@const highlighted = focusedSpace ?? shownSpace}
@@ -128,7 +134,7 @@
 				gridOpacity={0.4}
 				free={new Set(spaces.filter((rs) => !rackIn(rs)).map((rs) => rs.id))}
 				notes={new Map(racks.filter((r) => r.item.parent_type === 'rack-space').map((r) => [r.item.parent_id as number, rackNote(r, index, show, today)]))}
-				onrackclick={(rs) => { tip?.dismiss(); void goto(rackHref(rs)); }}
+				onrackclick={(rs) => { if (!rackIn(rs) && !fileable.length) return; tip?.dismiss(); void goto(rackHref(rs)); }}
 				onstageclick={() => { shownSpace = null; tip?.dismiss(); }}
 				rackColors={rackSpaceColors(entries, projects)}
 				powerLinks={powerLinks(racks.map((e) => e.item), entries.filter((e) => e.kind === 'power-supply').map((e) => e.item), cables)}
@@ -136,7 +142,7 @@
 				onrackhover={(rs: RackSpace | null, e: KonvaEventObject<MouseEvent>) => {
 					const rack = rs ? rackIn(rs) : undefined;
 					const touch = (e.evt as PointerEvent).pointerType === 'touch';
-					if (rs && (rack || touch)) tip?.show({ rack, name: rs.name, touch }, { x: e.evt.clientX, y: e.evt.clientY }, canvasTrigger);
+					if (rs && (rack || (touch && fileable.length))) tip?.show({ rack, name: rs.name, touch }, { x: e.evt.clientX, y: e.evt.clientY }, canvasTrigger);
 					else tip?.leave(canvasTrigger);
 				}}
 			/>
@@ -163,7 +169,7 @@
 					{#if roomSpaces.length}
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 						<div class="table-wrap" role="region" aria-labelledby="plan-room-{room.id}" tabindex="0">
-							<table aria-labelledby="plan-room-{room.id}">
+							<table class="stack" aria-labelledby="plan-room-{room.id}">
 								<thead>
 									<tr>
 										<th scope="col">Rack-space</th><th scope="col">Rack</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Scope</th><th scope="col">Plan</th>
@@ -177,14 +183,14 @@
 										{@const inFilter = lit.has(`rack-space:${rs.id}`)}
 										<tr>
 											<th scope="row" class="mono">{rs.name}</th>
-											<td><a href={rackHref(rs)} class:mono={rack} aria-label={rack ? `Open rack ${rack.item.name}` : `Request a rack in ${rs.name}`}
+											<td data-label="Rack">{#if rack || fileable.length}<a href={rackHref(rs)} class:mono={rack} aria-label={rack ? `Open rack ${rack.item.name}` : `Request a rack in ${rs.name}`}
 												aria-describedby={rack ? 'rack-preview' : undefined}
 												onfocus={(ev) => { focusedSpace = rs.id; if (rack) tip?.show({ rack, name: rs.name, touch: false }, anchorOf(ev), ev.currentTarget, true); }}
-												onblur={(ev) => { focusedSpace = null; tip?.leave(ev.currentTarget, true); }}>{rack ? rack.item.name : 'Request a rack'}</a></td>
-											<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
-											<td class="tabular">{rack ? capacity(rack) : '—'}</td>
-											<td>{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)}{' · Milestone today'}{/if}</td>
-											<td>
+												onblur={(ev) => { focusedSpace = null; tip?.leave(ev.currentTarget, true); }}>{rack ? rack.item.name : 'Request a rack'}</a>{:else}—{/if}</td>
+											<td data-label="Project">{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
+											<td data-label="Free U" class="tabular">{rack ? capacity(rack) : '—'}</td>
+											<td data-label="Scope">{rack ? (inFilter ? 'In scope' : 'Out of scope') : 'Empty'}{#if inFilter && planBreathing.has(`rack-space:${rs.id}`)}{' · Milestone today'}{/if}</td>
+											<td data-label="Plan">
 												{#if onPlan}
 													<button class="small" aria-label="Show {rs.name} on plan" aria-controls="floor-plan"
 														onfocus={() => (focusedSpace = rs.id)} onblur={() => (focusedSpace = null)}
@@ -210,7 +216,7 @@
 				{#if here.length}
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 					<div class="table-wrap" role="region" aria-labelledby="in-scope-title" tabindex="0">
-						<table aria-labelledby="in-scope-title">
+						<table class="stack" aria-labelledby="in-scope-title">
 							<thead>
 								<tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Project</th><th scope="col">Free U</th><th scope="col">Place</th></tr>
 							</thead>
@@ -219,11 +225,11 @@
 									{@const l = where(e)}
 									{@const project = projects.find((p) => p.id === e.item.project_id)}
 									<tr data-scope={e.kind} class="tint" class:breathing={breathes(e, breathing)} data-breathing={breathes(e, breathing)} style="--breathe: {projectColor(e.item.project_id, projects)}">
-										<td><a href={objectHref(e)} class:mono={e.kind === 'rack'}>{e.item.name}</a>{#if breathes(e, breathing)}{' · Milestone today'}{/if}</td>
-										<td>{KIND_LABELS[e.kind]}</td>
-										<td>{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
-										<td class="tabular">{e.kind === 'rack' ? capacity(e) : '—'}</td>
-										<td><span class:mono={l.rackSpace}>{l.holder?.name ?? '—'}</span>{l.room ? `, ${l.room.name}` : ''}</td>
+										<th scope="row"><a href={objectHref(e)} class="mono">{e.item.name}</a>{#if breathes(e, breathing)}{' · Milestone today'}{/if}</th>
+										<td data-label="Kind">{KIND_LABELS[e.kind]}</td>
+										<td data-label="Project">{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
+										<td data-label="Free U" class="tabular">{e.kind === 'rack' ? capacity(e) : '—'}</td>
+										<td data-label="Place"><span class:mono={l.rackSpace}>{l.holder?.name ?? '—'}</span>{l.room ? `, ${l.room.name}` : ''}</td>
 									</tr>
 								{/each}
 							</tbody>
