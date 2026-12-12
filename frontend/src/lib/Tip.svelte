@@ -4,7 +4,7 @@
 
 	type Anchor = { x: number; y: number; span?: number };
 	type Trigger = { value: T; at: Anchor; source: EventTarget };
-	let { id, children }: { id: string; children: Snippet<[T]> } = $props();
+	let { id, children, interactive = false }: { id: string; interactive?: boolean; children: Snippet<[T]> } = $props();
 	let pointer = $state.raw<Trigger | null>(null);
 	let focus = $state.raw<Trigger | null>(null);
 	let panel = $state.raw<Trigger | null>(null);
@@ -37,6 +37,7 @@
 
 	onDestroy(() => clearTimeout(leaveTimer));
 
+	let element = $state<HTMLDivElement>();
 	let w = $state(0);
 	let h = $state(0);
 	let vw = $state(0);
@@ -45,18 +46,33 @@
 </script>
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={(e) => {
-	if (active && e.key === 'Escape') dismiss();
+	if (!active) return;
+	if (e.key === 'Escape') {
+		const source = interactive && element?.contains(document.activeElement) ? active.source : null;
+		if (source instanceof HTMLElement) source.focus({ preventScroll: true });
+		dismiss();
+	} else if (interactive && e.key === 'ArrowDown' && e.target === active.source) {
+		const link = element?.querySelector('a');
+		if (!link) return;
+		e.preventDefault();
+		panel = active;
+		link.focus();
+	}
 }} />
 
-<div {id} class="tip" role="tooltip" hidden={!active} bind:offsetWidth={w} bind:offsetHeight={h}
+<div {id} bind:this={element} class="tip" role={interactive ? 'dialog' : 'tooltip'} aria-label={interactive ? 'Item details' : undefined}
+	hidden={!active} bind:offsetWidth={w} bind:offsetHeight={h}
 	style:left={pos ? `${pos.left}px` : undefined} style:top={pos ? `max(${pos.top}px, var(--bar-h, 0px))` : undefined}
 	onpointerenter={() => {
 		clearTimeout(leaveTimer);
 		panel = active;
 	}}
 	onpointerleave={() => {
-		panel = null;
+		if (!interactive || !element?.contains(document.activeElement)) panel = null;
 		if (pointer) leave(pointer.source);
+	}}
+	onfocusout={(e) => {
+		if (interactive && !element?.contains(e.relatedTarget as Node | null)) panel = null;
 	}}>
 	{#if active}{@render children(active.value)}{/if}
 </div>
@@ -68,7 +84,7 @@
 		width: max-content;
 		max-width: 100vw;
 		max-height: calc(100dvh - var(--bar-h, 0px));
-		overflow: hidden;
+		overflow: auto;
 		padding: var(--space-3);
 		background: var(--surface);
 		border: 1px solid var(--border);

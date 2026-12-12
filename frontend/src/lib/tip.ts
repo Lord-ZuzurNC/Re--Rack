@@ -5,12 +5,18 @@
  * (`x`, `y`) in a `vw`×`vh` viewport. With no room on a side it flips to the other side of
  * the pointer; a panel larger than the viewport is pinned to the top-left edge. `span`: the
  * width of what it is anchored beside (besideOf), starting at `x`: the panel goes past it, or
- * before it, never over it.
+ * before it. If neither side fits, it uses the one with more room.
  */
 export function tipPosition(x: number, y: number, w: number, h: number, vw: number, vh: number, gap = 16, span = 0): { left: number; top: number } {
 	const place = (at: number, size: number, max: number, skip: number) =>
 		Math.max(0, at + skip + gap + size <= max ? at + skip + gap : Math.min(at - gap - size, max - size));
-	return { left: place(x, w, vw, span), top: place(y, h, vh, 0) };
+	const after = x + span + gap;
+	const towardRight = span > 0 && vw - after > x - gap;
+	const normalLeft = place(x, w, vw, span);
+	return {
+		left: towardRight ? Math.max(normalLeft, Math.min(after, vw - w)) : normalLeft,
+		top: place(y, h, vh, 0)
+	};
 }
 
 /**

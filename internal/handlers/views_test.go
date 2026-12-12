@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -48,6 +49,9 @@ func TestViewExport(t *testing.T) {
 			rec := get(token, "/api/v1/views/"+tt.path)
 			body := rec.Body.String()
 			view, _, _ := strings.Cut(tt.path, "/")
+			if view == "device-list" {
+				view += "-" + time.Now().UTC().Format(time.DateOnly)
+			}
 			format := map[string]string{"image/svg+xml": "svg", "application/pdf": "pdf"}[tt.kind]
 			if rec.Code != 200 || rec.Header().Get("Content-Type") != tt.kind ||
 				rec.Header().Get("Content-Disposition") != fmt.Sprintf(`attachment; filename="rerack-%s.%s"`, view, format) {
@@ -85,11 +89,19 @@ func TestViewExport(t *testing.T) {
 			t.Errorf("%s: %d %s", tt.path, r.code, r.body)
 		}
 	}
-	// The sort reaches the table: its title says how it is sorted.
+	for kind, list := range map[string]string{
+		"rack": "racks", "server,equipment,power-supply": "rackable", "non-rack-equipment": "not-rackable",
+	} {
+		rec := get(viewer.token, "/api/v1/views/device-list/export?format=pdf&kind="+kind)
+		want := fmt.Sprintf(`attachment; filename="rerack-%s-%s.pdf"`, list, time.Now().UTC().Format(time.DateOnly))
+		if got := rec.Header().Get("Content-Disposition"); rec.Code != 200 || got != want {
+			t.Errorf("%s export: %d %q", kind, rec.Code, got)
+		}
+	}
+	// The kind list and visible selection reach the PDF table.
 	if _, err := exec.LookPath("pdftotext"); err == nil {
-		for q, want := range map[string]string{"sort=kind&desc=1": "2 objects in scope, by kind descending", "sort=kind": "2 objects in scope, by kind ascending", "desc=0": "2 objects in scope, by name ascending",
-			// The kind list reaches it too: both objects are racks.
-			"kind=rack,server": "2 objects in scope", "kind=server,": "0 objects in scope"} {
+		for q, want := range map[string]string{"sort=kind&desc=1": "2 rows", "kind=rack,server": "2 rows",
+			"kind=server,": "0 rows", "selected=rack:1": "1 of 2 rows selected"} {
 			cmd := exec.Command("pdftotext", "-", "-")
 			cmd.Stdin = get(viewer.token, "/api/v1/views/device-list/export?format=pdf&"+q).Body
 			if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), want) {

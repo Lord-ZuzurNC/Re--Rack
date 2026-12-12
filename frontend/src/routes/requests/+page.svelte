@@ -6,6 +6,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { pendingWarning } from '#lib/rack-planning';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
@@ -63,7 +64,10 @@
 	let requestsLoad = 0;
 
 	const scoped = $derived({ ...splitRequests(requests, me), all: requests });
-	const filtered = $derived(filterRequests(scoped[scope], status, project, sort));
+	const rackFilter = $derived(Number(page.url.searchParams.get('for_rack')));
+	const requestFilter = $derived(Number(page.url.searchParams.get('request')));
+	const filtered = $derived(filterRequests(scoped[scope].filter((r) =>
+		(!rackFilter || r.rack_id === rackFilter) && (!requestFilter || r.id === requestFilter)), status, project, sort));
 	const results = $derived(requestPage(filtered, pageNumber));
 	const clashes = $derived(conflicts(requests));
 	const projectName = (id: number) => projects.find((p) => p.id === id)?.project_name ?? `Project ${id}`;
@@ -294,7 +298,7 @@
 		try {
 			// Pending requests can overlap. They are marked in the queue, and approval checks live occupancy.
 			const over = requests.filter((r) => r.status === 'pending' && clash(body as unknown as Request, r)).map((r) => `#${r.id}`);
-			if (over.length && !(await ask(`This overlaps pending request ${over.join(', ')}`, 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'File anyway', 'default'))) return;
+			if (over.length && !(await ask(pendingWarning(over), 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'File anyway', 'default'))) return;
 			const made = await api<Request>('POST', 'requests', body);
 			requests = [...requests, made];
 			dialog.close();
@@ -387,6 +391,11 @@
 
 	<section class="card queue" aria-label="Reservation requests">
 		{#if loaded}
+			{#if rackFilter || requestFilter}
+				<p class="row">{requestFilter ? `Request #${requestFilter}` : `Requests for ${racks.find((rack) => rack.id === rackFilter)?.name ?? `rack #${rackFilter}`}`}
+					<a href={rackFilter && requestFilter ? `/requests/?for_rack=${rackFilter}` : '/requests/'}>{requestFilter && rackFilter ? 'All requests for this rack' : 'All racks'}</a>
+				</p>
+			{/if}
 			<nav class="tabs" aria-label="Request scope">
 				{#each Object.entries(scopes) as [key, label] (key)}
 					{@const tab = key as keyof typeof scopes}

@@ -27,13 +27,19 @@
 		racks,
 		places,
 		projects,
-		preset = null
+		preset = null,
+		trigger,
+		checkPlacement,
+		oncreated
 	}: {
 		kinds: NewKind[]; // what this list creates; one kind needs no picker
 		label: string; // e.g. "rackable object"
 		racks: Obj[];
 		places: Places;
 		projects: Project[];
+		trigger?: string;
+		checkPlacement?: (kind: Kind, mount: ReturnType<typeof newMountForm>) => { message: string; blocked: boolean };
+		oncreated?: (kind: NewKind, item: { id: number }) => Promise<void>;
 		preset?: ({ where: string } & RackSlot) | null; // "Mount here" on a rack's free U (SPEC §7): opens on it
 	} = $props();
 
@@ -52,12 +58,19 @@
 	let error = $state('');
 	let busy = $state(false);
 
-	onMount(() => {
-		if (!preset) return;
-		[where, m.uPosition, m.rail] = [preset.where, preset.u, preset.rail];
+	function show() {
+		if (preset) {
+			where = preset.where;
+			m.uPosition = preset.u;
+			m.rail = preset.rail;
+			m.depth = 'half';
+			m.mountMode = 'rack-u';
+		}
 		dialog.showModal();
-	});
+	}
+	onMount(() => { if (preset && !trigger) show(); });
 
+	const placement = $derived(checkPlacement?.(kind as Kind, m));
 	const rack = $derived(where.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === where) : undefined);
 	// Only a rack hands its project down to what is created in it.
 	const inherited = $derived(rack?.project_id ?? null);
@@ -71,6 +84,7 @@
 
 	async function create(e: SubmitEvent) {
 		e.preventDefault();
+		if (busy || placement?.blocked) return;
 		const [parent_type, pid] = where.split(':');
 		const body = {
 			name,
@@ -88,7 +102,11 @@
 			[error, busy] = ['', true];
 			const item = await api<{ id: number }>('POST', OBJ_PATHS[kind], body);
 			say(`${name} created.`);
-			await goto(objectHref({ kind, item }));
+			if (oncreated) {
+				dialog.close();
+				name = '';
+				await oncreated(kind, item);
+			} else await goto(objectHref({ kind, item }));
 		} catch (err) {
 			error = errorText(err);
 		} finally {
@@ -97,7 +115,7 @@
 	}
 </script>
 
-<button type="button" class="primary" data-new onclick={() => dialog.showModal()}><Icon name="plus" size={16} /> New {label}</button>
+<button type="button" data-new data-mount={trigger ? true : undefined} onclick={show}>{#if trigger}{trigger}{:else}<Icon name="plus" size={16} /> New {label}{/if}</button>
 
 <dialog bind:this={dialog} aria-labelledby="new-object-title">
 	<form onsubmit={create} aria-label="New {label}">
@@ -113,7 +131,7 @@
 		<label>Name <input required bind:value={name} /></label>
 		<label>
 			Where
-			<select required bind:value={where}>
+			<select required bind:value={where} disabled={!!trigger}>
 				<option value="" disabled>pick where it goes</option>
 				{#each holders(kind) as h (h)}
 					<optgroup label={h}>
@@ -144,9 +162,10 @@
 		</label>
 		<label>Unit <select bind:value={powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select></label>
 		{/if}
+		{#if placement?.message}<p class="hint" role="status">{placement.message}</p>{/if}
 		<Callout bind:text={error} />
 		<p class="row actions">
-			<button disabled={busy}>Create</button>
+			<button disabled={busy || placement?.blocked}>Create</button>
 			<button type="button" onclick={() => dialog.close()}>Cancel</button>
 		</p>
 	</form>

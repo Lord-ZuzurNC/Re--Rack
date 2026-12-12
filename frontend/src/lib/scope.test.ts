@@ -351,7 +351,7 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 	};
 	const rack = e('rack', obj(9, { name: 'r9', height: 42, parent_type: 'rack-space', parent_id: 4, project_id: 1 }));
 	const mounted = e('server', obj(1, { name: 'db', parent_type: 'rack', parent_id: 9, u_position: 12.5, project_id: 2, size: 2, depth: 'full', power_usage: { value: 300, unit: 'W' }, reservation_to: '2027-01-06T00:00:00Z' }));
-	const zeroU = e('power-supply', obj(2, { name: 'pdu', parent_type: 'rack', parent_id: 9, u_position: null, size_u: 0, load_watts: 450 }));
+	const zeroU = e('power-supply', obj(2, { name: 'pdu', parent_type: 'rack', parent_id: 9, u_position: null, size_u: 1, mount_mode: '0u', load_watts: 450 }));
 	const onTable = e('non-rack-equipment', obj(3, { name: 'ws', parent_type: 'table', parent_id: 6, project_id: 1 }));
 	const lost = e('server', obj(4, { name: 'lost', parent_type: 'rack', parent_id: 77, project_id: 99 }));
 	const entries = [e('equipment', obj(9)), rack, mounted, zeroU, onTable]; // ids repeat across kinds
@@ -388,8 +388,13 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 	});
 	it('fills the device-list columns', () => {
 		const row = (x: Entry) => rowOf(x, locate(x, entries, places), projects, entries);
-		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'Rack', rack: 'r9', position: '', size: '42U', free: '40', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
+		expect(row(rack)).toEqual({ key: 'rack:9', href: '/rack/?id=9', name: 'r9', kind: 'Rack', rack: '', position: '', size: '42U', free: '28.5U', rackSpace: 'RS1', location: 'RS1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
 		expect(row(mounted)).toMatchObject({ rack: 'r9', position: 'U12.5', size: '2U', free: '', reservation: 'until 6 Jan 2027', power: '300 W', project: 'Vega', color: COLORS.pink, order: { reservation: '2027-01-06T00:00:00Z' } });
+		expect(rowOf({ ...mounted, item: { ...mounted.item, reservation_from: '2027-01-02T00:00:00Z' } }, { rack: rack.item }, projects, entries).reservation).toBe('2 Jan 2027 – 6 Jan 2027');
+		expect(rowOf({ ...zeroU, item: { ...zeroU.item, load_watts: 0 } }, { rack: rack.item }, projects, entries).power).toBe('');
+		expect(rowOf({ ...rack, item: { ...rack.item, height: 0 } }, {}, projects, []).free).toBe('0U');
+		expect(rowOf({ ...zeroU, item: { ...zeroU.item, mount_mode: 'rack-u', u_position: 5, load_watts: 10 } }, { rack: rack.item }, projects, entries)).toMatchObject({ size: '1U', position: 'U5', power: '10 W' });
+		expect(rowOf({ ...mounted, item: { ...mounted.item, power_usage: { unit: 'W', value: 0 } } }, { rack: rack.item }, projects, entries).power).toBe('0 W');
 		expect(row(zeroU)).toMatchObject({ position: '0U', size: '0U', power: '450 W', kind: 'Power supply', project: 'Internal', color: '#9e9e9e', order: { reservation: '', project: '\uffff' } });
 		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'Non-rack equipment', rack: '', position: '', size: '', free: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
 		expect(row(lost)).toMatchObject({ rack: '', position: '', size: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });

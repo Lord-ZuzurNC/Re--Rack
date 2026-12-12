@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { canWriteTemplates, type Me } from '#lib/roles';
 
 	const account = getContext<() => Me | undefined>('account');
@@ -17,8 +17,36 @@
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Tip from '#lib/Tip.svelte';
 	import { anchorOf, besideOf } from '#lib/tip';
-	import { chips, contentsOf, groupRacks, inScope, KIND_LABELS, locate, objectHref, placeHref, type Entry } from '#lib/scope';
+	import { chips, contentsOf, groupRacks, inScope, KIND_LABELS, locate, objectHref, placeHref, projectColor, type Entry, type Obj } from '#lib/scope';
+	import { api } from '#lib/api';
+	import { loadTask } from '#lib/load.svelte';
+	import Load from '#lib/Load.svelte';
+	import { goto } from '$app/navigation';
+	import { itemReserveHref, pendingSlots, slotReserveHref, type Request } from '#lib/requests';
+	import type { Project } from '#lib/ownership';
+	import type { Rail } from '#lib/rack';
 	import { clipped, isPan } from '#lib/viewport';
+
+	let requests = $state<Request[]>([]);
+	let fileable = $state<Project[]>([]);
+	let phoneFace = $state<Rail>('front');
+	let phone = $state(false);
+	const requestLoad = loadTask(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; }, () => { void goto('/login/'); });
+	const filingLoad = loadTask(() => api<Project[]>('GET', 'me/projects'), (value) => { fileable = value; }, () => { void goto('/login/'); });
+	onMount(() => {
+		void requestLoad.run();
+		void filingLoad.run();
+		const breakpoint = matchMedia('(max-width: 45rem)');
+		const update = () => { phone = breakpoint.matches; };
+		update();
+		breakpoint.addEventListener('change', update);
+		return () => breakpoint.removeEventListener('change', update);
+	});
+
+	function reserveItem(entry: Entry, rack?: Obj) {
+		if (rack && !slotReserveHref('rack', rack, fileable)) return null;
+		return itemReserveHref(entry.kind, entry.item, fileable);
+	}
 
 	let tip: ReturnType<typeof Tip<Entry>>;
 	const hover = (entry: Entry | null, ev: Event) => {
@@ -34,12 +62,29 @@
 	let content = $state(0);
 	let left = $state(0);
 	const edge = $derived(clipped(left, view, content));
-	const jump = (e: SubmitEvent) => {
-		e.preventDefault();
-		const id = new FormData(e.currentTarget as HTMLFormElement).get('rack');
+	let hidden = $state({ before: 0, after: 0 });
+	function measure() {
+		if (!racks) return;
+		left = racks.scrollLeft;
+		const frame = racks.getBoundingClientRect();
+		const boxes = [...racks.querySelectorAll('[data-rack-id]')].map((rack) => rack.getBoundingClientRect());
+		hidden = { before: boxes.filter((box) => box.left < frame.left - 1).length,
+			after: boxes.filter((box) => box.right > frame.right + 1).length };
+	}
+	$effect(() => {
+		void view;
+		void content;
+		void phoneFace;
+		measure();
+	});
+	const jump = (e: Event) => {
+		const select = e.currentTarget as HTMLSelectElement;
+		const id = Number(select.value);
+		if (!id) return;
+		tip?.dismiss();
 		const rack = racks?.querySelector(`[data-rack-id="${id}"]`);
 		rack?.scrollIntoView({ inline: 'start', block: 'nearest' });
-		rack?.querySelector('a')?.focus({ preventScroll: true });
+		select.value = '';
 	};
 	let grab: { pointer: number; x: number; y: number; left: number; panning: boolean } | null = $state(null);
 	let dragged = false; // the press just released panned: swallow its click
@@ -84,6 +129,9 @@
 		{@const outside = entries.filter((e) => e.kind !== 'rack' && e.item.parent_type !== 'rack' && inScope(e, scope))}
 		{@const groups = groupRacks(shown, entries, places, index)}
 		{@const active = chips(filter, projects)}
+		{@const owners = new Set(entries.filter((e) => inScope(e, scope)).map((e) => e.item.project_id))}
+		<Load task={requestLoad} label="Pending requests" />
+		<Load task={filingLoad} label="Available projects" />
 		{#if !shown.length && !outside.length}
 			<section class="card" data-empty>
 				{#if active.length}
@@ -95,34 +143,56 @@
 				{/if}
 			</section>
 		{:else}
-			<div class="card">
+			{#if shown.length}<div class="card rack-card">
 				<div class="row top">
-					<p class="hint">Hover or focus an item for its details.</p>
+					<p class="hint">Point to or tap an item for details. With the keyboard, focus an item and press ↓ for Open and Reserve.</p>
 					{#if shown.length > 1}
-						<form class="row" onsubmit={jump}>
-							<label>
-								Go to rack
-								<select name="rack">
-									{#each groups as g (g.label)}
-										<optgroup label={g.label}>
-											{#each g.racks as r (r.item.id)}<option value={r.item.id}>{r.item.name}</option>{/each}
-										</optgroup>
-									{/each}
-								</select>
-							</label>
-							<button>Go</button>
-						</form>
+						<label>
+							Go to rack
+							<select onchange={jump}>
+								<option value="">Choose a rack</option>
+								{#each groups as g (g.label)}
+									<optgroup label={g.label}>
+										{#each g.racks as r (r.item.id)}<option value={r.item.id}>{r.item.name}</option>{/each}
+									</optgroup>
+								{/each}
+							</select>
+						</label>
 					{/if}
-					<p class="hint more" data-more>{edge.before ? '← more racks' : ''}{edge.before && edge.after ? ' · ' : ''}{edge.after ? 'more racks →' : ''}</p>
+					<div class="tabs face-toggle" role="group" aria-label="Rack face">
+						{#each ['front', 'rear'] as const as rail (rail)}
+							<button type="button" aria-pressed={phoneFace === rail} aria-current={phoneFace === rail ? 'true' : undefined} onclick={() => { phoneFace = rail; tip?.dismiss(); }}>{rail === 'front' ? 'Front' : 'Rear'}</button>
+						{/each}
+					</div>
 				</div>
+				<p class="hint legend" data-legend>
+					<span class="key ghost"></span> Dashed grey: opposite side of a half-depth item ·
+					<span class="key pending"></span> Dashed mauve: pending request ·
+					<span class="key ringed"></span> Ringed: project milestone today ·
+					<span class="key out"></span> Hatched: does not match the filter · ◆ Reserved or upcoming · ◆! Ends within seven days
+				</p>
+				<ul class="project-key" aria-label="Project colours">
+					{#each projects.filter((project) => owners.has(project.id)) as project (project.id)}
+						<li><span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name} (<span class="mono">{project.tag}</span>)</li>
+					{/each}
+					<li><span class="swatch" style:background={projectColor(null, projects)}></span> Grey: no project</li>
+				</ul>
+				{#if edge.before || edge.after}
+					<div class="row more" data-more>
+						{#if edge.before}<button type="button" onclick={() => racks?.scrollBy(-view, 0)}>← {hidden.before} more {hidden.before === 1 ? 'rack' : 'racks'}</button>{/if}
+						{#if edge.after}<button type="button" onclick={() => racks?.scrollBy(view, 0)}>{hidden.after} more {hidden.after === 1 ? 'rack' : 'racks'} →</button>{/if}
+					</div>
+				{/if}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard scrolling and pointer panning.) -->
 				<div
 					class="racks"
 					class:panning={grab?.panning}
+					class:clipped-before={edge.before}
+					class:clipped-after={edge.after}
 					data-racks
 					bind:this={racks}
 					bind:clientWidth={view}
-					onscroll={() => (left = racks?.scrollLeft ?? 0)}
+					onscroll={measure}
 					onpointerdown={press}
 					onpointermove={drag}
 					onpointerup={release}
@@ -132,7 +202,7 @@
 					onselectstart={hold}
 					ondragstart={hold}
 					role="region"
-					aria-label="Racks in scope, by room. Scrolls sideways: arrow keys, or drag a rack."
+					aria-label="Racks by room. Scrolls sideways: arrow keys, or drag a rack."
 					tabindex={edge.before || edge.after ? 0 : undefined}
 				>
 					<div class="strip" bind:clientWidth={content}>
@@ -141,7 +211,13 @@
 								<h2>{g.label}</h2>
 								<div class="strip">
 									{#each g.racks as r (r.item.id)}
-										<RackFaces {projects} rack={r.item} contents={contentsOf(index, r.item.id)} lit={scope.items} {breathing} {milestones} tipId="item-tip" onhover={hover} />
+										<RackFaces {projects} rack={r.item} contents={contentsOf(index, r.item.id)} lit={scope.items} {breathing} {milestones} {today}
+											{phoneFace} {phone} tipId="item-tip" onhover={hover}
+											proposed={pendingSlots(requests.filter((request) => !filter.project || String(request.project_id) === filter.project), r.item.id)}
+											ongap={slotReserveHref('rack', r.item, fileable) ? (u, rail) => {
+												const href = slotReserveHref('rack', r.item, fileable, { u, rail });
+												if (href) void goto(href);
+											} : undefined} />
 									{/each}
 								</div>
 							</section>
@@ -150,30 +226,27 @@
 						{/each}
 					</div>
 				</div>
-			</div>
-			<section class="card" aria-labelledby="outside-title">
-				<h2 id="outside-title">In scope outside any rack</h2>
+			</div>{/if}
+			{#if outside.length}<section class="card" aria-labelledby="outside-title">
+				<h2 id="outside-title">Objects outside racks</h2>
 				<ul class="list">
 					{#each outside as e (e.kind + e.item.id)}
 						{@const l = locate(e, entries, places, index)}
 						<li data-scope={e.kind}>
-							{KIND_LABELS[e.kind]} <a href={objectHref(e)} aria-describedby="item-tip" onmouseenter={(ev) => hover(e, ev)} onmouseleave={(ev) => hover(null, ev)} onfocus={(ev) => hover(e, ev)} onblur={(ev) => hover(null, ev)}>{e.item.name}</a>, in {e.item.parent_type}
+							{KIND_LABELS[e.kind]} <a class="mono" href={objectHref(e)} aria-describedby="item-tip" onmouseenter={(ev) => hover(e, ev)} onmouseleave={(ev) => hover(null, ev)} onfocus={(ev) => hover(e, ev)} onblur={(ev) => hover(null, ev)} onclick={(ev) => {
+								if (!(ev instanceof PointerEvent) || ev.pointerType !== 'touch') return;
+								ev.preventDefault();
+								hover(e, ev);
+							}}>{e.item.name}</a>, in {e.item.parent_type}
 							{#if l.holder && placeHref(l)}<a href={placeHref(l)}>{l.holder.name}</a>{:else}{l.holder?.name ?? ''}{/if}{l.room ? `, ${l.room.name}` : ''}
 						</li>
-					{:else}
-						<li>Nothing in scope outside a rack.</li>
 					{/each}
 				</ul>
-			</section>
+			</section>{/if}
 		{/if}
-		<p class="hint" data-legend>
-			<span class="key ghost"></span> dashed: the free side of a half-depth item ·
-			<span class="key ringed"></span> ringed: its project has a milestone today (the rack breathes) ·
-			<span class="key out"></span> hatched: out of scope.
-		</p>
-		<Tip id="item-tip" bind:this={tip}>
+		<Tip id="item-tip" bind:this={tip} interactive>
 			{#snippet children(entry: Entry)}
-				<div data-hover><ItemInfo {entry} {projects} {today} {milestones} rack={entry.kind === 'rack' ? '' : locate(entry, entries, places, index).rack?.name} /></div>
+				<div data-hover><a class="button" href={objectHref(entry)}>Open <span class="mono">{entry.item.name}</span></a><ItemInfo reserve={reserveItem(entry, locate(entry, entries, places, index).rack)} {entry} {projects} {today} {milestones} rack={entry.kind === 'rack' ? '' : locate(entry, entries, places, index).rack?.name} /></div>
 			{/snippet}
 		</Tip>
 	{/snippet}
@@ -189,7 +262,11 @@
 	}
 	.racks {
 		overflow-x: auto;
+		padding: var(--space-2);
+		border-inline: 1px solid transparent;
 	}
+	.racks.clipped-before { border-inline-start-color: var(--border-strong); }
+	.racks.clipped-after { border-inline-end-color: var(--border-strong); }
 	/* The racks, and the groups of them, side by side at their own width. */
 	.strip {
 		display: grid;
@@ -247,7 +324,16 @@
 		background: var(--paper-hatch) var(--muted);
 	}
 	.key.ringed {
-		background: var(--accent);
-		box-shadow: inset 0 0 0 2px var(--text);
+		background: var(--paper-ghost-fill);
+		box-shadow: inset 0 0 0 2px var(--paper-ghost-ink);
+	}
+	.rack-card { padding-top: var(--space-3); }
+	.key.pending { border: 1px dashed var(--plan-selection); }
+	.project-key { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: 0; list-style: none; }
+	.more { justify-content: flex-end; }
+	.face-toggle { display: none; }
+	@media (max-width: 45rem) {
+		.face-toggle { display: flex; }
+		.rack-card { padding-inline: var(--space-3); }
 	}
 </style>

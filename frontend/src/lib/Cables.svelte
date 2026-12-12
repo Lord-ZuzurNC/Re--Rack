@@ -21,6 +21,8 @@
 		supplies,
 		sockets,
 		racks = [],
+		rooms = [],
+		roomId,
 		objects = [],
 		brief = false,
 		editable = true,
@@ -31,7 +33,9 @@
 		item: PowerItem;
 		cables: Cable[]; // every cable
 		supplies: PowerItem[]; // every power-supply
-		sockets: { id: number; name: string; shared_socket: boolean }[];
+		sockets: { id: number; name: string; shared_socket: boolean; room_id?: number }[];
+		rooms?: { id: number; name: string }[];
+		roomId?: number;
 		racks?: { id: number; name: string }[]; // every rack: where the picker's power-supplies are
 		objects?: { kind: string; item: { id: number; name: string; power_usage?: Power | null } }[]; // what a power-supply's Feeds row names
 		brief?: boolean;
@@ -50,6 +54,12 @@
 	const taken = $derived(mine.map((c) => `${c.provider_kind}:${c.provider_id}`));
 	const offers = $derived(providers(kind));
 	const groups = $derived(supplyGroups(supplies, racks, item.parent_type === 'rack' ? item.parent_id : undefined));
+	const socketGroups = $derived.by(() => {
+		const grouped = Map.groupBy(sockets, (socket) => rooms.length ? socket.room_id : undefined);
+		return [...grouped].map(([id, sockets]) => ({
+			id, label: rooms.find((room) => room.id === id)?.name ?? (id ? `Room #${id}` : 'Room unspecified'), sockets
+		})).sort((a, b) => Number(b.id === roomId) - Number(a.id === roomId) || a.label.localeCompare(b.label));
+	});
 	const fed = $derived(kind === 'power-supply' ? feeds(cables, item.id, objects) : []);
 	const supplyName = (sid: number) => supplies.find((s) => s.id === sid)?.name ?? `#${sid}`;
 	const socketOf = (sid: number) => sockets.find((s) => s.id === sid);
@@ -187,16 +197,19 @@
 					{/each}
 				{/if}
 				<span class="head">Power sockets{#if kind !== 'power-supply'}<span class="note">: straight into the wall, counted in no power supply's load</span>{/if}</span>
-				{#each sockets as s (s.id)}
-					<button class="small" disabled={taken.includes(`power-socket:${s.id}`)} onclick={() => plug('power-socket', s.id)}>
-						{s.name}{onSocket(s.id) ? ` (${plural(onSocket(s.id), 'cable')} on it already: it becomes a shared socket)` : ''}
-					</button>
+				{#each socketGroups as group (group.id)}
+					{#if rooms.length}<span class="where">{group.label}</span>{/if}
+					{#each group.sockets as s (s.id)}
+						<button class="small" disabled={taken.includes(`power-socket:${s.id}`)} onclick={() => plug('power-socket', s.id)}>
+							{s.name}{#if onSocket(s.id)}<span class="line">{plural(onSocket(s.id), 'cable')} already connected. This becomes a shared socket.</span>{/if}
+						</button>
+					{/each}
 				{:else}
 					<span>none</span>
 				{/each}
 			</span>
 		{/if}
-		<!-- One cable per line, its label cut with an ellipsis when long, whole on hover. -->
+		<!-- One cable per line, wrapping the target and warning. -->
 		{#each mine as c (c.id)}
 			{@const to = c.provider_kind === 'power-supply' ? named('power-supply', supplyName(c.provider_id)) : named('power-socket', socketOf(c.provider_id)?.name ?? `#${c.provider_id}`)}
 			{@const shared = c.provider_kind === 'power-socket' && socketOf(c.provider_id)?.shared_socket}
@@ -280,10 +293,9 @@
 	}
 	.to {
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
+	[data-shared-socket] { display: block; }
 	.cable button {
 		flex: none;
 	}
