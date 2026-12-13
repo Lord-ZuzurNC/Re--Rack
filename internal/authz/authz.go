@@ -203,7 +203,7 @@ func RouteAllowed(globalRole, method, path string) bool {
 			return globalRole == models.RoleAdmin
 		}
 	}
-	if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPut && path == "/api/v1/me") {
+	if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPut && (path == "/api/v1/me" || path == "/api/v1/me/last-seen-version")) {
 		return true
 	}
 	return canWrite(globalRole)

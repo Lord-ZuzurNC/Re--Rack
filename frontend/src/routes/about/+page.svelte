@@ -1,14 +1,18 @@
 <script lang="ts">
-	// About (SPEC §13): what is running (version, commit, build date, copied in one click),
-	// where its source and a problem report go, then the changelog, newest release first:
-	// the running one marked, those new since this reader's last visit marked, the older
-	// ones folded. Each links to its GitHub release for the developer detail.
-	import { onMount } from 'svelte';
+	import { getContext, onMount, tick, untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { api } from '#lib/api';
 	import { APP_NAME, BUILT, COMMIT, isBeta, REPO_URL, VERSION } from '#lib/about';
-	import { CHANGELOG, clauses, foldAt, newSince, type Changes, type Release } from '#lib/changelog';
+	import { isFuture, isNewRelease, minorVersion, releaseGroups } from '#lib/about-history';
+	import { CHANGELOG, type Changes, type Release } from '#lib/changelog';
 	import { formatDate } from '#lib/dates';
 	import Logo from '#lib/Logo.svelte';
 	import { say } from '#lib/notice.svelte';
+	import type { Account } from '#lib/settings';
+
+	type Admin = { display_name: string; email: string };
+	const account = getContext<() => Account>('account');
+	const seeVersion = getContext<(id: number) => Promise<void>>('seeVersion');
 
 	const KINDS: [keyof Changes, string][] = [['new', 'New'], ['changed', 'Changed'], ['fixed', 'Fixed'], ['removed', 'Removed']];
 	const versionLine = `${APP_NAME} ${VERSION}${COMMIT ? ` (commit ${COMMIT})` : ''}`;
@@ -23,18 +27,57 @@
 		}
 	}
 
-	// The newest release this browser has shown: what is above it is new to its reader.
-	const SEEN_KEY = 'rerack.lastSeenVersion';
-	const seen = localStorage.getItem(SEEN_KEY);
-	const fresh = newSince(CHANGELOG, seen);
-	const shown = foldAt(CHANGELOG, seen);
-	const earlier = CHANGELOG.slice(shown);
-	// A link to a folded release (#v0.5.0b) opens the fold it is in.
-	let open = $state(earlier.some((r) => location.hash === `#v${r.version}`));
+	const earliest = '0.9.0b';
+	const releases = CHANGELOG.filter((r) => !isFuture(earliest, r.version));
+	const runningMinor = minorVersion(VERSION);
+	let since = $state(earliest);
+	let seen = $state('');
+	let admins = $state<Admin[]>([]);
+	let adminError = $state(false);
+	let versionError = $state(false);
+	let target = $derived(page.url.hash.slice(1));
+	let groups = $derived(releaseGroups(releases, since));
+	const hasRunningEntry = CHANGELOG.some((r) => r.version === VERSION);
+
 	onMount(() => {
-		localStorage.setItem(SEEN_KEY, CHANGELOG[0].version);
-		if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+		const current = account();
+		seen = current.last_seen_version ?? '';
+		if (seen !== VERSION) void seeVersion(current.id).catch(() => { versionError = true; });
+		void api<Admin[]>('GET', 'support/admins').then(
+			(list) => { admins = list; },
+			() => { adminError = true; }
+		);
 	});
+
+	$effect(() => {
+		const id = target;
+		const release = releases.find((r) => `v${r.version}` === id);
+		if (!release) return;
+		if (isFuture(untrack(() => since), release.version)) since = earliest;
+		let current = true;
+		async function scrollToRelease() {
+			await tick();
+			await document.fonts.ready;
+			if (!current) return;
+			const entry = document.getElementById(id);
+			const fold = entry?.closest('details');
+			if (fold) fold.open = true;
+			entry?.scrollIntoView();
+		}
+		void scrollToRelease();
+		return () => { current = false; };
+	});
+
+	async function copyRelease(version: string) {
+		const url = new URL(location.href);
+		url.hash = `v${version}`;
+		try {
+			await navigator.clipboard.writeText(url.href);
+			say('Release link copied.');
+		} catch {
+			say(`Copy refused by the browser. Release link: ${url.href}`);
+		}
+	}
 </script>
 
 <svelte:head><title>About - {APP_NAME}</title></svelte:head>
@@ -42,18 +85,17 @@
 {#snippet newTab()}<span aria-hidden="true"> ↗</span><span class="sr-only"> (opens in a new tab)</span>{/snippet}
 
 {#snippet release(r: Release)}
-	{@const parts = r.changes ? [] : clauses(r.summary)}
-	<li id="v{r.version}">
-		<h3><a class="mono" href="{REPO_URL}/releases/tag/v{r.version}" rel="noopener noreferrer" target="_blank">{r.version}<span class="sr-only"> release notes on GitHub</span>{@render newTab()}</a></h3>
+	<li id="v{r.version}" class:target={target === `v${r.version}`}>
+		<h3 class="mono">{r.version}</h3>
 		<time class="muted tabular" datetime={r.date}>{formatDate(r.date)}</time>
 		{#if r.version === VERSION}<span class="badge accent" data-running>Running</span>{/if}
-		{#if fresh.includes(r.version)}<span class="badge" data-fresh>New since your last visit</span>{/if}
-		<a class="muted anchor" href="#v{r.version}" aria-label="Link to release {r.version} on this page">#</a>
-		{#if parts.length > 1}
-			<ul>{#each parts as part (part)}<li>{part}</li>{/each}</ul>
-		{:else}
-			<p>{r.summary}</p>
-		{/if}
+		{#if isFuture(r.version, VERSION)}<span class="badge">Not on this server yet</span>{/if}
+		{#if isNewRelease(r.version, VERSION, seen)}<span class="badge" data-fresh>New since your last visit</span>{/if}
+		<div class="release-actions">
+			<button class="small" type="button" aria-label="Copy link to release {r.version}" onclick={() => copyRelease(r.version)}>Copy link</button>
+			<a href="{REPO_URL}/releases/tag/v{r.version}" rel="noopener noreferrer" target="_blank">Release notes{@render newTab()}</a>
+		</div>
+		<p>{r.summary}</p>
 		{#if r.changes}
 			{#each KINDS as [k, label] (k)}
 				{#if r.changes[k]?.length}
@@ -78,6 +120,7 @@
 		<dd data-about="version">
 			<span class="mono">{VERSION}</span>{#if COMMIT}, commit <a class="mono" data-about="commit" href="{REPO_URL}/commit/{COMMIT}" rel="noopener noreferrer" target="_blank">{COMMIT}{@render newTab()}</a>{/if}
 			<button type="button" class="small" data-copy onclick={copyVersion}>Copy version</button>
+			{#if !hasRunningEntry}<br /><span class="hint">This build has no matching changelog entry.</span>{/if}
 			{#if isBeta(VERSION)}<br /><span class="hint">The b marks a beta release.</span>{/if}
 		</dd>
 		<dt>Built</dt>
@@ -89,27 +132,41 @@
 		</dd>
 		<dt>Credits</dt>
 		<dd data-about="credits">
-			Set in <a href="/fonts/Inter-OFL.txt" target="_blank">Inter{@render newTab()}</a> and
-			<a href="/fonts/JetBrainsMono-OFL.txt" target="_blank">JetBrains Mono{@render newTab()}</a> (SIL Open Font License), in the colours of
+			Set in <a href="/fonts/Inter-OFL.txt" rel="noopener noreferrer" target="_blank">Inter{@render newTab()}</a> and
+			<a href="/fonts/JetBrainsMono-OFL.txt" rel="noopener noreferrer" target="_blank">JetBrains Mono{@render newTab()}</a> (SIL Open Font License), in the colours of
 			<a href="https://catppuccin.com" rel="noopener noreferrer" target="_blank">Catppuccin{@render newTab()}</a> (MIT).
 		</dd>
 		<dt>Support</dt>
-		<dd data-about="support">Something wrong or missing? <a href={issueHref} rel="noopener noreferrer" target="_blank">Report a problem{@render newTab()}</a> on GitHub, the version filled in, or tell your Re::Rack admin.</dd>
+		<dd data-about="support">
+			{#if admins.length}
+				Instance admins: {admins.map((admin) => admin.display_name || admin.email).join(', ')}.
+			{:else if adminError}
+				Could not load instance admins.
+			{/if}
+			Report <a href={issueHref} rel="noopener noreferrer" target="_blank">bugs in Re::Rack itself (public){@render newTab()}</a> on GitHub.
+		</dd>
 	</dl>
 	<section class="card" aria-labelledby="changelog">
 		<h2 id="changelog">Changelog</h2>
-		<ol role="list" data-about="changelog">
-			{#each CHANGELOG.slice(0, shown) as r (r.version)}{@render release(r)}{/each}
-		</ol>
-		{#if earlier.length}
-			<details bind:open>
-				<summary>Earlier releases (<span class="tabular">{earlier.length}</span>)</summary>
-				{#if earlier.some((r) => !r.changes)}<p class="hint">Notes from before 0.9.0b were written for developers.</p>{/if}
-				<ol role="list" data-about="earlier">
-					{#each earlier as r (r.version)}{@render release(r)}{/each}
-				</ol>
-			</details>
-		{/if}
+		{#if versionError}<p role="status">Could not mark this version as seen.</p>{/if}
+		<label>Since
+			<select bind:value={since}>
+				{#each releases as release (release.version)}
+					<option value={release.version}>{release.version}</option>
+				{/each}
+			</select>
+		</label>
+		<div data-about="changelog">
+			{#each groups as [minor, entries] (minor)}
+				<details open={minor === runningMinor}>
+					<summary>{minor} releases</summary>
+					<ol role="list">
+						{#each entries as r (r.version)}{@render release(r)}{/each}
+					</ol>
+				</details>
+			{/each}
+		</div>
+		<p><a href="{REPO_URL}/releases" rel="noopener noreferrer" target="_blank">Earlier history on GitHub{@render newTab()}</a></p>
 	</section>
 </main>
 
@@ -173,6 +230,7 @@
 	}
 	summary {
 		cursor: pointer;
+		min-height: 24px;
 		font-weight: 600;
 	}
 	details ol {
@@ -182,27 +240,37 @@
 	h3 {
 		display: inline;
 		margin: 0;
-		font-size: 1rem;
+		font-size: 0.95rem;
+		font-weight: 600;
+		line-height: 1.25;
 	}
-	.anchor {
-		margin-left: var(--space-2);
+	ol > li {
+		scroll-margin-top: calc(var(--bar-h, 0px) + var(--space-4));
+	}
+	ol > li.target {
+		outline: 2px solid var(--accent-text);
+		outline-offset: var(--space-2);
+	}
+	.release-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		margin-top: var(--space-2);
 	}
 	/* New / Changed / Fixed / Removed: a small heading over its list. */
 	h4 {
 		margin: var(--space-3) 0 var(--space-1);
-		font-size: 0.8em;
-		font-weight: 600;
+		font-size: max(11px, 0.78em);
+		font-weight: 650;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
+		letter-spacing: 0.04em;
 		color: var(--muted);
 	}
 	ul {
 		max-width: 65ch;
 		margin: 0;
 		padding-left: var(--space-5);
-	}
-	h3 ~ ul:not([data-changes]) {
-		margin-top: var(--space-1);
 	}
 	ul li {
 		text-wrap: pretty;
@@ -217,5 +285,20 @@
 		max-width: 65ch;
 		margin: 0.25rem 0 0;
 		text-wrap: pretty;
+	}
+	@media (max-width: 30rem) {
+		main :is(a, button, summary) {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.25rem;
+		}
+		summary {
+			display: list-item;
+		}
+	}
+	@media (pointer: coarse) {
+		main :is(a, button, summary) {
+			min-height: 44px;
+		}
 	}
 </style>

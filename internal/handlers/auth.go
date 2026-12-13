@@ -89,7 +89,11 @@ func sendLink(ctx context.Context, tx *gorm.DB, m mail.Mailer, a *models.Account
 		fmt.Fprintf(&b, "Paste this login token on the Re::Rack login page:\n%s\n\n", raw)
 	}
 	fmt.Fprintf(&b, "It works once, for %d minutes. Asking for another one cancels this one.\nIf you did not ask, ignore this mail: nobody can log in without it.", int(loginTTL.Minutes()))
-	return m.Send(ctx, a.Email, "Your Re::Rack login link", b.String())
+	subject := "Your Re::Rack login token"
+	if PublicURL != "" {
+		subject = "Your Re::Rack login link"
+	}
+	return m.Send(ctx, a.Email, subject, b.String())
 }
 
 // linkLimit spaces login links to one address by linkGap.
@@ -333,7 +337,7 @@ func RequireSession(db *gorm.DB, next http.Handler) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		switch p {
-		case "/api/v1/auth/request-link", "/api/v1/auth/verify", "/api/v1/auth/logout":
+		case "/api/v1/auth/mail-mode", "/api/v1/auth/request-link", "/api/v1/auth/verify", "/api/v1/auth/logout":
 			next.ServeHTTP(w, r)
 			return
 		}

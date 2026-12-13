@@ -217,22 +217,31 @@ Removing or reassigning these references clears the block.
   it to invalidate its code. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
 - **Login:** the user gives their email; a link (`/login/?token=…`, on the `PUBLIC_URL`
-  host) and its token are mailed, valid 15 minutes and once. Asking again cancels the
-  earlier one, and an address may ask once a minute. The answer never says whether the
+  host) and its token are mailed, valid 15 minutes and once. Without a configured public
+  URL the email carries the token alone. Before accepting a request, Login checks the public
+  mail-mode flag. With mail off, it announces setup mode and offers *Get a login token*,
+  which is written to the server log for an existing account. Asking again cancels the
+  earlier one, and an address may ask once a minute. Login shows the remaining wait and
+  disables another request for that address during the wait. The answer never says whether the
   address has an account. Following the link logs in at once; the token can be pasted
   instead. The browser receives a host-only HttpOnly session cookie, with `SameSite=Lax`,
   `Path=/` and `Secure` over HTTPS (including HTTPS terminated at the proxy). A session
   lasts 7 days from its last use. Renewal extends the database expiry and refreshes the
-  cookies at most once an hour. Logging out revokes the session and clears both cookies.
+  cookies at most once an hour. A failed emailed link is cleared and offers a fresh request.
+  The remembered email can be cleared with *Not you? Clear*. Logging out revokes the
+  session, clears both cookies and the remembered email, and confirms *You are logged out*.
+  Logged-out help refers generically to a Re::Rack admin.
 - Cookie-authenticated writes, including logout, require a same-origin `Origin` (or
   `Referer` when absent) and an `X-CSRF-Token` header matching the random, readable
   `rerack_csrf` cookie. Failing either check returns `403`. Requesting and exchanging a
   login token happen before a session is needed.
 - Every protected page, About included, needs a login. The app checks with `GET /me` before
   showing the shell and checks again on visiting About. An expired session sends the user
-  back to login, then returns to the page left after sign-in. About uses
-  `/login/?next=/about/`. An explicit `?next=` takes priority and must start with a single
-  slash on this origin. An invalid destination goes to Home.
+  back to login. Login names the destination and returns there after sign-in, preserving
+  the query and fragment. The browser shares the return path across tabs for 15 minutes.
+  Returning to a login tab checks whether sign-in completed elsewhere. An explicit
+  `?next=` takes priority and must start with a single slash on this origin. An invalid
+  destination goes to Home.
 
 
 ## 6. Placement & Spatial Model
@@ -941,7 +950,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
 - **Theme** (below Settings, no heading): a button showing the current color theme's emoji
   and name (the emoji alone when collapsed); it opens a menu of the four
   [Catppuccin](https://catppuccin.com/palette/) flavors, 🌻 Latte (light), 🪴 Frappé,
-  🌺 Macchiato (the default) and 🌿 Mocha. Escape or a click outside closes it. The choice belongs to the browser (kept in its local storage,
+  🌺 Macchiato and 🌿 Mocha. Before first paint, a browser with no saved choice uses Latte
+  for a light OS preference and Macchiato otherwise. Escape or a click outside closes it. The choice belongs to the browser (kept in its local storage,
   like the sidebar's collapsed state), applies at once and before the first paint of every
   later page. Rack faces stay drawn on white in every flavor: they are the drawings the
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
@@ -958,18 +968,21 @@ sidebar's foot, flush with it, below the groups above it however short those are
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
   itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
   on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
-  line offers *Report a problem*: a new GitHub issue, its body holding the version and what
-  happened / what was expected to fill in, nothing personal. Below
-  comes a **Changelog**, one entry per tagged release, newest first: its version (a heading,
-  linked to that tag's GitHub release, where the developer detail is; `#v<version>` links to
-  the entry), date and one-sentence summary,
-  then, from 0.9.0b on, what changed for users in plain words under *New*, *Changed*,
-  *Fixed* and *Removed*; an earlier release's summary is listed item by item, its words
-  unchanged. The running release is marked *Running*; the browser remembers the newest
-  release it has shown, and marks those above it *New since your last visit*. Three releases
-  show (more when more are new), the rest fold under *Earlier releases*. A test checks that
-  the running version has its entry. Its one source is `frontend/src/lib/changelog.ts`: append new
-  releases to the TOP of that array when tagging. The release notes themselves are built by
+  line names active instance admins, using their email when a display name is absent.
+  *Bugs in Re::Rack itself (public)* opens a new GitHub issue with the version and prompts
+  for what happened and what was expected. Below, **Changelog** lists releases from 0.9.0b
+  onward, newest first, folded by minor version. The running minor opens by default and
+  *Since* filters inclusively by release. *Earlier history on GitHub* links to the releases
+  page. Each entry has a version heading, a copyable `#v<version>` permalink, a separate
+  release-notes link, a date, a summary, and the changes grouped by kind. A permalink
+  opens its fold and highlights and scrolls to the entry after fonts load.
+  The account stores the running version as seen on opening About. The sidebar About link
+  has a dot on a first visit or when the running version is newer than the saved version.
+  About keeps the previous seen version for the duration of the visit so shipped releases
+  since that version keep their *New since your last visit* badge. The running release is
+  marked *Running*, future entries say *Not on this server yet*, and a build without an entry
+  explains that in the version row. Append release entries at the top of
+  `frontend/src/lib/changelog.ts` when tagging. The release notes themselves are built by
   the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
   scoped (`feat(rack): …`) or not.
 - **Account** (last): the signed-in account's name (its display name, else its email) and

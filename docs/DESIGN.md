@@ -173,7 +173,8 @@ limited to three named uses (the login-to-home glide of the logo, the sidebar sl
 milestone "breathing" pulse), and all of them snap under reduced motion.
 
 **Key Characteristics:**
-- Catppuccin roles in four flavors (Latte, Frappé, Macchiato default, Mocha), one per browser.
+- Catppuccin roles in four flavors (Latte, Frappé, Macchiato, Mocha), one per browser. The initial flavor follows the OS
+  preference (Latte for light, Macchiato otherwise).
 - Mauve is the single identity accent: active navigation, the primary action, pending states, the `::`.
 - Inter for the interface, JetBrains Mono SemiBold for identifiers.
 - Rack faces are white paper in every theme, because exports print them.

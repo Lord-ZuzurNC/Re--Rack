@@ -57,6 +57,10 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Tags(mux, db)
 
 	au := auth{db, m}
+	mux.Handle("GET /api/v1/auth/mail-mode", serve(func(*http.Request) (int, any, error) {
+		return http.StatusOK, map[string]bool{"mail": mail.On(m)}, nil
+	}))
+	aboutRoutes(mux, db)
 	mux.Handle("POST /api/v1/accounts", serve(au.requestAccount))
 	mux.Handle("POST /api/v1/accounts/confirm", serve(au.confirmAccount))
 	mux.Handle("GET /api/v1/accounts/pending", serve(au.listPendingAccounts))

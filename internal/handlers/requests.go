@@ -15,6 +15,15 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
+type selfAccount struct {
+	models.Account
+	LastSeenVersion string `json:"last_seen_version"`
+}
+
+func self(a models.Account) selfAccount {
+	return selfAccount{Account: a, LastSeenVersion: a.LastSeenVersion}
+}
+
 // Requests registers the reservation request workflow (SPEC §5) under
 // /api/v1/requests, plus GET /api/v1/me and GET /api/v1/me/projects. API registers it; it must sit
 // behind RequireSession.
@@ -28,7 +37,7 @@ import (
 func Requests(mux *http.ServeMux, db *gorm.DB) {
 	rq := requests{db, time.Now}
 	mux.Handle("GET /api/v1/me", serve(func(r *http.Request) (int, any, error) {
-		return http.StatusOK, account(r), nil
+		return http.StatusOK, self(account(r)), nil
 	}))
 	// Every account, as colleagues see one: who is on a team and who can be
 	// added to it, for any logged-in role. Settings, mute flags and login
@@ -88,7 +97,8 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 		if err := a.Validate(); err != nil {
 			return 0, nil, err
 		}
-		return http.StatusOK, &a, db.Model(&a).Select(fields).Updates(&a).Error
+		err := db.Model(&a).Select(fields).Updates(&a).Error
+		return http.StatusOK, self(a), err
 	}))
 }
 
