@@ -68,18 +68,27 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("PUT /api/v1/me", serve(func(r *http.Request) (int, any, error) {
 		var in struct {
 			DisplayName string `json:"display_name"`
-			MuteMail    bool   `json:"mute_mail"`
-			MuteInApp   bool   `json:"mute_in_app"`
+			MuteMail    *bool  `json:"mute_mail"`
+			MuteInApp   *bool  `json:"mute_in_app"`
 		}
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
 		a := account(r)
-		a.DisplayName, a.MuteMail, a.MuteInApp = strings.TrimSpace(in.DisplayName), in.MuteMail, in.MuteInApp
+		a.DisplayName = strings.TrimSpace(in.DisplayName)
+		fields := []string{"display_name"}
+		if a.GlobalRole == models.RoleViewer {
+			if in.MuteMail != nil || in.MuteInApp != nil {
+				return 0, nil, fmt.Errorf("%w: viewers can change their display name only", errForbidden)
+			}
+		} else {
+			a.MuteMail, a.MuteInApp = in.MuteMail != nil && *in.MuteMail, in.MuteInApp != nil && *in.MuteInApp
+			fields = append(fields, "mute_mail", "mute_in_app")
+		}
 		if err := a.Validate(); err != nil {
 			return 0, nil, err
 		}
-		return http.StatusOK, &a, db.Model(&a).Select("display_name", "mute_mail", "mute_in_app").Updates(&a).Error
+		return http.StatusOK, &a, db.Model(&a).Select(fields).Updates(&a).Error
 	}))
 }
 

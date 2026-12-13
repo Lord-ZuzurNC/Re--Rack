@@ -3,20 +3,20 @@
 	// rack-space holding a rack filled. Seen before using it, on Templates and home's New building.
 	import { thumbnail, type Layout } from '#lib/templates';
 
-	let { layout, label }: { layout: Layout; label: string } = $props();
+	let { layout, label, large = false }: { layout: Layout; label: string; large?: boolean } = $props();
 	const th = $derived(thumbnail(layout));
 	// A tenth of the box as margin, so the walls' stroke is not cut.
 	const pad = $derived(th ? Math.max(th.box.w, th.box.h) / 20 : 0);
 </script>
 
 {#if th}
-	<svg class="thumb" viewBox="{th.box.x - pad} {th.box.y - pad} {th.box.w + 2 * pad} {th.box.h + 2 * pad}" role="img" aria-label={label} data-thumb>
+	<svg class="thumb" class:large viewBox="{th.box.x - pad} {th.box.y - pad} {th.box.w + 2 * pad} {th.box.h + 2 * pad}" role="img" aria-label={label} data-thumb>
 		<polyline class="walls" points={th.walls} />
 		{#each th.rooms as r, i (i)}<polygon class="room" points={r} />{/each}
 		{#each th.racks as r, i (i)}<polygon class="rack" class:full={r.full} points={r.points} />{/each}
 	</svg>
 {:else}
-	<span class="thumb none muted" data-thumb>no plan</span>
+	<span class="thumb none muted" class:large data-thumb>no plan</span>
 {/if}
 
 <style>
@@ -25,6 +25,7 @@
 		width: 6rem;
 		height: 4rem;
 	}
+	.thumb.large { width: 100%; height: 12rem; }
 	.none {
 		display: grid;
 		place-items: center;

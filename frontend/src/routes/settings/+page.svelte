@@ -2,34 +2,21 @@
 	import Load from '#lib/Load.svelte';
 	import { loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
-	// Settings (SPEC §13), as tabs: Your account, the logged-in account's name, roles and alert
-	// preferences (SPEC §11: which channels reach it); for an admin also Accounts and Project
-	// roles (SPEC §5: only an admin manages accounts). A non-admin sees its own account alone,
-	// with no tab bar, and never loads the other accounts.
-	import Icon from '#lib/Icon.svelte';
-	import { onMount, tick } from 'svelte';
+	// Settings separates personal preferences from the admin's People directory.
+	import { getContext, onMount, tick } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import { ask, say } from '#lib/notice.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
-	import { formatDate } from '#lib/dates';
-	import { dirty, GLOBAL_ROLE_HELP, prefsBody, prefsOf, PROJECT_ROLES, savedText, tabHref, tabOf, tabsFor, type Account, type Prefs } from '#lib/settings';
+	import { formatUTC, formatDate } from '#lib/dates';
+	import { dirty, GLOBAL_ROLE_HELP, prefsBody, prefsOf, PROJECT_ROLES, savedText, tabHref, tabOf, tabsFor, pendingAccountLine, peopleRows, projectRolesOf, type Account, type PendingAccount as Pending, type Prefs } from '#lib/settings';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 
-	interface Membership {
-		id: number;
-		account_id: number;
-		project_id: number;
-		role: string;
-	}
-	interface Pending {
-		id: number;
-		email: string;
-		expires_at: string;
-	}
+	import type { Membership } from '#lib/roles';
+	const updateAccount = getContext<(account: Account) => void>('updateAccount');
 	const GLOBAL_ROLES = ['viewer', 'tech', 'admin'] as const;
 	// A role shows as a chip (project swatch, tag, abbreviation), so many roles wrap as one
 	// dense row; the chip's title spells it out, the legend under the table defines it.
@@ -39,9 +26,19 @@
 	let prefs = $state<Prefs>({ inApp: true, mail: true });
 	let displayName = $state('');
 	let accounts = $state<Account[]>([]);
+	let invitations = $state<Pending[]>([]);
+	let roleDrafts = $state<Partial<Record<number, Account['global_role']>>>({});
+	let writing = $state<Partial<Record<number, boolean>>>({});
+	let search = $state('');
+	let byProject = $state<number | null>(null);
+	let descending = $state(false);
+	const shown = $derived(peopleRows(accounts, search, descending, byProject,
+		(person, id) => projectRolesOf(memberships, person.id).some((m) => m.project_id === id)));
+	const pendingShown = $derived(peopleRows(invitations, search, descending, byProject, () => false));
+
 	let memberships = $state<Membership[]>([]);
 	let projects = $state<Project[]>([]);
-	let newAccount = $state({ email: '', global_role: 'tech' });
+	let newAccount = $state({ email: '', global_role: 'tech' as Account['global_role'] });
 	// The New user modal's second step: the account the server holds pending its code.
 	let newDialog = $state<HTMLDialogElement>(null!);
 	let pending = $state<Pending | null>(null);
@@ -58,7 +55,7 @@
 		const asked = page.url.searchParams.get('tab');
 		if (me && asked !== null && asked !== tab) goto(tabHref(tab), { replace: true, reset: false });
 	});
-	const unsaved = $derived(me !== null && me.global_role !== 'viewer' && dirty(me, displayName, prefs));
+	const unsaved = $derived(me !== null && dirty(me, displayName.trim(), prefs));
 	// Leaving with unsaved changes asks first; a tab of this page keeps the draft, so does not.
 	let leaving = false;
 	beforeNavigate((nav) => {
@@ -88,31 +85,48 @@
 	const membershipsLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
 	const projectsLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
 	const accountsLoad = task(() => api<Account[]>('GET', 'accounts'), (value) => { accounts = value; });
-	const meLoad = task(() => api<Account>('GET', 'me'), (value) => { me = value; prefs = prefsOf(value); displayName = value.display_name; if (admin) void accountsLoad.run(); });
-	const loadAdmin = () => Promise.allSettled([membershipsLoad.run(), projectsLoad.run(), ...(admin ? [accountsLoad.run()] : [])]);
+	const pendingLoad = task(() => api<Pending[]>('GET', 'accounts/pending'), (value) => { invitations = value; });
+	const meLoad = task(() => api<Account>('GET', 'me'), (value) => { me = value; prefs = prefsOf(value); displayName = value.display_name; if (admin) void Promise.allSettled([accountsLoad.run(), pendingLoad.run()]); });
+	const loadAdmin = () => Promise.allSettled([membershipsLoad.run(), projectsLoad.run(), ...(admin ? [accountsLoad.run(), pendingLoad.run()] : [])]);
 	onMount(() => { void Promise.allSettled([meLoad.run(), membershipsLoad.run(), projectsLoad.run()]); });
 
+	let saving = $state(false);
 	const savePrefs = (e: SubmitEvent) => {
 		e.preventDefault();
-		run(async () => {
+		if (!unsaved || saving) return;
+		saving = true;
+		void run(async () => {
 			const before = me!;
-			me = await api<Account>('PUT', 'me', { display_name: displayName, ...prefsBody(prefs) });
+			me = await api<Account>('PUT', 'me', { display_name: displayName, ...(before.global_role === 'viewer' ? {} : prefsBody(prefs)) });
+			updateAccount(me);
 			say(savedText(me.display_name !== before.display_name, dirty(before, before.display_name, prefs)));
 			prefs = prefsOf(me);
 			displayName = me.display_name;
-		});
+		}).finally(() => { saving = false; });
 	};
 	// As run, but the error shows in the modal; a 404 (expired, or out of attempts) goes
 	// back to the first step.
-	let mailBusy = $state(false);
+	let inviteBusy = $state(false);
+	const focusCode = () => newDialog.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')?.focus();
 	async function inModal(fn: () => Promise<void>) {
+		if (inviteBusy) return;
+		inviteBusy = true;
+		newError = '';
 		try {
-			newError = '';
 			await fn();
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			if (err instanceof ApiError && err.status === 404) pending = null;
+			if (err instanceof ApiError && err.status === 404 && pending) {
+				newAccount = { email: pending.email, global_role: pending.global_role };
+				pending = null;
+			}
 			newError = errorText(err);
+			void pendingLoad.run();
+			await tick();
+			if (pending) focusCode();
+			else newDialog.querySelector<HTMLInputElement>('[type="email"]')?.focus();
+		} finally {
+			inviteBusy = false;
 		}
 	}
 	const resetNew = () => {
@@ -121,62 +135,85 @@
 		code = '';
 		newError = newNote = '';
 	};
+	const closeNew = () => { if (!inviteBusy) newDialog.close(); };
 	const requestAccount = (e: SubmitEvent) => {
 		e.preventDefault();
-		inModal(async () => {
-			if (mailBusy) return;
-			mailBusy = true;
-			try {
-				pending = await api<Pending>('POST', 'accounts', newAccount);
-				code = '';
-				newNote = `A code was mailed to ${pending.email}. Enter it to confirm the new user.`;
-				await tick();
-				newDialog.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')?.focus();
-			} finally {
-				mailBusy = false;
-			}
+		void inModal(async () => {
+			pending = await api<Pending>('POST', 'accounts', newAccount);
+			void pendingLoad.run();
+			code = '';
+			newNote = `A code was mailed to ${pending.email}. Enter it to confirm the new user.`;
+			await tick();
+			focusCode();
 		});
 	};
-	// Asking again for the same address starts over with a new code (the server drops the old one).
 	const resendCode = () => {
-		newNote = '';
-		inModal(async () => {
-			pending = await api<Pending>('POST', 'accounts', { email: pending!.email, global_role: newAccount.global_role });
+		void inModal(async () => {
+			pending = await api<Pending>('POST', 'accounts', { email: pending!.email, global_role: pending!.global_role });
+			void pendingLoad.run();
 			code = '';
 			newNote = `A new code was mailed to ${pending.email}. The earlier one no longer works.`;
+			await tick();
+			focusCode();
 		});
 	};
 	const confirmAccount = (e: SubmitEvent) => {
 		e.preventDefault();
-		inModal(async () => {
+		void inModal(async () => {
+			const invite = pending!;
 			try {
-				await api('POST', 'accounts/confirm', { id: pending!.id, code });
+				await api('POST', 'accounts/confirm', { id: invite.id, code });
 			} finally {
 				code = '';
 			}
-			say(`Account ${pending!.email} created; its first login token was mailed.`);
+			say(`Account ${invite.email} created and its first login token mailed.`);
 			newDialog.close();
 			await loadAdmin();
+			await tick();
+			document.querySelector<HTMLElement>('[data-new]')?.focus();
 		});
 	};
-	const setRole = (a: Account, select: HTMLSelectElement) =>
-		run(async () => {
-			try {
-				await api('PUT', `accounts/${a.id}`, { ...a, global_role: select.value });
-				say(`${a.email} is now ${select.value === 'admin' ? 'an' : 'a'} ${select.value}.`);
-			} finally {
-				// A refused change puts the select back: reloading the same role would not.
-				select.value = a.global_role;
-				await loadAdmin();
-			}
+
+	async function enterCode(invite: Pending) {
+		resetNew();
+		pending = invite;
+		await tick();
+		newDialog.showModal();
+		newDialog.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')?.focus();
+	}
+	async function cancelInvite(invite: Pending) {
+		if (!(await ask(`Cancel invite for ${invite.email}?`, 'Its confirmation code will expire immediately.', 'Cancel invite', 'danger'))) return;
+		await run(async () => {
+			await api('DELETE', `accounts/pending/${invite.id}`);
+			say(`Invite for ${invite.email} cancelled.`);
 		});
+		await pendingLoad.run();
+	}
+	async function setRole(a: Account) {
+		const role = roleDrafts[a.id];
+		if (!role || role === a.global_role || writing[a.id]) return;
+		const person = a.display_name || a.email;
+		const confirmed = role !== 'admin' && a.global_role !== 'admin' ||
+			await ask(`Change ${person}’s global role?`, `${person} will change from ${a.global_role} to ${role}.`, 'Apply', 'default');
+		if (!confirmed) return;
+		writing[a.id] = true;
+		await run(async () => {
+			await api('PUT', `accounts/${a.id}`, { ...a, global_role: role });
+			delete roleDrafts[a.id];
+			say(`${person} now has the global role ${role}.`);
+			await loadAdmin();
+		});
+		writing[a.id] = false;
+	}
 	// Deactivating closes an account and keeps its history; reactivating reopens it.
-	const setActive = (a: Account, active: boolean) =>
-		run(async () => {
+	const setActive = async (a: Account, active: boolean) => {
+		if (!active && !(await ask(`Deactivate ${a.display_name || a.email}?`, 'Their history stays visible and their logins stop until you reactivate the account.', 'Deactivate', 'danger'))) return;
+		await run(async () => {
 			await api('PUT', `accounts/${a.id}`, { ...a, deactivated: !active });
 			say(active ? `${a.email} is active again: they can log in.` : `${a.email} is deactivated: they can no longer log in. Reactivate undoes it.`);
 			await loadAdmin();
 		});
+	};
 	// Deleting is for an account with no history (the server says what it holds otherwise).
 	async function deleteAccount(a: Account) {
 		if (!(await ask(`Delete the account ${a.email}?`, 'It cannot be reactivated afterwards; to keep who did what, the server only deletes an account with no history.'))) return;
@@ -190,10 +227,10 @@
 
 <svelte:head><title>Settings - Re::Rack</title></svelte:head>
 
-{#snippet roleChips(accountId: number, labelledby: string)}
-	<ul class="roles" aria-labelledby={labelledby}>
-		{#each memberships.filter((m) => m.account_id === accountId) as m (m.id)}
-			<li class="badge" title="{m.role} of {projectName(m.project_id)}"><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> <abbr title={m.role}>{abbr(m.role)}</abbr></li>
+{#snippet roleChips(accountId: number, full = false)}
+	<ul class="roles" aria-label="Project roles">
+		{#each projectRolesOf(memberships, accountId) as m (m.id)}
+			<li class="badge" title="{m.role} of {projectName(m.project_id)}"><span class="swatch" style="background: {projectColor(m.project_id, projects)}"></span><code>{projectTag(m.project_id)}</code> {#if full}{m.role.replaceAll('-', ' ')}{:else}<abbr title={m.role}>{abbr(m.role)}</abbr>{/if}</li>
 		{:else}
 			<li class="muted">none</li>
 		{/each}
@@ -220,47 +257,62 @@
 		{#if tab === 'you'}
 			<section class="card" aria-labelledby="prefs-title">
 				<h2 id="prefs-title">Your account</h2>
-				<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name}{' '}({me.email}){/if} <span class="badge accent">{me.global_role}</span></p>
+				<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name}{' '}({me.email}){/if} <span class="badge">{me.global_role}</span></p>
 				<p class="hint">{GLOBAL_ROLE_HELP[me.global_role]}</p>
 				{#if me.global_role !== 'viewer'}
 					<h3 id="own-roles">Your project roles</h3>
-					{@render roleChips(me.id, 'own-roles')}
+					{@render roleChips(me.id, true)}
 				{/if}
 				{#if me.global_role === 'viewer'}
 					<p class="hint">A viewer receives no alert: alerts go to admins and to the role holders of the project concerned.</p>
-				{:else}
+				{/if}
 					<form aria-label="Display name and alerts" onsubmit={savePrefs}>
-						<label>Display name <input maxlength="100" placeholder={me.email} bind:value={displayName} /></label>
+						<label>Display name <input maxlength="100" bind:value={displayName} /></label>
 						<p class="hint">Shown as requester or approver on reservation requests. Left empty, your email is shown.</p>
+						{#if me.global_role !== 'viewer'}
 						<fieldset>
 							<legend>Send me reservation, power and milestone alerts</legend>
 							<label><input type="checkbox" bind:checked={prefs.inApp} /> In the app (notifications)</label>
 							<label><input type="checkbox" bind:checked={prefs.mail} /> By mail, to {me.email}</label>
 						</fieldset>
 						<p class="hint">Login links and report mails are not alerts: they are always mailed.</p>
-						<p class="row"><button>Save</button>{#if unsaved}<span class="hint" data-unsaved>Unsaved changes</span>{/if}</p>
+						{#if !prefs.inApp && !prefs.mail}<p class="warning">Both alert channels are off. You will receive no alerts.</p>{/if}
+						{/if}
+						<p class="row"><button disabled={!unsaved} aria-disabled={saving}>Save</button><span class:warning={unsaved} role="status" data-unsaved={unsaved || undefined}>{unsaved ? 'Unsaved changes' : 'Nothing to save.'}</span></p>
 					</form>
-				{/if}
+				<p class="hint">Change the theme using the theme picker in the Account section of the sidebar.</p>
 			</section>
-		{:else if tab === 'accounts'}
+		{:else if tab === 'people'}
 			<section class="card" aria-labelledby="accounts-title">
-				<div class="head">
-					<h2 id="accounts-title">Accounts</h2>
-					<button type="button" class="primary small" data-new onclick={() => newDialog.showModal()}><Icon name="plus" size={16} /> New user</button>
+				<div class="card-head">
+					<h2 class="sr-only" id="accounts-title">People</h2>
+					<button type="button" class="primary small" data-new onclick={() => newDialog.showModal()}>New user</button>
+				</div>
+				<Load task={pendingLoad} label="Pending invitations" />
+				<div class="row filters">
+					<label>Find by name or email <input type="search" bind:value={search} /></label>
+					<button class="small phone-sort" type="button" onclick={() => (descending = !descending)}>Account {descending ? '↓' : '↑'}</button>
+					<label>Project <select bind:value={byProject}><option value={null}>All projects</option>{#each projects as p (p.id)}<option value={p.id}>{p.project_name}</option>{/each}</select></label>
 				</div>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table class="stack" aria-labelledby="accounts-title">
-					<thead><tr><th scope="col">Email</th><th scope="col">Global role</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+					<thead><tr><th scope="col" aria-sort={descending ? 'descending' : 'ascending'}><button type="button" class="small" onclick={() => (descending = !descending)}>Account {descending ? '↓' : '↑'}</button></th><th scope="col">Global role</th><th scope="col">Project roles</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 					<tbody>
-						{#each accounts as a (a.id)}
+						{#each shown as a (a.id)}
+							{@const disabledWhy = a.id === me.id ? 'Another admin can change your role.' : a.deactivated ? 'Reactivate this account to change its role.' : ''}
 							<tr data-account={a.email} class:off={a.deactivated}>
-								<td data-label="Email"><span class="email">{a.email}</span>{#if a.deactivated} <span class="badge">deactivated</span>{/if}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
+								<td data-label="Account"><span class="email">{a.email}</span>{#if a.deactivated} <span class="badge">deactivated</span>{/if}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
 								<td data-label="Global role">
-									<select aria-label="Global role of {a.email}" aria-describedby={a.id === me.id ? 'own-row-why' : undefined} value={a.global_role} disabled={a.id === me.id} onchange={(e) => setRole(a, e.currentTarget)}>
+									<select aria-label="Global role of {a.email}" aria-describedby={disabledWhy ? `role-why-${a.id}` : undefined} value={roleDrafts[a.id] ?? a.global_role} disabled={!!disabledWhy} onchange={(e) => { roleDrafts[a.id] = e.currentTarget.value as Account['global_role']; }}>
 										{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}
 									</select>
-									{#if a.id === me.id}<br /><span class="hint" id="own-row-why">Your own account: another admin changes or closes it.</span>{/if}
+									{#if disabledWhy}
+										<p class="hint" id="role-why-{a.id}">{disabledWhy}</p>
+									{:else}
+										<button class="small" disabled={!roleDrafts[a.id] || roleDrafts[a.id] === a.global_role} aria-disabled={writing[a.id]} onclick={() => setRole(a)}>Apply</button>
+									{/if}
 								</td>
+								<td data-label="Project roles">{@render roleChips(a.id)}</td>
 								<td data-label="Last login" class="tabular">{a.last_login_at ? formatDate(a.last_login_at, true) : 'never'}</td>
 								<td data-label="Actions" class="row-actions">
 									{#if a.id !== me.id}
@@ -274,6 +326,21 @@
 								</td>
 							</tr>
 						{/each}
+						{#each pendingShown as invite (invite.id)}
+							<tr>
+								<td data-label="Account" class="email">{invite.email} <span class="badge">{pendingAccountLine(invite.expires_at)}</span></td>
+								<td data-label="Global role">{invite.global_role}</td>
+								<td data-label="Project roles">–</td>
+								<td data-label="Last login">–</td>
+								<td data-label="Actions" class="row-actions">
+									<button class="small" onclick={() => enterCode(invite)}>Enter code</button>
+									<button class="small" onclick={() => cancelInvite(invite)}>Cancel invite</button>
+								</td>
+							</tr>
+						{/each}
+						{#if !shown.length && !pendingShown.length && !accountsLoad.loading && !accountsLoad.error}
+							<tr><td colspan="5">No people match these filters.</td></tr>
+						{/if}
 					</tbody>
 				</table></div>
 				<p class="hint">Deactivating an account stops its logins and keeps what it did (its requests, decisions and reports), so it stays named in them; Reactivate reopens it. Only an account with no history can be deleted. There is always at least one active admin.</p>
@@ -281,8 +348,13 @@
 					<summary>What the global roles mean</summary>
 					<dl class="legend">{#each GLOBAL_ROLES as r (r)}<dt>{r}</dt><dd>{GLOBAL_ROLE_HELP[r]}</dd>{/each}</dl>
 				</details>
+				<details open>
+					<summary>What the project roles mean</summary>
+					<dl class="legend">{#each PROJECT_ROLES as r (r.id)}<dt>{r.abbr} {r.id.replaceAll('-', ' ')}</dt><dd>{r.help}</dd>{/each}</dl>
+					<p class="hint">Manage project roles on each project in <a href="/projects/">Projects</a>.</p>
+				</details>
 			</section>
-			<dialog bind:this={newDialog} aria-labelledby="new-user-title" onclose={resetNew}>
+			<dialog bind:this={newDialog} aria-labelledby="new-user-title" onclose={resetNew} oncancel={(e) => { if (inviteBusy) e.preventDefault(); }}>
 				{#if !pending}
 					<form onsubmit={requestAccount} aria-label="New user">
 						<h2 id="new-user-title">New user</h2>
@@ -291,51 +363,31 @@
 							Global role
 							<select bind:value={newAccount.global_role}>{#each GLOBAL_ROLES as r (r)}<option>{r}</option>{/each}</select>
 						</label>
+						<p class="hint">{GLOBAL_ROLE_HELP[newAccount.global_role]}</p>
 						<p class="hint">A 6-digit code is mailed to this address. The account is created once you enter it, in the next step.</p>
 						{#if newError}<p role="alert">{newError}</p>{/if}
 						<p class="row actions">
-							<button class="primary" aria-disabled={mailBusy}>Mail a code</button>
-							<button type="button" onclick={() => newDialog.close()}>Cancel</button>
+							<button class="primary" aria-disabled={inviteBusy}>Mail a code</button>
+							<button type="button" aria-disabled={inviteBusy} onclick={closeNew}>Cancel</button>
 						</p>
 					</form>
 				{:else}
 					<form onsubmit={confirmAccount} aria-label="Confirm new user">
 						<h2 id="new-user-title">Confirm {pending.email}</h2>
-						<p class="hint">Enter the 6-digit code mailed to <strong>{pending.email}</strong>: ask its owner. It is valid until <time class="tabular" datetime={pending.expires_at}>{new Date(pending.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time> (15 minutes), and 5 wrong codes cancel it.</p>
-						<label>Code <input class="code tabular" required inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" bind:value={code} /></label>
+						<p class="hint">Enter the 6-digit code mailed to <strong>{pending.email}</strong>: ask its owner. It is valid until <time class="tabular" datetime={pending.expires_at}>{formatUTC(pending.expires_at)}</time> (15 minutes), and 5 wrong codes cancel it.</p>
+						<label>Code <input class="code tabular" required inputmode="numeric" autocomplete="one-time-code" pattern={'[0-9]{6}'} maxlength="6" aria-invalid={!!newError} aria-describedby={newError ? 'code-error' : undefined} bind:value={code} /></label>
 						<p role="status">{newNote}</p>
-						{#if newError}<p role="alert">{newError}</p>{/if}
+						{#if newError}<p id="code-error" role="alert">{newError}</p>{/if}
 						<p class="row actions">
-							<button class="primary">Confirm</button>
-							<button type="button" onclick={resendCode}>Mail a new code</button>
-							<button type="button" onclick={() => ((pending = null), (newError = newNote = ''))}>Back</button>
-							<button type="button" onclick={() => newDialog.close()}>Cancel</button>
+							<button class="primary" aria-disabled={inviteBusy}>Confirm</button>
+							<button type="button" aria-disabled={inviteBusy} onclick={resendCode}>Mail a new code</button>
+							<button type="button" aria-disabled={inviteBusy} onclick={() => { if (!inviteBusy) { newAccount = { email: pending!.email, global_role: pending!.global_role }; pending = null; newError = newNote = ''; } }}>Back</button>
+							<button type="button" aria-disabled={inviteBusy} onclick={closeNew}>Cancel</button>
 						</p>
 					</form>
 				{/if}
 			</dialog>
-		{:else if tab === 'permissions'}
-			<section class="card" aria-labelledby="permissions-title">
-				<h2 id="permissions-title">Project roles</h2>
-				<p class="hint">Who holds which role, everywhere. Roles are granted and changed on each project, by an admin or that project's project-manager: see <a href="/projects/">Projects</a>.</p>
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-				<div class="table-wrap" role="region" aria-labelledby="permissions-title" tabindex="0"><table class="stack" aria-labelledby="permissions-title">
-					<thead><tr><th scope="col">Email</th><th scope="col">Global role</th><th scope="col">Project roles</th></tr></thead>
-					<tbody>
-						{#each accounts as a (a.id)}
-							<tr data-account={a.email}>
-								<td data-label="Email">{a.email}{#if a.display_name}<br /><span class="muted">{a.display_name}</span>{/if}</td>
-								<td data-label="Global role">{a.global_role}</td>
-								<td data-label="Project roles">{@render roleChips(a.id, 'permissions-title')}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table></div>
-				<details>
-					<summary>What the project roles mean</summary>
-					<dl class="legend">{#each PROJECT_ROLES as r (r.id)}<dt><abbr title={r.id}>{r.abbr}</abbr> {r.id}</dt><dd>{r.help}</dd>{/each}</dl>
-				</details>
-			</section>
+
 		{/if}
 	{/if}
 	<Callout bind:text={error} />
@@ -401,7 +453,7 @@
 		text-decoration: none;
 	}
 	.row-actions {
-		white-space: nowrap;
+		white-space: normal;
 	}
 	.row-actions button + button {
 		margin-left: var(--space-1);
@@ -410,16 +462,12 @@
 	tr.off .email {
 		color: var(--muted);
 	}
-	.head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-3);
-		margin-bottom: var(--space-3);
-	}
-	.head h2 {
-		margin-bottom: 0;
-	}
+	.filters { flex-wrap: wrap; margin-block: var(--space-3); }
+	.email { overflow-wrap: anywhere; }
+	.phone-sort { display: none; }
+	@media (max-width: 45rem) { .phone-sort { display: inline-flex; } }
+	p.hint { max-width: 65ch; }
+	.warning { color: var(--warning); }
 	.code {
 		width: 8ch;
 		font-size: 1.25rem;

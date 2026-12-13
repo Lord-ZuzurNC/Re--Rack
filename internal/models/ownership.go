@@ -494,6 +494,49 @@ type TagRename struct {
 	To   string `json:"to"`
 	TagChanges
 	ByKind map[Kind]TagChanges `json:"by_kind"`
+	Items  []TagChangeItem     `json:"items"`
+}
+
+// TagChangeItem identifies an item carrying the source tag.
+type TagChangeItem struct {
+	Kind Kind   `json:"kind"`
+	ID   uint   `json:"item_id"`
+	Name string `json:"name"`
+}
+
+func tagChangeItems(tx *gorm.DB, tag string) ([]TagChangeItem, error) {
+	var tags []Tag
+	if err := tx.Where("tag = ?", tag).Order("kind, item_id").Find(&tags).Error; err != nil {
+		return nil, err
+	}
+	items := make([]TagChangeItem, 0, len(tags))
+	for batch := range slices.Chunk(tags, 500) {
+		idsByKind := make(map[Kind][]uint)
+		for _, row := range batch {
+			idsByKind[row.Kind] = append(idsByKind[row.Kind], row.ItemID)
+		}
+		names := make(map[Tag]string)
+		for kind, ids := range idsByKind {
+			column := "name"
+			if kind == KindProject {
+				column = "project_name"
+			}
+			var rows []struct {
+				ID   uint
+				Name string
+			}
+			if err := tx.Model(New(kind)).Select("id", column+" AS name").Where("id IN ?", ids).Scan(&rows).Error; err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				names[Tag{Kind: kind, ItemID: row.ID, Tag: tag}] = row.Name
+			}
+		}
+		for _, row := range batch {
+			items = append(items, TagChangeItem{Kind: row.Kind, ID: row.ItemID, Name: names[row]})
+		}
+	}
+	return items, nil
 }
 
 // freeTag refuses a tag that is not a free word: blank, holding a space or
@@ -522,14 +565,30 @@ func freeTag(tx *gorm.DB, field, tag string) error {
 
 // RenameTag renames the free tag from to to on every item carrying it, or,
 // with apply false, only counts what that would do. An item that already
-// carries to keeps one: renaming onto an existing tag merges the two.
-func RenameTag(tx *gorm.DB, from, to string, apply bool) (TagRename, error) {
+// carries to keeps one when merging.
+func RenameTag(tx *gorm.DB, from, to string, apply, merge bool) (TagRename, error) {
 	r := TagRename{From: from, To: to}
-	if err := errors.Join(freeTag(tx, "from", from), freeTag(tx, "to", to)); err != nil {
+	// Serialize the existence check against writes to tags until apply commits.
+	if apply && tx.Dialector.Name() == "postgres" {
+		if err := tx.Exec("LOCK TABLE tags IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
+			return r, err
+		}
+	}
+	if err := errors.Join(freeTag(tx, "Source tag", from), freeTag(tx, "Target name", to)); err != nil {
 		return r, err
 	}
 	if from == to {
-		return r, invalid("from and to are the same tag")
+		return r, invalid("source and target are the same tag")
+	}
+	var targetCount int64
+	if err := tx.Model(&Tag{}).Where("tag = ?", to).Count(&targetCount).Error; err != nil {
+		return r, err
+	}
+	if merge && targetCount == 0 {
+		return r, invalid("no item carries the target tag %q", to)
+	}
+	if !merge && targetCount > 0 {
+		return r, fmt.Errorf("%w: target tag %q already exists; choose Merge into", ErrConflict, to)
 	}
 	both := "tag = ? AND EXISTS (SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?)"
 	var changes []struct {
@@ -556,7 +615,8 @@ func RenameTag(tx *gorm.DB, from, to string, apply bool) (TagRename, error) {
 		r.Merged += c.Merged
 	}
 	if !apply {
-		return r, nil
+		r.Items, err = tagChangeItems(tx, from)
+		return r, err
 	}
 	return r, errors.Join(
 		tx.Where(both, from, to).Delete(&Tag{}).Error,

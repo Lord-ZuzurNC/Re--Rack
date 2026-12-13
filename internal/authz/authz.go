@@ -192,7 +192,7 @@ func ProjectRole(a models.Account, memberships []models.ProjectMembership, proje
 
 // adminOnly are the API paths only an admin may use, reading included. Roles
 // on a project are judged per project instead (CanManageProject).
-var adminOnly = []string{"/api/v1/accounts", "/api/v1/tags/rename"}
+var adminOnly = []string{"/api/v1/accounts", "/api/v1/tags/rename", "/api/v1/tags/merge"}
 
 // RouteAllowed reports whether an account with globalRole may call method on
 // the API path (already cleaned). Account management is admin-only; anything
@@ -203,7 +203,7 @@ func RouteAllowed(globalRole, method, path string) bool {
 			return globalRole == models.RoleAdmin
 		}
 	}
-	if method == http.MethodGet || method == http.MethodHead {
+	if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPut && path == "/api/v1/me") {
 		return true
 	}
 	return canWrite(globalRole)

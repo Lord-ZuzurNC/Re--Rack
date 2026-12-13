@@ -45,11 +45,17 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
     on, creates the account (`201`, the account) and mails its first login token. A wrong
     code is `422` and counts an attempt; the fifth wrong one, like expiry, drops the
     pending account (`404` thereafter): start over.
+  - `GET /api/v1/accounts/pending` lists unexpired invitations by email. Each entry
+    contains `id`, `email`, `global_role` and `expires_at`.
+  - `DELETE /api/v1/accounts/pending/{id}` cancels a live invitation and invalidates its
+    code (`204`). An unknown or expired invitation returns `404`. Both pending invitation
+    routes require an admin (`403` for other signed-in roles).
 
 Protected `/api/v1/*` routes require a valid session cookie or
 `Authorization: Bearer <API bearer token>` (`401` without either). `GET /api/v1/me`
 returns the signed-in account. When both credentials are sent, the session cookie takes
-precedence.
+precedence. `PUT /api/v1/me` lets every role set its own `display_name`. A viewer
+sends only that field. Alert preferences remain available to technicians and admins.
 
 Cookie-authenticated requests other than `GET`, `HEAD` and `OPTIONS` must echo the
 `rerack_csrf` cookie in `X-CSRF-Token`. They must also send a same-origin `Origin` header
@@ -73,7 +79,8 @@ suffixes such as ` (2)` and ` (3)`.
 `POST /api/v1/building-templates/{id}/apply` takes `{"name", "rack_prefix"}`: the new
 building's name, and an optional prefix put before each created rack's name.
 A template's `POST` and `PUT` validate the complete `layout` with the Apply checks before
-saving, with a named error for the first rejected entity. The library imports only `name`
+saving, with a named error for the first rejected entity. Names are trimmed before saving
+and must contain 1–80 characters after trimming (`422` otherwise). The library imports only `name`
 and `layout` from the portable file. Export metadata belongs to the file envelope (SPEC §15).
 `GET /api/v1/people` lists every account (`id`, `email`, `display_name`, `global_role`,
 `deactivated`) to any logged-in role, for naming people and teams.
@@ -321,11 +328,14 @@ project, and the project tags named by its relations. Each device counts once pe
 Counts omit zero rows and racks shown only as context for a matching device.
 Unused project own tags are available from `GET /api/v1/projects`.
 
-`POST /api/v1/tags/rename` accepts `{"from","to","apply"}` from an `admin`. It returns
-`{"from","to","renamed","merged","by_kind"}`. Each entry in `by_kind` is keyed by kind
-and contains `{"renamed","merged"}`. `renamed` counts items where the name is replaced.
-`merged` counts items that already carry `to` and lose only `from`. Omitting `apply` or
-sending `false` previews the counts. Sending `true` applies all changes in one transaction
+`POST /api/v1/tags/rename` and `POST /api/v1/tags/merge` accept
+`{"from","to","apply"}` from an `admin`. Rename requires an unused target (`409` for
+an existing free tag). Merge requires an existing free target (`422` if missing).
+Both return `{"from","to","renamed","merged","by_kind","items"}`. Each entry in
+`by_kind` contains `{"renamed","merged"}`. `renamed` counts items where the name is
+replaced. `merged` counts items that already carry `to` and lose only `from`. Omitting
+`apply` or sending `false` previews the counts and the affected items, each with
+`kind`, `item_id` and `name`. Sending `true` applies all changes in one transaction
 and returns the counts from that operation. Blank or spaced names, equal names, relation
 tags, `internal`, project own tags and a source tag no item carries return `422`.
 

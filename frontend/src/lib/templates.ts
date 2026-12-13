@@ -106,6 +106,7 @@ export function captureLayout(
 }
 
 /** The extension of a building template saved as a file (plain JSON inside). */
+export const TEMPLATE_NAME_MAX = 80;
 export const TEMPLATE_EXT = '.rrtmp';
 
 /** A portable template: layout and export metadata, without its server record. */
@@ -122,14 +123,20 @@ export function readTemplateFile(text: string): { name: string; layout: unknown 
 	}
 	if (typeof t !== 'object' || t === null || !('name' in t) || !('layout' in t)) throw new Error('This template file needs a name and a layout.');
 	if (typeof t.name !== 'string' || !t.name.trim()) throw new Error('This template file needs a name. Add one or export the template again.');
-	return { name: t.name, layout: t.layout };
+	const name = t.name.trim();
+	if (Array.from(name).length > TEMPLATE_NAME_MAX) throw new Error('Shorten the template name to 80 characters and try again.');
+	return { name, layout: t.layout };
 }
 
 /** The first available numbered copy of a template name. Names are case-sensitive in the library. */
 export function nextTemplateName(name: string, taken: readonly string[]): string {
 	let n = 2;
-	while (taken.includes(`${name} (${n})`)) n++;
-	return `${name} (${n})`;
+	const copy = (number: number) => {
+		const suffix = ` (${number})`;
+		return Array.from(name).slice(0, TEMPLATE_NAME_MAX - suffix.length).join('').trimEnd() + suffix;
+	};
+	while (taken.includes(copy(n))) n++;
+	return copy(n);
 }
 
 /** What a template creates, counted (SPEC §15): its floors, rooms, rack-spaces, racks, tables and stock-areas. */

@@ -1026,6 +1026,7 @@ td a, th[scope="row"] a, .anchor {
 	.stack caption {
 		display: block;
 		text-align: start;
+		padding-inline: 0.85rem;
 	}
 	.stack tbody tr {
 		padding: var(--space-2) 0;

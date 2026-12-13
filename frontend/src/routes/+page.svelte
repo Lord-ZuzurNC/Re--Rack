@@ -93,6 +93,7 @@
 	let nameInput = $state<HTMLInputElement>();
 	let error = $state('');
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
+	let createdBuilding = false;
 	let newError = $state(''); // the modal's own, shown inside it
 	let dialog: HTMLDialogElement;
 
@@ -127,6 +128,7 @@
 
 	// The form, fresh: the asked template, else the only one, else none picked yet.
 	async function openNew(picked: number | null = null) {
+		createdBuilding = false;
 		[name, newError, rackPrefix] = ['', '', ''];
 		templateId = picked ?? (templates.length === 1 ? templates[0].id : null);
 		start = templates.length ? 'template' : 'empty';
@@ -145,6 +147,7 @@
 				const b = start === 'template'
 					? await api<{ id: number; name: string }>('POST', `building-templates/${templateId}/apply`, { name: name.trim(), rack_prefix: rackPrefix.trim() || defaultRackPrefix })
 					: await api<{ id: number; name: string }>('POST', 'buildings', { name: name.trim() });
+				createdBuilding = true;
 				dialog.close();
 				say(`Building ${b.name} created.`);
 				await loadBuildings(); // the sidebar links it too
@@ -207,8 +210,8 @@
 			<p class="next">Next milestone <a href="/calendar/?project={planning.next.project_id}&month={planning.next.from.slice(0, 7)}&date={planning.next.from.slice(0, 10)}#day-{planning.next.from.slice(0, 10)}">{planning.next.name}</a> · {formatDate(planning.next.from)}</p>
 		{/if}
 	</section>
-	<section class="buildings" aria-labelledby="buildings-title">
-		<h2 id="buildings-title">Buildings</h2>
+	<section class="buildings" aria-labelledby="buildings">
+		<h2 id="buildings">Buildings</h2>
 		<Load task={buildingsLoad} label="Buildings" />
 		{#if admin}<Load task={templatesLoad} label="Building templates" />{/if}
 		{#snippet newBuilding()}
@@ -268,7 +271,7 @@
 		{/if}
 	{/if}
 	</section>
-	<dialog bind:this={dialog} aria-labelledby="new-building-title">
+	<dialog bind:this={dialog} aria-labelledby="new-building-title" onclose={() => { if (!createdBuilding && page.url.searchParams.has('new')) void goto('/templates/', { replaceState: true }); }}>
 		<form onsubmit={create} aria-label="New building">
 			<h2 id="new-building-title">New building</h2>
 			<fieldset class="start">

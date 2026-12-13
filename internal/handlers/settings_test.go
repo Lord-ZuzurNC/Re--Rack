@@ -42,6 +42,9 @@ func TestMeSettings(t *testing.T) {
 		}
 	}
 	a.asUser(viewer, 403, "PUT", "/api/v1/me", `{"mute_mail":false}`)
+	if r := a.asUser(viewer, 200, "PUT", "/api/v1/me", `{"display_name":" Example reader "}`); r.json["display_name"] != "Example reader" {
+		t.Errorf("viewer name = %s", r.body)
+	}
 	a.gdb.First(&got, tech.acc.ID)
 	if got.GlobalRole != models.RoleTech || !got.MuteMail {
 		t.Errorf("refused writes changed it: %+v", got)

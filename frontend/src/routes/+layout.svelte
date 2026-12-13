@@ -41,6 +41,7 @@
 	// Check the account before mounting protected pages. About checks again on each visit.
 	let me = $state<Account>();
 	setContext('account', () => me);
+	setContext('updateAccount', (account: Account) => { me = account; });
 	let aboutChecked = $state<URL>();
 	let error = $state('');
 	const aboutReady = $derived(aboutChecked === page.url);

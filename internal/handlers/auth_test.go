@@ -639,3 +639,31 @@ func TestNewToken(t *testing.T) {
 		t.Error("hashToken is not hex sha256")
 	}
 }
+
+func TestPendingAccountListAndCancel(t *testing.T) {
+	a := newAPI(t)
+	tech := a.user("operator@example.com", models.RoleTech, nil)
+	viewer := a.user("reader@example.com", models.RoleViewer, nil)
+	const list = "/api/v1/accounts/pending"
+	p := a.must(202, "POST", "/api/v1/accounts", `{"email":"invite@example.com","global_role":"tech"}`)
+	code := a.lastCode("invite@example.com")
+	expired := a.must(202, "POST", "/api/v1/accounts", `{"email":"expired@example.com","global_role":"viewer"}`)
+	if err := a.gdb.Model(&models.PendingAccount{}).Where("id = ?", expired.json["id"]).Update("expires_at", time.Now().Add(-time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("%s/%v", list, p.json["id"])
+	for _, u := range []user{tech, viewer} {
+		a.asUser(u, 403, "GET", list, "")
+		a.asUser(u, 403, "DELETE", path, "")
+	}
+	got := a.must(200, "GET", list, "").body
+	if !strings.Contains(got, "invite@example.com") || !strings.Contains(got, "expires_at") || strings.Contains(got, "expired@example.com") || strings.Contains(got, "hash") {
+		t.Fatalf("unexpected pending list: %s", got)
+	}
+	a.must(204, "DELETE", path, "")
+	a.must(404, "DELETE", path, "")
+	a.must(404, "POST", "/api/v1/accounts/confirm", fmt.Sprintf(`{"id":%v,"code":%q}`, p.json["id"], code))
+	if got := strings.TrimSpace(a.must(200, "GET", list, "").body); got != "[]" {
+		t.Fatalf("pending list after cancel = %s", got)
+	}
+}

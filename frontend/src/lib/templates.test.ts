@@ -108,7 +108,7 @@ describe('template files', () => {
 		expect(readTemplateFile(templateFile({ name: 'Lab', layout }))).toEqual({ name: 'Lab', layout });
 	});
 	it('drop any other key when read', () => {
-		expect(readTemplateFile('{"id": 3, "seeded": true, "name": " Lab ", "layout": null}')).toEqual({ name: ' Lab ', layout: null });
+		expect(readTemplateFile('{"id": 3, "seeded": true, "name": " Lab ", "layout": null}')).toEqual({ name: 'Lab', layout: null });
 	});
 	it.each(['"Lab"', '12', 'null', '[]', '{"name": "Lab"}', '{"layout": {}}'])('refuse %s, short of a name and a layout', (text) => {
 		expect(() => readTemplateFile(text)).toThrow('This template file needs a name and a layout.');
@@ -177,4 +177,16 @@ describe('template contents', () => {
 		] }] })!;
 		expect(one.racks).toEqual([{ points: '1500,700 1500,1300 500,1300 500,700', full: false }]);
 	});
+});
+
+it('accepts 80 characters after trimming and refuses longer imported names', () => {
+	const limit = 'é'.repeat(80);
+	expect(readTemplateFile(JSON.stringify({ name: ` ${limit} `, layout: null })).name).toBe(limit);
+	expect(() => readTemplateFile(JSON.stringify({ name: limit + 'x', layout: null }))).toThrow('Shorten the template name to 80 characters and try again.');
+});
+
+it('reserves room for the numbered copy suffix', () => {
+	const base = 'a'.repeat(75) + ' ' + 'b'.repeat(4);
+	expect(nextTemplateName(base, [])).toBe('a'.repeat(75) + ' (2)');
+	expect(nextTemplateName('a'.repeat(80), ['a'.repeat(76) + ' (2)'])).toBe('a'.repeat(76) + ' (3)');
 });
