@@ -209,7 +209,11 @@ func (c *PowerCable) Check(tx *gorm.DB) error {
 
 // deleteCables drops every cable with (k, id) at either end, once it is deleted.
 func deleteCables(tx *gorm.DB, k Kind, id any) error {
-	return tx.Where("(consumer_kind = ? AND consumer_id IN (?)) OR (provider_kind = ? AND provider_id IN (?))", k, id, k, id).Delete(&PowerCable{}).Error
+	return removeCables(tx, k, id).Error
+}
+
+func removeCables(tx *gorm.DB, k Kind, id any) *gorm.DB {
+	return tx.Where("(consumer_kind = ? AND consumer_id IN (?)) OR (provider_kind = ? AND provider_id IN (?))", k, id, k, id).Delete(&PowerCable{})
 }
 
 // Ref names one item.

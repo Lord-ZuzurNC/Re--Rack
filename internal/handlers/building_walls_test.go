@@ -56,3 +56,48 @@ func TestUnchangedWallsPermitLegacyBuildingEdits(t *testing.T) {
 	a.must(409, "PUT", path, `{"name":"Renamed","walls":[{"x":0,"y":0},{"x":1500,"y":1500}]}`)
 	a.must(200, "PUT", path, `{"name":"Renamed","walls":[{"x":0,"y":0},{"x":2000,"y":1500}]}`)
 }
+
+func TestSetBuildingOrigin(t *testing.T) {
+	a := newAPI(t)
+	const walls = `[{"x":0,"y":0},{"x":3000,"y":0},{"x":3000,"y":3000},{"x":0,"y":3000},{"x":0,"y":0}]`
+	const shifted = `[{"x":-3000,"y":0},{"x":0,"y":0},{"x":0,"y":3000},{"x":-3000,"y":3000},{"x":-3000,"y":0}]`
+	b := a.create("buildings", `{"name":"HQ","walls":`+walls+`}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"Floor","building_id":%d}`, b))
+	room := a.create("rooms", fmt.Sprintf(`{"name":"Room","floor_id":%d,"corners":[{"x":100,"y":200},{"x":1000,"y":200},{"x":1000,"y":1000},{"x":100,"y":1000}]}`, f))
+	path := fmt.Sprintf("/api/v1/buildings/%d/origin", b)
+	update := `{"walls":` + walls + `,"from":{"x":3000,"y":0},"to":{"x":0,"y":0}}`
+	moved := a.must(200, "POST", path, update)
+	if !strings.Contains(moved.body, `"x":-2900,"y":200`) {
+		t.Fatalf("room did not move with walls: %s", moved.body)
+	}
+	a.must(409, "POST", path, update)
+	a.must(422, "POST", path, `{"walls":`+shifted+`,"from":{"x":100,"y":100},"to":{"x":0,"y":0}}`)
+	a.must(200, "POST", path, `{"walls":`+shifted+`,"from":{"x":0,"y":0},"to":{"x":3000,"y":0}}`)
+	back := a.must(200, "GET", fmt.Sprintf("/api/v1/rooms/%d", room), "")
+	if !strings.Contains(back.body, `"x":100,"y":200`) {
+		t.Fatalf("reversing the origin did not restore the room: %s", back.body)
+	}
+}
+
+func TestWallSaveRejectsAngledCrossing(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"Floor","building_id":%d}`, b))
+	a.create("rooms", fmt.Sprintf(`{"name":"Lab","floor_id":%d,"corners":[{"x":1000,"y":1000},{"x":2500,"y":1000},{"x":2500,"y":2500},{"x":1000,"y":2500}]}`, f))
+	res := a.must(409, "PUT", fmt.Sprintf("/api/v1/buildings/%d", b), `{"name":"HQ","walls":[{"x":0,"y":0},{"x":3000,"y":0},{"x":0,"y":3000},{"x":0,"y":0}]}`)
+	if !strings.Contains(res.body, "Room Lab crosses a wall") {
+		t.Fatalf("missing crossing message: %s", res.body)
+	}
+}
+
+func TestSetBuildingOriginAtDraftCorner(t *testing.T) {
+	a := newAPI(t)
+	b := a.create("buildings", `{"name":"HQ"}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"Floor","building_id":%d}`, b))
+	a.create("rooms", fmt.Sprintf(`{"name":"Room","floor_id":%d,"corners":[{"x":100,"y":200},{"x":1000,"y":200},{"x":1000,"y":1000},{"x":100,"y":1000}]}`, f))
+	path := fmt.Sprintf("/api/v1/buildings/%d/origin", b)
+	res := a.must(200, "POST", path, `{"walls":null,"draft":[{"x":0,"y":0},{"x":3000,"y":0}],"from":{"x":3000,"y":0},"to":{"x":0,"y":0}}`)
+	if res.json["walls"] != nil || !strings.Contains(res.body, `"x":-2900,"y":200`) {
+		t.Fatalf("origin shift should translate the room without saving the draft walls: %s", res.body)
+	}
+}

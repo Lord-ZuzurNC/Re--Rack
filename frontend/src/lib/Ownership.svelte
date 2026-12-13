@@ -7,6 +7,7 @@
 	// the reader's role and the chosen project (tagRefusal). A container has no project:
 	// neither line nor field. `inherited` (a rack's item cards) is the project not worth
 	// repeating: the line shows only for an item whose project differs from it.
+	import { untrack } from 'svelte';
 	import { api } from '#lib/api';
 	import { projectColor } from '#lib/scope';
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
@@ -21,7 +22,9 @@
 		inherited,
 		editable = true,
 		run,
-		reload
+		reload,
+		onDirty,
+		onSaved
 	}: {
 		path: string; // API resource, e.g. 'servers'
 		item: Owned;
@@ -29,6 +32,8 @@
 		inherited?: number | null;
 		editable?: boolean;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
+		onDirty?: (dirty: boolean) => void;
+		onSaved?: (before: Owned, after: Owned) => void;
 		reload: () => Promise<void>; // after a save
 	} = $props();
 
@@ -41,6 +46,15 @@
 	// The field holds the shared tags only; relation tags go back untouched.
 	const sent = $derived([...tags, ...split.relations]);
 	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], sent, projectId === '' ? null : Number(projectId)));
+
+	$effect(() => {
+		const changed = editing && JSON.stringify(tags) !== JSON.stringify(split.shared);
+		const report = onDirty;
+		if (changed && report) {
+			untrack(() => report(true));
+			return () => untrack(() => report(false));
+		}
+	});
 
 	function edit() {
 		projectId = item.project_id == null ? '' : String(item.project_id);
@@ -56,7 +70,9 @@
 		e.preventDefault();
 		const body = { ...item, tags: sent, ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
 		run(async () => {
-			await api('PUT', `${path}/${item.id}`, body);
+			const before = $state.snapshot(item);
+			const saved = await api<Owned>('PUT', `${path}/${item.id}`, body);
+			onSaved?.(before, saved);
 			editing = false;
 			await reload();
 			say(object ? 'Project and tags saved.' : 'Tags saved.');

@@ -138,6 +138,18 @@ func (*ContainerDeleteConflict) Unwrap() error { return ErrConflict }
 // Delete deletes m, already loaded, its tags and its power cables, refusing
 // while it still contains anything.
 func Delete(tx *gorm.DB, m Model) error {
+	_, err := DeleteWithEffects(tx, m)
+	return err
+}
+
+type DeleteEffects struct {
+	Cables  bool `json:"cables"`
+	Related bool `json:"related"`
+}
+
+// DeleteWithEffects reports effects that a create cannot restore.
+func DeleteWithEffects(tx *gorm.DB, m Model) (DeleteEffects, error) {
+	var effects DeleteEffects
 	conflict := &ContainerDeleteConflict{Container: m}
 	for _, row := range All {
 		child := row.(Model)
@@ -146,7 +158,7 @@ func Delete(tx *gorm.DB, m Model) error {
 		}
 		var blockers []ContainerBlocker
 		if err := childrenOf(tx, m.Kind(), m.GetID(), child).Select("id", "name").Order("id").Find(&blockers).Error; err != nil {
-			return err
+			return effects, err
 		}
 		for _, blocker := range blockers {
 			blocker.Kind = child.Kind()
@@ -154,18 +166,27 @@ func Delete(tx *gorm.DB, m Model) error {
 		}
 	}
 	if len(conflict.Blockers) > 0 {
-		return conflict
+		return effects, conflict
 	}
 	if err := tx.Delete(m).Error; err != nil {
-		return err
+		return effects, err
 	}
-	return errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), deleteCables(tx, m.Kind(), m.GetID()), forget(tx, m.Kind(), m.GetID()))
+	cables := removeCables(tx, m.Kind(), m.GetID())
+	related, err := forgetRelated(tx, m.Kind(), m.GetID())
+	effects.Cables = cables.RowsAffected > 0
+	effects.Related = related
+	return effects, errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), cables.Error, err)
 }
 
 // forget drops what still points at the deleted (k, id), id one id or a
 // subquery of them (SPEC §1, no history): its alerts (in-app notifications,
 // the alert log and history) and the requests that created it or target it.
 func forget(tx *gorm.DB, k Kind, id any) error {
+	_, err := forgetRelated(tx, k, id)
+	return err
+}
+
+func forgetRelated(tx *gorm.DB, k Kind, id any) (bool, error) {
 	requests := func() *gorm.DB {
 		q := tx.Session(&gorm.Session{NewDB: true}).Model(&Request{}).Where("item_kind = ? AND item_id IN (?)", k, id)
 		switch k {
@@ -180,17 +201,28 @@ func forget(tx *gorm.DB, k Kind, id any) error {
 	}
 	// A vm request's own reservation alerts go with it (Request.AfterDelete
 	// does not see the ids of a bulk delete).
-	return errors.Join(ForgetAlerts(tx, k, id), ForgetAlerts(tx, KindRequest, requests().Select("id")), requests().Delete(&Request{}).Error)
+	onObject, err := removeAlerts(tx, k, id)
+	onRequest, alertErr := removeAlerts(tx, KindRequest, requests().Select("id"))
+	removed := requests().Delete(&Request{})
+	return onObject || onRequest || removed.RowsAffected > 0, errors.Join(err, alertErr, removed.Error)
 }
 
 // ForgetAlerts drops the alerts on (k, id), id one id or a subquery of them:
 // in-app notifications, the alert log and history.
 func ForgetAlerts(tx *gorm.DB, k Kind, id any) error {
+	_, err := removeAlerts(tx, k, id)
+	return err
+}
+
+func removeAlerts(tx *gorm.DB, k Kind, id any) (bool, error) {
 	var errs []error
+	var removed bool
 	for _, m := range []any{&Notification{}, &AlertLog{}, &FiredAlert{}} {
-		errs = append(errs, tx.Session(&gorm.Session{NewDB: true}).Where("object_kind = ? AND object_id IN (?)", k, id).Delete(m).Error)
+		result := tx.Session(&gorm.Session{NewDB: true}).Where("object_kind = ? AND object_id IN (?)", k, id).Delete(m)
+		removed = removed || result.RowsAffected > 0
+		errs = append(errs, result.Error)
 	}
-	return errors.Join(errs...)
+	return removed, errors.Join(errs...)
 }
 
 // New returns an empty model of kind k.

@@ -29,6 +29,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('api', () => {
+	it('forwards the editor undo token alongside CSRF on a protected delete', async () => {
+		document.cookie = 'rerack_csrf=csrf-token';
+		fetchMock.mockResolvedValue(reply(204));
+		const headers = { 'X-Editor-Undo': 'undo-token' };
+		await api('DELETE', 'rooms/1?editor_history=protect', undefined, headers);
+		expect(fetchMock).toHaveBeenCalledWith('/api/v1/rooms/1?editor_history=protect', {
+			method: 'DELETE',
+			credentials: 'same-origin',
+			headers: { 'X-Editor-Undo': 'undo-token', 'X-CSRF-Token': 'csrf-token' },
+			body: undefined
+		});
+		expect(headers).toEqual({ 'X-Editor-Undo': 'undo-token' });
+	});
+
 	it('sends same-origin cookies, the CSRF header and JSON on writes', async () => {
 		document.cookie = 'theme=latte;rerack_csrf=csrf-token; other=ok';
 		fetchMock.mockResolvedValue(reply(201, { id: 7 }));

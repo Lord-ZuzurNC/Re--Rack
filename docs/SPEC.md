@@ -235,8 +235,10 @@ identify the project using a duplicate code beside the code field.
 ## 6. Placement & Spatial Model
 
 - Background grid: **1 cell = 100×100 mm**, drawn as a dot on each grid point.
-- **building**: footprint defined by walls drawn along the grid, connecting grid points;
-  angled/diagonal walls are allowed as long as the line still runs point-to-point.
+- **building**: its wall outline defines its footprint. Pointer-placed and dragged
+  vertices snap to the grid. The first drawn point starts at (0, 0), marked on the plan.
+  Every segment shows its length in millimetres. Typing a side length in Walls details
+  moves the following corner along the segment's direction.
 - **floor**: one plan per floor, navigated as a sub-tab of the building.
 - **room, table, stock-area**: deformable polygon, drawn as a rectangle (4 corners) —
   - dragging one corner deforms freely (loses ratio);
@@ -253,13 +255,13 @@ identify the project using a duplicate code beside the code field.
     every other corner stays fixed. Shift turns a corner handle into a handle on its faces;
   - **adding a corner**: a smaller hollow handle sits mid-way along each side. Dragging it
     adds a corner on that side and drags it freely for the rest of the gesture, growing the
-    shape to 5, 6, … corners (the usual vector-editor gesture). A refused drop (No overlap)
-    takes the new corner back out. Corners are not removed (not yet asked for). A
-    rack-space is not a polygon: it keeps its fixed 600×1000 mm outline.
+    shape to 5, 6, … corners. A refused drop takes the new corner back out. A rack-space
+    keeps its fixed 600×1000 mm outline.
 - **rack-space**: positioned (x/y + orientation) within a room, able to hold a rack. Can
   stay empty indefinitely.
 - **power-socket**: placed by drawing a line within a room in one gesture: press at its
-  start, drag (a dashed line previews it), release at its end; `n` sockets distributed
+  start, drag to preview ghost discs and their spacing, then release at its end.
+  The editor saves the line of `n` sockets together, distributed
   evenly along that line (a still press-release places a single one; more need a length). Each one can then be dragged on its own, like a rack-space (snapped,
   kept in its room). A mount point for a plug, not floor space: it never blocks anything
   and nothing blocks it (see No overlap). Drawn as a black disc with a yellow lightning
@@ -268,46 +270,38 @@ identify the project using a duplicate code beside the code field.
   outside any room are on the building plan. Everything inside a room (table/stock-area
   corners, rack-space and power-socket x/y) is stored relative to the room's origin, its
   first corner, so moving a room carries its contents unchanged.
-- **Grid snap**: every coordinate the editor writes is a grid point — wall points, every
-  corner after a corner, face or body drag, a rack-space or power-socket while dragged and
-  where it lands, and each power-socket of a line (even spacing then holds to within half a cell). Whatever
-  sits in a room snaps to the grid of the room's frame.
-- **Containment**: a shape is kept inside its parent's footprint by clamping, never by
-  refusing the drag: a `room`, and a `stock-area` on a floor outside any room, stay within
-  the building's walls; a `table`, `stock-area`, `rack-space` or `power-socket` within its
-  room. The clamp runs right after the grid snap,
-  on creation and on every drag (live, so where it lands is where it was shown). A body
-  drag slides the whole shape back in unchanged (a shape larger than its parent is aligned
-  on the parent's top-left edges, then trimmed); a corner or face drag clamps each corner
-  on its own. Approximations: the parent's footprint is its bounding box, exact for the
-  rectangular buildings and rooms drawn so far; a rack-space is clamped by its position
-  (its center), not its drawn outline; a `stock-area` in a room is kept in its room, which
-  keeps it in the building too, except by a body drag: the one shape that may leave its
-  room (§3), a stock-area dragged by its body is kept in the building only, and on the drop
-  it moves to the room its centre lands in (the average of its corners, and only a room it
-  overlaps: an L wrapped around a room has its centre there without covering it), or out on the floor outside any room (from a
-  room as from the floor), its corners re-expressed in that parent's frame and clamped
-  into it. Corner and face drags keep it in its parent. Resizing or moving a parent does not re-clamp what is already in it;
-  instead a room's corner, face or side drag cannot shrink it past its contents: each axis
-  of the drag stops where the room's side meets the box of everything placed in it (a
-  rack-space by its drawn outline; power-sockets do not count). Dragging the first corner carries the contents (they
-  are relative to it), so they stop it at the far sides. A side with nothing in the way
-  shrinks freely, and contents already out of the room never hold it back. When saving
-  changed building walls with a positive-area bounding box, every drawn room on every
-  floor must fit inside it, including along the edges. This applies to open and closed
-  walls. Clearing the walls or drawing a line without area leaves the plan unbounded.
-  A refused save names the room and floor and keeps the saved walls.
-  Nothing else has a coordinate of its own: a `rack` sits at its rack-space's position,
-  a mounted item at a U position in its rack (§7), `non-rack-equipment` on its table, and
-  whatever is parked in a `stock-area` has no position at all.
-- **Drawing walls**: after the first point, a dashed segment previews where the next
-  click lands (snapped). From 3 points on, the first point is ringed; a click on it (within
-  2 cells) closes the loop and ends drawing until a point is undone.
+  **Set origin at this corner** in Walls details translates the saved plan so the
+  selected wall corner becomes (0, 0). Draft corners are eligible, and the draft
+  remains unsaved after translating. This affects all floors and preserves relative
+  distances and the current view. Contents stored in a room's frame follow its corners.
+  The translation is one history step. Existing buildings are migrated once so their
+  first wall point becomes (0, 0). Applying a template starts the new building at its
+  first wall point as well. Buildings without walls keep their original coordinates.
+- **Grid snap**: pointer gestures and keyboard nudges start on the 100 mm grid of the
+  active frame. Exact wall dimensions, origin translations and polygon clamps can
+  yield intermediate coordinates. Room contents snap in their room's frame.
+- **Containment**: a room or floor stock-area stays within the wall polygon. Room
+  contents stay inside the room polygon, including the outline of a rack-space and the
+  point of a power-socket. The editor tests the whole shape, including edges spanning
+  a concave notch. A drag can stop at an angled wall. Reshaping a room also checks its
+  contents, which follow the first corner. A stock-area body drag can move it to
+  another room or onto the floor.
+  When saving changed walls, every drawn room on every floor must fit in the footprint.
+  The editor reports “Room X crosses a wall” and refuses the save. Open outlines with
+  three or more vertices use the closing edge for containment. A two-point diagonal
+  retains its rectangular footprint, and clearing the walls removes the boundary.
+  A rack uses its rack-space's position, a mounted item its U position, and
+  non-rack-equipment its table.
+- **Drawing walls**: after the first point, a dashed segment previews the next point.
+  The ring around the first point lets a click within two cells close a wall loop with
+  three or more points. Select a wall corner and drag it or type its coordinates to
+  adjust the outline. Draft walls remain visible across modes. The ribbon shows
+  **Unsaved** and leaving the editor prompts while an edit is pending.
 - **Drawing a room, table or stock-area**: one gesture, like a socket line: press at one
   corner, drag (a dashed outline previews it), release at the opposite corner. Both
   corners are snapped and clamped in the shape's frame (the walls for a room or a floor
   stock-area, the room the press landed in for the rest), then the rectangle is checked
-  like any created shape (No overlap). A press-release that spans no area (a still click,
+  against its parent's polygon and neighbouring shapes. A press-release that spans no area (a still click,
   or a drag along one axis) places the default size instead, its first corner there: a
   room 3×2 m, a table 1.6×0.8 m, a stock-area 2×1 m. With the room tool, or the stock-area
   one set to the floor, a press on empty plan draws rather than scrolls (the wheel still
@@ -315,7 +309,7 @@ identify the project using a duplicate code beside the code field.
   rack-space stays a click: its outline is the fixed 600×1000 mm footprint a rack needs,
   not a size to draw, so it is placed by its centre.
 - **Placing in a room**: a table, stock-area, rack-space or socket line goes in the room
-  the press or click lands in (its footprint box), whichever room the panel shows; a
+  the press or click lands in (its footprint polygon), whichever room the panel shows. A
   click outside every room is refused. A drawn shape or socket line ends in the room its
   press started in; released off the plan, it is dropped.
 - **No overlap**: shapes sharing a container may touch but not overlap — on a floor, its
@@ -325,34 +319,40 @@ identify the project using a duplicate code beside the code field.
   socket included. A rack-space also keeps a 20 mm margin (2 px at the editor's 100% zoom) all
   round, so it stays at least 40 mm from another one and from a table, never touching; the margin is measured along the shapes' sides, square at
   corners. Rooms and stock-areas keep none: wall to wall is fine. Checked on creation, on
-  the drop of a corner, face or body drag, of a rack-space, and on a rotation (not while
-  dragging); a refusal names the shape in the way ("Overlaps …" or "Too close to …"), and
-  a dropped shape goes back where the drag started. Client-side only: the server does not check geometry. A
-  free-deformed non-convex shape counts as its convex hull.
-- **Editor layout**: the ribbon above the canvas holds the building name, a Building
-  actions disclosure (including **Save as template**, §15), floor tabs, Add floor,
-  history and zoom controls, and the tool picker. A building with walls and an existing
-  floor opens in Move / deform. With no floor, Draw walls is available and the page
-  shows the order for getting started. The tool hints sit under the canvas. A refusal
-  stays in the page callout until dismissed. For a collision, the plan also marks the
-  obstacle with a dotted outline and labels the attempted drop. Draws and drags show
-  measurements. A clamped drag shows the requested position as a dashed outline and
-  names the container or the shape holding it back.
-- **Details**: opens beside the canvas on selection and sits below the canvas on phones.
-  The Select list holds each room, table, stock-area, rack-space and power-socket on the
-  floor. The panel edits Name and the available geometry. X and Y in mm are in the
-  shape's frame and describe a rack-space or socket's centre or a polygon's top-left.
-  Axis-aligned rectangles accept Width and Depth, and other polygons show their overall
-  dimensions. Remove corner takes out an extra vertex, keeping at least four and keeping
-  a room's origin. The rack-space Angle field, rotation buttons and canvas rotation
-  handle turn the rack-space about its current centre.
-- **History and keys**: Undo and Redo replay saved changes to shape names and geometry
-  during the current building session. Draw walls has its own draft history up to Save
-  walls. Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes, with Command equivalents.
-  Escape cancels a drawing or clears the selection. Delete opens confirmation for the
-  selected shape when allowed. With the plan focused, V, W, R, T, S, K and P pick the tools.
-  Arrows move a selected shape or position a drawing cursor on the grid. Enter places a
-  point at that cursor. Rectangles and socket lines use Enter for each endpoint.
+  the drop of a corner, face or body drag, of a rack-space, and on a rotation. During a
+  drag a danger outline and label identify a clash. A refusal names the shape in the way ("Overlaps …" or "Too close to …"), and
+  a dropped shape goes back where the drag started. Overlap checks use the shape's
+  convex hull. The server independently guards wall saves and minimum rack-space
+  centre distances.
+- **Editor layout**: the ribbon holds building actions, floor navigation, history, zoom,
+  and the tool picker with its options. Floor actions include Rename and Delete.
+  Buildings with walls and an existing floor open in Move / deform. Creating a floor
+  switches to Add room and shows the next step. Default numbered names fill the first
+  free number in the current building. A mouse or keyboard can open concise gesture
+  help. Phones get icon tools with accessible names, 44 px targets on coarse pointers,
+  and a canvas at least 55% of the viewport height. History stays outside overflow.
+  Measurements and clash labels use solid chips, and editor notices appear above the plan.
+- **Details**: opens beside the canvas on wide screens and in a bottom sheet on phones.
+  The reserved desktop column keeps selection from reflowing the plan. The Select list
+  holds the floor's rooms, tables, stock-areas, rack-spaces and power sockets. X and Y in
+  millimetres describe the centre of a rack-space or socket or a polygon's top-left.
+  The fields identify their coordinate frame and show an inline refusal if an edit
+  fails. Shape handles appear for the selected or hovered shape. Selected handles sit
+  above the rest of the plan. The first corner is selected initially. Extra vertices
+  can be removed while keeping at least four corners and the room origin. Rack-space
+  Angle and Rotate controls appear together. The socket type is editable.
+- **History and keys**: Undo and Redo replay edits in the current building page session,
+  including wall drafts, saved wall outlines, changes to the origin and socket type,
+  floor renames, tags, creations and deletions. A socket line is one creation step.
+  Undo recreates a deleted entity with its saved fields and tags when possible. A deletion
+  that removed connected cables, requests or alerts is refused with a reason. A creator
+  can undo creation of a spatial container during their authenticated session.
+  Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes, with Command equivalents.
+  Escape cancels a drawing or clears the selection. Delete opens confirmation when
+  allowed. On the focused plan, V, W, R, T, S, K and P pick tools. Arrows move the selected
+  object or drawing cursor by 100 mm. Ctrl or Alt with an arrow moves it by 1 m.
+  Position accepts typed X and Y and an optional wall-segment length. Enter places a
+  point at the cursor. Rectangles and socket lines use Enter for each endpoint.
   Shift+arrows pan, as do plain arrows in Move / deform without a selection.
 - **View controls**: Fit (F on the focused plan) centres the floor and also runs on
   entry. Normal zoom ranges from 50% to 400%, with 100% showing 10 px per grid cell.

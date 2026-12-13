@@ -49,6 +49,35 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.19b',
+		date: '2026-12-13',
+		summary: 'The building editor draws to the millimetre from a real origin, and undoes anything done on the page.',
+		changes: {
+			new: [
+				'The first wall corner is the origin (0, 0), marked on the plan; "Set origin at this corner" moves it, and existing buildings were moved so their first corner is (0, 0) without anything changing place.',
+				'Every wall shows its length, and each side\'s length can be typed in the wall details.',
+				'Undo and Redo cover everything done on the page, adding and deleting included ("Undo: add Table 3").',
+				'Wall corners can be dragged; Ctrl or Alt with an arrow moves by 1 m.',
+				'Socket lines show where each socket will go before they are added; socket type can be changed.',
+				'Floors have a menu with Rename and Delete.'
+			],
+			changed: [
+				'On a phone, the editor has one row of tool icons, Undo always in reach, and the details open as a panel at the bottom with the plan kept in view.',
+				'"Unsaved" shows in every tool while walls are not saved, and leaving the page asks first.',
+				'A shape about to overlap another is outlined while you move it, naming what it overlaps.',
+				'Corners are named by position ("Upper left · Corner 1"), and new names take the next free number in the building.',
+				'After adding a floor the editor moves on to Add room and says so; an empty floor says how to start.',
+				'Building and floor actions are grouped, with Delete last; confirmations say what deleting removes.',
+				'The help is a short list behind "How to", with touch gestures on touch screens.'
+			],
+			fixed: [
+				'An angled wall can no longer cut through a room and still save.',
+				'Disabled tools look disabled and say why.',
+				'Wall lengths and labels stay readable and are no longer cut off at the edge of the plan.'
+			]
+		}
+	},
+	{
 		version: '0.9.18b',
 		date: '2026-12-12',
 		summary: 'The floor plan shows where there is room, and acts on a rack from where you see it.',

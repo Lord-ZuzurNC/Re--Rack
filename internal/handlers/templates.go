@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	data "github.com/Lord-ZuzurNC/Re--Rack/internal/db"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
@@ -127,6 +128,13 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name, prefix 
 				}
 			}
 		}
+	}
+	if len(b.Walls) > 0 && b.Walls[0] != (models.Point{}) {
+		geometry, err := data.TranslateOrigin(tx, *b, b.Walls[0])
+		if err != nil {
+			return err
+		}
+		b.Walls = geometry.Walls
 	}
 	return nil
 }

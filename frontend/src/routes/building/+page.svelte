@@ -10,15 +10,15 @@
 	// origin (see roomOrigin) and drawn in a Group placed there, so it moves with the room.
 	// Saving: walls on the explicit "Save walls" button (a plan is only valid from 2
 	// points on); everything else is saved as soon as it is created, dragged or rotated.
-	import { untrack } from 'svelte';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { tick, untrack } from 'svelte';
+	import { restoreFocus } from '#lib/focus';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
 	import { api, ApiError, type ContainerBlocker } from '#lib/api';
 	import Back from '#lib/Back.svelte';
-	import { returnTo } from '#lib/nav';
-	import Icon from '#lib/Icon.svelte';
+		import Icon from '#lib/Icon.svelte';
 	import type { IconName } from '#lib/icons';
 	import { GRID_SIZE_MM, snapAll, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { addPoint, closesLoop, isClosed, validatePlan } from '#lib/geometry/wall';
@@ -27,7 +27,7 @@
 	import { distributePoints } from '#lib/geometry/lineDistribute';
 	import { bbox, clampCorners, clampMove, clampPoint, extent, holdAround, type Box } from '#lib/geometry/containment';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { clearance, drawFrame, editorKey, heldBy, inFrame, isRect, modifierOf, moveTo, offset, planKey, RACK_FOOTPRINT, rackQuad, samePoints, sizeText, TOOL_KEYS, rectQuad, resized, roomAt, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
+	import { clearance, drawFrame, editorKey, heldBy, inFrame, isRect, modifierOf, moveTo, offset, planKey, rackQuad, samePoints, sizeText, TOOL_KEYS, rectQuad, resized, roomBox, roomOrigin, spanQuad, stockDrop, stockIn, toRoom, type Frame, type InRoom, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import type PlanComponent from '#lib/Plan.svelte';
 	import { MAX_SCALE, MIN_SCALE, SCALE } from '#lib/viewport';
 	import type { Owned, Project } from '#lib/ownership';
@@ -40,7 +40,10 @@
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, asking, say } from '#lib/notice.svelte';
-	import { bodyOf, record, redo, undo, type Body, type History } from '#lib/history';
+	import { bodyOf, lifecycle, record, redo, restores, undo, type Body, type History, type Step } from '#lib/history';
+
+	import { clampPolygon, clampPolygonPoint, clampShape, containsPoint, containsPolygon, wallOutline } from '#lib/geometry/polygon';
+	import { cornerName, nextName, resizeWallSide, segmentLength, translateOrigin } from '#lib/building-editor';
 
 	interface Entity {
 		id: number;
@@ -74,10 +77,11 @@
 	const TOOL_KEY = Object.fromEntries(Object.entries(TOOL_KEYS).map(([k, m]) => [m, k.toUpperCase()])) as Record<Mode, string>;
 	const TOOL_ICONS: Record<Mode, IconName> = { walls: 'walls', edit: 'move', room: 'room', table: 'table', 'stock-area': 'box', 'rack-space': 'rack', sockets: 'plug' };
 
-	const id = $derived(Number(page.url.searchParams.get('id')));
-	// The page this one was opened from, where deleting its object returns (nav.ts returnTo).
-	let origin: URL | undefined;
-	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
+	const routeId = $derived(Number(page.url.searchParams.get('id')));
+	let restoredBuilding = $state<number | null>(null);
+	const id = $derived(restoredBuilding ?? routeId);
+	let deletedBuilding = $state('');
+
 	let building = $state<Building | null>(null);
 	let walls = $state<readonly Point[]>([]);
 	let floors = $state<Floor[]>([]);
@@ -94,27 +98,48 @@
 	let mode = $state<Mode>('walls');
 	let editorFrame: HTMLDivElement;
 	let buildingActions = $state<HTMLDetailsElement>();
-	let floorAction: HTMLDetailsElement;
+	let floorAction = $state<HTMLDetailsElement>();
+	let floorMenu = $state<HTMLDetailsElement>();
 	let buildingEpoch = 0;
 	let roomId = $state<number | null>(null);
 	let floorName = $state('');
-	let socketCount = $state(3);
+	let socketCount = $state<number | undefined>(3);
+	const validSocketCount = $derived(socketCount !== undefined && Number.isSafeInteger(socketCount) && socketCount > 0);
 	let socketType = $state(SOCKET_TYPES[0]);
 	let lineStart = $state<{ room: Room & { corners: Polygon }; at: Point } | null>(null); // where a socket line's press landed, in its room's frame
 	let rectStart = $state<{ frame: Frame; at: Point } | null>(null); // where a room/table/stock-area drag's press landed, in its frame
 	let cursor = $state<Point | null>(null); // the pointer on the plan, tracked while drawing walls, a socket line or a shape
 	let keyboardDraw = false;
+	const drawAnchor = $derived(mode === 'walls' ? walls.at(-1) : undefined);
+	function positionCursor(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
+		e.preventDefault();
+		const data = new FormData(e.currentTarget);
+		const at = { x: Number(data.get('corner-x')), y: Number(data.get('corner-y')) };
+		const text = data.get('length');
+		const length = Number(text);
+		const anchor = drawAnchor;
+		if (anchor && text) {
+			if (samePoints([anchor], [at])) {
+				error = 'Enter X or Y away from the segment start to specify its direction.';
+				return;
+			}
+			kbd = resizeWallSide([anchor, at], 0, length, false)[1];
+		} else kbd = snapToGrid(at);
+		cursor = kbd;
+		plan?.showPoint(kbd);
+	}
 	let kbd = $state<Point | null>(null); // the keyboard's cursor on the plan, in a drawing tool: arrows move it, Enter presses there (onPlanKey)
 	let measure = $state<{ at: Point; text: string } | null>(null); // the figures beside the shape being dragged
 	let stopNote = ''; // what stopped the drag in progress short of the pointer, said on its drop
 	let ghost = $state<readonly Point[] | null>(null);
 	let obstacle = $state<{ outline: readonly Point[]; at: Point; text: string } | null>(null); // what refused the last drop, and its refusal (clash)
-	let cornerPick = $state(1);
+	let cornerPick = $state(0);
 	let wallPick = $state(0);
 	// Undo (SPEC §6): each saved change of a shape, as the body before and after (history.ts).
 	const NO_HISTORY: History = { past: [], future: [] };
 	let history = $state.raw(NO_HISTORY);
 	let writing = $state(false);
+	let undoControl = $state<HTMLButtonElement>();
 	const bodies = new Map<string, Body>(); // "<path>/<id>" -> the shape as last saved
 	let selectedRack = $state<number | null>(null);
 	let selectedSocket = $state<number | null>(null);
@@ -133,7 +158,11 @@
 	const ZOOM_STEP = 1.25; // per click of a zoom button
 	const pct = $derived(`${Math.round((zoom / SCALE) * 100)}%`);
 	let details = $state(false); // the details panel is open
-	let howTo = $state(false); // a phone shows the hint bar's instructions (always shown elsewhere)
+	// On a phone the details are a bottom sheet: bring the plan up under the bar so the sheet covers the ribbon, not the plan.
+	$effect(() => {
+		if (details && editorFrame && matchMedia('(max-width: 720px), (max-height: 30rem)').matches) editorFrame.scrollIntoView({ block: 'start' });
+	});
+	let howTo = $state(false);
 
 	const floorId = $derived(Number(page.url.searchParams.get('floor')) || floors[0]?.id);
 	const floorRooms = $derived(rooms.filter((r) => r.floor_id === floorId));
@@ -144,13 +173,23 @@
 	const sharedSockets = $derived(sockets.filter((s) => s.shared_socket && floorRooms.some((r) => r.id === s.room_id)));
 	const inRoom = <T extends InRoom>(list: T[], r: Room) => list.filter((x) => x.room_id === r.id);
 	const currentRoom = $derived(placedRooms.find((r) => r.id === roomId));
-	const wallIssues = $derived(validatePlan(walls));
+	const wallIssues = $derived(validatePlan(walls, true));
 	const wallsClosed = $derived(isClosed(walls));
 	const wallPoints = $derived(wallsClosed ? walls.slice(0, -1) : walls);
 	const wallIndex = $derived(Math.min(wallPick, wallPoints.length - 1));
+	function socketLinePoints(start: Point, end: Point) {
+		if (!validSocketCount) return [];
+		const points = snapAll(distributePoints(start, end, socketCount!));
+		if (points.length > 1) {
+			points[0] = start;
+			points[points.length - 1] = end;
+		}
+		return points;
+	}
+	const socketGhosts = $derived(lineStart && cursor ? socketLinePoints(lineStart.at, lineEnd(lineStart.room, cursor)).map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : []);
 	// Where a click would put the next wall point: the first one when it closes the loop.
 	const wallPreview = $derived(
-		mode === 'walls' && cursor && walls.length && !wallsClosed ? (closesLoop(walls, cursor) ? walls[0] : snapToGrid(cursor)) : null
+		mode === 'walls' && cursor && walls.length && !wallsClosed ? (closesLoop(walls, cursor) ? walls[0] : kbd ?? snapToGrid(cursor)) : null
 	);
 	// The shape a drag in progress would place, closed, on the plan: null until it has an area.
 	const rectPreview = $derived.by(() => {
@@ -163,18 +202,29 @@
 		wallPreview ? [walls.at(-1)!, wallPreview] : lineStart && cursor ? [lineStart.at, lineEnd(lineStart.room, cursor)].map((p) => offset(p, roomOrigin(lineStart!.room.corners))) : rectPreview
 	);
 	const wallsDirty = $derived(JSON.stringify(walls) !== JSON.stringify(building?.walls ?? []));
+	const roomUnder = (raw: Point) => placedRooms.find((r) => containsPoint(r.corners, raw));
+	const outline = $derived(wallOutline(walls));
+	const buildingRooms = $derived(rooms.filter((room) => floors.some((f) => f.id === room.floor_id)));
+	const belongs = (item: object) => floors.some((f) => f.id === floorOf(item));
 	const wallRoomIssue = $derived.by(() => {
-		if (!wallsDirty || wallIssues.length) return '';
-		const footprint = bbox(walls);
-		if (!footprint) return '';
-		for (const room of rooms) {
-			const floor = floors.find((f) => f.id === room.floor_id);
-			if (floor && room.corners?.some(({ x, y }) => x < footprint.minX || x > footprint.maxX || y < footprint.minY || y > footprint.maxY)) {
-				return `The walls would leave room “${room.name}” on floor “${floor.name}” outside their footprint. Extend the walls around the room, or move the room before saving.`;
-			}
-		}
-		return '';
+		if (!wallsDirty || wallIssues.length || !outline) return '';
+		const room = buildingRooms.find((r) => r.corners && !containsPolygon(outline, r.corners));
+		return room ? 'Room ' + room.name + ' crosses a wall.' : '';
 	});
+	let fieldDirty = $state(false);
+	let dirtyTags = $state<string[]>([]);
+	const unsaved = $derived(wallsDirty || fieldDirty || !!dirtyTags.length || !!floorName.trim() || !!templateName.trim() ||
+		!!lineStart || !!rectStart || !!measure || writing || placing);
+	beforeNavigate((navigation) => {
+		if (!unsaved) return;
+		if (navigation.to?.route.id === '/building' && [routeId, id].some((value) => navigation.to?.url.searchParams.get('id') === String(value))) return;
+		if (navigation.willUnload || !window.confirm('Leave the building editor and discard unsaved changes?')) navigation.cancel();
+	});
+	function guardUnload(e: BeforeUnloadEvent) {
+		if (!unsaved) return;
+		e.preventDefault();
+		e.returnValue = true;
+	}
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
 	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
@@ -182,7 +232,10 @@
 		({ rooms, tables, 'stock-areas': stockAreas })[selectedShape.path].find((x) => x.id === selectedShape!.id));
 	// Selecting a shape opens the details, and deselecting folds them.
 	function select(s: { rack?: number; socket?: number; shape?: typeof selectedShape } = {}) {
-		[selectedRack, selectedSocket, selectedShape, cornerPick] = [s.rack ?? null, s.socket ?? null, s.shape ?? null, 1];
+		[selectedRack, selectedSocket, selectedShape, cornerPick] = [s.rack ?? null, s.socket ?? null, s.shape ?? null, 0];
+		refusedField = '';
+		invalidNumber = '';
+		fieldDirty = false;
 		details = selectedRack !== null || selectedSocket !== null || selectedShape !== null;
 	}
 
@@ -223,7 +276,7 @@
 		return x != null && y != null ? offset({ x, y }, origin) : null;
 	});
 
-	const picked = $derived(target ? `${target.kind}:${target.item.id}` : '');
+	const picked = $derived(target && (rack || socket || shape) ? `${target.kind}:${target.item.id}` : '');
 	function pick(v: string) {
 		const [kind, n] = v.split(':');
 		const id = Number(n);
@@ -308,30 +361,35 @@
 		];
 		await Promise.allSettled(buildingLoads.map(({ task }) => task.run()));
 		if (epoch !== buildingEpoch) return;
-		const previous = new Map(bodies);
 		bodies.clear();
-		for (const path of SHAPE_PATHS) {
-			for (const item of listOf(path)) bodies.set(`${path}/${item.id}`, bodyOf(item));
+		for (const path of [...SHAPE_PATHS, 'floors']) {
+			for (const item of listOf(path)) bodies.set(path + '/' + item.id, bodyOf(item));
 		}
-		const current = (step: History['past'][number]) => {
-			const key = `${step.path}/${step.id}`;
-			return bodies.has(key) && JSON.stringify(bodies.get(key)) === JSON.stringify(previous.get(key));
-		};
-		history = { past: history.past.filter(current), future: history.future.filter(current) };
 	}
 
 	// Another building's page is this same component with another ?id= (a floor switch keeps
 	// the id, so it does not rerun this): drop the previous building's walls, selection, tool
 	// and any draw or drag in progress, then load the new one. Only id is tracked.
 	$effect(() => {
-		void id;
+		const requested = routeId;
 		untrack(() => {
+			if (restoredBuilding === requested) {
+				restoredBuilding = null;
+				return;
+			}
+			restoredBuilding = null;
+			deletedBuilding = '';
+			fieldDirty = false;
+			dirtyTags = [];
 			[building, walls, floors, rooms, tables, stockAreas, rackSpaces, sockets] = [null, [], [], [], [], [], [], []];
 			[roomId, selectedRack, selectedSocket, selectedShape, details, mode] = [null, null, null, null, false, 'walls'];
 			[lineStart, rectStart, cursor, dragStart, bodyDrag, floorName, templateName, landed] = [null, null, null, null, false, '', '', ''];
 			[kbd, measure, ghost, obstacle, history, stopNote] = [null, null, null, null, NO_HISTORY, ''];
-			[wallPick, wallHistory, draggedShape] = [0, NO_HISTORY, null];
+			[wallPick, draggedShape] = [0, null];
+			buildingEpoch++;
 			bodies.clear();
+			restoredIds.clear();
+			creationTokens.clear();
 			templateWriter = false;
 			deleteIssue = null;
 			const from = Number(page.url.searchParams.get('from'));
@@ -363,8 +421,11 @@
 		if (building && !floors.length) mode = 'walls';
 	});
 
+	const restoredIds = new Map<string, number>();
+	const creationTokens = new Map<string, string>();
+	const replayId = (path: string, id: number) => restoredIds.get(path + "/" + id) ?? id;
 	const SHAPE_PATHS = ['rooms', 'tables', 'stock-areas', 'rack-spaces', 'power-sockets'];
-	const listOf = (path: string): Entity[] => (({ rooms, tables, 'stock-areas': stockAreas, 'rack-spaces': rackSpaces, 'power-sockets': sockets }) as Record<string, Entity[]>)[path];
+	const listOf = (path: string): Entity[] => (({ rooms, tables, 'stock-areas': stockAreas, 'rack-spaces': rackSpaces, 'power-sockets': sockets, floors }) as Record<string, Entity[]>)[path];
 	// One shape write at a time. Restore the last accepted geometry on a refusal and
 	// advance history only after the server returns the saved shape.
 	async function writeShape(path: string, item: Entity, after: Body, done: (saved: Body) => void) {
@@ -393,26 +454,129 @@
 	function save(path: string, item: Entity, note = '') {
 		const before = bodies.get(`${path}/${item.id}`);
 		void writeShape(path, item, bodyOf(item), (after) => {
-			if (before) history = record(history, { path, id: item.id, before, after });
+			if (before) history = record(history, { path, id: item.id, before, after, label: "edit " + item.name });
 			if (note) say(note);
 		});
 	}
-	const create = async <T,>(path: string, body: object) => {
+	const create = async <T,>(path: string, body: object, log = true) => {
 		const epoch = buildingEpoch;
-		const made = await api<T>('POST', path, body);
-		if (epoch === buildingEpoch && SHAPE_PATHS.includes(path)) {
+		const response = await api<{ item: T; undo_token: string }>('POST', path + '?editor_history=create', body);
+		const made = response.item;
+		if (epoch === buildingEpoch) {
 			const item = made as Entity;
-			bodies.set(`${path}/${item.id}`, bodyOf(item));
-			history = { ...history, future: [] };
+			creationTokens.set(path + '/' + item.id, response.undo_token);
+			bodies.set(path + '/' + item.id, bodyOf(item));
+			if (log) history = record(history, lifecycle(path, 'create', 'add ' + item.name, [item]));
 		}
 		return made;
 	};
+
+	function replayBody(body: Body): Body {
+		const next = { ...body };
+		if (typeof next.building_id === 'number') next.building_id = replayId('buildings', next.building_id);
+		if (typeof next.floor_id === 'number') next.floor_id = replayId('floors', next.floor_id);
+		if (typeof next.room_id === 'number') next.room_id = replayId('rooms', next.room_id);
+		if (typeof next.parent_id === 'number') next.parent_id = replayId(next.parent_type + 's', next.parent_id);
+		return next;
+	}
+	function restoreId(path: string, id: number, replacement: number) {
+		const old = replayId(path, id);
+		for (const [key, value] of restoredIds) {
+			if (key.startsWith(path + '/') && value === old) restoredIds.set(key, replacement);
+		}
+		restoredIds.set(path + '/' + old, replacement);
+	}
+	function showDeletedBuilding(name: string) {
+		deletedBuilding = name;
+		building = null;
+		walls = [];
+		select();
+	}
+
+	function replayLifecycle(step: Step, way: 'undo' | 'redo', next: History) {
+		void withEditorLock(async () => {
+			if (step.refusal) throw new Error(step.refusal);
+			const epoch = buildingEpoch;
+			const entries = step.entries!;
+			const ids = entries.map((entry) => replayId(step.path, entry.id));
+			const socketLine = step.path === 'power-sockets' && entries.length > 1;
+			const restoring = restores(step, way);
+			if (restoring) {
+				const payload = entries.map((entry) => replayBody(entry.body));
+				const made = socketLine
+					? await api<Entity[]>('POST', 'power-sockets/batch', { sockets: payload })
+					: [await create<Entity>(step.path, payload[0], false)];
+				if (epoch !== buildingEpoch) return;
+				for (const [i, item] of made.entries()) restoreId(step.path, entries[i].id, item.id);
+				if (step.path === 'buildings') {
+					restoredBuilding = made[0].id;
+					deletedBuilding = '';
+					await goto('?id=' + made[0].id, { replaceState: true, reset: false });
+				}
+			} else if (socketLine) {
+				await api('POST', 'power-sockets/batch', { remove: ids });
+			} else {
+				const key = step.path + '/' + ids[0];
+				const token = creationTokens.get(key);
+				await api('DELETE', key + '?editor_history=protect', undefined, token ? { 'X-Editor-Undo': token } : undefined);
+				creationTokens.delete(key);
+			}
+			if (epoch !== buildingEpoch) return;
+			history = next;
+			select();
+			if (step.path === 'buildings' && !restoring) {
+				showDeletedBuilding(String(entries[0].body.name));
+			} else {
+				if (step.path === 'floors' && !restoring && ids.includes(floorId!)) {
+					await goto('?id=' + id, { reset: false });
+				}
+				await load();
+			}
+			say((way === 'undo' ? 'Undid: ' : 'Redid: ') + step.label + '.');
+		});
+	}
 	function travel(way: 'undo' | 'redo') {
 		if (writing || placing || dragStart || measure || lineStart || rectStart) return;
+		fieldDirty = false;
 		const { step, history: next } = (way === 'undo' ? undo : redo)(history);
-		const item = step && listOf(step.path).find((x) => x.id === step.id);
-		if (!step || !item) return;
-		const to = way === 'undo' ? step.before : step.after;
+		if (step?.operation === 'draft') {
+			walls = (way === 'undo' ? step.before.walls : step.after.walls) as Point[];
+			history = next;
+			return;
+		}
+		if (step?.entries) return replayLifecycle(step, way, next);
+		if (step?.operation === 'tags') {
+			void withEditorLock(async () => {
+				const epoch = buildingEpoch;
+				const key = step.path + '/' + replayId(step.path, step.id);
+				const live = await api<Entity>('GET', key);
+				await api('PUT', key, { ...live, ...(way === 'undo' ? step.before : step.after) });
+				if (epoch !== buildingEpoch) return;
+				history = next;
+				await load();
+			});
+			return;
+		}
+		if (step?.path === 'buildings') {
+			void withEditorLock(async () => {
+				const to = way === 'undo' ? step.before : step.after;
+				if (step.operation === 'origin') {
+					const from = (way === 'undo' ? step.after : step.before).point as Point;
+					const source = way === 'undo' ? step.after : step.before;
+					if (!(await shiftOrigin(from, to.point as Point, source.draft as Point[] | undefined))) return;
+				} else if (!(await persistWalls(to.walls as Point[]))) return;
+				history = next;
+			});
+			return;
+		}
+		const item = step && listOf(step.path)?.find((x) => x.id === replayId(step.path, step.id));
+		if (!step) return;
+		if (!item) return void (error = 'That object is no longer available.');
+		const to = replayBody(way === 'undo' ? step.before : step.after);
+		if (step.path === 'floors') {
+			void writeShape(step.path, item, to, () => { history = next; });
+			return;
+		}
 		const proposed = { ...item, ...to };
 		const point = typeof to.x === 'number' && typeof to.y === 'number' ? { x: to.x, y: to.y } : null;
 		const corners = Array.isArray(to.corners) ? to.corners as Polygon : null;
@@ -422,7 +586,8 @@
 		if (JSON.stringify({ ...old, name: to.name }) !== JSON.stringify(to)) {
 			const points = corners ?? (point ? [point] : []);
 			const previous = (old.corners as Polygon | null) ?? (typeof old.x === 'number' && typeof old.y === 'number' ? [{ x: old.x, y: old.y }] : []);
-			if (!samePoints(previous, points) && !samePoints(points, clampCorners(points, boxOf(proposed)))) {
+			const boundary = outlineOf(proposed);
+			if (!samePoints(previous, points) && boundary && !containsPolygon(boundary, quad ?? points)) {
 				return void (error = 'That position is now outside its container.');
 			}
 			if (corners && step.path === 'rooms' && leavesContents(item.id, corners, old.corners as Polygon | null)) {
@@ -433,37 +598,68 @@
 		}
 		void writeShape(step.path, item, to, () => {
 			history = next;
-			cornerPick = 1;
+			cornerPick = 0;
 			say(`${way === 'undo' ? 'Undid' : 'Redid'} the change to ${item.name}.`);
 		});
 	}
-	// Wall points are drafts until Save walls. Undo and redo stay in the draft while drawing.
-	let wallHistory = $state.raw(NO_HISTORY);
-	const activeHistory = $derived(mode === 'walls' ? wallHistory : history);
 	function editWalls(next: readonly Point[]) {
 		if (writing) return;
-		wallHistory = record(wallHistory, { path: 'buildings', id, before: { walls }, after: { walls: next } });
+		history = record(history, { path: 'buildings', id, operation: 'draft', label: 'edit wall draft', before: { walls }, after: { walls: next } });
 		walls = next;
 	}
-	function command(way: 'undo' | 'redo') {
-		if (writing || placing || dragStart || measure) return;
-		if (mode !== 'walls') return travel(way);
-		const { step, history: next } = (way === 'undo' ? undo : redo)(wallHistory);
-		if (step) {
-			walls = (way === 'undo' ? step.before.walls : step.after.walls) as readonly Point[];
-			wallHistory = next;
-		}
+	const command = travel;
+
+	async function persistWalls(points: readonly Point[]) {
+		const epoch = buildingEpoch;
+		const saved = await api<Building>('PUT', 'buildings/' + id, { ...building, walls: points.length ? points : null, tags: undefined });
+		if (epoch !== buildingEpoch) return false;
+		building = saved;
+		walls = saved.walls ?? [];
+		return true;
 	}
 
-	const saveWalls = () =>
-		withEditorLock(async () => {
-			const epoch = buildingEpoch;
-			const saved = await api<Building>('PUT', `buildings/${id}`, { ...building, walls: walls.length ? walls : null, tags: undefined });
-			if (epoch !== buildingEpoch) return;
-			building = saved;
-			wallHistory = NO_HISTORY;
-			say('Walls saved.');
+	const saveWalls = () => withEditorLock(async () => {
+		const before = building?.walls ?? [];
+		if (!(await persistWalls(walls))) return;
+		const past = history.past.filter((step) => step.operation !== 'draft');
+		history = record({ past, future: [] }, { path: 'buildings', id, label: 'save walls', before: { walls: before }, after: { walls } });
+		say('Walls saved.');
+	});
+
+	async function shiftOrigin(from: Point, to: Point, reference?: readonly Point[]) {
+		const epoch = buildingEpoch;
+		const draft = wallsDirty ? walls : undefined;
+		const result = await api<{ walls: Point[] | null; rooms: Room[]; stock_areas: StockArea[] }>('POST', 'buildings/' + id + '/origin', {
+			walls: building?.walls, draft: reference ?? draft, from, to
 		});
+		if (epoch !== buildingEpoch) return false;
+		walls = draft ? draft.map((point) => translateOrigin(point, from, to)) : result.walls ?? [];
+		if (building) building.walls = result.walls;
+		for (const [path, items] of [['rooms', result.rooms], ['stock-areas', result.stock_areas]] as const) {
+			for (const item of items) {
+				const local = listOf(path).find(({ id }) => id === item.id);
+				if (local) {
+					Object.assign(local, { corners: item.corners });
+					bodies.set(path + '/' + item.id, bodyOf(local));
+				}
+			}
+		}
+		const centre = plan?.centre();
+		if (centre) plan?.showPoint(translateOrigin(centre, from, to), false);
+		if (kbd) kbd = translateOrigin(kbd, from, to);
+		cursor = null;
+		return true;
+	}
+	const setOrigin = () => withEditorLock(async () => {
+		const point = wallPoints[wallIndex];
+		if (!point || (!point.x && !point.y)) return;
+		const draft = wallsDirty ? walls : undefined;
+		const zero = { x: 0, y: 0 };
+		if (!(await shiftOrigin(point, zero))) return;
+		history = record(history, { path: 'buildings', id, operation: 'origin', label: 'set building origin',
+			before: { point, draft }, after: { point: zero, draft: draft ? walls : undefined } });
+		say('Origin set at this corner.');
+	});
 
 	const addFloor = (e: SubmitEvent) => {
 		e.preventDefault();
@@ -475,6 +671,7 @@
 			floorName = '';
 			closeDisclosure(floorAction);
 			selectFloor(f.id);
+			mode = 'room';
 		});
 	};
 
@@ -484,14 +681,20 @@
 
 	// Deletes a container, then `after` drops it from the page.
 	async function remove(path: string, kind: string, item: Entity, after: () => void) {
-		const title = `${kind} ${item.name}`;
+		const title = kind + ' ' + item.name;
 		const epoch = buildingEpoch;
-		if (writing || placing || !(await ask(`Delete ${title}?`, '')) || writing || placing || epoch !== buildingEpoch) return;
+		let removed = false;
+		const consequences = path === 'power-sockets' && cables.some((c) => c.provider_kind === 'power-socket' && c.provider_id === item.id)
+			? 'Cannot be undone. Cables plugged in are removed.'
+			: 'You can undo this deletion in this editor session unless it removes related requests or alerts.';
+		if (writing || placing || !(await ask('Delete ' + title + '?', consequences, 'Delete', 'danger')) ||
+			writing || placing || epoch !== buildingEpoch) return;
 		deleteIssue = null;
 		writing = true;
 		await run(async () => {
+			let deleted: { item: Entity; effects: { cables: boolean; related: boolean } };
 			try {
-				await api('DELETE', `${path}/${item.id}`);
+				deleted = await api('DELETE', path + '/' + item.id + '?editor_history=report');
 			} catch (err) {
 				if (epoch !== buildingEpoch) return;
 				if (!(err instanceof ApiError) || !err.details?.blockers?.length) throw err;
@@ -500,12 +703,20 @@
 			}
 			if (epoch !== buildingEpoch) return;
 			after();
-			const stillExists = (step: History['past'][number]) => step.path !== path || step.id !== item.id;
-			history = { past: history.past.filter(stillExists), future: history.future.filter(stillExists) };
-			bodies.delete(`${path}/${item.id}`);
-			say(`${title.charAt(0).toUpperCase() + title.slice(1)} deleted.`);
+			const { effects } = deleted;
+			const refusal = effects.cables ? 'Cannot undo this deletion because it removed connected cables.'
+				: effects.related ? 'Cannot undo this deletion because it removed related requests or alerts.' : undefined;
+			history = record(history, lifecycle(path, 'delete', 'delete ' + item.name, [deleted.item], refusal));
+			if (effects.cables) cables = cables.filter((c) => c.provider_kind !== 'power-socket' || c.provider_id !== item.id);
+			bodies.delete(path + '/' + item.id);
+			say(item.name + ' deleted.');
+			removed = true;
 		});
 		writing = false;
+		if (removed) {
+			await tick();
+			restoreFocus(null, undoControl ?? null);
+		}
 	}
 
 	function inspectBlocker(blocker: ContainerBlocker) {
@@ -594,13 +805,22 @@
 		return text;
 	}
 	// The plan marks what refused the drop for as long as its refusal shows.
-	const blocked = $derived(obstacle && error === obstacle.text ? obstacle : null);
+	function previewClash(item: object, corners: Polygon) {
+		const kind = 'floor_id' in item ? 'room' : 'parent_type' in item ? 'stock-area' : 'table';
+		clash(whereOf(item), corners, kind, item);
+	}
+	const blocked = $derived(obstacle && (measure || error === obstacle.text) ? obstacle : null);
 
 	// A drag says where it stands (SPEC §6, Feedback): the size or place of what is dragged,
 	// under it on the plan, and what stopped it short of the pointer, if anything.
 	const roomOf = (item: object) => {
 		const w = whereOf(item);
 		return w === 'floor' ? undefined : rooms.find((r) => r.id === w);
+	};
+	const localOutline = (corners: Polygon) => corners.map((p) => toRoom(p, roomOrigin(corners)));
+	const outlineOf = (item: object) => {
+		const corners = roomOf(item)?.corners;
+		return corners ? localOutline(corners) : outline;
 	};
 	const keptIn = (item: object) => `Kept inside ${whereOf(item) === 'floor' ? 'the walls' : (roomOf(item)?.name ?? 'its room')}.`;
 	// `got`, where a shape asked to `wanted` ended: clamped into its container, then held by its contents.
@@ -643,7 +863,22 @@
 	};
 
 	// The hints name the gesture of the device at hand: a finger taps, a mouse clicks.
-	const [click, Click] = matchMedia('(pointer: coarse)').matches ? ['tap', 'Tap'] : ['click', 'Click'];
+	const touch = matchMedia('(pointer: coarse)').matches;
+	const orientationQuery = matchMedia('(orientation: landscape)');
+	let landscape = $state(orientationQuery.matches);
+	const compactQuery = matchMedia('(max-width: 720px), (max-height: 30rem)');
+	let compact = $state(compactQuery.matches);
+	$effect(() => {
+		const update = (e: MediaQueryListEvent) => { compact = e.matches; };
+		const rotateViewport = (e: MediaQueryListEvent) => { landscape = e.matches; };
+		compactQuery.addEventListener('change', update);
+		orientationQuery.addEventListener('change', rotateViewport);
+		return () => {
+			compactQuery.removeEventListener('change', update);
+			orientationQuery.removeEventListener('change', rotateViewport);
+		};
+	});
+	const [click, Click] = touch ? ['tap', 'Tap'] : ['click', 'Click'];
 	let placing = $state(false);
 	function place(fn: (epoch: number) => Promise<void>) {
 		if (writing || placing) return;
@@ -659,7 +894,7 @@
 	function clickAt(raw: Point) {
 		if (mode === 'walls') {
 			// A closed loop ends drawing: Undo point reopens it.
-			if (!wallsClosed) editWalls(closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, raw));
+			if (!wallsClosed) editWalls(closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, walls.length ? raw : { x: 0, y: 0 }));
 			return;
 		}
 		if (mode === 'edit') return void select();
@@ -667,7 +902,7 @@
 		// The room clicked in, not the one picked in the room panel. A table is drawn by
 		// onRectDown/Up: a click lands here only when no pan swallowed it, so outside a room
 		// it says where to press.
-		const room = roomAt(placedRooms, raw);
+		const room = roomUnder(raw);
 		if (!room) return void (error = floorRooms.length ? `${Click} inside a room.` : 'Add a room first.');
 		if (mode !== 'rack-space') return;
 		roomId = room.id;
@@ -675,10 +910,11 @@
 		// A rack-space is a fixed footprint (RACK_FOOTPRINT), placed by its centre: snapped
 		// to the grid of its room frame and kept inside the room.
 		const at = clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
+		if (!containsPolygon(localOutline(room.corners), rackQuad({ ...at, orientation: 0 }))) return void (error = 'Keep the rack-space inside ' + room.name + '.');
 		const hit = clash(room_id, rackQuad({ ...at, orientation: 0 }), mode);
 		if (hit) return void (error = hit);
 		place(async (epoch) => {
-			const r = await create<RackSpace>('rack-spaces', { name: `RS ${rackSpaces.length + 1}`, room_id, ...at, orientation: 0 });
+			const r = await create<RackSpace>('rack-spaces', { name: nextName('RS', rackSpaces.filter(belongs)), room_id, ...at, orientation: 0 });
 			if (epoch !== buildingEpoch) return;
 			rackSpaces.push(r);
 			if (floorId === room.floor_id) pick(`rack-space:${r.id}`);
@@ -702,12 +938,14 @@
 	}
 	function rectDown(raw: Point) {
 		if (!DRAWN.includes(mode)) return;
-		const frame = drawFrame(mode, placedRooms, raw, bbox(walls));
+		const room = roomUnder(raw);
+		const frame = drawFrame(mode, room ? [room] : [], raw, bbox(walls));
 		// A table pressed outside a room pans the plan, the click then says where to press (onStageClick).
 		if (!frame) return;
 		if (frame.room) roomId = frame.room.id;
 		else if (!floorId) return void (error = 'Add a floor first.');
-		rectStart = { frame, at: inFrame(frame, raw) };
+		const boundary = frame.room ? localOutline(frame.room.corners) : outline;
+		rectStart = { frame, at: clampPolygonPoint(boundary, inFrame(frame, raw)) };
 		error = '';
 		cursor = raw;
 	}
@@ -717,8 +955,10 @@
 		else rectStart = null;
 	}
 	function rectCorners(start: NonNullable<typeof rectStart>, raw: Point) {
-		return spanQuad(start.at, inFrame(start.frame, raw))
-			?? clampMove(rectQuad(start.at, ...DEFAULT_SIZE[mode]), start.frame.box);
+		const drawn = spanQuad(start.at, inFrame(start.frame, raw));
+		if (!drawn) return clampMove(rectQuad(start.at, ...DEFAULT_SIZE[mode]), start.frame.box);
+		const boundary = start.frame.room ? localOutline(start.frame.room.corners) : outline;
+		return clampPolygon(boundary, rectQuad(start.at, 0, 0), drawn);
 	}
 	function rectUp(raw: Point) {
 		const start = rectStart;
@@ -726,26 +966,29 @@
 		if (!start) return;
 		const { room } = start.frame;
 		const corners = rectCorners(start, raw);
+		if (!bbox(corners)) return void (error = 'Draw the whole shape inside ' + (room?.name ?? 'the walls') + '.');
+		const boundary = room ? localOutline(room.corners) : outline;
+		if (boundary && !containsPolygon(boundary, corners)) return void (error = 'Draw the whole shape inside ' + (room?.name ?? 'the walls') + '.');
 		const hit = clash(room ? room.id : 'floor', corners, mode);
 		if (hit) return void (error = hit);
 		const floor_id = floorId;
 		const tool = mode;
 		place(async (epoch) => {
 			if (tool === 'room') {
-				const r = await create<Room>('rooms', { name: `Room ${floorRooms.length + 1}`, floor_id, corners });
+				const r = await create<Room>('rooms', { name: nextName('Room', buildingRooms), floor_id, corners });
 				if (epoch !== buildingEpoch) return;
 				rooms.push(r);
 				if (floorId === floor_id) pick(`room:${r.id}`);
 				say(`Added ${r.name}.`);
 			} else if (tool === 'table') {
-				const t = await create<Shaped>('tables', { name: `Table ${tables.length + 1}`, room_id: room!.id, corners });
+				const t = await create<Shaped>('tables', { name: nextName('Table', tables.filter(belongs)), room_id: room!.id, corners });
 				if (epoch !== buildingEpoch) return;
 				tables.push(t);
 				if (floorId === floor_id) pick(`table:${t.id}`);
 				say(`Added table ${t.name}.`);
 			} else {
 				const parent = room ? { parent_type: 'room', parent_id: room.id } : { parent_type: 'floor', parent_id: floor_id };
-				const s = await create<StockArea>('stock-areas', { name: `Stock ${stockAreas.length + 1}`, ...parent, corners });
+				const s = await create<StockArea>('stock-areas', { name: nextName('Stock', stockAreas.filter(belongs)), ...parent, corners });
 				if (epoch !== buildingEpoch) return;
 				stockAreas.push(s);
 				if (floorId === floor_id) pick(`stock-area:${s.id}`);
@@ -759,14 +1002,15 @@
 	// `socketCount` sockets go evenly along it. Released off the plan, it is dropped.
 	const pointer = (e: KonvaEventObject<MouseEvent>) => (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
 	// Where a pointer at `raw` (on the plan) ends a line in `room`: snapped in its frame and kept in it.
-	const lineEnd = (room: Room & { corners: Polygon }, raw: Point) => clampPoint(snapToGrid(toRoom(raw, roomOrigin(room.corners))), roomBox(room.corners));
+	const lineEnd = (room: Room & { corners: Polygon }, raw: Point) =>
+		clampPolygonPoint(localOutline(room.corners), snapToGrid(toRoom(raw, roomOrigin(room.corners))));
 	function onLineDown(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
 		if (e.evt.button === 0 && raw) lineDown(raw);
 	}
 	function lineDown(raw: Point) {
-		if (mode !== 'sockets') return;
-		const room = roomAt(placedRooms, raw);
+		if (mode !== 'sockets' || !validSocketCount) return;
+		const room = roomUnder(raw);
 		if (!room) return void (error = floorRooms.length ? 'Press inside a room.' : 'Add a room first.');
 		error = '';
 		roomId = room.id;
@@ -782,30 +1026,29 @@
 		const start = lineStart;
 		lineStart = null;
 		if (!start) return;
+		if (!validSocketCount) return;
 		const end = lineEnd(start.room, raw);
-		if (socketCount > 1 && end.x === start.at.x && end.y === start.at.y) {
+		if (socketCount! > 1 && end.x === start.at.x && end.y === start.at.y) {
 			return void (error = `Drag to draw the line: ${socketCount} sockets need some length.`);
 		}
-		const line = snapAll(distributePoints(start.at, end, socketCount));
+		const line = socketLinePoints(start.at, end);
+		if (!containsPolygon(localOutline(start.room.corners), line)) return void (error = 'Keep the socket line inside ' + start.room.name + '.');
 		const { id: room_id, name, floor_id } = start.room;
 		const type = socketType;
 		place(async (epoch) => {
-			const first = sockets.length + 1;
-			let added = 0;
-			try {
-				for (const [i, p] of line.entries()) {
-					const socket = await create<Socket>('power-sockets', { name: `PS ${first + i}`, room_id, type, ...p });
-					if (epoch !== buildingEpoch) return;
-					sockets.push(socket);
-					if (floorId === floor_id) pick(`power-socket:${socket.id}`);
-					added++;
-				}
-			} catch (err) {
-				if (epoch !== buildingEpoch) return;
-				if (added) say(`Added ${added} of ${line.length} sockets in ${name}.`);
-				throw err;
-			}
-			say(`Added ${plural(added, 'socket')} in ${name}.`);
+			const named: { name: string }[] = sockets.filter(belongs);
+			const payload = line.map((p) => {
+				const name = nextName('PS', named);
+				named.push({ name });
+				return { name, room_id, type, ...p };
+			});
+			const made = await api<Socket[]>('POST', 'power-sockets/batch', { sockets: payload });
+			if (epoch !== buildingEpoch) return;
+			for (const socket of made) bodies.set('power-sockets/' + socket.id, bodyOf(socket));
+			sockets.push(...made);
+			if (floorId === floor_id) pick('power-socket:' + made.at(-1)!.id);
+			history = record(history, lifecycle('power-sockets', 'create', 'add ' + plural(made.length, 'socket'), made));
+			say('Added ' + plural(made.length, 'socket') + ' in ' + name + '.');
 		});
 	}
 
@@ -818,16 +1061,21 @@
 	// `to`, a reshape of `from`, held so a room cannot shrink past what sits in it (SPEC §6):
 	// the box of its contents, in its frame, which rides its corner 0. Tables and stock-areas
 	// hold nothing with a position, so nothing holds them.
-	const held = (item: object, from: Polygon, to: Polygon): Polygon =>
-		'floor_id' in item ? holdAround(from, to, extent(shapesIn((item as Room).id).flatMap((s) => s.quad)), true) : to;
+	function held(item: object, from: Polygon, to: Polygon): Polygon {
+		if (!('floor_id' in item)) return to;
+		const { id } = item as Room;
+		const bounded = holdAround(from, to, extent(shapesIn(id).flatMap((shape) => shape.quad)), true);
+		return clampShape(from, bounded, (shape) => !leavesContents(id, shape, from));
+	}
 	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaEventObject<DragEvent>) {
 		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		const wanted = snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt)));
-		const clamped = clampCorners(wanted, boxOf(item));
+		const clamped = clampPolygon(outlineOf(item), dragStart, clampCorners(wanted, boxOf(item)));
 		item.corners = held(item, dragStart, clamped);
 		stopNote = stopped(item, wanted, clamped, item.corners);
 		measuring(item, item.corners, wanted, sizeText(item.corners));
+		previewClash(item, item.corners);
 		e.target.position(item.corners[i]);
 	}
 	// Dragging a side's midpoint handle adds a corner on that side and drags it, freely
@@ -839,10 +1087,11 @@
 		// The new corner starts on the middle of its side, where its handle was.
 		const from = insertCorner(dragStart, side, midpoints(dragStart)[side]);
 		const wanted = snapAll(insertCorner(dragStart, side, e.target.position()));
-		const clamped = clampCorners(wanted, boxOf(item));
+		const clamped = clampPolygon(outlineOf(item), from, clampCorners(wanted, boxOf(item)));
 		item.corners = held(item, from, clamped);
 		stopNote = stopped(item, wanted, clamped, item.corners);
 		measuring(item, item.corners, wanted, sizeText(item.corners));
+		previewClash(item, item.corners);
 		e.target.position(midpoints(item.corners)[side]);
 	}
 	// On drop, a shape that would overlap a neighbour goes back to where the drag started.
@@ -866,7 +1115,11 @@
 			shape.corners = clampMove(wanted, boxOf(shape));
 			if (!samePoints(wanted, shape.corners)) note = keptIn(shape);
 		}
-		const hit = clash(whereOf(shape), shape.corners, path.slice(0, -1), shape); // 'tables' -> 'table'
+		const boundary = outlineOf(shape);
+		const outside = boundary && !containsPolygon(boundary, shape.corners);
+		const contentsOutside = path === 'rooms' && leavesContents(shape.id, shape.corners, start);
+		const hit = outside ? keptIn(shape) : contentsOutside ? 'Its contents would be left outside. Move them first.'
+			: clash(whereOf(shape), shape.corners, path.slice(0, -1), shape); // 'tables' -> 'table'
 		if (hit) {
 			shape.corners = start;
 			if (was) Object.assign(shape, was);
@@ -886,10 +1139,13 @@
 		bodyDrag = true;
 		const d = snapToGrid(e.target.position());
 		const wanted = dragStart.map((p) => offset(p, d));
-		item.corners = clampMove(wanted, dragBoxOf(item));
+		const corners = roomOf(item)?.corners;
+		const boundary = 'parent_type' in item && corners ? outline?.map((p) => toRoom(p, roomOrigin(corners))) ?? null : outlineOf(item);
+		item.corners = clampPolygon(boundary, dragStart, clampMove(wanted, dragBoxOf(item)));
 		// A stock-area's body is kept in the building, whatever room it started in (dragBoxOf).
 		stopNote = samePoints(wanted, item.corners) ? '' : 'parent_type' in item ? 'Kept inside the walls.' : keptIn(item);
 		measuring(item, item.corners, wanted, sizeText(item.corners));
+		previewClash(item, item.corners);
 		e.target.position({ x: 0, y: 0 });
 	}
 
@@ -897,19 +1153,29 @@
 	// while dragged and where it lands.
 	function onPointMove(r: InRoom, e: KonvaEventObject<DragEvent>) {
 		const wanted = snapToGrid(e.target.position());
-		const p = clampPoint(wanted, boxOf(r));
+		const bounded = clampPoint(wanted, boxOf(r));
+		const original = r as RackSpace | Socket;
+		const from = { x: original.x ?? bounded.x, y: original.y ?? bounded.y };
+		const boundary = outlineOf(r);
+		const orientation = 'orientation' in r ? (r as RackSpace).orientation : null;
+		const before = orientation === null ? [from] : rackQuad({ ...from, orientation });
+		const after = orientation === null ? [bounded] : rackQuad({ ...bounded, orientation });
+		const kept = clampPolygon(boundary, before, after);
+		const p = kept === after ? bounded : offset(from, toRoom(kept[0], before[0]));
 		stopNote = samePoints([wanted], [p]) ? '' : keptIn(r);
-		if ('orientation' in r) {
-			const orientation = (r as RackSpace).orientation;
+		if (orientation !== null) {
 			const corners = rackQuad({ ...p, orientation });
-			measuring(r, corners, rackQuad({ ...wanted, orientation }), `${sizeText(RACK_FOOTPRINT)} · ${p.x}, ${p.y} mm`);
-		} else measuring(r, [p], [wanted], `${p.x}, ${p.y} mm`);
+			measuring(r, corners, rackQuad({ ...wanted, orientation }), `${Math.round(p.x)}, ${Math.round(p.y)} mm · ${roomOf(r)?.name ?? 'Room'}`);
+			clash(r.room_id, corners, 'rack-space', r);
+		} else measuring(r, [p], [wanted], `${Math.round(p.x)}, ${Math.round(p.y)} mm`);
 		e.target.position(p);
 	}
 	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
 		const note = dropNote();
-		const p = clampPoint(snapToGrid(e.target.position()), boxOf(r));
-		const hit = clash(r.room_id, rackQuad({ ...p, orientation: r.orientation }), 'rack-space', r);
+		const p = e.target.position();
+		const quad = rackQuad({ ...p, orientation: r.orientation });
+		const boundary = outlineOf(r);
+		const hit = boundary && !containsPolygon(boundary, quad) ? 'Keep the rack-space inside its room.' : clash(r.room_id, quad, 'rack-space', r);
 		if (hit) {
 			e.target.position({ x: r.x!, y: r.y! });
 			return void (error = hit);
@@ -921,7 +1187,12 @@
 	}
 	function onSocketEnd(s: Socket, e: KonvaEventObject<DragEvent>) {
 		const note = dropNote();
-		const p = clampPoint(snapToGrid(e.target.position()), boxOf(s));
+		const p = e.target.position();
+		const boundary = outlineOf(s);
+		if (boundary && !containsPolygon(boundary, [p])) {
+			e.target.position({ x: s.x!, y: s.y! });
+			return void (error = 'Keep the socket inside its room.');
+		}
 		e.target.position(p);
 		s.x = p.x;
 		s.y = p.y;
@@ -936,7 +1207,9 @@
 		const point = at.x !== null && at.y !== null ? { x: at.x, y: at.y } : null;
 		const wanted = point && moving ? snapToGrid(point) : point;
 		const p = wanted && moving ? clampPoint(wanted, boxOf(r)) : wanted;
-		const hit = p ? clash(r.room_id, rackQuad({ ...p, orientation }), 'rack-space', r) : '';
+		const quad = p && rackQuad({ ...p, orientation });
+		const boundary = outlineOf(r);
+		const hit = quad && boundary && !containsPolygon(boundary, quad) ? 'Keep the rack-space inside its room.' : quad ? clash(r.room_id, quad, 'rack-space', r) : '';
 		if (hit) return void (error = hit);
 		if (p) [r.x, r.y] = [p.x, p.y];
 		r.orientation = orientation;
@@ -946,6 +1219,8 @@
 		if (writing || placing || dragStart || measure) return;
 		const wanted = snapToGrid(at);
 		const p = clampPoint(wanted, boxOf(s));
+		const boundary = outlineOf(s);
+		if (boundary && !containsPolygon(boundary, [p])) return void (error = 'Keep the socket inside its room.');
 		[s.x, s.y] = [p.x, p.y];
 		save('power-sockets', s, samePoints([wanted], [p]) ? '' : keptIn(s));
 	}
@@ -955,11 +1230,15 @@
 		if (writing || placing || dragStart || measure) return;
 		const s = t.item as Entity & { corners: Polygon };
 		const wanted = snapAll(to);
-		const kept = moved ? clampMove(wanted, boxOf(s)) : clampCorners(wanted, boxOf(s));
+		const start = from ?? s.corners;
+		const kept = clampPolygon(outlineOf(s), start, moved ? clampMove(wanted, boxOf(s)) : clampCorners(wanted, boxOf(s)));
 		const next = held(s, from ?? s.corners, kept);
 		const note = stopped(s, wanted, kept, next);
 		const before = s.corners;
-		if (samePoints(before, next)) return false;
+		if (samePoints(before, next)) {
+			if (!samePoints(before, wanted)) error = keptIn(s);
+			return false;
+		}
 		s.corners = next;
 		return commitShape(t.path, s, before, note);
 	}
@@ -968,6 +1247,9 @@
 		const data = new FormData(e.currentTarget);
 		const x = data.get('corner-x');
 		const y = data.get('corner-y');
+		fieldDirty = false;
+		error = '';
+		refusedField = 'corner';
 		if (x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) save({ x: Number(x), y: Number(y) });
 	};
 	function editCorner(t: Target, i: number, at: Point) {
@@ -983,6 +1265,12 @@
 	// Allow existing overhangs in older rooms. A change must leave at least as much
 	// room for the contents along each edge as the previous shape did.
 	function leavesContents(id: number, next: Polygon, previous: Polygon | null) {
+		const points = [
+			...shapesIn(id).map((s) => s.quad),
+			...sockets.filter((s) => s.room_id === id && s.x !== null && s.y !== null).map((s) => [{ x: s.x!, y: s.y! }])
+		];
+		if (points.some((shape) => !containsPolygon(localOutline(next), shape) &&
+			(!previous || containsPolygon(localOutline(previous), shape)))) return true;
 		const contents = shapesIn(id);
 		const inner = extent(contents.flatMap((x) => x.quad));
 		const box = roomBox(next);
@@ -1008,13 +1296,13 @@
 	}
 	function changeWallPoints(points: readonly Point[], pick: number) {
 		const next = wallsClosed ? [...points, points[0]] : points;
-		const issues = next.length > 1 ? validatePlan(next) : [];
+		const issues = next.length > 1 ? validatePlan(next, true) : [];
 		if (issues.length) return void (error = 'Two consecutive wall corners cannot share the same position.');
 		editWalls(next);
 		wallPick = pick;
 	}
-	function editWallCorner(at: Point) {
-		changeWallPoints(wallPoints.map((p, i) => i === wallIndex ? snapToGrid(at) : p), wallIndex);
+	function editWallCorner(at: Point, index = wallIndex) {
+		changeWallPoints(wallPoints.map((p, i) => i === index ? at : p), index);
 	}
 	function addWallCorner(i: number) {
 		const from = wallPoints[i];
@@ -1036,21 +1324,29 @@
 	}
 	// A typed number, applied, then the field shows what was kept (snapped, clamped or refused).
 	let invalidNumber = $state('');
+	let refusedField = $state('');
 	const typed = (fn: (n: number) => void, shown: () => number | null, field = '') => (e: Event & { currentTarget: HTMLInputElement }) => {
 		const n = e.currentTarget.valueAsNumber;
+		fieldDirty = false;
 		if (field && (!Number.isFinite(n) || n < 100)) {
 			invalidNumber = field;
 			e.currentTarget.focus();
 			return;
 		}
 		invalidNumber = '';
-		if (Number.isFinite(n)) fn(n);
+		refusedField = '';
+		if (Number.isFinite(n)) {
+			error = '';
+			fn(n);
+			refusedField = e.currentTarget.dataset.field ?? '';
+		}
 		e.currentTarget.value = String(shown() ?? '');
 	};
 
 	// Tool letters and F are active on the focused plan. Other editor shortcuts
 	// also work from the ribbon and details, outside fields and dialogs.
 	function resetDraw() {
+		fieldDirty = false;
 		[lineStart, rectStart, cursor, kbd] = [null, null, null, null];
 		keyboardDraw = false;
 	}
@@ -1089,8 +1385,9 @@
 	// nothing to move, or Shift held, they pan the plan (Plan's own keys).
 	function onPlanKey(e: KeyboardEvent): boolean {
 		const pan = planKey(e.key);
-		const d = typeof pan === 'object' ? { x: Math.sign(pan.x) * GRID_SIZE_MM, y: Math.sign(pan.y) * GRID_SIZE_MM } : null;
-		if (d ? e.shiftKey : e.key !== 'Enter') return false;
+		const stepSize = e.ctrlKey || e.altKey ? 1000 : GRID_SIZE_MM;
+		const d = typeof pan === 'object' ? { x: Math.sign(pan.x) * stepSize, y: Math.sign(pan.y) * stepSize } : null;
+		if (d ? e.shiftKey || e.metaKey : e.key !== 'Enter' || e.ctrlKey || e.altKey || e.metaKey) return false;
 		if (asking.q || writing || placing || dragStart || measure || (e.key === 'Enter' && e.repeat)) return true;
 		if (mode === 'edit') {
 			if (!d || !(rack || socket || shape?.corners)) return false;
@@ -1110,7 +1407,11 @@
 			else if (rectStart) rectUp(at);
 			else {
 				rectDown(at);
-				if (!rectStart) clickAt(at);
+				if (!rectStart) {
+					if (mode === 'walls' && walls.length && !wallsClosed && !closesLoop(walls, at) && !samePoints([walls.at(-1)!], [at])) {
+						editWalls([...walls, at]);
+					} else clickAt(at);
+				}
 			}
 			keyboardDraw = Boolean(lineStart || rectStart);
 		}
@@ -1119,6 +1420,7 @@
 	// What the plan shows beside a drawing in progress: its length or size.
 	const drawn = $derived.by(() => {
 		if (!preview) return null;
+		if (socketGhosts.length) return { at: socketGhosts.at(-1)!, text: plural(socketGhosts.length, 'socket') + (socketGhosts.length > 1 ? ' · ' + Math.round(segmentLength(preview[0], preview[1]) / (socketGhosts.length - 1)) + ' mm apart' : ''), ghost: undefined };
 		const b = extent(preview);
 		const start = rectStart ?? lineStart;
 		const box = rectStart?.frame.box ?? (lineStart ? roomBox(lineStart.room.corners) : null);
@@ -1138,7 +1440,7 @@
 	const pickedCorner = $derived.by(() => {
 		if (!details) return null;
 		if (mode === 'walls') return wallPoints[wallIndex];
-		if (mode !== 'edit' || !target) return null;
+		if (mode !== 'edit' || !shape || !target) return null;
 		const corners = (target.item as Shaped).corners;
 		const point = corners?.[Math.min(cornerPick, corners.length - 1)];
 		const room = roomOf(target.item)?.corners;
@@ -1147,7 +1449,7 @@
 </script>
 
 <!-- A socket line or a shape released off the plan (over a panel, outside the window) is dropped. -->
-<svelte:window onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={cancelDrag} onkeydown={onWindowKey} />
+<svelte:window onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={cancelDrag} onkeydown={onWindowKey} onbeforeunload={guardUnload} />
 
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
@@ -1157,12 +1459,60 @@
 		{#if admin}<button type="button" class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
 	{#snippet cornerCoordinates(p: Point)}
-		<label>Corner X (mm) <input name="corner-x" type="number" step="any" required value={p.x} /></label>
-		<label>Corner Y (mm) <input name="corner-y" type="number" step="any" required value={p.y} /></label>
+		<label>Corner X (mm) <input name="corner-x" type="number" step="any" required value={p.x} oninput={() => (fieldDirty = true)}
+			aria-describedby={refusedField === 'corner' && error ? 'corner-refusal' : undefined} /></label>
+		<label>Corner Y (mm) <input name="corner-y" type="number" step="any" required value={p.y} oninput={() => (fieldDirty = true)}
+			aria-describedby={refusedField === 'corner' && error ? 'corner-refusal' : undefined} /></label>
 		<button class="end" type="submit" disabled={writing || placing}>Move corner</button>
+		{#if refusedField === 'corner' && error}<p class="field-error" id="corner-refusal">{error}</p>{/if}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
-		<Ownership {path} item={item as Owned} {projects} run={withEditorLock} reload={load} />
+		<Ownership {path} item={item as Owned} {projects} run={withEditorLock} reload={load} onDirty={(dirty) => {
+			const key = path + '/' + (item as Owned).id;
+			if (dirty && !dirtyTags.includes(key)) dirtyTags = [...dirtyTags, key];
+			else if (!dirty && dirtyTags.includes(key)) dirtyTags = dirtyTags.filter((entry) => entry !== key);
+		}} onSaved={(before, after) => {
+			history = record(history, { path, id: after.id, operation: 'tags', label: 'edit tags',
+				before: { tags: before.tags }, after: { tags: after.tags } });
+		}} />
+	{/snippet}
+
+	{#snippet floorNavigation()}
+		<nav aria-label="Floors" class="floors">
+				<span class="tabs">
+				{#each floors as f (f.id)}
+					<button aria-current={f.id === floorId ? 'page' : undefined} onclick={() => selectFloor(f.id)}>
+						{f.name}
+					</button>
+				{/each}
+				</span>
+				{#if building}<details class="floor-action" bind:this={floorAction}>
+					<summary aria-label="Add floor" title="Add floor"><Icon name="plus" size={16} /></summary>
+					<form onsubmit={addFloor} class="add-floor">
+						<input required placeholder="New floor" aria-label="New floor" bind:value={floorName} />
+						<button disabled={writing || placing}>Add floor</button>
+					</form>
+				</details>{/if}
+				{#each floors.filter((f) => f.id === floorId) as f (f.id)}
+					<details class="floor-action" bind:this={floorMenu}>
+						<summary aria-label={'Actions for ' + f.name}>…</summary>
+						<form class="add-floor" onsubmit={(e) => {
+							e.preventDefault();
+							const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
+							if (name && name !== f.name) rename({ path: 'floors', kind: 'floor', item: f }, name);
+							closeDisclosure(floorMenu);
+						}}>
+							<input required name="name" aria-label="Floor name" value={f.name} />
+							<button disabled={writing || placing}>Rename</button>
+							{@render del('floors', 'floor', f, () => {
+								floors = without(floors, f);
+								if (floors.length) selectFloor(floors[0].id);
+								else goto('?id=' + id, { reset: false });
+							})}
+						</form>
+					</details>
+				{/each}
+			</nav>
 	{/snippet}
 
 	<header class="ribbon card">
@@ -1170,18 +1520,23 @@
 		     then the tools on their own row), each a group of controls of one height. -->
 		<div class="bar title">
 			<Back />
-			<h1>{building?.name ?? 'Building'}</h1>
+			<h1>{building?.name ?? (deletedBuilding || 'Building')}</h1>
+			{#if unsaved}<span class="badge accent" role="status">Unsaved</span>{/if}
+			{#if compact && (pickable.some((g) => g.items.length) || (mode === 'walls' && walls.length))}
+				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>Details</button>
+			{/if}
 			{#if building}
 				<details class="building-actions" bind:this={buildingActions}>
-					<summary>Building actions</summary>
+					<summary aria-label="Building actions" title="Building actions">{compact ? '…' : 'Building actions'}</summary>
 					<div class="bar">
-						<span class="meta">{@render owned('buildings', building)} {@render del('buildings', 'building', building, () => goto(returnTo(origin, page.url), { replace: true }))}</span>
+						<section>{@render owned('buildings', building)}</section>
 						{#if templateWriter}
 							<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
 								<label>Template name <input required bind:value={templateName} /></label>
 								<button disabled={writing || placing}><Icon name="template" size={16} /> Save as template</button>
 							</form>
 						{/if}
+						<section>{@render del('buildings', 'building', building, () => showDeletedBuilding(building!.name))}</section>
 					</div>
 				</details>
 			{/if}
@@ -1218,32 +1573,17 @@
 		{/if}
 		<div class="toolbar">
 			<div class="bar">
-			<nav aria-label="Floors" class="floors">
-				<span class="tabs">
-				{#each floors as f (f.id)}
-					<button aria-current={f.id === floorId ? 'page' : undefined} onclick={() => selectFloor(f.id)}>
-						{f.name}
-					</button>
-				{/each}
-				</span>
-				<details class="floor-action" bind:this={floorAction}>
-					<summary aria-label="Add floor" title="Add floor"><Icon name="plus" size={16} /></summary>
-					<form onsubmit={addFloor} class="add-floor">
-						<input required placeholder="New floor" aria-label="New floor" bind:value={floorName} />
-						<button disabled={writing || placing}>Add floor</button>
-					</form>
+			{#if compact}
+				<details class="floor-picker">
+					<summary>Floors</summary>
+					{@render floorNavigation()}
 				</details>
-				{#each floors.filter((f) => f.id === floorId) as f (f.id)}
-					{@render del('floors', 'floor', f, () => {
-						floors = without(floors, f);
-						if (floors.length) selectFloor(floors[0].id);
-						else goto(`?id=${id}`, { reset: false });
-					})}
-				{/each}
-			</nav>
-			<div class="tabs history" role="group" aria-label="History">
-				<button title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={writing || placing || !activeHistory.past.length} onclick={() => command('undo')}>Undo</button>
-				<button title="Redo (Ctrl+Shift+Z)" aria-keyshortcuts="Control+Shift+Z" disabled={writing || placing || !activeHistory.future.length} onclick={() => command('redo')}>Redo</button>
+			{:else}
+				{@render floorNavigation()}
+			{/if}
+			<div class="tabs history" role="group" aria-label="History for this page session">
+				<button bind:this={undoControl} title={(history.past.at(-1)?.label ? 'Undo: ' + history.past.at(-1)?.label : 'Undo') + ' (this page session)'} aria-label={'Undo' + (history.past.at(-1)?.label ? ': ' + history.past.at(-1)?.label : '')} aria-keyshortcuts="Control+Z" disabled={writing || placing || !history.past.length} onclick={() => command('undo')}>Undo</button>
+				<button title={(history.future.at(-1)?.label ? 'Redo: ' + history.future.at(-1)?.label : 'Redo') + ' (this page session)'} aria-label={'Redo' + (history.future.at(-1)?.label ? ': ' + history.future.at(-1)?.label : '')} aria-keyshortcuts="Control+Shift+Z" disabled={writing || placing || !history.future.length} onclick={() => command('redo')}>Redo</button>
 			</div>
 			<!-- Ctrl+wheel zooms too, around the pointer; these around the plan's middle. -->
 			<div class="tabs zoom" role="group" aria-label="Zoom">
@@ -1257,10 +1597,35 @@
 			<fieldset class="tools" aria-describedby={building && !floors.length ? 'first-steps' : undefined}>
 				<legend>Tool</legend>
 				{#each Object.entries(MODES) as [m, label] (m)}
-					{@const off = !floors.length && m !== 'walls'}
+					{@const off = !!deletedBuilding || (!floors.length && m !== 'walls')}
 					<label title="{label} ({TOOL_KEY[m as Mode]}){off ? ': add a floor first' : ''}"><input type="radio" name="tool" bind:group={mode} value={m} disabled={off} aria-keyshortcuts={TOOL_KEY[m as Mode]} onchange={resetDraw} /><Icon name={TOOL_ICONS[m as Mode]} size={24} /><span class="name">{label}</span></label>
 				{/each}
 			</fieldset>
+			{#if !floors.length}<span class="hint tool-note">Add a floor to enable the other tools.</span>{/if}
+			{#if mode === 'walls'}
+				<button onclick={() => editWalls(walls.slice(0, -1))} disabled={writing || !walls.length}>Undo point</button>
+				<button onclick={() => editWalls([])} disabled={writing || !walls.length}>Clear</button>
+				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={writing || !wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>Save walls</button>
+			{:else if mode === 'sockets'}
+				<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount}
+					aria-invalid={!validSocketCount} aria-describedby={validSocketCount ? undefined : 'socket-count-error'} />
+					{#if !validSocketCount}<span class="field-error" id="socket-count-error">Enter at least one socket.</span>{/if}
+				</label>
+				<label>Type <select bind:value={socketType}>
+					{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
+				</select></label>
+			{/if}
+			{#if mode !== 'edit'}
+				<details class="draw-position">
+					<summary>Position</summary>
+					<form aria-label="Drawing cursor position" onsubmit={positionCursor}>
+						<label>X (mm) <input name="corner-x" type="number" required value={kbd?.x ?? 0} /></label>
+						<label>Y (mm) <input name="corner-y" type="number" required value={kbd?.y ?? 0} /></label>
+						{#if drawAnchor}<label>Length (mm) <input name="length" type="number" min="100" step="any" /></label>{/if}
+						<button>Move cursor</button>
+					</form>
+				</details>
+			{/if}
 			</div>
 		</div>
 	</header>
@@ -1274,9 +1639,9 @@
 			bind:minScale={minZoom}
 			label="Building editor plan"
 			summary="{building?.name ?? 'Building'}{floorId ? `, ${floors.find((f) => f.id === floorId)?.name ?? 'floor'}` : ''}. Use Select in Details to choose and edit floor contents."
-			inset={{ x: 16, y: 16 }}
-			fitOn={building ? `${building.id}:${floorId ?? ''}` : null}
-			keepVisible={details ? selectedPoint : null}
+			inset={{ x: 40, y: 40 }}
+			fitOn={building ? `${building.id}:${floorId ?? ''}:${compact ? landscape : ''}` : null}
+			keepVisible={details && mode === 'edit' ? selectedPoint : null}
 			{walls}
 			{floorId}
 			rooms={floorRooms}
@@ -1317,6 +1682,11 @@
 			onsidemove={onSideMove}
 			ongesturecancel={cancelDrag}
 			onshapeend={onCornerEnd}
+			{socketGhosts}
+			onwallcorner={mode === 'walls' && !writing && !placing ? (index, at) => {
+				editWallCorner(snapToGrid(at), index);
+				details = true;
+			} : undefined}
 			onshapeclick={(kind, id) => pick(`${kind}:${id}`)}
 			onbodymove={onBodyMove}
 			onrackmove={onPointMove}
@@ -1336,6 +1706,13 @@
 	{/snippet}
 	{#snippet byKeys()}On the focused plan, arrow keys move a cursor and Enter presses there; Shift+arrows pan.{/snippet}
 	<div class="status" class:how-to-open={howTo}>
+		{#if deletedBuilding}<p class="hintbar" role="status">{deletedBuilding} was deleted. Use Undo to restore this building.</p>{/if}
+		{#if floorId && !floorRooms.length}
+			<p class="hintbar">{mode === 'room' ? 'Next: draw a room. ' : ''}No rooms on {floors.find((floor) => floor.id === floorId)?.name}. Draw one with Add room (R).</p>
+		{/if}
+		{#if wallRoomIssue}
+			<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
+		{/if}
 		{#if sharedSockets.length}
 			<p class="warn" data-shared-sockets>
 				Shared power-sockets (2+ cables on it, from objects or power-supplies; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
@@ -1350,35 +1727,34 @@
 			</ol>
 		{/if}
 		{#if mode === 'walls'}
-			{#if wallRoomIssue}
-				<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
-			{/if}
 			<p class="hintbar">
 				{@render howToButton()}
 				<span class="say">
-				{#if wallsClosed}
+				{#if building?.walls?.length && !wallsDirty}
+					Walls saved. Drag or type a corner to edit.
+				{:else if wallsClosed}
 					Loop closed. Save the walls, or Undo point to keep drawing.
 				{:else if walls.length >= 3}
 					{Click} to add grid points; {click} the ringed first point to close the loop.
 				{:else}
 					{Click} to add grid points.
 				{/if}
-				{@render byKeys()}
+				{#if !touch}{@render byKeys()}{/if}
 				</span>
-				<button onclick={() => editWalls(walls.slice(0, -1))} disabled={writing || !walls.length}>Undo point</button>
-				<button onclick={() => editWalls([])} disabled={writing || !walls.length}>Clear</button>
-				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={writing || !wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>
-					Save walls
-				</button>
 				{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
-				{#if wallsDirty}<span class="badge accent">unsaved</span>{/if}
 			</p>
 		{:else if mode === 'edit'}
-			<p class="hintbar">
-				<span class="keys"><kbd>Drag</kbd> move or deform <kbd>Ctrl</kbd> keep the ratio <kbd>Shift</kbd> move a side <kbd>Arrows</kbd> nudge <kbd>Del</kbd> delete <kbd>Esc</kbd> deselect <kbd>Ctrl+Z</kbd> undo</span>
+			<div class="hintbar">
 				{@render howToButton(true)}
-				<span class="say long">Drag a shape to move it, a corner to deform it: Ctrl+drag resizes keeping the ratio, Shift+drag moves the side through the corner that the drag pushes most. Drag the small handle mid-side to add a corner there. You can also move, add or remove a corner in Details. Drag a stock-area out of its room onto the floor, or into a room, to move it there. {Click} any shape or use Select in Details to edit it; {click} empty plan or press Esc to deselect. On the focused plan, arrow keys move the selected shape a grid cell at a time, and pan the plan when nothing is selected or with Shift. Del deletes the selection, Ctrl+Z undoes and Ctrl+Shift+Z redoes a move, reshape or rename. With the plan focused, V W R T S K P pick a tool and F fits the plan.</span>
-			</p>
+				{#if howTo}
+					<ul class="say">
+						<li>{Click} a shape to open Details. Drag its body to move it or a handle to reshape it.</li>
+						{#if touch}<li>Drag empty space to pan. Pinch to zoom.</li>
+						{:else}<li>Ctrl+drag keeps the ratio. Shift+drag moves a side.</li>
+						<li>Arrows nudge 100 mm. Ctrl or Alt with arrows nudges 1 m. Shift+arrows pans.</li>{/if}
+					</ul>
+				{/if}
+			</div>
 		{:else}
 			<p class="hintbar">
 				{@render howToButton()}
@@ -1387,16 +1763,9 @@
 				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A {click} places a 1.6 × 0.8 m table.{/if}
 				{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A {click} places a 2 × 1 m one.{/if}
 				{#if mode === 'rack-space'}{Click} inside a room to place it there.{/if}
-				{@render byKeys()}
+				{#if !touch}{@render byKeys()}{/if}
 				</span>
 				{#if mode === 'sockets'}
-					<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount} /></label>
-					<label>
-						Type
-						<select bind:value={socketType}>
-							{#each SOCKET_TYPES as t (t)}<option>{t}</option>{/each}
-						</select>
-					</label>
 					<span class="say">{lineStart ? `Release at the end of the line, in ${lineStart.room.name}.` : 'Press inside a room at the start of the line, drag to its end and release.'}</span>
 				{/if}
 			</p>
@@ -1405,7 +1774,7 @@
 	</div>
 
 	<div class="sr-only" aria-live="polite" aria-atomic="true">{details && target ? `Selected ${target.kind} ${target.item.name}.` : ''}</div>
-	<div class="sr-only" aria-live="polite" aria-atomic="true" data-kbd>{kbd ? `Cursor at ${kbd.x}, ${kbd.y} mm${roomAt(placedRooms, kbd) ? `, in ${roomAt(placedRooms, kbd)!.name}` : ''}. ${drawn?.text ?? ''}` : ''}</div>
+	<div class="sr-only" aria-live="polite" aria-atomic="true" data-kbd>{kbd ? `Cursor at ${kbd.x}, ${kbd.y} mm${roomUnder(kbd) ? `, in ${roomUnder(kbd)!.name}` : ''}. ${drawn?.text ?? ''}` : ''}</div>
 	{#if pickable.some((g) => g.items.length) || (mode === 'walls' && walls.length)}
 		<aside class="details card" class:open={details} aria-label="Details">
 			<div class="bar">
@@ -1413,11 +1782,11 @@
 				<h2>
 					{#if mode === 'walls' && walls.length}
 						Walls
-					{:else if target}
+					{:else if target && picked}
 						<span class="kind">{target.kind}</span>
 						<span class:mono={target.kind === 'rack-space'}>{target.item.name}</span>
 					{:else}
-						This floor
+						Nothing selected{currentRoom ? ' · ' + currentRoom.name : ''}
 					{/if}
 				</h2>
 				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
@@ -1430,19 +1799,34 @@
 					<section>
 						<form class="fields" aria-label="Wall corners" onsubmit={cornerSubmit(editWallCorner)}>
 							<label class="wide">Wall corner
-								<select value={wallIndex} onchange={(e) => (wallPick = Number(e.currentTarget.value))}>
-									{#each wallPoints as point, i (i)}<option value={i}>{i + 1}: {point.x}, {point.y}</option>{/each}
+								<select value={wallIndex} onchange={(e) => { fieldDirty = false; wallPick = Number(e.currentTarget.value); }}>
+									{#each wallPoints as point, i (i)}<option value={i}>{cornerName(point, wallPoints, i)}</option>{/each}
 								</select>
 							</label>
 							{#key wallIndex}{@render cornerCoordinates(p)}{/key}
+							<button type="button" class="wide" disabled={writing || placing || (!p.x && !p.y)} onclick={setOrigin}>Set origin at this corner</button>
 							<button type="button" class="end" disabled={writing} onclick={() => addWallCorner(wallIndex)}>Add corner after</button>
 							<button type="button" class="end" disabled={writing || wallPoints.length <= (wallsClosed ? 3 : 2)}
 								onclick={() => changeWallPoints(wallPoints.filter((_, i) => i !== wallIndex), wallIndex)}>Remove corner</button>
 						</form>
+						<div class="fields">
+							{#each walls.slice(0, -1) as from, i (i)}
+								<label class="wide">Side {i + 1} length (mm)
+									<input type="number" min="100" step="any" class="tabular" value={Number(segmentLength(from, walls[i + 1]).toFixed(2))} oninput={() => (fieldDirty = true)}
+										data-field={'wall-' + i}
+										aria-invalid={invalidNumber === 'wall-' + i}
+										aria-describedby={invalidNumber === 'wall-' + i ? 'wall-length-error-' + i : refusedField === 'wall-' + i && error ? 'wall-length-refusal-' + i : undefined}
+										onchange={typed((n) => changeWallPoints(resizeWallSide(wallPoints, i, n, wallsClosed), (i + 1) % wallPoints.length), () => Number(segmentLength(walls[i], walls[i + 1]).toFixed(2)), 'wall-' + i)} />
+									{#if invalidNumber === 'wall-' + i}<span class="field-error" id={'wall-length-error-' + i}>Enter at least 100 mm.</span>
+									{:else if refusedField === 'wall-' + i && error}<span class="field-error" id={'wall-length-refusal-' + i}>{error}</span>{/if}
+								</label>
+							{/each}
+						</div>
 					</section>
 				{:else if pickable.some((g) => g.items.length)}
 				<section>
-				<form class="fields" novalidate onsubmit={(e) => e.preventDefault()} aria-label="Selected shape">
+				<form class="fields" novalidate onsubmit={(e) => e.preventDefault()} aria-label="Selected shape"
+					oninput={(e) => { if (e.target instanceof HTMLInputElement) fieldDirty = true; }}>
 					<label class="wide">Select
 						<select aria-label="Select from floor contents" value={picked} onchange={(e) => pick(e.currentTarget.value)} data-pick>
 							{#if !picked}<option value="" disabled>Pick a shape</option>{/if}
@@ -1455,52 +1839,59 @@
 							{/each}
 						</select>
 					</label>
-					{#if target}
+					{#if target && picked}
 						{@const t = target}
 						{#key picked}
 							<label class="wide">Name
 								<input value={t.item.name} required data-name onchange={(e) => {
+									fieldDirty = false;
 									rename(t, e.currentTarget.value);
 									e.currentTarget.value = t.item.name;
 								}} />
 							</label>
 							{#if rack}
 								{@const r = rack}
-								<label>X (mm) <input type="number" step="100" value={r.x} data-x onchange={typed((n) => placeRack(r, { x: n, y: r.y }, r.orientation), () => r.x)} /></label>
-								<label>Y (mm) <input type="number" step="100" value={r.y} data-y onchange={typed((n) => placeRack(r, { x: r.x, y: n }, r.orientation), () => r.y)} /></label>
-								<label>Angle (&deg;) <input type="number" step="1" value={r.orientation} data-angle onchange={typed((n) => placeRack(r, r, n, false), () => r.orientation)} /></label>
+								<label>X (mm) <input type="number" step="100" value={r.x} data-x data-field="x" aria-describedby={refusedField === 'x' && error ? 'refused-field' : undefined} onchange={typed((n) => placeRack(r, { x: n, y: r.y }, r.orientation), () => r.x)} /></label>
+								<label>Y (mm) <input type="number" step="100" value={r.y} data-y data-field="y" aria-describedby={refusedField === 'y' && error ? 'refused-field' : undefined} onchange={typed((n) => placeRack(r, { x: r.x, y: n }, r.orientation), () => r.y)} /></label>
+								<label>Angle (&deg;) <input type="number" step="1" value={r.orientation} data-angle data-field="angle" aria-describedby={refusedField === 'angle' && error ? 'refused-field' : undefined} onchange={typed((n) => placeRack(r, r, n, false), () => r.orientation)} /></label>
+				<div class="wide row">
+					<button type="button" onclick={() => rotate(-15)}>Rotate -15&deg;</button>
+					<button type="button" onclick={() => rotate(15)}>Rotate +15&deg;</button>
+					<button type="button" onclick={() => rotate(90)}>Rotate +90&deg;</button>
+				</div>
 							{:else if socket}
 								{@const ps = socket}
-								<label>X (mm) <input type="number" step="100" value={ps.x} data-x onchange={typed((n) => placeSocket(ps, { x: n, y: ps.y ?? 0 }), () => ps.x)} /></label>
-								<label>Y (mm) <input type="number" step="100" value={ps.y} data-y onchange={typed((n) => placeSocket(ps, { x: ps.x ?? 0, y: n }), () => ps.y)} /></label>
+								<label>X (mm) <input type="number" step="100" value={ps.x} data-x data-field="x" aria-describedby={refusedField === 'x' && error ? 'refused-field' : undefined} onchange={typed((n) => placeSocket(ps, { x: n, y: ps.y ?? 0 }), () => ps.x)} /></label>
+								<label>Y (mm) <input type="number" step="100" value={ps.y} data-y data-field="y" aria-describedby={refusedField === 'y' && error ? 'refused-field' : undefined} onchange={typed((n) => placeSocket(ps, { x: ps.x ?? 0, y: n }), () => ps.y)} /></label>
 							{:else}
 								{@const c = (t.item as Entity & { corners: Polygon | null }).corners}
 								{#if c}
 									{@const b = extent(c)}
-									<label>X (mm) <input type="number" step="100" value={b.minX} data-x onchange={typed((n) => reshape(t, moveTo(c, { x: n, y: b.minY }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minX)} /></label>
-									<label>Y (mm) <input type="number" step="100" value={b.minY} data-y onchange={typed((n) => reshape(t, moveTo(c, { x: b.minX, y: n }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minY)} /></label>
+									<label>X (mm) <input type="number" step="100" value={b.minX} data-x data-field="x" aria-describedby={refusedField === 'x' && error ? 'refused-field' : undefined} onchange={typed((n) => reshape(t, moveTo(c, { x: n, y: b.minY }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minX)} /></label>
+									<label>Y (mm) <input type="number" step="100" value={b.minY} data-y data-field="y" aria-describedby={refusedField === 'y' && error ? 'refused-field' : undefined} onchange={typed((n) => reshape(t, moveTo(c, { x: b.minX, y: n }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minY)} /></label>
 									{#if isRect(c)}
-										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w aria-invalid={invalidNumber === 'width'} aria-describedby={invalidNumber === 'width' ? 'plan-width-error' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; }, 'width')} />{#if invalidNumber === 'width'}<span class="field-error" id="plan-width-error">Enter at least 100 mm.</span>{/if}</label>
-										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d aria-invalid={invalidNumber === 'depth'} aria-describedby={invalidNumber === 'depth' ? 'plan-depth-error' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; }, 'depth')} />{#if invalidNumber === 'depth'}<span class="field-error" id="plan-depth-error">Enter at least 100 mm.</span>{/if}</label>
+										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w data-field="width" aria-invalid={invalidNumber === 'width' || (refusedField === 'width' && !!error)} aria-describedby={invalidNumber === 'width' ? 'plan-width-error' : refusedField === 'width' && error ? 'refused-field' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; }, 'width')} />{#if invalidNumber === 'width'}<span class="field-error" id="plan-width-error">Enter at least 100 mm.</span>{/if}</label>
+										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d data-field="depth" aria-invalid={invalidNumber === 'depth' || (refusedField === 'depth' && !!error)} aria-describedby={invalidNumber === 'depth' ? 'plan-depth-error' : refusedField === 'depth' && error ? 'refused-field' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; }, 'depth')} />{#if invalidNumber === 'depth'}<span class="field-error" id="plan-depth-error">Enter at least 100 mm.</span>{/if}</label>
 									{:else}
 										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall.</p>
 									{/if}
 								{/if}
 							{/if}
 						{/key}
-						<div class="wide">{@render del(t.path, t.kind, t.item, () => dropTarget(t))}</div>
+						{#if refusedField && error}<p class="field-error wide" id="refused-field">{error}</p>{/if}
+						<p class="hint wide">Coordinates relative to {roomOf(t.item)?.name ?? 'the building origin'}.</p>
 					{/if}
 				</form>
 				</section>
-				{#if target && (target.item as Shaped).corners?.length}
+				{#if target && picked && (target.item as Shaped).corners?.length}
 					{@const t = target}
 					{@const c = (t.item as Entity & { corners: Polygon }).corners}
 					{@const i = Math.min(cornerPick, c.length - 1)}
 					<section>
 						<form class="fields" aria-label="Shape corners" onsubmit={cornerSubmit((at) => editCorner(t, i, at))}>
 							<label class="wide">Corner
-								<select class="tabular" value={i} onchange={(e) => (cornerPick = Number(e.currentTarget.value))} data-corner>
-									{#each c as p, j (j)}<option value={j}>{j + 1}: {p.x}, {p.y}</option>{/each}
+								<select class="tabular" value={i} onchange={(e) => { fieldDirty = false; cornerPick = Number(e.currentTarget.value); }} data-corner>
+									{#each c as p, j (j)}<option value={j}>{cornerName(p, c, j)}</option>{/each}
 								</select>
 							</label>
 							{#key `${t.path}/${t.item.id}/${i}`}{@render cornerCoordinates(c[i])}{/key}
@@ -1513,17 +1904,18 @@
 				{/if}
 				{#if socket}
 				<section>
-				<p>Type {socket.type}.</p>
+				<label>Type <select value={socket.type} onchange={(e) => {
+					if (!socket || writing || placing) return;
+					socket.type = e.currentTarget.value;
+					save('power-sockets', socket);
+				}}>
+					{#each SOCKET_TYPES as type (type)}<option>{type}</option>{/each}
+				</select></label>
 				</section>
 				{/if}
 				{#if rack}
 				<section>
 				<p>{@render owned('rack-spaces', rack)}</p>
-				<p class="row">
-					<button onclick={() => rotate(-15)}>Rotate -15&deg;</button>
-					<button onclick={() => rotate(15)}>Rotate +15&deg;</button>
-					<button onclick={() => rotate(90)}>Rotate +90&deg;</button>
-				</p>
 				{#if rackIn}
 					<p>Holds rack <a class="mono" href="/rack/?id={rackIn.id}">{rackIn.name}</a>.</p>
 				{:else}
@@ -1535,6 +1927,10 @@
 				<section>
 				<p>{#if target?.kind !== 'room' || target.item.id !== currentRoom.id}<span>{currentRoom.name}</span> {/if}{@render owned('rooms', currentRoom)}</p>
 				</section>
+				{/if}
+				{#if target && picked && mode !== 'walls'}
+					{@const t = target}
+					<section>{@render del(t.path, t.kind, t.item, () => dropTarget(t))}</section>
 				{/if}
 			</div>
 		</aside>
@@ -1564,7 +1960,7 @@
 			'ribbon ribbon' auto
 			'canvas details' minmax(0, 1fr)
 			'status details' auto
-			/ minmax(0, 1fr) auto;
+			/ minmax(0, 1fr) min(24rem, 34vw);
 		gap: var(--space-3);
 		max-width: none;
 		height: calc(100dvh - var(--bar-h, 0px));
@@ -1631,15 +2027,13 @@
 		border-top: 1px solid var(--border);
 		background: color-mix(in srgb, var(--surface-2) 40%, var(--surface));
 	}
+	.ribbon :global(a.back) {
+		min-width: 24px;
+		min-height: 24px;
+	}
 	.ribbon h1 {
 		margin: 0;
 		font-size: 1.15rem;
-	}
-	.meta {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		color: var(--muted);
 	}
 	.ribbon :is(input:not([type='checkbox'], [type='radio']), form button) {
 		height: var(--control);
@@ -1657,6 +2051,12 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
+	}
+	:is(.floor-action, .floor-picker, .building-actions, .draw-position) > summary {
+		display: inline-flex;
+		align-items: center;
+		min-height: 24px;
+		padding-inline: var(--space-1);
 	}
 	.floor-action summary {
 		display: inline-grid;
@@ -1765,7 +2165,6 @@
 		box-shadow: var(--ring);
 	}
 	.tools label:has(:disabled) {
-		color: var(--text);
 		border-style: dashed;
 	}
 	.tools label:has(:disabled),
@@ -1847,28 +2246,6 @@
 		border-radius: var(--radius);
 		background: var(--surface);
 	}
-	/* Move's gestures as one line of key chips; the full instructions fold behind How to. */
-	.keys {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-1) var(--space-2);
-	}
-	.keys kbd {
-		padding: 0 var(--space-2);
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: var(--surface-2);
-		color: var(--text);
-		font: inherit;
-		font-size: 0.85em;
-	}
-	.keys kbd:not(:first-child) {
-		margin-left: var(--space-2);
-	}
-	.status:not(.how-to-open) .say.long {
-		display: none;
-	}
 
 	/* Folded, the panel is its title bar alone. */
 	.details {
@@ -1877,9 +2254,6 @@
 		display: flex;
 		flex-direction: column;
 		max-height: 100%;
-	}
-	.details.open {
-		width: min(24rem, 34vw);
 	}
 	.details .bar {
 		justify-content: space-between;
@@ -1927,56 +2301,121 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	/* A phone, upright or on its side: the tools first, the building band scrolled to under
-	   them, so drawing needs no scroll and the plan keeps most of the height. */
-	@media (max-width: 720px), (max-height: 30rem) {
-		/* About the tools and floors rows: the building band peeks under them, a scroll away. */
-		.ribbon {
-			max-height: min(11rem, 40dvh);
-		}
-		.toolbar {
-			order: -1;
-			border-top: none;
-			border-bottom: 1px solid var(--border);
-		}
-		/* Within it the drawing tools lead, in one row that scrolls sideways. */
-		.toolbar > .bar:last-child {
-			order: -1;
-		}
-		.tools,
-		.toolbar > .bar:first-child,
-		.floors {
-			display: flex;
-			flex-wrap: nowrap;
-			max-width: 100%;
-			overflow-x: auto;
-		}
-		/* The floors and the zoom: one row too, scrolled sideways, rather than three. */
-		.toolbar > .bar:first-child > *,
-		.floors > * {
-			flex: none;
-		}
-		.status {
-			max-height: 22dvh;
-			overflow-y: auto;
-		}
-		/* The instructions fold behind "How to"; the controls beside them stay. */
-		.status:not(.how-to-open) .say,
-		.keys {
-			display: none;
-		}
+	.how-to + ul {
+		flex-basis: 100%;
+		margin: 0;
+		padding-inline-start: var(--space-5);
 	}
-	.how-to:not(.always) {
+	.tools {
+		display: flex;
+		flex-wrap: wrap;
+		max-width: 100%;
+	}
+	.tools label:has(:disabled) {
+		color: var(--muted);
+		border-color: var(--border-strong);
+		background: transparent;
+	}
+	.title h1 {
+		flex: 1;
+		overflow-wrap: anywhere;
+	}
+	.building-actions > .bar {
+		display: grid;
+	}
+	.building-actions section + :is(section, form),
+	.building-actions form + section {
+		border-top: 1px solid var(--border);
+		padding-top: var(--space-2);
+	}
+	.draw-position form {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		align-items: end;
+	}
+	.draw-position input,
+	.toolbar input[type='number'] {
+		width: 6rem;
+	}
+	.status:not(.how-to-open) .say {
 		display: none;
 	}
+
 	@media (max-width: 720px), (max-height: 30rem) {
-		.how-to:not(.always) {
-			display: inline-flex;
+		main {
+			display: flex;
+			flex-direction: column;
+			height: auto;
+			min-height: calc(100dvh - var(--bar-h, 0px));
+			overflow: visible;
+			gap: var(--space-1);
+			padding: var(--space-1);
 		}
-	}
-	/* On its side a phone has no height to spare: the tools are their icons, named for
-	   screen readers and on hover. */
-	@media (max-height: 30rem) {
+		main > .ribbon {
+			margin: 0;
+			max-height: none;
+			overflow: visible;
+		}
+		.ribbon > *,
+		.toolbar {
+			padding: var(--space-1);
+		}
+		.toolbar {
+			gap: var(--space-1);
+		}
+		.bar {
+			gap: var(--space-1);
+		}
+		.ribbon .history {
+			margin-left: 0;
+			order: -1;
+		}
+		.floor-picker {
+			position: relative;
+			order: 1;
+		}
+		.floor-picker .floors,
+		.building-actions > .bar,
+		.draw-position > form {
+			position: absolute;
+			z-index: 13;
+			background: var(--surface);
+			border: 1px solid var(--border-strong);
+			border-radius: var(--radius);
+			padding: var(--space-2);
+			box-shadow: var(--shadow);
+		}
+		.floor-picker .floors {
+			right: 0;
+			width: min(21rem, calc(100vw - 2 * var(--space-3)));
+		}
+		.building-actions {
+			position: relative;
+		}
+		.building-actions[open] {
+			flex-basis: auto;
+		}
+		.building-actions > .bar {
+			right: 0;
+			width: min(21rem, calc(100vw - 2 * var(--space-3)));
+		}
+		.building-actions form {
+			flex-wrap: wrap;
+		}
+		.building-actions form label {
+			flex-wrap: wrap;
+		}
+		.details:not(.open) {
+			display: none;
+		}
+		.floors .tabs {
+			flex-wrap: wrap;
+		}
+		.tools {
+			gap: 0;
+			padding: 0;
+		}
 		.tools .name {
 			position: absolute;
 			width: 1px;
@@ -1984,22 +2423,74 @@
 			overflow: hidden;
 			clip-path: inset(50%);
 		}
-	}
-
-	/* Narrow: the panel is a sheet along the bottom, under the hints. */
-	@media (max-width: 720px) {
-		main {
-			grid-template: 'ribbon' auto 'canvas' minmax(6rem, 1fr) 'status' auto 'details' auto / minmax(0, 1fr);
-			overflow-y: auto;
+		.tools label {
+			min-height: 24px;
+			min-width: 24px;
+			padding: var(--space-1);
 		}
-		.ribbon {
-			max-height: min(11rem, 30dvh);
+		.canvas {
+			flex: none;
+			height: 55dvh;
 		}
-		.details,
+		.details {
+			width: 100%;
+			max-height: none;
+		}
+		.canvas {
+			scroll-margin-top: var(--bar-h, 3.25rem);
+		}
+		:global(main:has(.details.open)) {
+			padding-bottom: min(45dvh, 26rem);
+		}
 		.details.open {
-			width: auto;
-			max-height: 30dvh;
-			margin-top: var(--space-2);
+			position: fixed;
+			z-index: 14;
+			inset: auto 0 0;
+			width: 100%;
+			max-height: min(45dvh, 26rem);
+		}
+		.details .body {
+			overscroll-behavior: contain;
+		}
+		.status:empty {
+			display: none;
+		}
+	}
+	@media (min-width: 721px) and (max-height: 30rem) {
+		.ribbon {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: var(--space-1);
+		}
+		.ribbon .title {
+			grid-column: 1;
+			grid-row: 1;
+		}
+		.toolbar {
+			display: contents;
+		}
+		.toolbar > .bar:first-child {
+			grid-column: 2;
+			grid-row: 1;
+			padding-inline-end: var(--space-1);
+		}
+		.toolbar > .bar:last-child,
+		.ribbon > .landed,
+		.ribbon > .delete-issue {
+			grid-column: 1 / -1;
+		}
+		.toolbar > .bar:last-child {
+			padding: var(--space-1);
+		}
+	}
+	@media (pointer: coarse) {
+		.ribbon :is(button, summary, select, input:not([type='radio']), .tools label, :global(a.back)),
+		.details :is(button, select, input) {
+			min-width: 44px;
+			min-height: 44px;
+		}
+		.tools label {
+			padding-inline: var(--space-1);
 		}
 	}
 </style>

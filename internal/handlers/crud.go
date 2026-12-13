@@ -29,12 +29,14 @@ var (
 // /api/v1. Wrap the mux in RequireSession to enforce login and roles.
 func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.Building](mux, db, "buildings")
+	mux.Handle("POST /api/v1/buildings/{id}/origin", buildingOrigin(db))
 	Resource[models.Floor](mux, db, "floors")
 	Resource[models.Room](mux, db, "rooms")
 	Resource[models.RackSpace](mux, db, "rack-spaces")
 	Resource[models.Table](mux, db, "tables")
 	Resource[models.StockArea](mux, db, "stock-areas")
 	Resource[models.PowerSocket](mux, db, "power-sockets")
+	mux.Handle("POST /api/v1/power-sockets/batch", socketBatch(db))
 	Resource[models.Rack](mux, db, "racks")
 	Resource[models.Server](mux, db, "servers")
 	Resource[models.Equipment](mux, db, "equipment")
@@ -89,7 +91,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				return 0, nil, err
 			}
 			v.SetID(0)
-			return http.StatusCreated, v, db.Transaction(func(tx *gorm.DB) error {
+			err := db.Transaction(func(tx *gorm.DB) error {
 				if err := insert(tx, account(r), v); err != nil {
 					return err
 				}
@@ -100,6 +102,10 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				}
 				return annotate(tx, account(r), v)
 			})
+			if err == nil && r.URL.Query().Get("editor_history") == "create" && editorHistoryKind(v.Kind()) {
+				return http.StatusCreated, editorCreation{Item: v, UndoToken: editorUndoToken(r, v)}, nil
+			}
+			return http.StatusCreated, v, err
 		}))
 	}
 
@@ -187,30 +193,34 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		if err != nil {
 			return 0, nil, err
 		}
-		return http.StatusNoContent, nil, db.Transaction(func(tx *gorm.DB) error {
+		mode := r.URL.Query().Get("editor_history")
+		status := http.StatusNoContent
+		var result *editorDeletion
+		err = db.Transaction(func(tx *gorm.DB) error {
 			v := P(new(T))
 			if err := find(tx, v, id); err != nil {
 				return err
 			}
-			if err := checkPlan(tx, account(r), v); err != nil {
-				return err
+			if !editorHistoryKind(v.Kind()) {
+				mode = ""
 			}
-			if err := checkProject(tx, account(r), v); err != nil {
-				return err
-			}
-			if !authz.CanDeleteContainer(account(r), v.Kind()) {
-				return fmt.Errorf("%w: ask an admin to delete %s", errForbidden, models.Label(v))
-			}
-			if err := mayTouch(tx, account(r), models.ProjectOf(v), "delete "+models.Label(v)); err != nil {
-				return err
-			}
-			if rack, ok := any(v).(*models.Rack); ok {
-				if err := emptyRack(tx, r, rack); err != nil {
+			if mode == "report" {
+				status = http.StatusOK
+				if err := annotate(tx, account(r), v); err != nil {
 					return err
 				}
+				result = &editorDeletion{Item: v}
 			}
-			return models.Delete(tx, v)
+			effects, err := deleteEntity(tx, r, v, mode == "protect")
+			if result != nil {
+				result.Effects = effects
+			}
+			return err
 		})
+		if result != nil {
+			return status, result, err
+		}
+		return status, nil, err
 	}))
 }
 
