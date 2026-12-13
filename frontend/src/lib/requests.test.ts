@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, filterRequests, filingProject, requestPage, requestWindow, type Request } from './requests';
+import { approvalConflicts, itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, filterRequests, filingProject, requestPage, requestWindow, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -325,4 +325,25 @@ it('limits slot reservations to fileable projects and carries the chosen rail an
 	expect(slotReserveHref('rack', { ...rack, tags: ['internal'] }, [])).toBeNull();
 	expect(slotReserveHref('server', { ...rack, tags: ['internal'] }, [])).toBeNull();
 	expect(slotReserveHref('rack', { ...rack, tags: ['internal'] }, [{ id: 8 }])).toBe('/requests/?type=rack-position&rack=4');
+});
+
+it('only offers rejection to a decider while an approved request blocks the slot', () => {
+	const request = { status: 'pending', can_approve: true, blocked_by: 3 } as Request;
+	expect(decisions(request)).toEqual(['reject']);
+	expect(decisions({ ...request, can_approve: false })).toEqual([]);
+	expect(decisions({ ...request, blocked_by: null })).toEqual(['approve', 'reject']);
+});
+
+it('names only overlapping pending competitors when overriding a rejection', () => {
+	const candidate = {
+		id: 1, type: 'rack-space', rack_space_id: 2, status: 'rejected',
+		reservation_from: '2027-01-03T00:00:00Z', reservation_to: '2027-01-07T00:00:00Z'
+	} as Request;
+	const pending = { ...candidate, id: 2, status: 'pending' as const };
+	const list: Request[] = [
+		{ ...pending, id: 1 }, pending, { ...pending, id: 3, rack_space_id: 4 },
+		{ ...pending, id: 4, reservation_to: '2027-01-02T00:00:00Z' },
+		{ ...pending, id: 5, status: 'approved' }
+	];
+	expect(approvalConflicts(candidate, list)).toEqual([pending]);
 });

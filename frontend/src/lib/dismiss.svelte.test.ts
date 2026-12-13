@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { autoDismiss } from './dismiss.svelte';
+import { autoDismiss, dismissOutside } from './dismiss.svelte';
 
 describe('autoDismiss', () => {
 	let msg = $state('');
@@ -46,5 +46,76 @@ describe('autoDismiss', () => {
 		set('saved');
 		vi.advanceTimersByTime(100);
 		expect(msg).toBe('');
+	});
+});
+
+describe('dismissOutside', () => {
+	class TestNode {
+		constructor(private readonly child?: TestNode) {}
+
+		contains(node: TestNode) {
+			return node === this || node === this.child;
+		}
+	}
+
+	let anchor = $state<HTMLElement | null>(null);
+	const inside = new TestNode();
+	const host = new TestNode(inside);
+	const outside = new TestNode();
+	const close = vi.fn();
+	let doc: EventTarget;
+	let stop: () => void;
+
+	function dispatch(type: string, target: EventTarget | TestNode = doc) {
+		const event = new Event(type);
+		Object.defineProperty(event, 'target', { value: target });
+		doc.dispatchEvent(event);
+	}
+
+	function start() {
+		stop = $effect.root(() => dismissOutside(() => anchor, close));
+		flushSync();
+	}
+
+	beforeEach(() => {
+		doc = new EventTarget();
+		vi.stubGlobal('document', doc);
+		vi.stubGlobal('Node', TestNode);
+		close.mockClear();
+		anchor = null;
+	});
+
+	afterEach(() => {
+		stop();
+		vi.unstubAllGlobals();
+	});
+
+	it('waits for an anchor before attaching listeners', () => {
+		const addListener = vi.spyOn(doc, 'addEventListener');
+		start();
+		expect(addListener).not.toHaveBeenCalled();
+
+		anchor = host as unknown as HTMLElement;
+		flushSync();
+		dispatch('pointerdown', outside);
+		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it.each(['pointerdown', 'focusin'])('dismisses on outside %s and removes its listener on teardown', (type) => {
+		anchor = host as unknown as HTMLElement;
+		start();
+
+		dispatch(type, host);
+		dispatch(type, inside);
+		dispatch(type);
+		expect(close).not.toHaveBeenCalled();
+
+		dispatch(type, outside);
+		expect(close).toHaveBeenCalledOnce();
+
+		stop();
+		stop = () => {};
+		dispatch(type, outside);
+		expect(close).toHaveBeenCalledOnce();
 	});
 });

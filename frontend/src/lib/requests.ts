@@ -27,6 +27,8 @@ export interface Request {
 	reservation_from: string | null;
 	reservation_to: string | null;
 	can_approve: boolean;
+	rejection_reason?: string;
+	blocked_by?: number | null;
 	decision_reason: string; // why the reader cannot decide, empty when they can
 	can_delete: boolean;
 	requester: string; // who filed it, by display name (else email)
@@ -209,12 +211,16 @@ export function clash(a: Clashing, b: Clashing): boolean {
 	return a0 < b1 && b0 < a1 && railsOfItem(a.item_kind, a.item).some((x) => railsOfItem(b.item_kind, b.item!).includes(x));
 }
 
+/** Pending competitors that must be surfaced before approving a request or override. */
+export const approvalConflicts = (r: Request, list: Request[]): Request[] =>
+	list.filter((other) => other.id !== r.id && other.status === 'pending' && clash(r, other));
+
 /** Each pending request's clashing pending requests' ids (clash), only for those with any. */
 export function conflicts(list: Request[]): Map<number, number[]> {
 	const pending = list.filter((r) => r.status === 'pending');
 	const out = new Map<number, number[]>();
 	for (const r of pending) {
-		const with_ = pending.filter((o) => o.id !== r.id && clash(r, o)).map((o) => o.id);
+		const with_ = approvalConflicts(r, pending).map((o) => o.id);
 		if (with_.length) out.set(r.id, with_);
 	}
 	return out;
@@ -248,6 +254,6 @@ export function requestPage(list: Request[], wantedPage: number) {
 /** The verbs the reader may use on `r` now: both while pending, the other outcome when overriding. */
 export const decisions = (r: Request): ('approve' | 'reject')[] => {
 	if (!r.can_approve) return [];
-	if (r.status === 'pending') return ['approve', 'reject'];
+	if (r.status === 'pending') return r.blocked_by ? ['reject'] : ['approve', 'reject'];
 	return r.status === 'approved' ? ['reject'] : ['approve'];
 };

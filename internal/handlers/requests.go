@@ -22,7 +22,7 @@ import (
 // A pending request occupies nothing: filing checks the placeholder against
 // the rack's (or rack-space's) real current contents only, so two pending
 // requests may ask for the same slot. The first approved wins; approving the
-// other then fails with a 409 naming the item now in the way, and the request
+// other then fails with a 409 naming the approval now in the way, and the request
 // stays pending for its approver to reject. Approval locks the request and its
 // target rack or rack-space row, so concurrent approvals are serialized.
 func Requests(mux *http.ServeMux, db *gorm.DB) {
@@ -286,11 +286,47 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 	for _, req := range reqs {
 		req.CanApprove = authz.CanDecide(a, ms, req)
 		req.CanDelete = authz.CanWithdraw(a, ms, req)
+		if req.Status == models.StatusPending {
+			req.BlockedBy, err = blocker(tx, req)
+			if err != nil {
+				return err
+			}
+		}
 		if !req.CanApprove {
 			_, req.DecisionReason = decisionRefusal(a, ms, req, "this project")
 		}
 	}
 	return name(tx, reqs)
+}
+
+// blocker returns the first approval whose live result occupies the target.
+func blocker(tx *gorm.DB, req *models.Request) (*uint, error) {
+	if req.Type == models.RequestVM {
+		return nil, nil
+	}
+	var approved []models.Request
+	query := tx.Where("status = ? AND type = ? AND id <> ?", models.StatusApproved, req.Type, req.ID)
+	switch req.Type {
+	case models.RequestRackPosition:
+		query = query.Where("rack_id = ?", req.RackID)
+	case models.RequestRackSpace:
+		query = query.Where("rack_space_id = ?", req.RackSpaceID)
+	case models.RequestItemReservation:
+		query = query.Where("item_kind = ? AND item_id = ?", req.ItemKind, req.ItemID)
+	}
+	if err := query.Order("id").Find(&approved).Error; err != nil {
+		return nil, err
+	}
+	for i := range approved {
+		blocks, err := approved[i].Blocks(tx, req)
+		if err != nil {
+			return nil, err
+		}
+		if blocks {
+			return &approved[i].ID, nil
+		}
+	}
+	return nil, nil
 }
 
 // name sets each request's TargetName, and its Requester and Approver to the Label of the account
@@ -364,10 +400,34 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 		if err != nil {
 			return 0, nil, err
 		}
+		var input struct {
+			Reason    string `json:"reason"`
+			RejectIDs []uint `json:"reject_ids"`
+		}
+		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
+			if err := decode(r, &input); err != nil {
+				return 0, nil, err
+			}
+		}
+		if (status == models.StatusRejected && len(input.RejectIDs) > 0) || (status == models.StatusApproved && input.Reason != "") {
+			return 0, nil, errBadRequest
+		}
 		a := account(r)
 		var req models.Request
 		return http.StatusOK, &req, rq.db.Transaction(func(tx *gorm.DB) error {
-			if err := find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &req, id); err != nil {
+			if status == models.StatusApproved {
+				// Serialize approvals before locking any conflicting request rows.
+				if err := find(tx, &req, id); err != nil {
+					return err
+				}
+				kind, targetID := req.Target()
+				if err := models.Lock(tx, kind, targetID); err != nil {
+					return err
+				}
+				req = models.Request{}
+			}
+			locked := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+			if err := find(locked, &req, id); err != nil {
 				return err
 			}
 			ms, err := memberships(tx, a)
@@ -386,7 +446,44 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				return fmt.Errorf("%w: request #%d is already %s", models.ErrConflict, id, status)
 			}
 			if status == models.StatusApproved {
-				err = approve(tx, &req)
+				blockedBy, err := blocker(tx, &req)
+				if err != nil {
+					return err
+				}
+				if blockedBy != nil {
+					return approvalConflict{fmt.Sprintf("Blocked by approved #%d", *blockedBy)}
+				}
+				now := rq.now().UTC()
+				for _, otherID := range input.RejectIDs {
+					var other models.Request
+					if err := find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &other, otherID); err != nil {
+						if errors.Is(err, errNotFound) {
+							return fmt.Errorf("%w: #%d is no longer a pending request", models.ErrConflict, otherID)
+						}
+						return err
+					}
+					if otherID == id || other.Status != models.StatusPending || !req.ConflictsWith(&other) {
+						return fmt.Errorf("%w: #%d is no longer a pending conflict for #%d", models.ErrConflict, otherID, id)
+					}
+					if !authz.CanDecide(a, ms, &other) {
+						return fmt.Errorf("%w: you cannot reject #%d", errForbidden, otherID)
+					}
+					other.Status, other.DecidedBy, other.DecidedAt = models.StatusRejected, &a.ID, &now
+					other.DecidedByRole = authz.ProjectRole(a, ms, other.ProjectID)
+					other.RejectionReason = fmt.Sprintf("Conflicts with approved #%d", id)
+					if err := tx.Save(&other).Error; err != nil {
+						return err
+					}
+				}
+				if err := approve(tx, &req); err != nil {
+					message := strings.TrimPrefix(err.Error(), "conflict: ")
+					if errors.Is(err, models.ErrConflict) {
+						message, _, _ = strings.Cut(message, ". Try ")
+						message, _, _ = strings.Cut(message, ". Choose ")
+						return approvalConflict{message}
+					}
+					return fmt.Errorf("#%d cannot be approved: %w", id, err)
+				}
 			} else {
 				err = unapprove(tx, &req)
 			}
@@ -401,6 +498,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			now := rq.now().UTC()
 			req.Status, req.DecidedBy, req.DecidedAt = status, &a.ID, &now
 			req.DecidedByRole = authz.ProjectRole(a, ms, req.ProjectID)
+			req.RejectionReason = strings.TrimSpace(input.Reason)
 			if err := tx.Save(&req).Error; err != nil {
 				return err
 			}
@@ -408,6 +506,11 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 		})
 	}
 }
+
+type approvalConflict struct{ message string }
+
+func (e approvalConflict) Error() string { return e.message }
+func (e approvalConflict) Unwrap() error { return models.ErrConflict }
 
 // decisionRefusal explains an unavailable action and preserves its HTTP error class.
 func decisionRefusal(a models.Account, ms []models.ProjectMembership, req *models.Request, project string) (error, string) {
@@ -428,14 +531,10 @@ func decisionRefusal(a models.Account, ms []models.ProjectMembership, req *model
 	return code, "This decision is final. File a new request if the reservation needs to change."
 }
 
-// approve creates req's placeholder item, after locking its container row so
-// a concurrent approval into the same rack or rack-space waits for this one,
-// then marks an internal target as used by the project (relate).
+// approve creates the placeholder with its target already locked, then marks
+// an internal target as used by the project (relate).
 func approve(tx *gorm.DB, req *models.Request) error {
 	kind, id := req.Target()
-	if err := models.Lock(tx, kind, id); err != nil {
-		return err
-	}
 	item, err := placeholder(tx, req)
 	if err != nil {
 		return err

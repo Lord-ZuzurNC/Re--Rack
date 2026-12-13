@@ -85,7 +85,7 @@
 	function exportCsv(rows: Row[], cols: Column[]) {
 		download(new Blob(['\ufeff', toCsv(rows, cols, TITLES)], { type: 'text/csv;charset=utf-8' }), 'csv');
 	}
-	async function exportPdf(rows: Row[], picked: number, filter: ReturnType<typeof readFilter>) {
+	async function exportPdf(rows: Row[], picked: number | boolean, filter: ReturnType<typeof readFilter>) {
 		exportError = '';
 		try {
 			const q = exportQuery(page.url.searchParams, filter, 'pdf', { sort: sorted.col, desc: sorted.desc ? '1' : '0', ...(kind && { kind }) });
@@ -103,9 +103,9 @@
 </script>
 
 <Views view="device-list" title={kindTitle(kind)} {kinds} formats={[]} bind:error={exportError}>
-	{#snippet children({ entries, projects, places, index, scope, breathing, filter, milestones, today })}
+	{#snippet children({ entries, projects, places, index, scope, breathing, filter, milestones, milestoneFilter, today })}
 		{@const candidates = ofKinds(entries, kinds)}
-		{@const visible = candidates.filter((e) => inDeviceList(e, scope, !kinds.length && !!filter.name))}
+		{@const visible = candidates.filter((e) => (!milestoneFilter || e.item.project_id === milestoneFilter.project_id) && inDeviceList(e, scope, !kinds.length && !!filter.name))}
 		{@const asRow = (e: typeof entries[number]) => rowOf(e, locate(e, entries, places, index), projects, index)}
 		{@const rows = sortRows(visible.map(asRow), sorted.col, sorted.desc)}
 		{@const shown = exportColumns(columns, candidates.map(asRow))}
@@ -115,6 +115,9 @@
 		{@const projectsByRow = new Map(visible.map((e) => [keyOf(e), e.item.project_id]))}
 		{@const nearest = candidates.reduce((best, e) => e.kind === 'rack' && matches(e, { ...filter, freeU: null }, { projects, free: scope.free, today })
 			? Math.max(best, scope.free.get(e.item.id) ?? 0) : best, -1)}
+		{#if milestoneFilter}
+			<p>Milestone <strong>{milestoneFilter.name}</strong> · {formatDate(milestoneFilter.from)} – {formatDate(milestoneFilter.to)}</p>
+		{/if}
 		{#if canCreate && (kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable)}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
 			<p>
@@ -132,7 +135,7 @@
 			{#if ticked.size}<button type="button" class="small clear-selection" onclick={() => ticked.clear()}>Clear selection</button>{/if}
 			<div class="row exports" role="group" aria-label={selected.picked.length ? 'Export selected rows' : 'Export all visible rows'}>
 				<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(selected.rows, fields)}>CSV</button>
-				<button type="button" data-export="pdf" disabled={!rows.length} onclick={() => exportPdf(selected.rows, selected.picked.length, filter)}>PDF</button>
+				<button type="button" data-export="pdf" disabled={!rows.length} onclick={() => exportPdf(selected.rows, selected.picked.length || !!milestoneFilter, filter)}>PDF</button>
 			</div>
 			{#if !rows.length}<span class="hint">Nothing to export</span>{/if}
 		</div>

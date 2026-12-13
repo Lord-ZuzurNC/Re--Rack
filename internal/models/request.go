@@ -114,6 +114,8 @@ type Request struct {
 	DecidedBy   *uint           `json:"decided_by"`
 	DecidedAt   *time.Time      `json:"decided_at"`
 	// DecidedByRole is "" while pending.
+	RejectionReason  string            `gorm:"not null;default:''" json:"rejection_reason"`
+	BlockedBy        *uint             `gorm:"-" json:"blocked_by"`
 	DecidedByRole    string            `gorm:"not null;default:''" json:"decided_by_role"`
 	CreatedAt        time.Time         `json:"created_at"`
 	PreviousDecision *PreviousDecision `gorm:"embedded;embeddedPrefix:previous_" json:"previous_decision"`

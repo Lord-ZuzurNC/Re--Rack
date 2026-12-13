@@ -374,9 +374,20 @@ project, placement against the rack's current contents), so an impossible reques
 refused at once (`422` / `409`). A `rack-position` request also targets only the project's
 own rack, or any `internal` rack, relation or not (`403` otherwise, at filing and again at
 approval). A pending request occupies nothing: two may ask for the
-same slot. Approving re-checks against the current contents; the first approved wins and
-the other's approval is a `409` naming the item in the way (it stays pending, to be
-rejected). Either role decides alone; there is no sign-off chain. The decision records
+same slot. Approving re-checks the current contents. A pending request whose target is
+occupied by an approved request has `blocked_by` set to that approval's ID, or `null`
+when no approved request blocks it. An attempt to approve a blocked request returns
+`409` with “Blocked by approved #n”. `can_approve` still reports whether the reader
+has permission to decide the request, including rejecting a blocked one.
+
+Reject accepts an optional JSON body `{"reason":"Delivery cancelled"}`. The reason is
+trimmed and returned as `rejection_reason` by reads and decisions. It is an empty
+string if omitted or after an override to approved. Approve accepts an optional JSON
+body `{"reject_ids":[3]}`. Every listed request must still be pending, overlap the
+approval's target and window, and be rejectable by the caller. The approval and all
+selected rejections commit together. Each selected request records the reason
+“Conflicts with approved #n” and the caller's decision. Either endpoint also accepts
+an empty body. Either role decides alone. The decision records
 `decided_by`, `decided_at` and `decided_by_role`. Each request read also names its filer,
 `requester`, and its decider, `approver` (whoever approved or rejected it, `""` while
 pending, `(deleted account)` once that account is gone), by the account's `display_name`,

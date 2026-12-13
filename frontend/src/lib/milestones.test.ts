@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, dayLabel, due, frozen, layoutWeek, milestoneScope, monthGrid, moveDay, validMonth, type CalEvent, type Milestone } from './milestones';
+import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, dayLabel, due, frozen, frozenMilestones, groupPending, layoutWeek, milestoneScope, monthGrid, moveDay, validMonth, type CalEvent, type Milestone } from './milestones';
 import type { Request } from './requests';
 import type { Entry } from './scope';
 
@@ -124,15 +124,15 @@ describe('calendarEvents', () => {
 			today
 		);
 		expect(got).toEqual([
-			{ key: 'milestone:1', kind: 'milestone', project_id: 2, label: 'm1', from: '2026-12-10T00:00:00Z', to: '2026-12-12T00:00:00Z', where: '', href: '' },
+			{ key: 'milestone:1', kind: 'milestone', project_id: 2, label: 'm1', from: '2026-12-10T00:00:00Z', to: '2026-12-12T00:00:00Z', where: '', href: '/device-list/?project=2&milestone=1' },
 			{ key: 'server:3', kind: 'reservation', project_id: 4, label: 'server3', from: '2026-12-02T00:00:00Z', to: '2026-12-05T00:00:00Z', where: 'rack5 U12', href: '/object/?kind=server&id=3' },
 			{ key: 'rack:5', kind: 'reservation', project_id: null, label: 'rack5', from: '2026-12-03', to: '2026-12-09T00:00:00Z', where: '', href: '/rack/?id=5' },
 			{ key: 'server:7', kind: 'reservation', project_id: 4, label: 'server7', from: '2026-12-01T00:00:00Z', to: '2026-12-01T00:00:00Z', where: 'rack #3', href: '/object/?kind=server&id=7' },
 			{ key: 'request:1', kind: 'reservation', project_id: 7, label: 'ci runners', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z', where: 'server host', href: '/requests/' },
 			{ key: 'request:2', kind: 'reservation', project_id: 7, label: 'VMs on server 42', from: '2026-12-03', to: '2026-12-21T00:00:00Z', where: 'server #42', href: '/requests/' },
-			{ key: 'request:3', kind: 'pending', project_id: 7, label: 'p', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z', where: 'server #43', href: '/requests/' },
-			{ key: 'request:8', kind: 'pending', project_id: 7, label: 'cache', from: '2026-12-03', to: '2026-12-30T00:00:00Z', where: 'rack R01 U30', href: '/requests/' },
-			{ key: 'request:9', kind: 'pending', project_id: 7, label: 'server server3', from: '2026-12-01T00:00:00Z', to: '2026-12-30T00:00:00Z', where: 'server server3', href: '/requests/' }
+			{ key: 'request:3', kind: 'pending', project_id: 7, label: 'p', from: '2026-12-01T00:00:00Z', to: '2026-12-20T00:00:00Z', where: 'server #43', href: '/requests/', requestIds: [3] },
+			{ key: 'request:8', kind: 'pending', project_id: 7, label: 'cache', from: '2026-12-03', to: '2026-12-30T00:00:00Z', where: 'R01 U30', href: '/requests/', requestIds: [8], rackId: 5, rackName: 'R01' },
+			{ key: 'request:9', kind: 'pending', project_id: 7, label: 'server server3', from: '2026-12-01T00:00:00Z', to: '2026-12-30T00:00:00Z', where: 'server server3', href: '/requests/', requestIds: [9] }
 		]);
 	});
 	it('a vm request with an empty name falls back to its server, by name when known', () => {
@@ -140,8 +140,15 @@ describe('calendarEvents', () => {
 		expect(calendarEvents([], [], [req(1, 'vm', 'approved', '2026-12-20T00:00:00Z', { name: '' }, undefined, { target_name: 'h' })], today)[0].label).toBe('VMs on server h');
 	});
 	it('a rack-position request at 0U, or with no item, names its rack alone', () => {
-		expect(calendarEvents([], [], [req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', { name: 'x', u_position: null }, undefined, { target_name: 'R1' })], today)[0].where).toBe('rack R1');
-		expect(calendarEvents([], [], [req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', null, undefined, { target_name: 'R1' })], today)[0]).toMatchObject({ where: 'rack R1', label: 'rack R1' });
+		expect(calendarEvents([], [], [req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', { name: 'x', u_position: null }, undefined, { target_name: 'R1' })], today)[0].where).toBe('R1');
+		expect(calendarEvents([], [], [req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', null, undefined, { target_name: 'R1' })], today)[0]).toMatchObject({ where: 'R1', label: 'R1' });
+	});
+	it('omits rack grouping metadata when the target rack is missing', () => {
+		const request = req(1, 'rack-position', 'pending', '2026-12-20T00:00:00Z', null, undefined, { rack_id: null });
+		const [event] = calendarEvents([], [], [request], today);
+		expect(event).toMatchObject({ kind: 'pending', requestIds: [1] });
+		expect(event).not.toHaveProperty('rackId');
+		expect(event).not.toHaveProperty('rackName');
 	});
 });
 
@@ -220,12 +227,12 @@ describe('layoutWeek', () => {
 	const keys = (days: ReturnType<typeof layoutWeek>) => days.map((d) => d.rows.map((s) => (s ? s.ev.key + (s.lead ? '<' : '') + (s.end ? '>' : '') : null)));
 
 	it('an empty week has seven empty days', () => {
-		expect(layoutWeek(week, [], 3)).toEqual(week.map(() => ({ rows: [], more: 0 })));
+		expect(layoutWeek(week, [], 3)).toEqual(week.map(() => ({ rows: [], more: 0, pendingMore: 0 })));
 	});
 	it('a span keeps its lane across the week, with its lead and end marked', () => {
 		const out = layoutWeek(week, [ce('r', 'reservation', '2027-06-15', '2027-06-17')], 3);
 		expect(keys(out)).toEqual([[], ['r<'], ['r'], ['r>'], [], [], []]);
-		expect(out.slice(1, 4).map((d) => d.rows[0]?.span)).toEqual([3, 3, 3]);
+		expect(out.slice(1, 4).map((d) => d.rows[0]?.span)).toEqual([3, 2, 1]);
 	});
 	it('a single day is both lead and end', () => {
 		expect(keys(layoutWeek(week, [ce('r', 'reservation', '2027-06-20', '2027-06-20')], 3))[6]).toEqual(['r<>']);
@@ -266,21 +273,22 @@ describe('layoutWeek', () => {
 		const out = keys(layoutWeek(week, [ce('a', 'reservation', '2027-06-14', '2027-06-14'), ce('b', 'reservation', '2027-06-15', '2027-06-15')], 3));
 		expect(out.slice(0, 2)).toEqual([['a<>'], ['b<>']]);
 	});
-	it('folds a milestone whose lane is max or beyond, on each of its days; never a reservation or a pending window', () => {
+	it('folds per day, counting the underlying requests in a hidden pending group', () => {
 		const out = layoutWeek(
 			week,
 			[
 				ce('r1', 'reservation', '2027-06-14', '2027-06-14'),
 				ce('r2', 'reservation', '2027-06-14', '2027-06-14'),
-				ce('p', 'pending', '2027-06-14', '2027-06-14'),
+				{ ...ce('p', 'pending', '2027-06-14', '2027-06-14'), requestIds: [3, 4] },
 				ce('m1', 'milestone', '2027-06-14', '2027-06-15'),
 				ce('m2', 'milestone', '2027-06-14', '2027-06-14'),
 				ce('m3', 'milestone', '2027-06-15', '2027-06-15')
 			],
 			2
 		);
-		expect(keys(out).slice(0, 2)).toEqual([['r1<>', 'r2<>', 'p<>'], ['m3<>']]);
-		expect(out.map((d) => d.more)).toEqual([2, 1, 0, 0, 0, 0, 0]);
+		expect(keys(out).slice(0, 2)).toEqual([['r1<>', 'r2<>'], ['m1<>', 'm3<>']]);
+		expect(out.map((d) => d.more)).toEqual([2, 0, 0, 0, 0, 0, 0]);
+		expect(out.map((d) => d.pendingMore)).toEqual([2, 0, 0, 0, 0, 0, 0]);
 	});
 	it('shows a milestone in the last lane under max', () => {
 		const out = layoutWeek(week, [ce('r', 'reservation', '2027-06-14', '2027-06-14'), ce('m1', 'milestone', '2027-06-14', '2027-06-14'), ce('m2', 'milestone', '2027-06-14', '2027-06-14')], 2);
@@ -299,12 +307,12 @@ describe('dayLabel', () => {
 	it.each([
 		[[], '2027-06-15', 'Monday 14 June 2027, nothing scheduled'],
 		[[], '2027-06-14', 'Monday 14 June 2027, today, nothing scheduled'],
-		[[ce('milestone')], '2027-06-15', 'Monday 14 June 2027, 1 milestone'],
-		[[ce('pending'), ce('pending')], '2027-06-15', 'Monday 14 June 2027, 2 pending requests'],
+		[[ce('milestone')], '2027-06-15', 'Monday 14 June 2027, milestone x starts and ends'],
+		[[ce('pending'), ce('pending')], '2027-06-15', 'Monday 14 June 2027, pending x starts and ends, pending x starts and ends'],
 		[
 			[ce('milestone'), ce('reservation'), ce('pending'), ce('reservation'), ce('milestone'), ce('milestone')],
 			'2027-06-14',
-			'Monday 14 June 2027, today, 2 reservations, 1 pending request, 3 milestones'
+			'Monday 14 June 2027, today, milestone x starts and ends, reservation x starts and ends, pending x starts and ends, reservation x starts and ends, milestone x starts and ends, milestone x starts and ends'
 		]
 	])('%#', (list, today, want) => expect(dayLabel('2027-06-14', list, today)).toBe(want));
 });
@@ -339,4 +347,68 @@ describe('milestoneScope', () => {
 		const out = milestoneScope([{ ...ev(1, 1, '2027-06-14', '2027-06-14'), to: today }], '2027-01', today);
 		expect(names(out.shown)).toEqual([1]);
 	});
+});
+
+describe('groupPending', () => {
+	it('combines windows on the same rack and keeps dates, racks, and other kinds distinct', () => {
+		const pending: CalEvent = {
+			key: 'request:2', kind: 'pending', project_id: 1, label: 'item', from: '2027-06-14',
+			to: '2027-06-16T00:00:00Z', href: '/requests/', where: 'Rack 3 U2',
+			rackId: 3, rackName: 'Rack 3', requestIds: [2]
+		};
+		const other = { ...pending, key: 'request:3', from: '2027-06-14T00:00:00Z', to: '2027-06-16', requestIds: [3] };
+		const mixed = { ...other, key: 'request:4', project_id: 4, requestIds: [4] };
+		const noRack = { ...pending, key: 'request:5', rackId: undefined };
+		const reserved = { ...pending, key: 'request:6', kind: 'reservation' as const };
+		const out = groupPending([pending, other, mixed, noRack, reserved,
+			{ ...pending, rackId: 1, rackName: 'Rack 1' }, { ...pending, from: '2027-06-15' }, { ...pending, to: '2027-06-17' }]);
+		expect(out).toHaveLength(6);
+		expect(out[0]).toEqual({
+			...pending, key: 'pending:3:2027-06-14:2027-06-16', project_id: null, requestIds: [2, 3, 4],
+			label: '3 pending · Rack 3', where: '', href: '/requests/?for_rack=3&status=pending'
+		});
+		expect(out.slice(1, 3)).toEqual([noRack, reserved]);
+		expect(out.slice(3).map((e) => e.label)).toEqual(['1 pending · Rack 1', '1 pending · Rack 3', '1 pending · Rack 3']);
+		expect(groupPending([pending, other])[0].project_id).toBe(1);
+		expect(pending.requestIds).toEqual([2]);
+	});
+});
+
+it('lists each frozen project once, counts owned items, and links the milestone with the latest end', () => {
+	const entries = [
+		{ kind: 'server', item: { project_id: 2 } },
+		{ kind: 'rack', item: { project_id: 2 } },
+		{ kind: 'equipment', item: { tags: ['project::srv'] } }
+	] as Entry[];
+	expect(frozenMilestones([
+		ev(1, 2, '2027-06-10', '2027-06-15'), ev(2, 2, '2027-06-21', '2027-06-24'),
+		ev(3, 2, '2027-06-14', '2027-06-22'), ev(4, 3, '2027-06-10', '2027-06-13'),
+		ev(5, 4, '2027-06-22', '2027-06-24'), ev(6, 5, '2027-06-14', '2027-06-14')
+	], entries, '2027-06-14')).toEqual([
+		{ projectId: 2, count: 2, until: '2027-06-24T00:00:00Z', href: '/device-list/?project=2&milestone=2' },
+		{ projectId: 5, count: 0, until: '2027-06-14T00:00:00Z', href: '/device-list/?project=5&milestone=6' }
+	]);
+});
+
+it('sorts numeric pending lanes and counts an individual folded window', () => {
+	const day = '2027-06-14';
+	const pending: CalEvent = { key: 'request:10', kind: 'pending', project_id: null, label: 'ten', from: day, to: day, where: '', href: '' };
+	const [out] = layoutWeek([day], [pending, { ...pending, key: 'request:2', label: 'two' }], 1);
+	expect(out.rows[0]?.ev.label).toBe('two');
+	expect(out.pendingMore).toBe(1);
+});
+
+it('links the first frozen milestone when two milestones for a project end together', () => {
+	const events = [ev(1, 2, '2027-06-10', '2027-06-20'), ev(2, 2, '2027-06-14', '2027-06-20')];
+	expect(frozenMilestones(events, [], '2027-06-14').map((event) => event.href)).toEqual([
+		'/device-list/?project=2&milestone=1'
+	]);
+});
+
+it('distinguishes a start, an end and an ongoing event in the day label', () => {
+	const ongoing: CalEvent = { key: 'o', kind: 'reservation', project_id: 1, label: 'Host', from: '2027-06-13', to: '2027-06-15', href: '', where: '' };
+	const label = dayLabel('2027-06-14', [
+		ongoing, { ...ongoing, label: 'Rack', from: '2027-06-14T09:00:00Z' }, { ...ongoing, label: 'Supply', to: '2027-06-14T18:00:00Z' }
+	], '2027-06-15');
+	expect(label).toBe('Monday 14 June 2027, reservation Host, reservation Rack starts, reservation Supply ends');
 });
