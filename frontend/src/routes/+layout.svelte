@@ -220,18 +220,23 @@
 				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
 					<Icon name="info" /><span class="slide"><span class="label">About Re::Rack</span></span>
 				</a>
+				</div>
+			</nav>
 				<div class="account" role="group" aria-label="Signed in">
 					<span class="slide"><span class="who">{#if me}<span class="label" title={me.display_name ? `${me.display_name} (${me.email})` : me.email}>{me.display_name || me.email}</span>{#if me.display_name}<span class="sr-only">{me.email}</span>{/if} <span class="role">{me.global_role}</span>{/if}</span></span>
 					<button type="button" class="logout" title="Log out {me?.email}" onclick={logout}>
 						<Icon name="logout" /><span class="sr-only">Log out</span>
 					</button>
 				</div>
-				</div>
-			</nav>
 			</div>
 		</aside>
 		<div class="content" id="content" tabindex="-1" inert={drawer}><Callout bind:text={error} />{@render children()}</div>
-		<div class="toast" class:editor-toast={page.route.id === '/building'} role="status">{#if notice.text}<p>{notice.text}</p>{/if}</div>
+		<div class="toast" class:editor-toast={page.route.id === '/building'} role="status">{#if notice.text}<p>{notice.text}{#if notice.undo} <button type="button" class="small" onclick={() => {
+				const undo = notice.undo;
+				notice.text = '';
+				notice.undo = undefined;
+				undo?.();
+			}}>Undo</button>{/if}</p>{/if}</div>
 	</div>
 	<Confirm />
 {/if}
@@ -282,7 +287,6 @@
 		display: flex;
 		flex-direction: column;
 		height: 100vh;
-		overflow-y: auto;
 		padding: var(--space-4) var(--space-3);
 		transition: padding var(--slide);
 	}
@@ -361,6 +365,8 @@
 		display: flex;
 		flex-direction: column;
 		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
 	}
 	/* A group's title (its list is named by aria-label, so the page's own h1 is the first
 	   heading). Collapsed, it folds to nothing, its group closing up. */
@@ -468,12 +474,15 @@
 			padding var(--slide),
 			background 0.12s;
 	}
-	/* Report down to Log out: one block pushed to the sidebar's foot. */
+	/* Keep the account and Log out visible while the links scroll. */
 	.foot {
 		margin-top: auto;
 	}
 	.account {
 		display: flex;
+		flex: none;
+		border-top: 1px solid var(--border);
+		padding-top: var(--space-1);
 		align-items: center;
 		padding-left: var(--space-3);
 		transition: padding var(--slide);

@@ -9,6 +9,8 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
 
 func TestDSN(t *testing.T) {
@@ -152,5 +154,43 @@ func TestMigrateBuildingNames(t *testing.T) {
 	}
 	if err := gdb.Exec("INSERT INTO buildings (name) VALUES (' lAb ')").Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
 		t.Fatalf("duplicate insert = %v", err)
+	}
+}
+
+func TestMigrateProjectClosed(t *testing.T) {
+	gdb, err := gorm.Open(sqlite.Open(":memory:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"CREATE TABLE projects (id integer primary key, project_code text NOT NULL, project_name text NOT NULL, tag text NOT NULL, color text NOT NULL DEFAULT 'red')",
+		"INSERT INTO projects (id, project_code, project_name, tag) VALUES (1, 'A', 'Delivery', 'delivery')",
+	} {
+		if err := gdb.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Migrate(gdb, &models.Project{}); err != nil {
+		t.Fatal(err)
+	}
+	var legacy models.Project
+	if err := gdb.First(&legacy, 1).Error; err != nil || legacy.Closed {
+		t.Fatalf("legacy project is closed: %t, %v", legacy.Closed, err)
+	}
+	if err := gdb.Exec("UPDATE projects SET closed = TRUE WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Exec("INSERT INTO projects (id, project_code, project_name, tag) VALUES (2, 'B', 'Install', 'install')").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(gdb, &models.Project{}); err != nil {
+		t.Fatal(err)
+	}
+	var states []bool
+	if err := gdb.Model(&models.Project{}).Order("id").Pluck("closed", &states).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(states, []bool{true, false}) {
+		t.Fatalf("closed states = %v", states)
 	}
 }

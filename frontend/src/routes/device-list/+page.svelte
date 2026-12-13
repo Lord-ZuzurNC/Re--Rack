@@ -52,6 +52,8 @@
 	]);
 	const kind = $derived(page.url.searchParams.get('kind') ?? '');
 	const kinds = $derived(kind.split(',').filter((k) => k !== ''));
+	const powerAlert = $derived(page.url.searchParams.get('power_alert') === '1');
+	const building = $derived(Number(page.url.searchParams.get('building')));
 	// Not-Rackable trades the rack columns for Location; a sort on a column this list
 	// lacks falls back to the name.
 	const columns = $derived(columnsFor(kind));
@@ -70,6 +72,8 @@
 	const cleared = $derived.by(() => {
 		const q = withFilter(page.url.searchParams, readFilter(new URLSearchParams()));
 		if (!WHAT.has(kind)) q.delete('kind');
+		q.delete('power_alert');
+		q.delete('building');
 		return q.size ? `?${q}` : './';
 	});
 	const ticked = new SvelteSet<string>(); // row keys; read against the rows shown, so a filtered-out row is not exported
@@ -105,7 +109,9 @@
 <Views view="device-list" title={kindTitle(kind)} {kinds} formats={[]} bind:error={exportError}>
 	{#snippet children({ entries, projects, places, index, scope, breathing, filter, milestones, milestoneFilter, today })}
 		{@const candidates = ofKinds(entries, kinds)}
-		{@const visible = candidates.filter((e) => (!milestoneFilter || e.item.project_id === milestoneFilter.project_id) && inDeviceList(e, scope, !kinds.length && !!filter.name))}
+		{@const visible = candidates.filter((e) => (!milestoneFilter || e.item.project_id === milestoneFilter.project_id) && inDeviceList(e, scope, !kinds.length && !!filter.name)
+			&& (!powerAlert || (e.kind === 'power-supply' && e.item.power_alert))
+			&& (!building || (e.item.parent_type === 'rack-space' && locate(e, entries, places, index).building?.id === building)))}
 		{@const asRow = (e: typeof entries[number]) => rowOf(e, locate(e, entries, places, index), projects, index)}
 		{@const rows = sortRows(visible.map(asRow), sorted.col, sorted.desc)}
 		{@const shown = exportColumns(columns, candidates.map(asRow))}
@@ -115,6 +121,9 @@
 		{@const projectsByRow = new Map(visible.map((e) => [keyOf(e), e.item.project_id]))}
 		{@const nearest = candidates.reduce((best, e) => e.kind === 'rack' && matches(e, { ...filter, freeU: null }, { projects, free: scope.free, today })
 			? Math.max(best, scope.free.get(e.item.id) ?? 0) : best, -1)}
+		{#if powerAlert || building}
+			<p>{powerAlert ? 'Power alerts' : 'Placed racks in ' + (places.building?.find((place) => place.id === building)?.name ?? `building #${building}`)} · <a href={cleared}>Clear filters</a></p>
+		{/if}
 		{#if milestoneFilter}
 			<p>Milestone <strong>{milestoneFilter.name}</strong> · {formatDate(milestoneFilter.from)} – {formatDate(milestoneFilter.to)}</p>
 		{/if}
@@ -135,7 +144,7 @@
 			{#if ticked.size}<button type="button" class="small clear-selection" onclick={() => ticked.clear()}>Clear selection</button>{/if}
 			<div class="row exports" role="group" aria-label={selected.picked.length ? 'Export selected rows' : 'Export all visible rows'}>
 				<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(selected.rows, fields)}>CSV</button>
-				<button type="button" data-export="pdf" disabled={!rows.length} onclick={() => exportPdf(selected.rows, selected.picked.length || !!milestoneFilter, filter)}>PDF</button>
+				<button type="button" data-export="pdf" disabled={!rows.length} onclick={() => exportPdf(selected.rows, selected.picked.length || !!milestoneFilter || powerAlert || !!building, filter)}>PDF</button>
 			</div>
 			{#if !rows.length}<span class="hint">Nothing to export</span>{/if}
 		</div>
@@ -171,7 +180,7 @@
 				{:else}
 					{@const what = WHAT.get(kind) ?? 'objects'}
 					<tr><td colspan={shown.length + 1} data-empty>
-						{#if chips(filter, projects).length || (kind && !WHAT.has(kind))}
+						{#if chips(filter, projects).length || powerAlert || building || (kind && !WHAT.has(kind))}
 							No {what} with these filters. {#if filter.freeU !== null && nearest >= 0}Largest run with the other filters: <strong>{nearest}U</strong>. {/if}<a href={cleared} data-sveltekit-reset="false">Clear filters</a>
 						{:else}
 							No {what} yet.

@@ -49,6 +49,32 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.21b',
+		date: '2026-12-13',
+		summary: 'An object says what holds it, projects lead with their milestones, and Home says what to do today.',
+		changes: {
+			new: [
+				'Under an object\'s name, a strip lists what holds it: reservation, pending request, project milestone, VM hosting, each with dates and a link.',
+				'Projects can be closed and reopened; a closed project is read-only and hidden behind "Show closed".',
+				'Each project card leads with its milestone ("Frozen: … until …" or "Next: … in n days"), lists its milestones and links to Add milestone.',
+				'Moving an object shows the destination rack with its free space to click.',
+				'Home has a Today strip: one tile per thing to do, milestone freezes in their project colour; nothing-to-do counts share one quiet line.'
+			],
+			changed: [
+				'Each card on an object has its own Edit button; power is edited in the Power card.',
+				'Deleting an object or a project opens a confirmation with Cancel focused; a blocked project delete lists what is in the way, as links.',
+				'Changing an object\'s project during a reservation or a freeze says what is at stake and asks you to tick that you checked.',
+				'A role change on a project is applied with Save, and can be undone.',
+				'A technician who creates a project becomes its project manager.',
+				'The sidebar\'s first entry is now Home.'
+			],
+			fixed: [
+				'Project cards no longer show a coloured blocker panel.',
+				'The reservation footprint on a project says until when.'
+			]
+		}
+	},
+	{
 		version: '0.9.20b',
 		date: '2026-12-13',
 		summary: 'Deciding a request settles its conflicts in one step, and the calendar shows every freeze.',

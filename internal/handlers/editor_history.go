@@ -66,6 +66,14 @@ func deleteEntity(tx *gorm.DB, r *http.Request, m models.Model, protect bool) (m
 	if err := mayTouch(tx, a, models.ProjectOf(m), "delete "+models.Label(m)); err != nil {
 		return effects, err
 	}
+	if m.Kind() == models.KindProject {
+		if err := models.Lock(tx, m.Kind(), m.GetID()); err != nil {
+			return effects, err
+		}
+	}
+	if err := checkOpenEntities(tx, m); err != nil {
+		return effects, err
+	}
 	if rack, ok := m.(*models.Rack); ok {
 		if err := emptyRack(tx, r, rack); err != nil {
 			return effects, err

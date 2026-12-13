@@ -453,3 +453,20 @@ func TestCanManageProject(t *testing.T) {
 		}
 	}
 }
+
+func TestCreatorProjectRole(t *testing.T) {
+	for _, global := range models.GlobalRoles {
+		t.Run(global, func(t *testing.T) {
+			a := models.Account{ID: self, GlobalRole: global}
+			role := CreatorProjectRole(a)
+			if global == models.RoleTech {
+				memberships := []models.ProjectMembership{member(self, projectA, role)}
+				if !CanManageProject(a, memberships, projectA) || CanManageProject(a, memberships, projectB) {
+					t.Fatalf("creator role %q did not grant management of the new project only", role)
+				}
+			} else if role != "" {
+				t.Fatalf("unexpected creator membership %q", role)
+			}
+		})
+	}
+}

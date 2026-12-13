@@ -24,7 +24,8 @@ type Project struct {
 	ProjectName string `gorm:"not null" json:"project_name"`
 	Tag         string `gorm:"not null" json:"tag"`
 	// The default only fills rows that predate the column; Validate requires a color.
-	Color string `gorm:"not null;default:red" json:"color"`
+	Color  string `gorm:"not null;default:red" json:"color"`
+	Closed bool   `gorm:"not null;default:false" json:"closed"`
 	Tagged
 	DeleteBlockers []ProjectDeleteBlocker `gorm:"-" json:"delete_blockers"`
 }

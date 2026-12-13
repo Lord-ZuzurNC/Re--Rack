@@ -236,7 +236,7 @@
 	--ctp-mantle: #292c3c;
 	--ctp-crust: #232634;
 	--muted: var(--ctp-subtext1);
-	--accent-text: color-mix(in srgb, var(--accent) 70%, var(--text));
+	--accent-text: color-mix(in srgb, var(--accent) 60%, var(--text));
 	--danger-text: color-mix(in srgb, var(--danger) 50%, var(--text));
 	--border-strong: var(--ctp-overlay1);
 }
@@ -619,6 +619,18 @@ body {
 	overflow: hidden;
 }
 /* Inside a card the card is the box: its table is bare, its rows' rules alone. */
+/* A card's heading and its Edit button on one line (house edit pattern). */
+.card-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--space-2);
+	margin-bottom: var(--space-3);
+}
+.card-head h2 {
+	margin: 0;
+}
+
 .card :where(table) {
 	border: none;
 	border-radius: 0;

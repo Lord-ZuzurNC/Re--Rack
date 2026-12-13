@@ -271,6 +271,21 @@ asking for a different value. Under `/api/v1/projects`, admins and the project's
 managers receive a read-only `delete_blockers` array of `{kind, count}` entries.
 An empty array means no references block deletion. Other readers receive `null`.
 
+Projects expose a read-only boolean `closed` field. Existing and newly created
+projects start open. `GET /api/v1/projects` lists open projects by default. Pass
+`?include_closed=true` to include closed projects. `GET /api/v1/projects/{id}`
+returns either state. A `tech` who creates a project is granted its
+`project-manager` membership in the same transaction.
+
+`PATCH /api/v1/projects/{id}/closed` takes `{"closed":true}` to close the project
+or `{"closed":false}` to reopen it, and returns the updated project (`200`).
+It requires an admin or that project's project manager (`403` otherwise).
+Missing or invalid `closed` is refused (`400`). Closed projects remain readable.
+Writes to their details, inventory, team, milestones or requests are refused
+(`409`) with a message naming the project. Changing or deleting items checks
+the stored owner as well as any new owner. `GET /api/v1/me/projects` only
+returns open projects.
+
 No tag ever contains whitespace: a space separates tags, so a tag holding one is refused
 (`422`).
 

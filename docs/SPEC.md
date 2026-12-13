@@ -15,7 +15,7 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 
 - No tracking of the business lifecycle (purchase/configuration/testing/repackaging) — an
   item exists in the app only while physically present in a tracked building.
-- No delivery history: once an item permanently leaves, it is deleted. No `archived` state.
+- Once an item permanently leaves, it is deleted. Projects can be closed and reopened (§5).
 - No audit trail of changes.
 
 ## 2. Entities
@@ -192,13 +192,15 @@ any item in stock:             stock-area (own project or internal, no inheritan
   (**approver**). After an override, it also records and shows the system engineer's
   original decision, decider and time. Both decisions belong to the same request (§1).
 
-**Project management:** renaming, recolouring or deleting a project, and granting,
-changing or removing roles on it (its team), take an `admin` or a `project manager` of
-that project. Everyone else reads them; any `tech` creates a project. An account holds at
-most one role per project. Projects shows why deletion is unavailable while
-inventory, memberships, milestones, requests, reports or schedules refer to it.
-Removing or reassigning these references clears the block. The create and edit forms
-identify the project using a duplicate code beside the code field.
+**Project management:** An `admin` or the project's `project manager` can rename,
+recolour, close, reopen or delete the project and manage its team. A `tech` who creates
+a project becomes its project manager. An account holds at most one role per project.
+Closed projects are read-only and keep their inventory, team, requests and milestones
+visible. Reopen a closed project before changing its details, team, inventory, requests
+or milestones. Closed projects are hidden behind *Show closed* in Projects and excluded
+from forms that pick a project for a new write. The Delete confirmation links to
+inventory, memberships, milestones, requests, reports and schedules that block deletion.
+Removing or reassigning these references clears the block.
 
 **Account management:**
 - Only `admin` creates/manages accounts.
@@ -608,28 +610,25 @@ shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
 or to the building plan on its room; a mounted one also shows its rack's faces, every other
-item dimmed. While its reservation is on or ahead, a strip under its title says "Reserved
-until <date>" (or "from … to …" when it starts later), the approved request behind it with
-who filed and who approved it, and links to the calendar and to rack-view filtered on its
-name. Under its title: its kind as a badge, its project's swatch, *Copy name*, and links to
-the previous and next object (its rack's contents top U first, else its kind in the same
-container). Top-right beside its title (the rack page's too), *Move*
-(its form, opened under the title, moves it to another container; §5 move scope applies)
-and the red trash icon *Delete* (a confirm form, also under the title; a rack's asks what
-becomes of its contents, §7; an object's lists what goes with it, its reservation, power
-cables, what it feeds and the VMs it hosts, and then asks for a tick before it confirms).
-The rack's *Reserve a slot* action opens the request form (§7). *VM hosting reservation* is available on an
-`internal` server when the reader holds a project role. On an object with no reservation
-window, *Reserve* is available to readers with a role on that object's project
-and preselects that project. A server carrying `<project tag>::vm` relations (§4) says so under
-its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
-and name, and a *Stop hosting* button that, once confirmed, drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
-with those projects' swatches. Its *Edit* button turns the attributes into a form with the fields a new
-object is given (name, size, depth, a power-supply's outlets and socket, power input and
-declared draw; a power-supply's maximum draw is edited in its Power card), saved where the
-object already is: no destination to pick; rail, U position and mount change only by *Move*.
-Every editor on the page works the same way: a button opens a form with *Save* and
-*Cancel*, focus goes into it, Escape closes it. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
+item dimmed and the subject outlined. A strip below the title and actions lists approved
+reservations, pending requests, active or upcoming milestones and VM hosting windows
+with their dates and links to the relevant request, calendar or rack view. With no
+holds it says "Nothing holds this object". The title area also shows its kind, the project
+swatch and name, *Copy name* and labelled previous and next links.
+*Move* opens the destination form. When mounted in a rack, its faces show clickable
+free U runs for the selected mount. Changing the object's project during a reservation
+or milestone freeze shows the Move stakes and requires acknowledgment. The object
+Delete modal explains what goes with it, including reservations, milestone holds,
+cables and VM hosting, and says the deletion cannot be undone. Cancel receives focus.
+The rack page keeps its own Move and Delete behaviour (§7).
+Reservation actions sit beside the other page actions. An object reservation starts
+with its project preselected and returns to the object after filing. The *VM hosting*
+card lists each hosted project's name, swatch, window and request, and the authorized
+*Stop hosting* action (§4). On the rack page's contents, the host still carries the
+*VM host* badge with those project swatches.
+Each editable card has an *Edit* action in its header. Its form replaces the card's
+read view and has *Save* and *Cancel*. Power is edited in the Power card. Rail, U
+position and destination change through *Move*. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
 link above its title, to the page it hangs off: the list of its kind for an object (Racks,
 Rackable or Not-Rackable), Buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
@@ -889,39 +888,29 @@ viewing one is not enough.
 Collapsible left sidebar; collapsed, each link stays as its icon alone. It slides open and
 closed (a short width transition): closing, each label slides away behind its icon as the
 icons glide to the rail and the group headings fold; opening, the labels slide back out from
-behind them. It snaps instead under reduced motion. Four groups: **Spaces** (Buildings,
+behind them. It snaps instead under reduced motion. Four groups: **Spaces** (Home,
 one link per building, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
 Tags), **Views** and **Planning** (Projects, Requests, Calendar, Reports). **Account**
 (Settings, Theme, About, then who is signed in and Log out) is one block pinned to the
 sidebar's foot, flush with it, below the groups above it however short those are:
-- **Buildings**: the home page, titled so. First a **Today** strip of tiles, each a count linking to
-  where it is dealt with: requests to decide (only for whoever leads a project, or when
-  there are some; to Requests), reservations under way (to device-list filtered on them),
-  those released within 7 days (to the calendar), power alerts (to the power-supplies). A
-  tile with something to act on takes the warning hue; a zero stays plain. Then a table of
-  the buildings (name linking into its editor,
-  floors, rooms, stock-areas wherever they sit, racks placed out of its rack-spaces, e.g.
-  `2 of 4`, and the free U of its placed racks), sortable on each column and, past 8
-  buildings, filtered by name. With no building yet, an empty state stands in for the
-  table: the tagline and the next step (an `admin`'s *New building*; anyone else is told to
-  ask one). The table sits
-  under a *New building* button (an `admin`'s) opening a modal form: start from a template
-  (the default, picked when there is only one) or an empty plan, then the name; either
-  way it opens the new building's editor. `/?new=<template id>` opens it with that
-  template picked. Then one link per existing
-  building straight into its editor (§6).
+- **Home**: The *Today* section links to requests to decide, the reader's pending
+  requests, reservations ending within seven days, power alerts and milestone freezes.
+  A freeze tile uses its project's color, counts affected objects and says "Do not move
+  until" its end date. Zero counts share a quiet line. The next milestone appears beneath
+  the tiles. The *Buildings* section has the building table with free U, the number of
+  racks with available U and the largest continuous run, linked to the building's rack
+  inventory. It also shows floors, rooms, stock areas and racks placed out of rack
+  spaces. An admin can open *New building* and start from a template or an empty plan.
+  `/?new=<template id>` opens the form with that template selected.
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
-- **Projects**: its own page (`/projects/`): a *New project* button opening a modal form on top, then one card per
-  project: its color as the card's top edge, code and name, tags, and its footprint under
-  that project's filter, each count a link to those device-list rows ("in 1 rack, 2
-  rackable, 0 not rackable, 1 reserved": the racks holding its items, its rack-mounted and
-  other items, those reserved today), then its **Team** read on the card (each person and
-  role), managed under a *Manage the team* fold by whoever manages the project (§5), and
-  links to global-visual and rack-view filtered on it;
-  Settings only sums up each account's roles. Each card labels its own tag and shared
-  tags and links to the Tags directory.
+- **Projects** (`/projects/`): Search and sort projects, or open a card directly with
+  `?id=<project id>`. The card leads with its active freeze or next milestone, lists its
+  milestones and links to add one in Calendar with the project prefilled. The footprint
+  links to matching inventory and shows when an active reservation ends. Managers can
+  open the team fold to stage role changes and apply them with *Save*. *Show closed*
+  reveals closed cards and authorized users can reopen them.
 - **Tags** (`/tags/`): a standalone, searchable directory sorted by tag name or matching
   device count. Includes unused project tags, shared tags and tags on all object and
   container kinds (§4). Each row links to device-list (`?tag=`) and shows counts by kind

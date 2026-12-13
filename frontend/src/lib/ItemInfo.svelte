@@ -54,11 +54,13 @@
 			</dd>
 		{/if}
 	{/if}
+	{#if !own || item.reservation_to}
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
-		{reservationStatus(item, today)}{#if item.reservation_to && !own}: {formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
+		{own ? '' : reservationStatus(item, today)}{#if item.reservation_to}{own ? '' : ': '}{formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
 		{#if reserve}<a href={reserve} data-reserve>Reserve</a>{/if}
 	</dd>
+	{/if}
 	{#each milestones.filter((m) => m.project_id === item.project_id) as m (m.id)}
 		<dt>Milestone</dt>
 		<dd data-info-milestone>{m.name}, until {formatDate(m.to)}</dd>

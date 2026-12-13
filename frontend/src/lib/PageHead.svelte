@@ -16,9 +16,10 @@
 		ondelete,
 		reserve = null,
 		reserveLabel = '',
+		moreActions,
 		may = true,
 		notifications = false
-	}: { children: Snippet; open: 'move' | 'delete' | null; onmove: () => void; ondelete: () => void; reserve?: string | null; reserveLabel?: string; may?: boolean; notifications?: boolean } = $props();
+	}: { children: Snippet; open: 'move' | 'delete' | null; onmove: () => void; ondelete: () => void; reserve?: string | null; reserveLabel?: string; moreActions?: Snippet; may?: boolean; notifications?: boolean } = $props();
 </script>
 
 <header class="head">
@@ -31,6 +32,7 @@
 				<button type="button" class="danger icon" onclick={ondelete} aria-expanded={open === 'delete'} aria-label="Delete" title="Delete" data-delete><Icon name="trash" /></button>
 			{/if}
 		</div>{/if}
+		{@render moreActions?.()}
 		{#if reserve}<a class="button" href={reserve} data-reserve><Icon name="calendar" /> {reserveLabel}</a>{/if}
 	</div>
 </header>

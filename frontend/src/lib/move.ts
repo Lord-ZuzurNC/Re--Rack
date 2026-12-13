@@ -3,8 +3,8 @@
 // Nothing here refuses a move: the server holds who may move what; this names what is at
 // stake so the confirmation is an informed one.
 import { formatDate } from './dates';
-import type { Milestone } from './milestones';
-import type { Request } from './requests';
+import { covers, type Milestone } from './milestones';
+import { requestWindow, type Request } from './requests';
 import { plural } from './text';
 
 interface Movable {
@@ -14,20 +14,33 @@ interface Movable {
 	reservation_to?: string | null;
 }
 
-/** The lines a move confirmation lists for `item` of `kind`, none when nothing is at stake. */
-export function moveStakes(kind: string, item: Movable, requests: Request[], events: Milestone[], projectName: string, today: string): string[] {
-	const lines: string[] = [];
-	// A timestamp sorts after its own date, so one ending today still counts; it never equals
-	// the bare date, so >= and > (below, < and <=) are the same test.
+interface MoveContext {
+	cables?: number;
+	fed?: number;
+	hosts?: string[];
+}
+
+function milestoneStakes(item: Movable, events: Milestone[], projectName: string, today: string): string[] {
+	return projectMilestones(item, events, today).map((ev) => {
+		const when = covers(ev, today) ? `now, until ${formatDate(ev.to)}` : `from ${formatDate(ev.from)} to ${formatDate(ev.to)}`;
+		return `${projectName}'s milestone “${ev.name}” says not to touch it ${when}.`;
+	});
+}
+
+/** The lines a move confirmation lists for the object's holds and connections. */
+export function moveStakes(kind: string, item: Movable, requests: Request[], events: Milestone[], projectName: string, today: string, context?: MoveContext): string[] {
+	return [
+		...reservationStakes(kind, item, requests, today),
+		...milestoneStakes(item, events, projectName, today),
+		...(context?.hosts?.length ? [`It hosts VMs for ${context.hosts.join(', ')}.`] : []),
+		...(context?.cables ? [`Check ${plural(context.cables, 'connected power cable')} before moving.`] : []),
+		...(context?.fed ? [`Check ${plural(context.fed, 'item')} plugged into it before moving.`] : [])
+	];
+}
+
+function reservationStakes(kind: string, item: Movable, requests: Request[], today: string): string[] {
 	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
-	if (item.reservation_to && item.reservation_to >= today) lines.push(reservedLine(kind, item, requests));
-	for (const ev of events) {
-		// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
-		if (ev.project_id !== item.project_id || ev.to < today) continue;
-		const when = ev.from.slice(0, 10) <= today ? `now, until ${formatDate(ev.to)}` : `from ${formatDate(ev.from)} to ${formatDate(ev.to)}`;
-		lines.push(`${projectName}'s milestone “${ev.name}” says not to touch it ${when}.`);
-	}
-	return lines;
+	return item.reservation_to && item.reservation_to >= today ? [reservedLine(kind, item, requests)] : [];
 }
 
 /** "It is reserved from … to …", with the approved request behind it, if any. */
@@ -41,10 +54,8 @@ function reservedLine(kind: string, item: Movable, requests: Request[]): string 
  * The lines a delete confirmation lists: its reservation, its own power `cables`, the `fed`
  * cables landing on it (a power-supply) and the projects it `hosts` VMs for. None when nothing goes with it.
  */
-export function deleteStakes(kind: string, item: Movable, requests: Request[], today: string, cables: number, fed: number, hosts: string[]): string[] {
-	const lines: string[] = [];
-	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
-	if (item.reservation_to && item.reservation_to >= today) lines.push(reservedLine(kind, item, requests));
+export function deleteStakes(kind: string, item: Movable, requests: Request[], today: string, cables: number, fed: number, hosts: string[], events: Milestone[], projectName: string): string[] {
+	const lines = [...reservationStakes(kind, item, requests, today), ...milestoneStakes(item, events, projectName, today)];
 	if (cables) lines.push(`Its ${plural(cables, 'power cable')} ${cables === 1 ? 'goes' : 'go'} with it.`);
 	if (fed) lines.push(`${plural(fed, 'item')} plugged into it ${fed === 1 ? 'loses its cable' : 'lose their cables'}.`);
 	if (hosts.length) lines.push(`It stops hosting VMs for ${hosts.join(', ')}.`);
@@ -66,4 +77,49 @@ export function reservationOf(kind: string, item: Movable, requests: Request[], 
 	const to = formatDate(item.reservation_to);
 	const window = item.reservation_from && item.reservation_from.slice(0, 10) > today ? `Reserved from ${formatDate(item.reservation_from)} to ${to}` : `Reserved until ${to}`;
 	return { window, request: approvedFor(kind, item, requests) ?? null };
+}
+
+
+export const projectMilestones = (item: Movable, events: Milestone[], today: string): Milestone[] =>
+	// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
+	events.filter((event) => event.project_id === item.project_id && event.to >= today);
+
+export const requestHref = (id: number) => `/requests/?request=${id}`;
+
+export const holdCalendarHref = (date: string, projectId?: number | null): string =>
+	`/calendar/?month=${date.slice(0, 7)}&date=${date.slice(0, 10)}${projectId == null ? '' : `&project=${projectId}`}#day-${date.slice(0, 10)}`;
+
+export interface ObjectHold {
+	label: string;
+	window: string;
+	href: string;
+}
+
+export function objectHolds(kind: string, item: Movable, requests: Request[], events: Milestone[], today: string, hosts: { id: number; project_name: string }[]): ObjectHold[] {
+	const lines: ObjectHold[] = [];
+	const reservation = reservationOf(kind, item, requests, today);
+	if (reservation) lines.push({
+		label: reservation.request ? `Approved: request #${reservation.request.id}` : 'Reservation',
+		window: reservation.window,
+		href: reservation.request ? requestHref(reservation.request.id) : holdCalendarHref(item.reservation_from ?? today, item.project_id)
+	});
+	for (const request of requests) {
+		const forItem = request.item_kind === kind && request.item_id === item.id;
+		const forVM = kind === 'server' && request.type === 'vm' && request.server_id === item.id;
+		if (request.status === 'pending' && (forItem || forVM)) {
+			lines.push({ label: `Pending: request #${request.id}`, window: requestWindow(request), href: requestHref(request.id) });
+		}
+		// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
+		if (request.status !== 'approved' || !forVM || (request.reservation_to && request.reservation_to < today)) continue;
+		const host = hosts.find((project) => project.id === request.project_id);
+		if (host) lines.push({ label: `VM hosting for ${host.project_name} · request #${request.id}`, window: requestWindow(request), href: requestHref(request.id) });
+	}
+	for (const event of projectMilestones(item, events, today)) {
+		lines.push({
+			label: `Milestone: ${event.name}`,
+			window: `${formatDate(event.from)} – ${formatDate(event.to)}`,
+			href: holdCalendarHref(covers(event, today) ? today : event.from, event.project_id)
+		});
+	}
+	return lines;
 }

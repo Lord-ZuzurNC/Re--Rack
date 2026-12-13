@@ -15,6 +15,7 @@ export interface Project {
 	tag: string;
 	color: ProjectColor;
 	tags?: string[];
+	closed?: boolean;
 }
 
 /** The fields every taggable entity carries; `project_id` only on an object. */

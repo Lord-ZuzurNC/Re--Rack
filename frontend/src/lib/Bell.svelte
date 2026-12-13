@@ -8,8 +8,13 @@
 	import { KIND_LABELS, objectHref, type ObjKind } from '#lib/scope';
 	import { errorText, plural } from '#lib/text';
 
-	let { inline = false }: { inline?: boolean } = $props();
-	const id = $props.id();
+	let { inline = false, popoverId, onunread }: {
+		inline?: boolean;
+		popoverId?: string;
+		onunread?: (count: number | null) => void;
+	} = $props();
+	const generatedId = $props.id();
+	const id = $derived(popoverId ?? generatedId);
 
 	const alerts: Record<string, { title: string; tone: string }> = {
 		'power-alert': { title: 'Power overload', tone: 'urgent' },
@@ -41,6 +46,8 @@
 	let error = $state('');
 	let busy = $state(false);
 	let loaded = $state(false);
+	let available = $state(false);
+	$effect(() => onunread?.(available ? unread : null));
 	const act = async (fn: () => Promise<void>) => {
 		if (busy) return;
 		const focused = document.activeElement;
@@ -57,7 +64,7 @@
 		}
 	};
 	onMount(() => {
-		void act(async () => { list = await api<Notification[]>('GET', 'notifications'); }).finally(() => (loaded = true));
+		void act(async () => { list = await api<Notification[]>('GET', 'notifications'); available = true; }).finally(() => (loaded = true));
 	});
 	const markRead = (n: Notification) => act(async () => {
 		const saved = await api<Notification>('POST', `notifications/${n.id}/read`);
@@ -88,6 +95,9 @@
 		menu.style.right = `max(var(--space-3), ${innerWidth - r.right}px)`;
 		menu.style.maxHeight = `min(26rem, calc(100dvh - ${r.bottom + 8}px - var(--space-3)))`;
 	};
+	const dismissOnBlur = (e: FocusEvent) => {
+		if (e.relatedTarget instanceof Node && !menu?.contains(e.relatedTarget)) menu?.hidePopover();
+	};
 	const toggled = (e: ToggleEvent) => {
 		open = e.newState === 'open';
 		if (open) menu?.focus();
@@ -100,7 +110,7 @@
 		<span class="count tabular" class:none={!unread} data-unread>{unread}</span>
 	</button>
 	<div class="sr-only" role="status">{!loaded ? 'Loading notifications…' : error ? '' : list.length ? `${plural(unread, 'unread notification')}.` : 'No notifications yet.'}</div>
-	<div {id} class="panel" popover="auto" role="region" aria-labelledby={`${id}-title`} tabindex="-1" bind:this={menu} onbeforetoggle={place} ontoggle={toggled}>
+	<div {id} class="panel" popover="auto" role="region" aria-labelledby={`${id}-title`} tabindex="-1" bind:this={menu} onbeforetoggle={place} ontoggle={toggled} onfocusout={dismissOnBlur}>
 		<h2 id={`${id}-title`}>Notifications</h2>
 		<div class="actions">
 			<button class="small" aria-disabled={busy} disabled={!unread} onclick={markAllRead}>Mark all read</button>
@@ -118,7 +128,7 @@
 						<button type="button" class="icon danger dismiss" aria-disabled={busy} aria-label="Delete notification: {n.message}" title="Delete" onclick={() => remove(n)}>×</button>
 					</div>
 					<time datetime={n.created_at}>{formatUTC(n.created_at)}</time>
-					<div>{n.message}</div>
+					<div>{n.message.charAt(0).toUpperCase() + n.message.slice(1)}</div>
 					<div class="row">
 						{#if link}<a href={link.href} aria-label="{link.text}: {n.message}" onclick={() => menu?.hidePopover()}>{link.text}</a>{/if}
 						{#if !n.read}<button type="button" class="small" aria-disabled={busy} aria-label="Mark read: {n.message}" onclick={() => markRead(n)}>Mark read</button>{/if}
@@ -197,6 +207,7 @@
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
+		box-shadow: var(--shadow-lg);
 		outline-offset: -2px;
 	}
 	.panel h2 {

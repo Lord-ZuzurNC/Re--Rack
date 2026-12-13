@@ -2,12 +2,6 @@
 	import Load from '#lib/Load.svelte';
 	import { loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
-	// Home: a "Today" strip of what needs a look (requests to decide, for whoever leads a
-	// project; reservations under way and ending soon; power alerts), then every building with
-	// its counts and free U, sortable, and filtered by name past 8 of them; with none yet, what
-	// to do next instead. An admin creates one here (SPEC §5): from a
-	// template by default, or empty. /?new=<template id> opens that form with the template
-	// picked (Templates' Use).
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -19,11 +13,14 @@
 	import Logo from '#lib/Logo.svelte';
 	import { contentsText, type BuildingTemplate } from '#lib/templates';
 	import TemplateThumb from '#lib/TemplateThumb.svelte';
-	import { errorText } from '#lib/text';
-	import { OBJ_PATHS, contentsOf, freeU, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import { errorText, plural } from '#lib/text';
+	import { formatDate, localDay } from '#lib/dates';
+	import type { Milestone } from '#lib/milestones';
+	import type { Project } from '#lib/ownership';
+	import { OBJ_PATHS, contentsOf, freeU, largestRun, projectColor, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
 	import { leadsAny, type Me, type Membership } from '#lib/roles';
-	import { todayCounts } from '#lib/today';
+	import { todayCounts, todayMilestones } from '#lib/today';
 	import Callout from '#lib/Callout.svelte';
 	import { say } from '#lib/notice.svelte';
 
@@ -32,17 +29,29 @@
 	let requests = $state<Request[]>([]);
 	let me = $state<Me>();
 	let memberships = $state<Membership[]>([]);
+	let milestones = $state<Milestone[]>([]);
+	let projects = $state<Project[]>([]);
+	let unread = $state<number | null>(null);
 	const lead = $derived(!!me && leadsAny(me, memberships));
-	const racks = $derived(entries.filter((e) => e.kind === 'rack').map(({ item }) => ({ parent_type: item.parent_type, parent_id: item.parent_id as number, free: freeU(item.height as number, contentsOf(entries, item.id)) })));
+	const racks = $derived(entries.filter((e) => e.kind === 'rack').map(({ item }) => {
+		const contents = contentsOf(entries, item.id);
+		const height = item.height as number;
+		return {
+			parent_type: item.parent_type,
+			parent_id: item.parent_id as number,
+			free: freeU(height, contents),
+			largest: largestRun(height, contents)?.size ?? 0
+		};
+	}));
 	let lists = $state<Omit<Lists, 'racks'>>({ floors: [], rooms: [], stockAreas: [], rackSpaces: [] });
 	const counts = $derived(buildingCounts({ ...lists, racks }));
 	const COLS = [
 		['name', 'Name'],
+		['free', 'Free U'],
 		['floors', 'Floors'],
 		['rooms', 'Rooms'],
 		['stock', 'Stock areas'],
-		['racks', 'Racks placed'],
-		['free', 'Free U']
+		['racks', 'Racks placed']
 	] as const;
 	let sortCol = $state<(typeof COLS)[number][0]>('name');
 	let desc = $state(false);
@@ -52,7 +61,26 @@
 		desc = sortCol === c && !desc;
 		sortCol = c;
 	};
-	const t = $derived(todayCounts(requests, entries, new Date().toISOString().slice(0, 10)));
+	const today = localDay();
+	const t = $derived(todayCounts(requests, entries, today, me?.id ?? 0));
+	const planning = $derived(todayMilestones(milestones, entries, today));
+	const hardwareStatus = $derived({
+		loading: inventoryLoads.some(({ task }) => task.loading),
+		error: inventoryLoads.some(({ task }) => task.error)
+	});
+	const requestsReady = $derived(!requestsLoad.loading && !requestsLoad.error);
+	const inventoryReady = $derived(!hardwareStatus.loading && !hardwareStatus.error);
+	const quiet = $derived.by(() => {
+		const lines: string[] = [];
+		if (requestsReady && (lead || admin) && !t.approve) lines.push('no requests to decide');
+		if (requestsReady && !lead && me && !t.mine) lines.push('no pending requests of yours');
+		if (requestsReady && inventoryReady && !t.expiring) lines.push('no reservations ending soon');
+		if (inventoryReady && !t.power) lines.push('no power alerts');
+		if (inventoryReady && !milestonesLoad.loading && !milestonesLoad.error && !planning.freezes.length) lines.push('no milestone freezes');
+		if (unread === 0) lines.push('no unread notifications');
+		return lines.join(' · ');
+	});
+	const projectName = (id: number) => projects.find((project) => project.id === id)?.project_name ?? `Project #${id}`;
 	let name = $state('');
 	let admin = $state(false);
 	let templates = $state<BuildingTemplate[]>([]);
@@ -83,6 +111,8 @@
 	const roomsLoad = task(() => api<typeof lists.rooms>('GET', 'rooms'), (value) => { lists.rooms = value; });
 	const stockLoad = task(() => api<typeof lists.stockAreas>('GET', 'stock-areas'), (value) => { lists.stockAreas = value; });
 	const spacesLoad = task(() => api<typeof lists.rackSpaces>('GET', 'rack-spaces'), (value) => { lists.rackSpaces = value; });
+	const milestonesLoad = task(() => api<Milestone[]>('GET', 'milestone-events'), (value) => { milestones = value; });
+	const projectsLoad = task(() => api<Project[]>('GET', 'projects?include_closed=true'), (value) => { projects = value; });
 	const requestsLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
 	const membershipLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
 	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; admin = value.global_role === 'admin'; if (admin) void templatesLoad.run(); });
@@ -93,7 +123,7 @@
 			entries = [...entries.filter((entry) => entry.kind !== kind), ...value.map((item) => ({ kind, item }))];
 		})
 	}));
-	onMount(() => { void Promise.allSettled([buildingsLoad.run(), floorsLoad.run(), roomsLoad.run(), stockLoad.run(), spacesLoad.run(), requestsLoad.run(), membershipLoad.run(), accountLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
+	onMount(() => { void Promise.allSettled([buildingsLoad.run(), floorsLoad.run(), roomsLoad.run(), stockLoad.run(), spacesLoad.run(), requestsLoad.run(), milestonesLoad.run(), projectsLoad.run(), membershipLoad.run(), accountLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
 
 	// The form, fresh: the asked template, else the only one, else none picked yet.
 	async function openNew(picked: number | null = null) {
@@ -125,7 +155,7 @@
 	};
 </script>
 
-<svelte:head><title>Buildings - Re::Rack</title></svelte:head>
+<svelte:head><title>Home - Re::Rack</title></svelte:head>
 
 <main>
 	<Load task={floorsLoad} label="Floors" />
@@ -135,20 +165,50 @@
 	<Load task={requestsLoad} label="Requests" />
 	<Load task={membershipLoad} label="Project roles" />
 	<Load task={accountLoad} label="Building permissions" />
-	<h1>Buildings</h1>
-	<Bell />
-	<!-- Today: what needs a look now, each a link to where it is dealt with. -->
-	<section class="today" aria-label="Today">
+	<h1>Home</h1>
+	<Bell popoverId="home-notifications" onunread={(count) => unread = count} />
+	<section class="today" aria-labelledby="today-title">
+		<h2 id="today-title">Today</h2>
+		<p class="muted">Requests, reservations and milestones affecting work today or in the next 7 days.</p>
+		<Load task={milestonesLoad} label="Milestones" />
+		<Load task={projectsLoad} label="Projects" />
 		{#each inventoryLoads as { kind, task } (kind)}<Load {task} label={OBJ_PATHS[kind]} />{/each}
-		{#snippet tile(n: number, label: string, href: string, key: string, hot: boolean)}
-			<a class="tile card" class:hot={hot && n > 0} {href} data-tile={key}><strong class="tabular">{loaded ? n : '…'}</strong><span>{label}</span></a>
+		{#snippet tile(n: number, label: string, href: string, key: string, tone = '')}
+			{#if n}
+				<a class="tile card" class:warning={tone === 'warning'} class:accent={tone === 'accent'} {href} data-tile={key}><strong class="tabular">{n}</strong><span>{label}</span></a>
+			{/if}
 		{/snippet}
-		{#if lead || t.approve}{@render tile(t.approve, (t.approve === 1 ? 'request' : 'requests') + ' to decide', '/requests/', 'approve', true)}{/if}
-		{@render tile(t.frozen, 'reserved now', '/device-list/?reservation=active', 'frozen', false)}
-		{@render tile(t.expiring, 'released within 7 days', '/calendar/', 'expiring', true)}
-		{@render tile(t.power, t.power === 1 ? 'power alert' : 'power alerts', '/device-list/?kind=power-supply', 'power', true)}
+		<div class="tiles">
+			{#if requestsLoad.loading || accountLoad.loading || membershipLoad.loading}
+				<div class="tile card" aria-busy="true"><strong aria-hidden="true">…</strong><span>Checking requests</span></div>
+			{:else}
+				{@render tile(t.approve, t.approve === 1 ? 'Request to decide' : 'Requests to decide', '/requests/?scope=toDecide&status=pending', 'approve', 'accent')}
+				{#if !lead}
+					{@render tile(t.mine, 'Your pending requests', '/requests/?scope=mine&status=pending', 'mine')}
+				{/if}
+			{/if}
+			{@render tile(t.expiring, t.expiring === 1 ? 'Reservation ending soon' : 'Reservations ending soon', '/calendar/?ending=soon', 'expiring')}
+			{@render tile(t.power, t.power === 1 ? 'Power alert' : 'Power alerts', '/device-list/?kind=power-supply&power_alert=1', 'power', me && me.global_role !== 'viewer' ? 'warning' : '')}
+			{#each planning.freezes as line (line.projectId)}
+				<a class="tile card freeze" href={line.href} style:--project={projectColor(line.projectId, projects)} data-tile="freeze">
+					<strong class="tabular">{line.count}</strong>
+					<span><span class="swatch" style:background="var(--project)"></span> {projectName(line.projectId)} {line.count === 1 ? 'item' : 'items'} frozen</span>
+					<span>Do not move until {formatDate(line.until)}</span>
+				</a>
+			{/each}
+			{#if unread}
+				<button type="button" class="tile card" popovertarget="home-notifications" data-tile="notifications">
+					<strong class="tabular">{unread}</strong><span>{unread === 1 ? 'Unread notification' : 'Unread notifications'}</span>
+				</button>
+			{/if}
+		</div>
+		{#if quiet}<p class="muted quiet">{quiet}</p>{/if}
+		{#if planning.next}
+			<p class="next">Next milestone <a href="/calendar/?project={planning.next.project_id}&month={planning.next.from.slice(0, 7)}&date={planning.next.from.slice(0, 10)}#day-{planning.next.from.slice(0, 10)}">{planning.next.name}</a> · {formatDate(planning.next.from)}</p>
+		{/if}
 	</section>
-	<section class="buildings" aria-label="Buildings">
+	<section class="buildings" aria-labelledby="buildings-title">
+		<h2 id="buildings-title">Buildings</h2>
 		<Load task={buildingsLoad} label="Buildings" />
 		{#if admin}<Load task={templatesLoad} label="Building templates" />{/if}
 		{#snippet newBuilding()}
@@ -159,8 +219,7 @@
 			<!-- The first run: what the app is for, and the one next step this role has. -->
 			<div class="empty" data-empty>
 				<span class="motif"><Logo size={48} /></span>
-				<h2>No buildings yet</h2>
-				<p class="muted">Plan. Reserve. Deploy.</p>
+				<h3>No buildings yet</h3>
 				{#if admin}
 					<p>Start from a template to get rooms, rack-spaces and racks at once, or draw an empty plan.</p>
 					<p>{@render newBuilding()}</p>
@@ -176,7 +235,7 @@
 				</p>
 			{/if}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-			<div class="table-wrap" role="region" aria-label="Buildings" tabindex="0"><table class="stack">
+			<div class="table-wrap" role="region" aria-label="Building inventory" tabindex="0"><table class="stack">
 				<thead>
 					<tr>
 						{#each COLS as [c, label] (c)}
@@ -190,11 +249,16 @@
 					{#each rows as b (b.id)}
 						<tr>
 							<td data-label="Name"><a class="name" href="/building/?id={b.id}" title={b.name}>{b.name}</a></td>
+							<td data-label="Free U" data-free>
+								{#if hardwareStatus.loading}…
+								{:else if hardwareStatus.error}<span class="muted">Unavailable</span>
+								{:else if b.free}<a href="/device-list/?kind=rack&building={b.id}&free_u=0.5&sort=free&desc=1">{b.free} U</a> in {plural(b.freeRacks, 'rack')}, largest {b.largest} U
+								{:else}0 U{/if}
+							</td>
 							<td data-label="Floors" class="num">{b.floors}</td>
 							<td data-label="Rooms" class="num">{b.rooms}</td>
 							<td data-label="Stock areas" class="num">{b.stock}</td>
 							<td data-label="Racks" class="num">{b.racks} of {b.spaces}<span class="sr-only"> rack-spaces</span></td>
-							<td data-label="Free U" class="num" data-free>{b.free}</td>
 						</tr>
 					{:else}
 						<tr><td colspan={COLS.length} class="muted">No building matches “{filter.trim()}”.</td></tr>
@@ -261,7 +325,7 @@
 	.motif {
 		color: var(--accent);
 	}
-	.empty h2 {
+	.empty h3 {
 		margin-top: var(--space-3);
 	}
 	th button {
@@ -287,13 +351,19 @@
 		white-space: nowrap;
 		vertical-align: bottom;
 	}
-	/* The Today strip: one row of equal tiles, two per row on a phone; a big count over its label.
-	   A tile with something to act on takes the warning hue; a zero stays quiet. */
 	.today {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-		gap: var(--space-4);
 		margin-bottom: var(--space-5);
+	}
+	.tiles {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+		gap: var(--space-3);
+	}
+	.quiet, .next {
+		margin: var(--space-2) 0;
+	}
+	.quiet::first-letter {
+		text-transform: uppercase;
 	}
 	.tile {
 		display: flex;
@@ -301,7 +371,8 @@
 		gap: var(--space-1);
 		margin: 0;
 		padding: var(--space-4);
-		color: var(--muted);
+		color: var(--text);
+		text-align: start;
 		text-decoration: none;
 	}
 	.tile strong {
@@ -312,12 +383,20 @@
 	.tile:hover {
 		background: var(--surface-2);
 	}
-	.tile.hot {
-		border-color: var(--warning-line);
+	.tile.warning {
+		border: 2px solid var(--warning);
 		background: var(--warning-soft);
 	}
-	.tile.hot strong {
-		color: var(--warning);
+	.tile.accent {
+		border: 2px solid var(--accent-text);
+		background: var(--accent-soft);
+	}
+	.tile.freeze {
+		border-inline-start: var(--space-1) solid var(--project);
+		background: color-mix(in srgb, var(--project) 12%, var(--surface));
+	}
+	.tile:is(.warning, .accent, .freeze):hover {
+		text-decoration: underline;
 	}
 	.start {
 		display: flex;

@@ -4,7 +4,7 @@ import { ask, asking, dismissForm, notice, say, type AskFields } from './notice.
 // First, before any call changes them.
 describe('at start', () => {
 	it('nothing is said or asked', () => {
-		expect(notice).toEqual({ text: '', n: 0 });
+		expect(notice).toEqual({ text: '', n: 0, undo: undefined });
 		expect(asking.q).toBeNull();
 	});
 });
@@ -14,8 +14,17 @@ describe('say', () => {
 		const n = notice.n;
 		say('Saved.');
 		say('Saved.');
-		expect(notice).toEqual({ text: 'Saved.', n: n + 2 });
+		expect(notice).toEqual({ text: 'Saved.', n: n + 2, undo: undefined });
 	});
+});
+
+it('lets the latest saved action provide or clear an Undo callback', () => {
+	const undo = vi.fn();
+	say('Role saved.', undo);
+	notice.undo?.();
+	expect(undo).toHaveBeenCalledOnce();
+	say('Another change saved.');
+	expect(notice.undo).toBeUndefined();
 });
 
 describe('ask', () => {

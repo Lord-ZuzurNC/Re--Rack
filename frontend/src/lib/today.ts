@@ -1,22 +1,25 @@
-// Home's "Today" strip (SPEC §13): what needs a look now, counted from the plain lists.
-import { SOON_DAYS } from './milestones';
+// Home's Today strip derives its work from the same lists as the calendar.
+import { calendarEvents, covers, frozenMilestones, SOON_DAYS, type CalEvent, type Milestone } from './milestones';
 import type { Request } from './requests';
-import { reservationStatus, type Entry } from './scope';
+import type { Entry } from './scope';
 
-export interface Today {
-	approve: number; // pending requests the reader may decide
-	frozen: number; // objects whose reservation window is under way
-	expiring: number; // of those, the ones released within SOON_DAYS days
-	power: number; // power-supplies over their limit
-}
+export const endingSoon = (event: CalEvent, today: string): boolean =>
+	event.kind === 'reservation' && covers(event, today) &&
+	Date.parse(event.to.slice(0, 10)) - Date.parse(today) <= SOON_DAYS * 86_400_000;
 
-/** The strip's counts on `today` (YYYY-MM-DD). */
-export function todayCounts(requests: Request[], entries: Entry[], today: string): Today {
-	const active = entries.filter((e) => reservationStatus(e.item, today) === 'active');
+export function todayCounts(requests: Request[], entries: Entry[], today: string, accountId: number) {
 	return {
 		approve: requests.filter((r) => r.can_approve && r.status === 'pending').length,
-		frozen: active.length,
-		expiring: active.filter((e) => Date.parse(e.item.reservation_to!.slice(0, 10)) - Date.parse(today) <= SOON_DAYS * 86_400_000).length,
+		mine: requests.filter((r) => r.account_id === accountId && r.status === 'pending').length,
+		// Stryker disable next-line ArrayDeclaration: milestones never count, endingSoon keeps reservations only
+		expiring: calendarEvents([], entries, requests, today).filter((event) => endingSoon(event, today)).length,
 		power: entries.filter((e) => e.kind === 'power-supply' && e.item.power_alert).length
 	};
+}
+
+export function todayMilestones(events: Milestone[], entries: Entry[], today: string) {
+	const freezes = frozenMilestones(events, entries, today).filter((line) => line.count > 0);
+	const next = events.filter((event) => event.from.slice(0, 10) > today)
+		.sort((a, b) => a.from.localeCompare(b.from))[0];
+	return { freezes, next };
 }

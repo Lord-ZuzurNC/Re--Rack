@@ -25,6 +25,7 @@
 		roomId,
 		objects = [],
 		brief = false,
+		cardPower = false,
 		editable = true,
 		run,
 		reload
@@ -39,6 +40,7 @@
 		racks?: { id: number; name: string }[]; // every rack: where the picker's power-supplies are
 		objects?: { kind: string; item: { id: number; name: string; power_usage?: Power | null } }[]; // what a power-supply's Feeds row names
 		brief?: boolean;
+		cardPower?: boolean;
 		editable?: boolean;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
 		reload: () => Promise<void>; // after a plug or an unplug
@@ -72,7 +74,7 @@
 		if (s.load_watts === undefined) return '';
 		const a = preview(s as Parameters<typeof preview>[0], item.power_usage);
 		const max = s.maximum_watts !== null && s.maximum_watts !== undefined ? ` of ${s.maximum_watts} W` : '';
-		return `, then ${a.watts} W${max}${a.skipped ? ` (this one adds nothing: ${a.skipped})` : ''}${a.alert ? ', over its maximum draw' : ''}`;
+		return `, load would be ${a.watts} W${max}${a.skipped ? ` (this one adds nothing: ${a.skipped})` : ''}${a.alert ? ', over its maximum draw' : ''}`;
 	}
 
 	function plug(provider_kind: string, provider_id: number) {
@@ -138,7 +140,7 @@
 		<dd>
 			<span class="tabular">{drawText(item.maximum_draw)}</span>
 			<!-- Stays in place while its form is open: closing gives it the focus back. -->
-			{#if editable}<button type="button" class="small" aria-label="Edit maximum draw of {item.name}" aria-expanded={drawing} onclick={() => (drawing ? (drawing = false) : editDraw())}>Edit</button>{/if}
+			{#if editable && !cardPower}<button type="button" class="small" aria-label="Edit maximum draw of {item.name}" aria-expanded={drawing} onclick={() => (drawing ? (drawing = false) : editDraw())}>Edit</button>{/if}
 			{#if drawing}
 				<Panel onclose={() => (drawing = false)}><form class="draw" onsubmit={setDraw} aria-label="Maximum draw of {item.name}">
 					<input type="number" min="0" step="any" placeholder="none" aria-label="Maximum draw" bind:value={draw} />
@@ -207,6 +209,7 @@
 				{:else}
 					<span>none</span>
 				{/each}
+				{#if cardPower}<button type="button" class="small" onclick={() => { picking = false; toggle?.focus(); }}>Cancel</button>{/if}
 			</span>
 		{/if}
 		<!-- One cable per line, wrapping the target and warning. -->

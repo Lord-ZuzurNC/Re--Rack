@@ -13,7 +13,7 @@
 	import type { Project } from '#lib/ownership';
 	import { newMountForm, railsOf, slotBlocker, slotFromQuery, SOCKET_TYPES, type Item, type Kind, type Placed, type Rail } from '#lib/rack';
 	import { leadsAny, type Me, type Membership } from '#lib/roles';
-	import { OBJ_PATHS, projectColor, type Obj, type ObjKind } from '#lib/scope';
+	import { OBJ_PATHS, objectHref, projectColor, type Obj, type ObjKind } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import type { IconName } from '#lib/icons';
 	import { formatDate } from '#lib/dates';
@@ -396,9 +396,16 @@
 			const made = await api<Request>('POST', 'requests', body);
 			requests = [...requests, made];
 			dialog.close();
+			say(`#${made.id} filed. A system engineer or project manager of ${projectName(made.project_id)} can decide it.`);
+			if (page.url.searchParams.get('return') === 'object') {
+				const source = type === 'item-reservation' ? target : type === 'vm' && serverId !== '' ? { kind: 'server' as const, item: { id: serverId } } : null;
+				if (source) {
+					await goto(objectHref(source));
+					return;
+				}
+			}
 			clearFilters();
 			chooseScope('mine');
-			say(`#${made.id} filed. A system engineer or project manager of ${projectName(made.project_id)} can decide it.`);
 			void refreshRequests();
 		} catch (err) {
 			reportError(err, (message) => (filingError = message));
