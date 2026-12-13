@@ -12,7 +12,7 @@ export interface Lists {
 	rooms: { id: number; floor_id: number }[];
 	stockAreas: Placed[];
 	rackSpaces: { id: number; room_id: number }[];
-	racks: (Placed & { free?: number })[]; // free: its free U, when known
+	racks: (Placed & { free?: number; largest?: number })[]; // free: its free U, when known
 }
 export interface Counts {
 	floors: number;
@@ -23,6 +23,9 @@ export interface Counts {
 	spaces: number;
 	/** The free U of its placed racks, summed. */
 	free: number;
+	/** Racks contributing free U and the largest contiguous run among them. */
+	freeRacks: number;
+	largest: number;
 }
 
 /** The counts of one building, by id, over `d`. */
@@ -45,8 +48,10 @@ export function buildingCounts(d: Lists): (id: number) => Counts {
 	};
 	return (id) => {
 		const n = (list: (number | undefined)[]) => list.filter((b) => b === id).length;
-		const free = d.racks.reduce((sum, r, i) => sum + (owners.racks[i] === id ? (r.free ?? 0) : 0), 0);
-		return { floors: n(owners.floors), rooms: n(owners.rooms), stock: n(owners.stock), racks: n(owners.racks), spaces: n(owners.spaces), free };
+		const available = d.racks.filter((r, i) => owners.racks[i] === id && (r.free ?? 0) > 0);
+		const free = available.reduce((sum, r) => sum + (r.free ?? 0), 0);
+		const largest = Math.max(0, ...available.map((r) => r.largest ?? 0));
+		return { floors: n(owners.floors), rooms: n(owners.rooms), stock: n(owners.stock), racks: n(owners.racks), spaces: n(owners.spaces), free, freeRacks: available.length, largest };
 	};
 }
 

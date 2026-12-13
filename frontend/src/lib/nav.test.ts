@@ -16,7 +16,7 @@ describe('navGroups', () => {
 	});
 	it('links each building into its editor, after the home page and before their templates', () => {
 		expect(nav[0].items.map((i) => [i.href, i.label, i.icon])).toEqual([
-			['/', 'Buildings', 'home'],
+			['/', 'Home', 'home'],
 			['/building/?id=3', 'HQ', 'building'],
 			['/building/?id=7', 'Annex', 'building'],
 			['/templates/', 'Building templates', 'template']

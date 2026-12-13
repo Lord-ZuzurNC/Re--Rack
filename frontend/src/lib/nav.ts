@@ -62,7 +62,7 @@ export const navGroups = (buildings: { id: number; name: string }[]): NavGroup[]
 	{
 		title: 'Spaces',
 		items: [
-			{ href: '/', label: 'Buildings', icon: 'home' },
+			{ href: '/', label: 'Home', icon: 'home' },
 			...buildings.map((b): NavItem => ({ href: `/building/?id=${b.id}`, label: b.name, icon: 'building' })),
 			{ href: '/templates/', label: 'Building templates', icon: 'template' }
 		]

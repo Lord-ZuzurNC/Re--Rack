@@ -26,21 +26,26 @@ const lists = {
 		{ parent_type: 'floor', parent_id: 12 }
 	],
 	racks: [
-		{ parent_type: 'rack-space', parent_id: 30, free: 10 },
-		{ parent_type: 'rack-space', parent_id: 32, free: 2.5 },
-		{ parent_type: 'stock-area', parent_id: 20, free: 42 }, // stored, not placed (20 is also a room's id)
-		{ parent_type: 'rack-space', parent_id: 33 } // free U unknown: none counted
+		{ parent_type: 'rack-space', parent_id: 30, free: 10, largest: 6 },
+		{ parent_type: 'rack-space', parent_id: 32, free: 2.5, largest: 2.5 },
+		{ parent_type: 'stock-area', parent_id: 20, free: 42, largest: 42 }, // stored, not placed (20 is also a room's id)
+		{ parent_type: 'rack-space', parent_id: 33 }, // free U unknown: none counted
+		{ parent_type: 'rack-space', parent_id: 31, free: 0 }
 	]
 };
 
 describe('buildingCounts', () => {
 	const count = buildingCounts(lists);
 	it('counts what a building holds through each container chain', () => {
-		expect(count(1)).toEqual({ floors: 2, rooms: 2, stock: 2, racks: 2, spaces: 3, free: 12.5 });
-		expect(count(2)).toEqual({ floors: 1, rooms: 1, stock: 1, racks: 1, spaces: 1, free: 0 });
+		expect(count(1)).toEqual({ floors: 2, rooms: 2, stock: 2, racks: 3, spaces: 3, free: 12.5, freeRacks: 2, largest: 6 });
+		expect(count(2)).toEqual({ floors: 1, rooms: 1, stock: 1, racks: 1, spaces: 1, free: 0, freeRacks: 0, largest: 0 });
+	});
+	it('counts available U even if the contiguous run is unknown', () => {
+		const racks = [{ parent_type: 'rack-space', parent_id: 30, free: 1 }];
+		expect(buildingCounts({ ...lists, racks })(1)).toMatchObject({ free: 1, freeRacks: 1, largest: 0 });
 	});
 	it('is all zeros for an empty building or an unknown id', () => {
-		const zero = { floors: 0, rooms: 0, stock: 0, racks: 0, spaces: 0, free: 0 };
+		const zero = { floors: 0, rooms: 0, stock: 0, racks: 0, spaces: 0, free: 0, freeRacks: 0, largest: 0 };
 		expect(count(3)).toEqual(zero);
 		expect(buildingCounts({ floors: [], rooms: [], rackSpaces: [], stockAreas: [], racks: [] })(1)).toEqual(zero);
 	});

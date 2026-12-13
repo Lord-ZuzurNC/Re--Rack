@@ -119,6 +119,19 @@ func CanCreate(a models.Account, k models.Kind) bool {
 	return a.GlobalRole == models.RoleAdmin || k != models.KindBuilding
 }
 
+// CanWriteProject applies the read-only rule after the operation's role check.
+func CanWriteProject(p models.Project) bool {
+	return !p.Closed
+}
+
+// CreatorProjectRole gives techs management rights on projects they create.
+func CreatorProjectRole(a models.Account) string {
+	if a.GlobalRole == models.RoleTech {
+		return models.RoleProjectManager
+	}
+	return ""
+}
+
 // CanManageProject reports whether a may rename, recolour or delete project
 // projectID, or grant, change and remove roles on it: an admin, or that
 // project's project-manager (SPEC §5).

@@ -56,7 +56,7 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 		if err := db.Order("id").Find(&all).Error; err != nil {
 			return 0, nil, err
 		}
-		return http.StatusOK, slices.DeleteFunc(all, func(p models.Project) bool { return !authz.CanFile(a, ms, p.ID) }), nil
+		return http.StatusOK, slices.DeleteFunc(all, func(p models.Project) bool { return !authz.CanWriteProject(p) || !authz.CanFile(a, ms, p.ID) }), nil
 	}))
 	mux.Handle("POST /api/v1/requests", serve(rq.file))
 	mux.Handle("GET /api/v1/requests", serve(rq.list))
@@ -89,23 +89,28 @@ func (rq requests) withdraw(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	var req models.Request
-	if err := find(rq.db, &req, id); err != nil {
-		return 0, nil, err
-	}
-	a := account(r)
-	ms, err := memberships(rq.db, a)
-	if err != nil {
-		return 0, nil, err
-	}
-	if !authz.CanWithdraw(a, ms, &req) {
-		project, err := projectLabel(rq.db, req.ProjectID)
-		if err != nil {
-			return 0, nil, err
+	return http.StatusNoContent, nil, rq.db.Transaction(func(tx *gorm.DB) error {
+		var req models.Request
+		if err := find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &req, id); err != nil {
+			return err
 		}
-		return 0, nil, fmt.Errorf("%w: ask the filer, an admin, or a system engineer or project manager of %s to delete request #%d", errForbidden, project, id)
-	}
-	return http.StatusNoContent, nil, rq.db.Delete(&req).Error
+		a := account(r)
+		ms, err := memberships(tx, a)
+		if err != nil {
+			return err
+		}
+		if !authz.CanWithdraw(a, ms, &req) {
+			project, err := projectLabel(tx, req.ProjectID)
+			if err != nil {
+				return err
+			}
+			return fmt.Errorf("%w: ask the filer, an admin, or a system engineer or project manager of %s to delete request #%d", errForbidden, project, id)
+		}
+		if err := checkOpenProjects(tx, req.ProjectID); err != nil {
+			return err
+		}
+		return tx.Delete(&req).Error
+	})
 }
 
 type requests struct {
@@ -144,6 +149,9 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 				return err
 			}
 			return fmt.Errorf("%w: a request may only be filed against a project you hold a role on. Choose one of your projects or ask a project manager of %s for a role", errForbidden, project)
+		}
+		if err := checkOpenProjects(tx, req.ProjectID); err != nil {
+			return err
 		}
 		if err := req.Validate(rq.now()); err != nil {
 			return err
@@ -283,6 +291,16 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 	if err != nil {
 		return err
 	}
+	var ids []uint
+	for _, req := range reqs {
+		ids = append(ids, req.ProjectID)
+	}
+	var closedIDs []uint
+	if len(ids) != 0 {
+		if err := tx.Model(&models.Project{}).Where("id IN ? AND closed = ?", ids, true).Pluck("id", &closedIDs).Error; err != nil {
+			return err
+		}
+	}
 	for _, req := range reqs {
 		req.CanApprove = authz.CanDecide(a, ms, req)
 		req.CanDelete = authz.CanWithdraw(a, ms, req)
@@ -292,7 +310,10 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 				return err
 			}
 		}
-		if !req.CanApprove {
+		if slices.Contains(closedIDs, req.ProjectID) {
+			req.CanApprove, req.CanDelete = false, false
+			req.DecisionReason = "This project is closed. Reopen it before making changes."
+		} else if !req.CanApprove {
 			_, req.DecisionReason = decisionRefusal(a, ms, req, "this project")
 		}
 	}
@@ -442,6 +463,9 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				code, reason := decisionRefusal(a, ms, &req, project)
 				return fmt.Errorf("%w: request #%d. %s", code, id, reason)
 			}
+			if err := checkOpenProjects(tx, req.ProjectID); err != nil {
+				return err
+			}
 			if req.Status == status {
 				return fmt.Errorf("%w: request #%d is already %s", models.ErrConflict, id, status)
 			}
@@ -467,6 +491,9 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 					}
 					if !authz.CanDecide(a, ms, &other) {
 						return fmt.Errorf("%w: you cannot reject #%d", errForbidden, otherID)
+					}
+					if err := checkOpenProjects(tx, other.ProjectID); err != nil {
+						return err
 					}
 					other.Status, other.DecidedBy, other.DecidedAt = models.StatusRejected, &a.ID, &now
 					other.DecidedByRole = authz.ProjectRole(a, ms, other.ProjectID)

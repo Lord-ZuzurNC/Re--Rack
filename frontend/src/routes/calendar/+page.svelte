@@ -9,7 +9,7 @@
 	// milestones; the server refuses anyone else.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount, tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import Bell from '#lib/Bell.svelte';
@@ -17,6 +17,7 @@
 	import { addMonths, calendarEvents, covers, dayLabel, due, frozen, frozenMilestones, groupPending, layoutWeek, milestoneItemCount, milestoneScope, monthGrid, moveDay, SOON_DAYS, validMonth, type CalEvent, type Milestone, type Slot } from '#lib/milestones';
 	import { OBJ_PATHS, projectColor, projectFill, readFilter, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
+	import { endingSoon } from '#lib/today';
 	import { formatDate, formatDay, formatMonth, localDay } from '#lib/dates';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -44,7 +45,8 @@
 	const pending = $derived(page.url.searchParams.get('pending') === '1');
 	const mine = (id: number | null) => !project || String(id) === project;
 	const all = $derived(calendarEvents(events, entries, requests, today).filter((ev) => mine(ev.project_id)));
-	const drawn = $derived(groupPending(all.filter((ev) => pending || ev.kind !== 'pending')));
+	const ending = $derived(page.url.searchParams.get('ending') === 'soon');
+	const drawn = $derived(groupPending(all.filter((ev) => ending ? endingSoon(ev, today) : pending || ev.kind !== 'pending')));
 	const calendar = $derived.by(() => {
 		const dates = grid.flat().filter(Boolean);
 		const byDate = new Map<string, CalEvent[]>(dates.map((day) => [day, []]));
@@ -63,7 +65,7 @@
 		}
 		return { byDate, byWeek, projectIds };
 	});
-	const soon = $derived(frozen(all, today));
+	const soon = $derived(frozen(all, today).filter((ev) => !ending || endingSoon(ev, today)));
 	const frozenProjects = $derived(frozenMilestones(events.filter((ev) => mine(ev.project_id)), entries, today));
 	const MAX = 3; // lanes drawn in a day cell before milestones fold into "+n"
 	const weeks = $derived(grid.map((week, i) => layoutWeek(week, [...calendar.byWeek[i]], MAX)));
@@ -74,7 +76,7 @@
 	// Who reads the page: New, Edit and Delete only for a project they may plan (lib/roles.ts).
 	let me = $state<Me | null>(null);
 	let memberships = $state<Membership[]>([]);
-	const plans = (projectId: number) => !!me && canPlan(me, memberships, projectId);
+	const plans = (projectId: number) => !!me && projects.some((p) => p.id === projectId && !p.closed) && canPlan(me, memberships, projectId);
 	const plannable = $derived(projects.filter((p) => plans(p.id)));
 	let loaded = $state(false); // the first load came back: an empty month is truly empty
 	let failed = $state(''); // why it did not: shown in the grid's place, with Retry
@@ -97,13 +99,21 @@
 				let objs: Entry[][];
 				[events, projects, requests, objs] = await Promise.all([
 					api<Milestone[]>('GET', 'milestone-events'),
-					api<Project[]>('GET', 'projects'),
+					api<Project[]>('GET', 'projects?include_closed=true'),
 					api<Request[]>('GET', 'requests'),
 					Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item })))))
 				]);
 				entries = objs.flat();
 				[me, memberships] = await Promise.all([api<Me>('GET', 'me'), api<Membership[]>('GET', 'project-memberships')]);
 				loaded = true;
+				await tick();
+				if (page.url.searchParams.get('add') === 'milestone' && plannable.some((p) => String(p.id) === project)) {
+					replaceState(link({ add: '' }), page.state);
+					edit(null);
+				} else {
+					const day = page.url.searchParams.get('day');
+					if (day && cell(day) && open !== day) await show(day);
+				}
 			},
 			(msg) => (failed = msg)
 		);
@@ -111,7 +121,10 @@
 
 	// The grid's one tab stop: the day last focused, else today, else the 1st.
 	let cursor = $state('');
-	const at = $derived(cursor.slice(0, 7) === month ? cursor : today.slice(0, 7) === month ? today : `${month}-01`);
+	const linkedDate = $derived(page.url.searchParams.get('date'));
+	const at = $derived(cursor.slice(0, 7) === month ? cursor :
+		linkedDate && calendar.byDate.has(linkedDate) ? linkedDate :
+		today.slice(0, 7) === month ? today : `${month}-01`);
 	let open = $state(''); // the day whose full list is open
 	const cell = (day: string) => document.querySelector<HTMLElement>(`[data-day="${day}"]`);
 	dismissOutside(() => open ? cell(open) : null, () => { if (!dialog?.open) open = ''; });
@@ -322,7 +335,9 @@
 								<td
 									role="gridcell"
 									data-day={day}
+									id="day-{day}"
 									class:today={day === today}
+									class:linked-date={day === linkedDate}
 									tabindex={day === at ? 0 : -1}
 									aria-current={day === today ? 'date' : undefined}
 									aria-label={dayLabel(day, list, today)}
@@ -365,11 +380,12 @@
 	</section>
 	<!-- What may not move now, or soon: the reservations under way or starting within SOON_DAYS days. -->
 	<section class="card frozen" aria-labelledby="frozen-title">
-		<h2 id="frozen-title">Frozen now / soon</h2>
+		<h2 id="frozen-title">{ending ? 'Reservations ending soon' : 'Frozen now / soon'}</h2>
+		{#if ending}<p><a href={link({ ending: '' })}>Show all calendar events</a></p>{/if}
 		<p class="muted tabular">As of {formatDate(today)}</p>
-		{#if soon.length || frozenProjects.length}
+		{#if soon.length || (!ending && frozenProjects.length)}
 			<ul class="list">
-				{#each frozenProjects as line (line.projectId)}
+				{#each ending ? [] : frozenProjects as line (line.projectId)}
 					<li class="milestone-freeze">
 						<a href={line.href}>In a milestone window · {name(line.projectId)} · {plural(line.count, 'item')} · until {formatDate(line.until)}</a>
 					</li>
@@ -384,7 +400,7 @@
 				{/each}
 			</ul>
 		{:else}
-			<p class="muted tabular">{loaded ? `No reservation or milestone freezes now or in the next ${SOON_DAYS} days.` : failed ? 'Not loaded.' : 'Loading…'}</p>
+			<p class="muted tabular">{loaded ? ending ? `No reservations end in the next ${SOON_DAYS} days.` : `No reservation or milestone freezes now or in the next ${SOON_DAYS} days.` : failed ? 'Not loaded.' : 'Loading…'}</p>
 		{/if}
 	</section>
 	</div>
@@ -523,6 +539,7 @@
 		padding: var(--space-1);
 		border-right: 1px solid var(--border);
 	}
+	.linked-date { outline: 2px solid var(--accent); outline-offset: -2px; }
 	.month td[data-day] {
 		position: relative; /* its open list hangs from it */
 	}

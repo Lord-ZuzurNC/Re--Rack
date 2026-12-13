@@ -390,7 +390,7 @@ func TestInvalidChains(t *testing.T) {
 func TestProjectTag(t *testing.T) {
 	a := newAPI(t)
 	r := a.must(201, "POST", "/api/v1/projects", `{"project_code":"P-001","project_name":"Network Ops","color":"red"}`)
-	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","color":"red","tags":[],"delete_blockers":[]}`+"\n" {
+	if r.body != `{"id":1,"project_code":"P-001","project_name":"Network Ops","tag":"network_ops","color":"red","closed":false,"tags":[],"delete_blockers":[]}`+"\n" {
 		t.Errorf("create = %s", r.body)
 	}
 	// A tag sent is kept (SPEC §2: the user may override the derived one), normalized.
@@ -712,7 +712,7 @@ func TestProjectDeletePreflight(t *testing.T) {
 		t.Errorf("project manager's GET blockers = %s, want %s", got, want)
 	}
 	r = a.asUser(pm, 200, "GET", "/api/v1/projects", "")
-	if !strings.Contains(r.body, `"project_name":"Empty","tag":"empty","color":"red","tags":[],"delete_blockers":null`) ||
+	if !strings.Contains(r.body, `"project_name":"Empty","tag":"empty","color":"red","closed":false,"tags":[],"delete_blockers":null`) ||
 		!strings.Contains(r.body, `{"kind":"scheduled-report","count":1}`) {
 		t.Errorf("project manager should see blockers only for their own project: %s", r.body)
 	}

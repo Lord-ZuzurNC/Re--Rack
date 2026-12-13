@@ -26,6 +26,10 @@
 		level = 3,
 		preview = false,
 		requestPreview = false,
+		compact = false,
+		subject,
+		openRuns = [],
+		onrun,
 		offProposed = [],
 		tipId,
 		phoneFace,
@@ -46,6 +50,10 @@
 		level?: 0 | 2 | 3;
 		preview?: boolean;
 		requestPreview?: boolean;
+		compact?: boolean;
+		subject?: string;
+		openRuns?: { run: import('./scope').Run; rail: Rail }[];
+		onrun?: (u: number, rail: Rail) => void;
 		offProposed?: string[];
 		tipId?: string;
 		phoneFace?: Rail;
@@ -97,8 +105,8 @@
 	{@const near = status === 'active' && item.reservation_to != null && item.reservation_to.slice(0, 10) <= endSoon}
 	{@const project = projects.find((p) => p.id === item.project_id)}
 	{@const reservation = near ? 'reservation ending soon' : status === 'active' ? 'reserved' : status === 'upcoming' ? 'upcoming reservation' : status === 'expired' ? 'expired reservation' : 'no reservation'}
-	<svelte:element this={preview ? 'span' : 'a'}
-		href={preview ? undefined : objectHref(e)}
+	<svelte:element this={preview || subject === keyOf(e) ? 'span' : 'a'}
+		href={preview || subject === keyOf(e) ? undefined : objectHref(e)}
 		aria-label={preview ? undefined : `${itemLabel(e, rack.name)}, ${project?.project_name ?? 'no project'}, ${reservation}${item.reservation_to ? ` until ${formatDate(item.reservation_to)}` : ''}`}
 		aria-describedby={!twin && !preview ? tipId : undefined}
 		aria-hidden={twin ? 'true' : undefined}
@@ -108,6 +116,7 @@
 		class:roomy={style !== '' && heightU(e) > 1}
 		class:out={lit && !lit.has(keyOf(e))}
 		class:ringed={breathes(e, breathing)}
+		class:subject={subject === keyOf(e)}
 		data-breathing={breathes(e, breathing)}
 		data-item={e.item.name}
 		data-in-scope={!lit || lit.has(keyOf(e))}
@@ -132,6 +141,7 @@
 	data-rack-id={rack.id}
 	class:breathing={!!lead}
 	class:requestPreview
+	class:compact
 	class:coarse-rows={railSummary || phone}
 	data-breathing={!!lead}
 	style="--breathe: {projectColor(lead?.item.project_id, projects)}"
@@ -145,6 +155,7 @@
 			{/if}
 		</svelte:element>{/if}
 		{#if !currentRack}<span class="tabular">{height}U</span>, {rack.shape}{' · '}{/if}<span class="free tabular"><span data-free-u>{freeU(height, contents)}</span>U free{#if largest}{' · largest '}<span class="mono">{formatURange(largest)}</span> ({largest.size}U){/if}{#if railSummary && asked}, {asked}U asked for{/if}</span>
+		{#if subject}<span class="subject-legend">Outlined: this object</span>{/if}
 		{#each named as m (m.id)}
 			<span class="milestone" data-milestone style="--swatch: {projectColor(m.project_id, projects)}"><span class="swatch" style="background: var(--swatch)"></span>
 				<span class="mono">{projects.find((p) => p.id === m.project_id)?.tag}</span> · {m.name} · until <span class="tabular">{formatDate(m.to)}</span></span>
@@ -176,6 +187,9 @@
 						{/each}
 						{#each cols[face] as p (keyOf(p))}
 							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front') && !phone)}
+						{/each}
+						{#each openRuns.filter((slot) => slot.rail === face) as { run, rail } (run.from)}
+							<button type="button" class="free-run" style="grid-row: {gridRow(height, run.from, run.size)}" aria-label="Pick {formatURange(run)} on the {rail} rail" onclick={() => onrun?.(run.from, rail)}>{formatURange(run)}</button>
 						{/each}
 						{#each proposed.filter((p) => p.rails.includes(face) && p.u >= 1 && p.u + p.size - 1 <= height) as p (p.label)}
 							{@const overlaps = cols[face].some((item) => {
@@ -412,6 +426,24 @@
 		background: transparent;
 	}
 	.proposed.overlaps span { display: none; }
+	.compact { width: min(100%, 26rem); }
+	.compact .rail { flex: 1; min-width: 0; }
+	.compact .face { width: 100%; }
+	.compact .item.subject { outline: 2px solid currentColor; outline-offset: -2px; }
+	.subject-legend { display: block; color: var(--text); }
+	.free-run {
+		grid-column: 1;
+		z-index: 1;
+		min-width: 0;
+		min-height: 0;
+		padding: 0;
+		border: 1px dashed var(--plan-selection);
+		background: var(--paper-selection-fill);
+		color: var(--plan-paper-ink);
+		border-radius: 0;
+		overflow: hidden;
+		font-size: 11px;
+	}
 	.requestPreview { width: min(100%, 26rem); }
 	.requestPreview .off-proposed { padding: var(--space-1); white-space: normal; }
 	.requestPreview .rail { flex: 1; min-width: 0; }

@@ -28,6 +28,13 @@
 		<form method="dialog">
 			<h2 id="confirm-title">{asking.q.title}</h2>
 			{#if asking.q.body}<p id="confirm-body">{asking.q.body}</p>{/if}
+			{#if asking.q.fields?.links?.length}
+				<ul>
+					{#each asking.q.fields.links as link (link.href)}
+						<li><a href={link.href} onclick={() => dialog.close()}>{link.label}</a></li>
+					{/each}
+				</ul>
+			{/if}
 			{#if asking.q.fields?.reason}
 				<label>Reason (optional) <textarea bind:value={reason}></textarea></label>
 			{/if}
@@ -35,9 +42,9 @@
 				<label class="row"><input type="checkbox" value={choice.id} bind:group={selected} />{choice.label}</label>
 			{/each}
 			<p class="row actions">
-				<button class:danger={asking.q.tone === 'danger'} onclick={() => (yes = true)}>{asking.q.action}</button>
+				{#if !asking.q.fields?.blocked}<button class:danger={asking.q.tone === 'danger'} onclick={() => (yes = true)}>{asking.q.action}</button>{/if}
 				<!-- svelte-ignore a11y_autofocus -->
-				<button type="button" autofocus onclick={() => dialog.close()}>Cancel</button>
+				<button type="button" autofocus onclick={() => dialog.close()}>{asking.q.fields?.blocked ? 'Close' : 'Cancel'}</button>
 			</p>
 		</form>
 	{/if}

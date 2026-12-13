@@ -3,45 +3,40 @@
 	import Load from '#lib/Load.svelte';
 	import { loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
-	// An object's own page, /object/?kind=<kind>&id=<id> (SPEC §10): a server, equipment,
-	// power-supply or non-rack-equipment with its attributes (and an Edit form for the ones a
-	// new object is given, changed where it is: name, size, depth, power; where it sits, rail
-	// and U position included, changes only by Move, which first names what it would disturb:
-	// its reservation, the request behind it, its project's milestones),
-	// where it physically is (a link to that rack or plan), its project and tags, its power
-	// cables and its reservation window. Move and Delete sit top-right (PageHead), their forms
-	// open under it. A rack's own page is /rack/. The server holds every rule: the forms show
-	// its rejection as-is.
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { itemReserveHref, slotReserveHref } from '#lib/requests';
-	import { editMountFields, mountFormOf, neighbours, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
-	import { deleteStakes, moveStakes, reservationOf } from '#lib/move';
+	import { editMountFields, heightU, mountFormOf, neighbours, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
+	import { deleteStakes, moveStakes, objectHolds, projectMilestones } from '#lib/move';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { covers, type Milestone } from '#lib/milestones';
-	import type { Request } from '#lib/requests';
+	import { pendingSlots, type Request } from '#lib/requests';
+	import { formatURange, pendingAt } from '#lib/rack-planning';
+	import { localDay } from '#lib/dates';
+	import Icon from '#lib/Icon.svelte';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
 	import { dropVmHost, ownerLabel, vmHosts, type Owned, type Project } from '#lib/ownership';
 	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
-	import { COLORS, HOLDERS, keyOf, KIND_LABELS, locate, OBJ_PATHS, objectHref, PLACE_PATHS, placeHref, projectColor, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
+	import { COLORS, freeRuns, HOLDERS, keyOf, KIND_LABELS, locate, OBJ_PATHS, objectHref, PLACE_PATHS, placeHref, projectColor, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 	import { errorText, named } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, canPlan, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
 
-	const today = new Date().toISOString().slice(0, 10);
+	const today = localDay();
 
 	const kind = $derived(page.url.searchParams.get('kind') as ObjKind);
 	const id = $derived(Number(page.url.searchParams.get('id')));
 	let item = $state<Obj | null>(null);
 	let invalidEdit = $state('');
+	let missing = $state(false);
 	let racks = $state<Obj[]>([]);
 	let places = $state<Places>({});
 	let projects = $state<Project[]>([]);
@@ -53,39 +48,50 @@
 	let error = $state('');
 	let me = $state<Me | null>(null);
 	let memberships = $state<Membership[]>([]);
+	let people = $state<{ id: number; display_name: string; email: string }[]>([]);
 	// The page this one was opened from, where deleting the object returns (nav.ts returnTo).
 	let origin: URL | undefined;
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 
-	// The head's Move or Delete form, open under it.
-	let open = $state<'move' | 'delete' | null>(null);
-	const toggle = (form: 'move' | 'delete') => (open = open === form ? null : form);
+	let open = $state<'move' | null>(null);
 
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"
 	let mv = $state(newMountForm());
 	let moveChecked = $state(false); // the stakes read: move it anyway
-	let deleteChecked = $state(false);
-	const stakes = $derived(
-		item ? moveStakes(kind, item as Parameters<typeof moveStakes>[1], requests, events, projects.find((p) => p.id === item!.project_id)?.project_name ?? 'Its project', today) : []
-	);
-
-	// Edit form: the object's own fields, where it already is.
-	let editing = $state(false);
+	
+	const editingProject = $derived(projects.find((p) => p.id === item?.project_id));
+	const projectName = $derived(editingProject?.project_name ?? 'Its project');
+	const editable = $derived(!!me && !!item && !editingProject?.closed && canMove(me, memberships, item.project_id));
+	const connected = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === id).length);
+	const fed = $derived(kind === 'power-supply' ? cables.filter((c) => c.provider_kind === kind && c.provider_id === id).length : 0);
+	const hostNames = $derived(hosts.map((p) => p.project_name));
+	const milestones = $derived(item ? projectMilestones(item, events, today) : []);
+	const holds = $derived(item ? objectHolds(kind, item, requests, events, today, hosts) : []);
+	const holdReady = $derived(!requestLoad.loading && !eventLoad.loading && !projectLoad.loading && !requestLoad.error && !eventLoad.error && !projectLoad.error);
+	const pendingReservation = $derived(requests.find((r) => r.status === 'pending' && r.type === 'item-reservation' && r.item_kind === kind && r.item_id === id));
+	const pendingVM = $derived(requests.find((r) => r.status === 'pending' && r.type === 'vm' && r.server_id === id && kind === 'server'));
+	const leads = $derived(memberships.filter((m) =>
+		(m.project_id === item?.project_id || hosts.some((p) => p.id === m.project_id))
+		&& (m.role === 'project-manager' || m.role === 'system-engineer')
+	).map((m) => {
+		const person = people.find((p) => p.id === m.account_id);
+		return person?.display_name || person?.email || `Account #${m.account_id}`;
+	}));
+	const projectStakes = $derived(item ? moveStakes(kind, item, requests, milestones.filter((event) => covers(event, today)), projectName, today) : []);
+	const stakes = $derived(item ? moveStakes(kind, item, requests, events, projectName, today, { cables: connected, fed, hosts: hostNames }) : []);
+	const goes = $derived(item ? deleteStakes(kind, item, requests, today, connected, fed, hostNames, events, projectName) : []);
+	let editing = $state<'details' | 'power' | null>(null);
 	let ed = $state({ name: '', mount: newMountForm(), powerMode: 'single', powerValue: null as number | null, powerUnit: 'W' as Unit });
+	let moved = $state<{ previous: Obj; from: string; to: string } | null>(null);
+	let moving = $state(false);
 
 	const entry = $derived(item && ({ kind, item } as Entry));
 	const loc = $derived(entry ? locate(entry, [...racks.map((r): Entry => ({ kind: 'rack', item: r })), entry], places) : {});
-	const hosts = $derived(item ? vmHosts(item.tags, projects) : []); // a server's `<project>::vm`, SPEC §4
+	const hosts = $derived(item ? vmHosts(item.tags, projects) : []);
 	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
-	const held = $derived(item ? reservationOf(kind, item as Parameters<typeof reservationOf>[1], requests, today) : null);
 	const near = $derived(neighbours(around, `${kind}:${id}`));
-	// What goes with it when it is deleted (lib/move.ts): said in the Delete form.
-	const goes = $derived(
-		item
-			? deleteStakes(kind, item as Parameters<typeof deleteStakes>[1], requests, today, cables.filter((c) => c.consumer_kind === kind && c.consumer_id === id).length, kind === 'power-supply' ? cables.filter((c) => c.provider_kind === kind && c.provider_id === id).length : 0, hosts.map((p) => p.project_name))
-			: []
-	);
+
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 
 	async function run(fn: () => Promise<void>) {
@@ -98,13 +104,25 @@
 		}
 	}
 
-	const itemLoad = task(() => api<Obj>('GET', `${OBJ_PATHS[kind]}/${id}`), (value) => { setItem(value); });
+	const itemLoad = task(async () => {
+		try {
+			return await api<Obj>('GET', `${OBJ_PATHS[kind]}/${id}`);
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 404) return null;
+			throw err;
+		}
+	}, (value) => {
+		missing = value === null;
+		if (value) setItem(value);
+		else item = null;
+	});
 	const rackLoad = task(() => api<Obj[]>('GET', 'racks'), (value) => { racks = value; });
-	const projectLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
+	const projectLoad = task(() => api<Project[]>('GET', 'projects?include_closed=true'), (value) => { projects = value; });
 	const supplyLoad = task(() => api<PowerItem[]>('GET', 'power-supplies'), (value) => { supplies = value; });
 	const cableLoad = task(() => api<Cable[]>('GET', 'power-cables'), (value) => { cables = value; });
 	const requestLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
 	const eventLoad = task(() => api<Milestone[]>('GET', 'milestone-events'), (value) => { events = value; });
+	const peopleLoad = task(() => api<typeof people>('GET', 'people'), (value) => { people = value; });
 	const memberLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
 	const fileableLoad = task(() => api<Project[]>('GET', 'me/projects'), (value) => { fileable = value; });
 	const meLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
@@ -120,30 +138,49 @@
 			peers = [...peers.filter((entry) => entry.kind !== peerKind), ...value.map((item) => ({ kind: peerKind, item }))];
 		})
 	}));
-	const nearby = $derived(item ? [...peers, ...supplies.map((item) => ({ kind: 'power-supply' as const, item: item as Obj }))].filter(({ item: other }) =>
+	const inventory = $derived([...peers, ...supplies.map((item) => ({ kind: 'power-supply' as const, item: item as Obj }))]);
+	const nearby = $derived(item ? inventory.filter(({ item: other }) =>
 		other.parent_type === item?.parent_type && other.parent_id === item?.parent_id) : []);
 	const mounted = $derived(item?.parent_type === 'rack' ? nearby as Placed[] : []);
 	const around = $derived(item?.parent_type === 'rack' ? nearby : nearby.filter((e) => e.kind === kind));
 	const fedObjects = $derived(peers);
+	const destinationContents = $derived(inventory.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === moveRack?.id && keyOf(e) !== `${kind}:${id}`) as Placed[]);
+	const pending = $derived(moveRack ? pendingSlots(requests, moveRack.id) : []);
+	const openRuns = $derived.by(() => {
+		if (!moveRack || (kind === 'power-supply' && (mv.mountMode === '0u' || moveRack.shape === '2-posts'))) return [];
+		const rails = kind === 'power-supply' ? ['rear'] as const : moveRack.shape === '2-posts' ? ['front'] as const : ['front', 'rear'] as const;
+		const full = kind !== 'power-supply' && mv.depth === 'full';
+		return rails.flatMap((rail) => freeRuns(moveRack.height!, destinationContents, pending, full ? undefined : rail)
+			.filter((run) => run.size >= mv.size)
+			.map((run) => ({ run, rail })));
+	});
+	const pendingMove = $derived(mv.uPosition == null || !moveRack || (kind === 'power-supply' && mv.mountMode === '0u') ? [] :
+		[...new Set((kind === 'power-supply' ? ['rear'] as const : mv.depth === 'full' ? ['front', 'rear'] as const : [mv.rail as 'front' | 'rear'])
+			.flatMap((rail) => pendingAt(pending, mv.uPosition, rail, mv.size)))]);
 	async function load() {
-		await Promise.allSettled([itemLoad.run(), rackLoad.run(), projectLoad.run(), supplyLoad.run(), cableLoad.run(), requestLoad.run(), eventLoad.run(), memberLoad.run(), fileableLoad.run(), meLoad.run(), ...placeLoads.map(({ task }) => task.run()), ...peerLoads.map(({ task }) => task.run())]);
+		await Promise.allSettled([itemLoad.run(), rackLoad.run(), projectLoad.run(), supplyLoad.run(), cableLoad.run(), requestLoad.run(), eventLoad.run(), memberLoad.run(), fileableLoad.run(), meLoad.run(), peopleLoad.run(), ...placeLoads.map(({ task }) => task.run()), ...peerLoads.map(({ task }) => task.run())]);
 	}
 
 	function setItem(it: Obj) {
 		item = it;
 		moveTo = '';
-		moveChecked = deleteChecked = false;
+		moveChecked = false;
+		resetEditor(it);
+		mv = { ...ed.mount };
+	}
+
+	function resetEditor(it: Obj) {
 		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
 		const declared = kind === 'power-supply' ? it.maximum_draw : it.power_usage;
-		mv = { ...mount };
 		ed = { name: it.name, mount, powerMode: it.power_mode ?? 'single', powerValue: declared?.value ?? null, powerUnit: declared?.unit ?? 'W' };
+		invalidEdit = '';
 	}
 
 	// Another object's page is this same component with another query: load again.
 	$effect(() => {
 		if (kind === 'rack') return void goto(`/rack/?id=${id}`, { replace: true });
-		[item, editing, open] = [null, false, null];
-		if (!(kind in HOLDERS)) return void (error = `Unknown object kind: ${kind}`);
+		[item, editing, open, moved, missing] = [null, null, null, null, false];
+		if (!Object.hasOwn(HOLDERS, kind) || !id) return void (missing = true);
 		untrack(() => { void run(load); });
 	});
 
@@ -159,27 +196,67 @@
 		}
 		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, item?.parent_type === 'rack');
 		run(async () => {
-			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, name: ed.name, ...mount, ...powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit) });
+			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, {
+				...item,
+				...(editing === 'details' ? { name: ed.name, ...mount } : powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit))
+			});
 			await load();
-			editing = false;
+			editing = null;
 			say(`${item!.name} saved.`);
 		});
 	}
 
+	function position(it: Obj): string {
+		const place = it.parent_type === 'rack' ? racks.find((r) => r.id === it.parent_id) : places[it.parent_type]?.find((p) => p.id === it.parent_id);
+		const where = named(it.parent_type, place?.name ?? `#${it.parent_id}`);
+		if (it.u_position == null) return it.mount_mode === '0u' ? `${where}, 0U` : where;
+		const size = heightU({ kind, item: it } as Placed);
+		return `${where}, ${formatURange({ from: it.u_position, to: Math.max(it.u_position, Math.floor(it.u_position + size - 0.5)) })}${it.rail ? `, ${it.rail} rail` : ''}`;
+	}
+
 	function move(e: SubmitEvent) {
 		e.preventDefault();
+		if (!item || moving || (stakes.length && !moveChecked)) return;
+		const previous = $state.snapshot(item);
 		const [parent_type, pid] = moveTo.split(':');
 		const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, parent_type === 'rack' ? mv : null);
-		run(async () => {
-			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, parent_type, parent_id: Number(pid), ...mount });
-			await load();
-			open = null;
-			say(`${item!.name} moved.`);
+		void run(async () => {
+			moving = true;
+			try {
+				const saved = await api<Obj>('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...previous, parent_type, parent_id: Number(pid), ...mount });
+				moved = { previous, from: position(previous), to: position(saved) };
+				await load();
+				open = null;
+				say(`${saved.name} moved from ${moved.from} to ${moved.to}.`);
+			} finally {
+				moving = false;
+			}
 		});
 	}
 
-	// Leaving the Edit form drops what was typed: its fields are the saved ones again.
-	const stopEdit = () => ((editing = false), run(load));
+	async function moveBack() {
+		if (!item || !moved || moving) return;
+		const { previous, from } = moved;
+		if (!(await ask(`Move ${item.name} back to ${from}?`, stakes.join('\n'), 'Move back', 'default'))) return;
+		await run(async () => {
+			moving = true;
+			try {
+				const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, previous.parent_type === 'rack' ? mountFormOf({ kind, item: previous } as Placed) : null);
+				const restored = await api<Obj>('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, parent_type: previous.parent_type, parent_id: previous.parent_id, ...mount });
+				moved = null;
+				await load();
+				say(`${restored.name} moved back to ${from}.`);
+			} finally {
+				moving = false;
+			}
+		});
+	}
+
+	function startEdit(card: 'details' | 'power') {
+		if (item) resetEditor(item);
+		editing = card;
+	}
+	const stopEdit = () => (editing = null);
 
 	const copyName = () => run(async () => {
 		await navigator.clipboard.writeText(item!.name);
@@ -195,14 +272,22 @@
 		});
 	}
 
-	function remove(e: SubmitEvent) {
-		e.preventDefault();
-		run(async () => {
+	async function remove() {
+		if (!item) return;
+		const name = item.name;
+		const links = holds.map(({ href, label }) => ({ href, label }));
+		if (!(await ask(`Delete ${name}?`, [`Deleting ${name} cannot be undone.`, ...goes].join('\n'), 'Delete', 'danger', { links }))) return;
+		await run(async () => {
 			await api('DELETE', `${OBJ_PATHS[kind]}/${id}`);
-			say(`${item!.name} deleted.`);
-			goto(returnTo(origin, page.url), { replace: true });
+			say(`${name} deleted.`);
+			await goto(returnTo(origin, page.url), { replace: true });
 		});
 	}
+
+	function filingReturn(href: string) {
+		return `${href}&return=object`;
+	}
+
 </script>
 
 <svelte:head><title>{item?.name ?? 'Object'} - Re::Rack</title></svelte:head>
@@ -210,7 +295,7 @@
 <main>
 	{#each placeLoads as { path, task } (path)}<Load {task} label={path} />{/each}
 	{#each peerLoads as { peerKind, task } (peerKind)}<Load {task} label={OBJ_PATHS[peerKind]} />{/each}
-	<Load task={itemLoad} label="Object" />
+	{#if !missing}<Load task={itemLoad} label="Object" />{/if}
 	<Load task={rackLoad} label="Racks" />
 	<Load task={projectLoad} label="Projects" />
 	<Load task={supplyLoad} label="Power supplies" />
@@ -221,99 +306,130 @@
 	<Load task={fileableLoad} label="Available projects" />
 	<Load task={meLoad} label="Object permissions" />
 	{#if item && entry}
-		<PageHead notifications {open} may={editable} onmove={() => toggle('move')} ondelete={() => toggle('delete')} reserve={slotReserveHref(kind, item, fileable)} reserveLabel="VM hosting reservation">
+		<PageHead {open} may={editable} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={remove}
+			reserve={!pendingVM && slotReserveHref(kind, item, fileable) ? filingReturn(slotReserveHref(kind, item, fileable)!) : null} reserveLabel="VM hosting reservation">
+			{#snippet moreActions()}
+				{@const reserve = pendingReservation ? null : itemReserveHref(kind, item, fileable)}
+				{#if reserve}<a class="button" href={filingReturn(reserve)} data-reserve><Icon name="calendar" /> Make a reservation</a>{/if}
+			{/snippet}
 			<h1 class="mono">{item.name}</h1>
 			<p class="row muted">
 				<span class="badge" data-kind>{KIND_LABELS[kind]}</span>
-				<!-- Its project's colour, as on the rack faces; the name is in the Project card. -->
-				<span class="swatch" role="img" aria-label="Project: {ownerLabel(item.project_id ?? null, projects)}" title="Project: {ownerLabel(item.project_id ?? null, projects)}" style="background: {projectColor(item.project_id, projects)}"></span>
+				<span><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projectName === 'Its project' ? ownerLabel(item.project_id ?? null, projects) : projectName}</span>
 				<button type="button" class="small" onclick={copyName}>Copy name</button>
 			</p>
-			{#if near.prev || near.next}
-				<nav class="row" aria-label="Neighbouring objects" data-neighbours>
-					{#if near.prev}<a href={objectHref(near.prev)} aria-label="Previous: {near.prev.item.name}">← <span class="mono">{near.prev.item.name}</span></a>{/if}
-					{#if near.next}<a href={objectHref(near.next)} aria-label="Next: {near.next.item.name}"><span class="mono">{near.next.item.name}</span> →</a>{/if}
-				</nav>
-			{/if}
-			{#if held}
-				<p class="strip" data-reservation>
-					<strong>{held.window}</strong>
-					{#if held.request}<span>by <a href="/requests/">request #{held.request.id}</a>, filed by {held.request.requester}{#if held.request.approver}, approved by {held.request.approver}{/if}</span>{/if}
-					<a href="/calendar/">Calendar</a>
-					{#if inRack}<a href="/rack-view/?name={encodeURIComponent(item.name)}">Rack view</a>{/if}
-				</p>
-			{/if}
 		</PageHead>
+		{#if holds.length}
+			<ul class="strip" aria-label="Object holds" data-reservation>
+				{#each holds as hold (hold.label)}
+					<li><a href={hold.href}>{hold.label}</a> <span class="tabular">{hold.window}</span></li>
+				{/each}
+				{#if inRack}<li><a href="/rack-view/?name={encodeURIComponent(item.name)}">Rack view</a></li>{/if}
+			</ul>
+		{:else if holdReady}
+			<p class="muted">Nothing holds this object</p>
+		{/if}
+		{#if near.prev || near.next}
+			<nav class="row neighbours" aria-label="Neighbouring objects" data-neighbours>
+				{#if near.prev}<a href={objectHref(near.prev)}>Previous · <span class="mono">{near.prev.item.name}</span></a>{/if}
+				{#if near.next}<a href={objectHref(near.next)}>Next · <span class="mono">{near.next.item.name}</span></a>{/if}
+			</nav>
+		{/if}
+		{#if moved}
+			<p class="row" role="status">Moved from {moved.from} to {moved.to}. {#if editable}<button class="small" disabled={moving} onclick={moveBack}>Move back</button>{/if}</p>
+		{/if}
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={move} aria-label="Move">
 				<h2>Move <span class="mono">{item.name}</span></h2>
 				<label>
 					Move to
-					<select required aria-label="Move to" bind:value={moveTo}>
+					<select required aria-label="Move to" bind:value={moveTo} onchange={() => { mv.uPosition = null as unknown as number; moveChecked = false; }}>
 						<option value="" disabled>pick a target</option>
 						{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
 							<optgroup label={h.replace('-', ' ')}>
 								{#each h === 'rack' ? racks : (places[h] ?? []) as c (c.id)}
-									<option value="{h}:{c.id}">{named(h, c.name)}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}</option>
+									<option value="{h}:{c.id}">{named(h, c.name)}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}{item.parent_type === h && item.parent_id === c.id ? ' (current)' : ''}</option>
 								{/each}
 							</optgroup>
 						{/each}
 					</select>
 				</label>
-				{#if moveRack}<MountFields kind={kind as Kind} bind:form={mv} rack={moveRack as { height: number; shape: string }} placeOnly />{/if}
+				{#if moveRack}
+					<MountFields kind={kind as Kind} bind:form={mv} rack={moveRack as { height: number; shape: string }} placeOnly />
+					<div class="destination">
+						<RackFaces rack={moveRack} contents={destinationContents} {projects} compact preview proposed={pending} {openRuns}
+							onrun={(u, rail) => { mv.uPosition = u; if (kind !== 'power-supply' && mv.depth !== 'full') mv.rail = rail; }} />
+						{#if pendingMove.length}<p class="hint">Overlaps pending {pendingMove.join(', ')}.</p>{/if}
+					</div>
+				{/if}
 				{#if stakes.length}
 					<div class="stakes" data-move-stakes>
 						<p>Before you move {item.name}:</p>
 						<ul>{#each stakes as line (line)}<li>{line}</li>{/each}</ul>
-						<label class="check"><input type="checkbox" required bind:checked={moveChecked} /> I have checked with the people concerned: move it anyway</label>
+						<p class="row">{#each holds as hold (hold.label)}<a href={hold.href}>{hold.label}</a>{/each}</p>
+						<label class="check"><input type="checkbox" required bind:checked={moveChecked} /> I have checked with {leads.length ? [...new Set(leads)].join(', ') : 'the project manager or system engineers'}: move it anyway</label>
 					</div>
 				{/if}
-				<button class="primary">Move {item.name}</button>
-				<button type="button" onclick={() => (open = null)}>Cancel</button>
-			</form></Panel>
-		{:else if open === 'delete'}
-			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={remove} aria-label="Delete">
-				<h2>Delete <span class="mono">{item.name}</span></h2>
-				{#if goes.length}
-					<div class="stakes" data-delete-stakes>
-						<p>Deleting {item.name} cannot be undone:</p>
-						<ul>{#each goes as line (line)}<li>{line}</li>{/each}</ul>
-						<label class="check"><input type="checkbox" required bind:checked={deleteChecked} /> I have read this: delete it anyway</label>
-					</div>
-				{/if}
-				<button class="danger">Confirm delete</button>
+				<button class="primary" disabled={moving}>Move {item.name}</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{/if}
 		<div class="grid">
+			<div class="card-stack">
 			<section class="card" aria-label="Details">
-				<h2>Details</h2>
-				<!-- Stays in place while its form is open: closing gives it the focus back. -->
-				{#if editable}<p><button type="button" class="small" data-edit aria-expanded={editing} onclick={() => (editing ? stopEdit() : (editing = true))}>Edit</button></p>{/if}
-				{#if editing}
-					<Panel onclose={stopEdit}><form onsubmit={save} novalidate aria-label="Edit">
+				<div class="card-head"><h2>Details</h2>{#if editable && editing !== 'details'}<button type="button" class="small" data-edit onclick={() => startEdit('details')}>Edit</button>{/if}</div>
+				{#if editing === 'details'}
+					<Panel onclose={stopEdit}><form onsubmit={save} novalidate aria-label="Edit details">
 						<label>Name <input id="object-name" aria-invalid={invalidEdit === 'object-name'} aria-describedby={invalidEdit === 'object-name' ? 'object-name-error' : undefined} required bind:value={ed.name} />{#if invalidEdit === 'object-name'}<span class="field-error" id="object-name-error">Enter a name.</span>{/if}</label>
-						{#if kind !== 'non-rack-equipment'}<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace {invalidEdit} />{/if}
-						<label>Power input <select aria-label="Power input" bind:value={ed.powerMode}><option value="single">single (1 cable)</option><option value="redundant">redundant (1-2 cables)</option></select></label>
-						<!-- A power-supply's maximum draw has one place: its Power card. -->
-						{#if kind !== 'power-supply'}
-							<div class="draw">
-								<label>Power draw <input id="object-power" aria-invalid={invalidEdit === 'object-power'} aria-describedby={invalidEdit === 'object-power' ? 'object-power-error' : undefined} type="number" min="0" step="any" placeholder="optional" bind:value={ed.powerValue} />{#if invalidEdit === 'object-power'}<span id="object-power-error" class="field-error">Enter zero or more.</span>{/if}</label>
-								<select aria-label="Unit" bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
-							</div>
+						{#if kind !== 'non-rack-equipment'}
+							<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace {invalidEdit} />
+							<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth}{' '}To change depth, move the item out of the rack first.{/if}</p>
 						{/if}
-						<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth}{' '}To change depth, move the item out of the rack first.{/if}</p>
-						<p class="row">
-							<button class="primary">Save</button>
-							<button type="button" onclick={stopEdit}>Cancel</button>
-						</p>
+						<p class="row"><button class="primary">Save</button><button type="button" onclick={stopEdit}>Cancel</button></p>
 					</form></Panel>
 				{:else}
-					<ItemInfo own {entry} {projects} {today} reserve={itemReserveHref(kind, item, fileable)} />
+					<ItemInfo own {entry} {projects} {today} {milestones} />
 				{/if}
 			</section>
 
-			<section class="card tall" class:more={hosts.length} aria-label="Location">
+			<section class="card owner-card" aria-label="Project and tags">
+				<Ownership inlineCard {projectStakes} {editable} path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} />
+			</section>
+
+			{#if hosts.length}
+				<section class="card" aria-label="VM hosting" data-vm-hosts>
+					<h2>VM hosting</h2>
+					<ul class="vm-hosts">
+						{#each hosts as p (p.id)}
+							<li>
+								<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>
+								{#each holds.filter((hold) => hold.label.startsWith(`VM hosting for ${p.project_name} · `)) as hold (hold.href)}
+									<span class="tabular">{hold.window} · <a href={hold.href}>{hold.label.split(' · ')[1]}</a></span>
+								{/each}
+								{#if me && !p.closed && !editingProject?.closed && canPlan(me, memberships, p.id)}<button class="small" onclick={() => stopHosting(p)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>{/if}
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+
+			<section class="card" aria-label="Power">
+				<div class="card-head"><h2>Power</h2>{#if editable && editing !== 'power'}<button type="button" class="small" onclick={() => startEdit('power')}>Edit</button>{/if}</div>
+				{#if editing === 'power'}
+					<Panel onclose={stopEdit}><form onsubmit={save} aria-label="Edit power">
+						<label>Power input <select bind:value={ed.powerMode}><option value="single">Single (1 cable)</option><option value="redundant">Redundant (1–2 cables)</option></select></label>
+						<div class="draw">
+							<label>{kind === 'power-supply' ? 'Maximum draw' : 'Power draw'} <input type="number" min="0" step="any" placeholder="Optional" bind:value={ed.powerValue} /></label>
+							<select aria-label="Unit" bind:value={ed.powerUnit}>{#each POWER_UNITS as u (u)}<option>{u}</option>{/each}</select>
+						</div>
+						<p class="row"><button class="primary">Save</button><button type="button" onclick={stopEdit}>Cancel</button></p>
+					</form></Panel>
+				{:else}
+					<Cables cardPower {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
+				{/if}
+			</section>
+			</div>
+			<section class="card location" aria-label="Location">
 				<h2>Location</h2>
 				<p data-location>
 					{#if loc.rack}
@@ -328,36 +444,14 @@
 				</p>
 				{#if inRack}
 					<!-- Its rack, every other item dimmed: where it sits among them. -->
-					<RackFaces rack={inRack} contents={mounted} {projects} lit={new Set([keyOf(entry)])} milestones={events.filter((ev) => covers(ev, today))} />
+					<RackFaces rack={inRack} contents={mounted} {projects} compact currentRack subject={keyOf(entry)} lit={new Set([keyOf(entry)])} milestones={events.filter((ev) => covers(ev, today))} />
 				{/if}
 			</section>
 
-			<section class="card owner-card" aria-label="Project and tags">
-				<h2>Project and tags</h2>
-				<p><Ownership {editable} path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} /></p>
-			</section>
-
-			{#if hosts.length}
-				<section class="card" aria-label="VM hosting" data-vm-hosts>
-					<h2><span class="badge vm">VM host</span> VM hosting</h2>
-					<ul class="vm-hosts">
-						{#each hosts as p (p.id)}
-							<li>
-								<span class="project"><span class="swatch" style="background: {COLORS[p.color]}"></span> {p.project_name}</span>
-								{#if me && canPlan(me, memberships, p.id)}<button class="small" onclick={() => stopHosting(p)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>{/if}
-							</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
-
-			<section class="card wide" aria-label="Power">
-				<h2>Power</h2>
-				<Cables {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
-			</section>
 		</div>
 	{:else}
 		<h1>Object</h1>
+		{#if missing}<p>Object not found. <a href="/device-list/">Back to the device list</a></p>{/if}
 	{/if}
 
 	<Callout bind:text={error} />
@@ -367,27 +461,18 @@
 	p {
 		margin: 0 0 var(--space-3);
 	}
-	/* Two columns: the location (its rack drawn) beside the cards stacked on the left, power
-	   across both, so no card sits beside an empty cell. One column on a phone (app.css). */
-	@media (min-width: 45.01rem) and (min-height: 30.01rem) {
-		/* The last left row takes the location's extra height, so the left cards stay stacked. */
-		.grid {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-			grid-template-rows: auto 1fr;
-		}
-		.grid:has(.tall.more) {
-			grid-template-rows: auto auto 1fr;
-		}
-		.tall {
-			grid-row: span 2;
-		}
-		.tall.more {
-			grid-row: span 3;
-		}
-		.wide {
-			grid-column: 1 / -1;
-		}
+	.grid { align-items: start; }
+	.card-stack { display: grid; gap: var(--space-5); min-width: 0; }
+	.location { min-width: 0; }
+	/* The grid gap spaces the cards; the heading and its Edit button share one line. */
+	.card-stack > :global(.card) { margin-bottom: 0; }
+	.destination { flex-basis: 100%; min-width: 0; }
+	.neighbours { margin-bottom: var(--space-4); }
+	:global(.head [data-reserve]) { min-height: 24px; }
+	@media (pointer: coarse) {
+		:global(.head [data-reserve]) { min-height: 44px; }
 	}
+
 	h1 + .row,
 	nav.row {
 		margin: var(--space-2) 0 0;
@@ -409,7 +494,7 @@
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: var(--space-1) var(--space-3);
-		width: fit-content;
+		list-style: none;
 		margin: var(--space-2) 0 0;
 		padding: var(--space-2) var(--space-3);
 		border-left: 3px solid var(--warning-line);
@@ -450,6 +535,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		flex-wrap: wrap;
 		gap: var(--space-2);
 		padding: var(--space-1) 0;
 	}

@@ -2,17 +2,18 @@
 // was saved (a status line that clears itself), `ask` asks before something is destroyed (a
 // modal naming what goes and what follows, answered true only by its own action button).
 
-export const notice = $state({ text: '', n: 0 });
+export const notice = $state({ text: '', n: 0, undo: undefined as (() => void) | undefined });
 
 /** Shows `text` as the confirmation of what just happened; a repeat of the same text shows again. */
-export function say(text: string): void {
+export function say(text: string, undo?: () => void): void {
 	notice.text = text;
+	notice.undo = undo;
 	notice.n++;
 }
 
 export type Tone = 'danger' | 'default';
 
-export type AskFields = { reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
+export type AskFields = { blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
 
 export interface Question {
 	title: string;

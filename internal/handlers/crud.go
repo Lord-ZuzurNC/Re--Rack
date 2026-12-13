@@ -43,6 +43,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.NonRackEquipment](mux, db, "non-rack-equipment")
 	Resource[models.PowerSupply](mux, db, "power-supplies")
 	Resource[models.Project](mux, db, "projects")
+	mux.Handle("PATCH /api/v1/projects/{id}/closed", serve(setProjectClosed(db)))
 	Resource[models.PowerCable](mux, db, "power-cables")
 	Resource[models.MilestoneEvent](mux, db, "milestone-events")
 	Templates(mux, db)
@@ -113,6 +114,9 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 	mux.Handle("GET "+base, serve(func(r *http.Request) (int, any, error) {
 		list := []T{}
 		q := db.Order("id")
+		if P(new(T)).Kind() == models.KindProject && r.URL.Query().Get("include_closed") != "true" {
+			q = q.Where("closed = ?", false)
+		}
 		if tag := r.URL.Query().Get("tag"); tag != "" {
 			q = q.Where("id IN (?)", db.Model(&models.Tag{}).Select("item_id").Where("kind = ? AND tag = ?", P(new(T)).Kind(), tag))
 		}
@@ -157,6 +161,12 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		v.SetID(id)
 		return http.StatusOK, v, db.Transaction(func(tx *gorm.DB) error {
 			old := P(new(T))
+			if old.Kind() == models.KindProject {
+				if err := models.Lock(tx, models.KindProject, id); err != nil {
+					return err
+				}
+				any(v).(*models.Project).Closed = false // only the state endpoint can change it
+			}
 			if err := find(tx, old, id); err != nil {
 				return err
 			}
@@ -176,6 +186,9 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 				return err
 			}
 			if err := checkProject(tx, account(r), old, v); err != nil {
+				return err
+			}
+			if err := checkOpenEntities(tx, old, v); err != nil {
 				return err
 			}
 			if err := tx.Save(v).Error; err != nil {
@@ -250,16 +263,28 @@ func annotate(tx *gorm.DB, a models.Account, ms ...models.Model) error {
 // may plan it, tag it and create it there (checkPlan, checkTags, checkCreate),
 // then written with its tags.
 func insert(tx *gorm.DB, a models.Account, m models.Model) error {
+	if p, ok := m.(*models.Project); ok {
+		p.Closed = false
+	}
 	for _, check := range []func() error{
 		func() error { return validate(tx, m) },
 		func() error { return checkPlan(tx, a, m) },
 		func() error { return checkTeam(tx, a, m) },
 		func() error { return checkTags(tx, a, m) },
 		func() error { return checkCreate(tx, a, m) },
+		func() error { return checkOpenEntities(tx, m) },
 		func() error { return buildingWriteError(m, tx.Create(m).Error) },
 	} {
 		if err := check(); err != nil {
 			return err
+		}
+	}
+	if m.Kind() == models.KindProject {
+		if role := authz.CreatorProjectRole(a); role != "" {
+			member := models.ProjectMembership{AccountID: a.ID, ProjectID: m.GetID(), Role: role}
+			if err := tx.Create(&member).Error; err != nil {
+				return err
+			}
 		}
 	}
 	return models.WriteTags(tx, m)
@@ -316,6 +341,9 @@ func mayEmpty(tx *gorm.DB, a models.Account, rack *models.Rack) error {
 			return err
 		}
 		for _, p := range projects {
+			if err := checkOpenProjects(tx, p); err != nil {
+				return err
+			}
 			if err := mayTouch(tx, a, p, fmt.Sprintf("empty %s of its %s", models.Label(rack), m.Kind())); err != nil {
 				return err
 			}
@@ -370,7 +398,10 @@ func mayDropVM(tx *gorm.DB, a models.Account, m models.Model, tag string) (bool,
 		tx.Where("tag = ?", project).Limit(1).Find(&p).Error); err != nil {
 		return false, err
 	}
-	return stored > 0 && p.ID != 0 && authz.CanMove(a, ms, p.ID), nil
+	if stored == 0 || p.ID == 0 || !authz.CanMove(a, ms, p.ID) {
+		return false, nil
+	}
+	return true, checkOpenProjects(tx, p.ID)
 }
 
 // checkPlan refuses writing a milestone-event, as it is (ms[0]) and as it
