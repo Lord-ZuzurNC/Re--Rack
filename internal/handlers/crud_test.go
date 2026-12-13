@@ -559,7 +559,7 @@ func TestSpatialRoundTrip(t *testing.T) {
 		t.Errorf("cleared walls: got %s, want %s", got, r.body)
 	}
 	a.must(422, "POST", "/api/v1/rooms", `{"name":"R2","floor_id":1,"corners":[{"x":0,"y":0}]}`)
-	a.must(422, "PUT", "/api/v1/buildings/1", `{"name":"HQ","walls":[{"x":0,"y":0},{"x":150,"y":0}]}`)
+	a.must(200, "PUT", "/api/v1/buildings/1", `{"name":"HQ","walls":[{"x":0,"y":0},{"x":150,"y":0}]}`)
 }
 
 // TestRackMounting is the M4 flow over HTTP: placement rules on create and

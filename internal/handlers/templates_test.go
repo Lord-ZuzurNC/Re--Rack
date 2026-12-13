@@ -89,7 +89,9 @@ func TestApplyDefaultTemplate(t *testing.T) {
 	a.must(404, "POST", "/api/v1/building-templates/9/apply", `{"name":"B1"}`)
 
 	r := a.must(201, "POST", apply, `{"name":"B1"}`)
-	if r.json["name"] != "B1" || len(r.json["walls"].([]any)) != 5 {
+	walls := r.json["walls"].([]any)
+	first := walls[0].(map[string]any)
+	if r.json["name"] != "B1" || len(walls) != 5 || first["x"] != float64(0) || first["y"] != float64(0) {
 		t.Errorf("building = %s", r.body)
 	}
 	for m, want := range map[any]int64{&models.Floor{}: 2, &models.Room{}: 1, &models.StockArea{}: 1, &models.Table{}: 2,

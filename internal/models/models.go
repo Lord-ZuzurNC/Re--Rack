@@ -95,7 +95,7 @@ type Point struct {
 	Y float64 `json:"y"`
 }
 
-// Building.Walls is an ordered polyline of grid points, null until drawn.
+// Building.Walls is an ordered polyline in millimetres, null until drawn.
 type Building struct {
 	Base
 	Walls []Point `gorm:"type:jsonb;serializer:json" json:"walls"`
@@ -104,7 +104,7 @@ type Building struct {
 func (*Building) Kind() Kind { return KindBuilding }
 
 // Validate also checks a drawn plan the way the frontend's validatePlan does:
-// at least 2 points, all on the grid, no two consecutive points equal.
+// at least 2 finite points, no two consecutive points equal.
 func (b *Building) Validate() error {
 	if b.Walls == nil {
 		return b.Base.Validate()
@@ -114,8 +114,8 @@ func (b *Building) Validate() error {
 		errs = append(errs, invalid("walls need at least 2 points"))
 	}
 	for i, p := range b.Walls {
-		if math.Mod(p.X, GridMM) != 0 || math.Mod(p.Y, GridMM) != 0 {
-			errs = append(errs, invalid("wall point %d is not on the %d mm grid", i, GridMM))
+		if math.IsNaN(p.X) || math.IsNaN(p.Y) || math.IsInf(p.X, 0) || math.IsInf(p.Y, 0) {
+			errs = append(errs, invalid("wall point %d must be finite", i))
 		}
 		if i > 0 && p == b.Walls[i-1] {
 			errs = append(errs, invalid("wall point %d repeats the previous one", i))

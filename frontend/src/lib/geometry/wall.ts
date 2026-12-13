@@ -26,14 +26,18 @@ export function addPoint(plan: readonly Point[], rawPoint: Point): readonly Poin
 
 /**
  * Lists what is wrong with a wall plan, in plain words. An empty list means the plan
- * is valid. Checks: at least 2 points, every point on the grid, no two consecutive
- * points identical. Revisiting an earlier point (closing a loop) is allowed.
+ * is valid. A plan needs two distinct consecutive points or more. Grid validation is
+ * the default for snapped points. Exact wall edits can use any finite coordinates.
  */
-export function validatePlan(plan: readonly Point[]): string[] {
+export function validatePlan(plan: readonly Point[], exact = false): string[] {
 	const issues: string[] = [];
 	if (plan.length < 2) issues.push('fewer than 2 points');
 	plan.forEach((point, i) => {
-		if (!isOnGrid(point)) issues.push(`point ${i} is not on the grid`);
+		if (exact) {
+			if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) issues.push(`point ${i} must be finite`);
+		} else if (!isOnGrid(point)) {
+			issues.push(`point ${i} is not on the grid`);
+		}
 		if (i > 0 && samePoint(point, plan[i - 1])) {
 			issues.push(`duplicate consecutive point at index ${i}`);
 		}

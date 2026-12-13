@@ -2,15 +2,14 @@ package models
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-// checkWalls uses the same footprint as the plan editor (SPEC §6): the
-// walls' bounding box, with clearing the walls or drawing a line of no area
-// leaving the plan unbounded.
+// checkWalls protects rooms on every floor when the wall outline changes.
 func (b *Building) checkWalls(tx *gorm.DB) error {
 	if b.ID == 0 || len(b.Walls) == 0 {
 		return nil
@@ -22,6 +21,15 @@ func (b *Building) checkWalls(tx *gorm.DB) error {
 	}
 	if lower.X == upper.X || lower.Y == upper.Y {
 		return nil
+	}
+
+	if len(b.Walls) > 2 {
+		direction := subtract(b.Walls[1], b.Walls[0])
+		if !slices.ContainsFunc(b.Walls[2:], func(p Point) bool {
+			return math.Abs(crossProduct(subtract(p, b.Walls[0]), direction)) > 1e-7
+		}) {
+			return nil
+		}
 	}
 
 	// Unrelated edits remain possible for existing plans with outside rooms.
@@ -47,12 +55,66 @@ func (b *Building) checkWalls(tx *gorm.DB) error {
 		Order("rooms.id").Find(&rooms).Error; err != nil {
 		return err
 	}
+	outline := b.Walls
+	if len(outline) == 2 {
+		outline = []Point{lower, {X: upper.X, Y: lower.Y}, upper, {X: lower.X, Y: upper.Y}}
+	}
 	for _, room := range rooms {
-		for _, corner := range room.Corners {
-			if corner.X < lower.X || corner.X > upper.X || corner.Y < lower.Y || corner.Y > upper.Y {
-				return fmt.Errorf("%w: the walls would leave room %q on floor %q outside their footprint. Extend the walls around the room, or move the room before saving.", ErrConflict, room.Name, room.FloorName)
-			}
+		if !containsShape(outline, room.Corners) {
+			return fmt.Errorf("%w: Room %s crosses a wall. Extend the walls around room %q on floor %q, or move the room before saving.", ErrConflict, room.Name, room.Name, room.FloorName)
 		}
 	}
 	return nil
+}
+
+func subtract(a, b Point) Point       { return Point{X: a.X - b.X, Y: a.Y - b.Y} }
+func crossProduct(a, b Point) float64 { return a.X*b.Y - a.Y*b.X }
+
+func between(value, a, b float64) bool {
+	const epsilon = 1e-7
+	return value >= min(a, b)-epsilon && value <= max(a, b)+epsilon
+}
+
+func containsPlanPoint(outline []Point, p Point) bool {
+	inside := false
+	for i, a := range outline {
+		b := outline[(i+1)%len(outline)]
+		if math.Abs(crossProduct(subtract(p, a), subtract(b, a))) <= 1e-7 && between(p.X, a.X, b.X) && between(p.Y, a.Y, b.Y) {
+			return true
+		}
+		if (a.Y > p.Y) != (b.Y > p.Y) && p.X < a.X+(b.X-a.X)*(p.Y-a.Y)/(b.Y-a.Y) {
+			inside = !inside
+		}
+	}
+	return inside
+}
+
+func containsShape(outline, shape []Point) bool {
+	for i, a := range shape {
+		if !containsPlanPoint(outline, a) {
+			return false
+		}
+		d := subtract(shape[(i+1)%len(shape)], a)
+		stops := []float64{0, 1}
+		for j, c := range outline {
+			side := subtract(outline[(j+1)%len(outline)], c)
+			det := crossProduct(d, side)
+			if det == 0 {
+				continue
+			}
+			v := subtract(c, a)
+			t, u := crossProduct(v, side)/det, crossProduct(v, d)/det
+			if t > 0 && t < 1 && between(u, 0, 1) {
+				stops = append(stops, t)
+			}
+		}
+		slices.Sort(stops)
+		for j, end := range stops[1:] {
+			mid := (stops[j] + end) / 2
+			if !containsPlanPoint(outline, Point{X: a.X + mid*d.X, Y: a.Y + mid*d.Y}) {
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -55,6 +55,13 @@ describe('addPoint', () => {
 });
 
 describe('validatePlan', () => {
+	it('supports exact typed segment coordinates without allowing duplicates or nonfinite points', () => {
+		const exact = p(100.5, 200.25);
+		expect(validatePlan([p(0, 0), exact], true)).toEqual([]);
+		expect(validatePlan([p(0, 0), exact, exact], true)).toEqual(['duplicate consecutive point at index 2']);
+		expect(validatePlan([p(NaN, 0), p(0, Infinity)], true)).toEqual(['point 0 must be finite', 'point 1 must be finite']);
+	});
+
 	it.each<[string, Point[], string[]]>([
 		['empty plan', [], ['fewer than 2 points']],
 		['single-point plan', [p(100, 100)], ['fewer than 2 points']],

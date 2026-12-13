@@ -120,17 +120,37 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/floors -d '{"name":"F1","building_
 
 Plan fields (SPEC §6) are in millimetres on one floor-plan coordinate system and are
 `null` until the thing is drawn: a building's `walls` (ordered `[{"x","y"}, ...]`, at least
-2 points, all on the 100 mm grid, no point repeating the previous one), the `corners` of a
+2 finite points, no point repeating the previous one), the `corners` of a
 room, table or stock-area (4 points or more, in order around the shape; a stock-area's on the floor plan when it sits
 on a floor, relative to its room's first corner when in a room, as a table's), and the `x`/`y` of a rack-space or
 power-socket (set together). A rack-space also has an `orientation` in degrees, `[0, 360)`,
 default `0`.
 
-A `PUT /api/v1/buildings/{id}` changing walls with a positive-area bounding box must
-keep every drawn room on every floor inside that box. Open walls use the same bounds,
-and rooms may touch the edges. Clearing walls (`null`) or saving a line without area
-leaves the plan unbounded. A refused save returns `409` naming the room and floor and
-preserves the saved building.
+A `PUT /api/v1/buildings/{id}` changing walls must keep every drawn room on every
+floor inside the wall footprint. Rooms can share the boundary. An open outline with
+three or more points uses the closing edge for containment. A two-point diagonal
+retains its legacy rectangular footprint. Clearing the walls (`null`) removes the
+boundary. A refused save returns `409` and names the room and floor.
+
+`POST /api/v1/buildings/{id}/origin` takes the current `walls` and the `from` and
+`to` positions of one wall corner. An optional `draft` supplies the editor's
+unsaved outline when the corner is a draft vertex. The endpoint translates the
+stored plan by the difference in a single transaction. The response includes `walls`, `rooms` and `stock_areas` with
+translated building-relative coordinates. The editor sends `to: {"x":0,"y":0}` to
+set the origin, and reverses the translation to undo it. A stale wall list returns
+`409`.
+
+`POST /api/v1/power-sockets/batch` accepts either `{"sockets":[...]}` to create a line
+or `{"remove":[...]}` with socket IDs to undo one. The transaction rolls back on
+validation or deletion conflict, including an attempt to remove connected cables.
+
+For the building editor's create and delete history, spatial entities and templates
+accept `?editor_history=create` on POST and return the new `item` and `undo_token`.
+`DELETE ?editor_history=protect` accepts that token in `X-Editor-Undo` to undo
+creation of that item in the same authenticated session. It refuses to delete
+connected cables, requests or alerts. Explicit `DELETE ?editor_history=report`
+uses ordinary delete permissions and returns the pre-delete item and its
+`effects`, with flags for removed cables and related requests or alerts.
 
 ### Rack mounting (SPEC §7)
 

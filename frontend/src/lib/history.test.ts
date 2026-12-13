@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyOf, LIMIT, record, redo, undo, type History, type Step } from './history';
+import { bodyOf, lifecycle, record, redo, restores, undo, type History, type Step } from './history';
 
 const step = (n: number): Step => ({ path: 'tables', id: n, before: { x: n }, after: { x: n + 1 } });
 const empty: History = { past: [], future: [] };
@@ -25,13 +25,12 @@ describe('record', () => {
 		const h = { past: [step(1)], future: [step(2)] };
 		expect(record(h, { path: 'tables', id: 1, before: { corners: [{ x: 1, y: 2 }] }, after: { corners: [{ x: 1, y: 2 }] } })).toBe(h);
 	});
-	it('keeps the latest LIMIT steps', () => {
+	it('keeps every edit in the page session', () => {
 		let h = empty;
-		for (let n = 0; n <= LIMIT; n++) h = record(h, step(n));
-		expect(LIMIT).toBe(50);
-		expect(h.past).toHaveLength(LIMIT);
-		expect(h.past[0]).toEqual(step(1));
-		expect(h.past.at(-1)).toEqual(step(LIMIT));
+		for (let n = 0; n < 100; n++) h = record(h, step(n));
+		expect(h.past).toHaveLength(100);
+		expect(h.past[0]).toEqual(step(0));
+		expect(h.past.at(-1)).toEqual(step(99));
 	});
 });
 
@@ -48,4 +47,34 @@ describe('undo and redo', () => {
 		expect(redo(empty)).toEqual({ history: empty });
 		expect(redo(empty).history).toBe(empty);
 	});
+});
+
+it('records a whole socket line as one create and redoes it after undo', () => {
+	const socket = { id: 8, name: 'PS 1', x: 10, room_id: 4 };
+	const step = lifecycle('power-sockets', 'create', 'add 2 sockets', [socket, { ...socket, id: 9, x: 20 }]);
+	const h = record(empty, step);
+	socket.x = 100;
+	expect(h.past).toHaveLength(1);
+	expect(step.entries?.map((e) => e.body.x)).toEqual([10, 20]);
+	expect(step.id).toBe(8);
+	expect(step.before).toEqual({});
+	expect(step.after).toEqual({ entries: step.entries });
+	const undone = undo(h);
+	expect(restores(undone.step!, 'undo')).toBe(false);
+	expect(restores(redo(undone.history).step!, 'redo')).toBe(true);
+});
+
+it('recreates a deleted object only when replaying backward and keeps an explanation when restoration is refused', () => {
+	const step = lifecycle('rooms', 'delete', 'delete Room 2', [{ id: 4, name: 'Room 2', floor_id: 2 }], 'Related records were removed.');
+	expect(step.before).toEqual({ entries: [{ id: 4, body: { id: 4, name: 'Room 2', floor_id: 2 } }] });
+	expect(step.after).toEqual({});
+	expect(step.label).toBe('delete Room 2');
+	expect(step.refusal).toBe('Related records were removed.');
+	expect(restores(step, 'undo')).toBe(true);
+	expect(restores(step, 'redo')).toBe(false);
+	expect(record(empty, step).past).toEqual([step]);
+});
+
+it('captures an item type for undo and redo', () => {
+	expect(bodyOf({ type: 'rack', name: 'R1' })).toEqual({ type: 'rack', name: 'R1' });
 });

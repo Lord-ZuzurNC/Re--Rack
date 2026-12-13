@@ -54,8 +54,8 @@ export function takeExpired(): boolean {
  * A non-2xx reply throws an ApiError carrying the server's `error` message; a 401 also
  * notes that an existing session expired.
  */
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const headers: Record<string, string> = {};
+export async function api<T>(method: string, path: string, body?: unknown, requestHeaders?: Record<string, string>): Promise<T> {
+	const headers = { ...requestHeaders };
 	const csrf = /(?:^|; *)rerack_csrf=([^;]+)/.exec(document.cookie)?.[1];
 	if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) headers['X-CSRF-Token'] = csrf;
 	if (body !== undefined) headers['Content-Type'] = 'application/json';

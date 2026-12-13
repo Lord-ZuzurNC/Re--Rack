@@ -35,6 +35,9 @@ func main() {
 	if err := db.MigrateBuildingNames(gdb); err != nil {
 		log.Fatalf("db: migrate building names: %v", err)
 	}
+	if err := db.MigrateBuildingOrigins(gdb); err != nil {
+		log.Fatalf("db: migrate building origins: %v", err)
+	}
 	if err := models.MigrateDepths(gdb); err != nil {
 		log.Fatalf("db: migrate depths: %v", err)
 	}

@@ -231,12 +231,18 @@
 			</div>
 		</aside>
 		<div class="content" id="content" tabindex="-1" inert={drawer}><Callout bind:text={error} />{@render children()}</div>
-		<div class="toast" role="status">{#if notice.text}<p>{notice.text}</p>{/if}</div>
+		<div class="toast" class:editor-toast={page.route.id === '/building'} role="status">{#if notice.text}<p>{notice.text}</p>{/if}</div>
 	</div>
 	<Confirm />
 {/if}
 
 <style>
+	.editor-toast {
+		top: calc(var(--bar-h, 0px) + var(--space-2));
+		bottom: auto;
+		justify-content: end;
+		padding-inline: var(--space-3);
+	}
 	.shell {
 		display: flex;
 		align-items: flex-start;

@@ -7,13 +7,14 @@
 	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
 	import type { Stage as KonvaStage } from 'konva/lib/Stage';
 	import type { KonvaEventObject, Node } from 'konva/lib/Node';
-	import { GRID_SIZE_MM, type Point } from '#lib/geometry/grid';
+	import { GRID_SIZE_MM, snapToGrid, type Point } from '#lib/geometry/grid';
 	import { MIN_SCALE, SCALE, clampScale, fitView, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
 	import { flat, offset, planKey, powerLines, rackQuad, roomOrigin, RACK_FOOTPRINT, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { extent } from '#lib/geometry/containment';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
 	import { normalizeAngleDeg } from '#lib/geometry/orientation';
-	import { CLOSE_RADIUS_MM } from '#lib/geometry/wall';
+	import { CLOSE_RADIUS_MM, isClosed } from '#lib/geometry/wall';
+	import { segmentLength } from '#lib/building-editor';
 	import type { PowerLink } from '#lib/power';
 
 	type Ev<T = MouseEvent> = KonvaEventObject<T>;
@@ -54,6 +55,8 @@
 		powerLinks = [],
 		scale = $bindable(SCALE),
 		onstageclick,
+		socketGhosts = [],
+		onwallcorner,
 		onstagemove,
 		onstagedown,
 		onstageup,
@@ -107,6 +110,8 @@
 		notes?: Map<number, string>; // rack-space id -> a line under its name (its rack's free U)
 		powerLinks?: PowerLink[]; // rack-spaces whose rack's power-supply is cabled to a socket: a yellow line each (power.ts)
 		scale?: number; // px per mm; with `inset`, Ctrl+wheel and zoomTo change it, between MIN_SCALE and MAX_SCALE
+		socketGhosts?: readonly Point[];
+		onwallcorner?: (index: number, at: Point) => void;
 		onstageclick?: (e: Ev) => void;
 		onstagemove?: (e: Ev | null) => void; // pointer moved over the plan, or null when it left
 		onstagedown?: (e: Ev) => void; // a press anywhere on the plan
@@ -134,6 +139,13 @@
 	const HEIGHT = 700;
 	// Handles, dots and labels keep their size on screen at any zoom: px over the scale.
 	const HANDLE = $derived(6 / scale);
+	const touch = matchMedia('(pointer: coarse)').matches;
+	const cornerHit = $derived(touch ? 32 / scale : 0);
+	let wallDrag = $state<{ index: number; point: Point } | null>(null);
+	const displayedWalls = $derived(wallDrag && onwallcorner ? walls.map((p, i) =>
+		i === wallDrag!.index || (i === walls.length - 1 && wallDrag!.index === 0 && isClosed(walls)) ? wallDrag!.point : p
+	) : walls);
+	let shapeHover = $state<{ item: { id: number; name: string }; key: string } | null>(null);
 	const DOT = $derived(1.2 / scale); // grid dot radius
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
 	// svelte-konva would otherwise keep the drop position, even where a refused drop put it back.
@@ -174,6 +186,7 @@
 		if (!inset || width <= 2 * inset.x || height <= inset.y + inset.x) return;
 		const all = [
 			...walls,
+			...(viewOnly ? [] : [{ x: 0, y: 0 }]),
 			...floorStock.flatMap((s) => s.corners ?? []),
 			...contents.flatMap(({ room, origin, tables, stock, racks, sockets }) => [
 				...room.corners,
@@ -214,8 +227,9 @@
 		if (point && width && height) untrack(() => reveal(point));
 	});
 	function onKey(e: KeyboardEvent) {
-		if (!inset || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (!inset) return;
 		if (onkey?.(e)) return void e.preventDefault();
+		if (e.altKey || e.ctrlKey || e.metaKey) return;
 		const action = planKey(e.key);
 		if (action === undefined) return;
 		e.preventDefault();
@@ -292,6 +306,8 @@
 		grab = fingers = null;
 		panning = false;
 		hover = turning = null;
+		wallDrag = null;
+		shapeHover = null;
 		pointers.clear();
 		cancelling = true;
 		for (const [node, at] of dragOrigins) node.position(at);
@@ -489,11 +505,11 @@
 					ctx.fillShape(shape);
 				}}
 			/>
-			<Line points={flat(walls)} stroke={ink.wall} strokeWidth={4} strokeScaleEnabled={false} />
-			{#each walls as p, i (i)}
+			<Line points={flat(displayedWalls)} stroke={ink.wall} strokeWidth={4} strokeScaleEnabled={false} />
+			{#each displayedWalls as p, i (i)}
 				<Circle x={p.x} y={p.y} radius={3 / scale} fill={ink.wall} />
 			{/each}
-			{#if preview}
+			{#if preview && !wallDrag}
 				<Line points={flat(preview)} stroke={ink.wall} strokeWidth={2} dash={[8, 6]} strokeScaleEnabled={false} />
 			{/if}
 			<!-- The ring is where a click closes the loop, in mm, so it matches at any zoom. -->
@@ -506,19 +522,21 @@
 				wrap="none" ellipsis fontSize={12 / scale} lineHeight={1.3}
 				fontFamily={mono ? ink.mono : undefined}
 				fontStyle={mono ? '600' : undefined}
-				{fill} stroke={mono ? undefined : ink.paper} strokeWidth={3}
+				{fill} stroke={mono ? undefined : ink.paper} strokeWidth={viewOnly ? 3 : 5}
 				strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false}
 			/>
 		{/snippet}
 		<!-- Figures and a refusal's reason, written on the plan where they apply. -->
 		{#snippet tag(text: string, x: number, y: number)}
-			{@const w = Math.min(290, width - 12) / scale}
+			{@const w = Math.min(290, Math.max(12, width - 12), viewOnly ? 290 : 12 + Math.max(...text.split('\n').map((line) => line.length)) * 7.5) / scale}
 			{@const h = (16 * Math.max(text.split('\n').length, Math.ceil(text.length * 8 / (w * scale)))) / scale}
+			{@const left = Math.max(view.x0 + 6 / scale, Math.min(x, view.x1 - w - 6 / scale))}
+			{@const top = Math.max(view.y0 + 6 / scale, Math.min(y + 8 / scale, view.y1 - h - 6 / scale))}
+			{#if !viewOnly}<Rect x={left} y={top} width={w} height={h + 8 / scale} cornerRadius={4 / scale} fill={ink.paper} listening={false} />{/if}
 			<Text
-				x={Math.max(view.x0 + 6 / scale, Math.min(x, view.x1 - w - 6 / scale))}
-				y={Math.max(view.y0 + 6 / scale, Math.min(y + 6 / scale, view.y1 - h - 6 / scale))}
-				{text} width={w} fontSize={12 / scale} lineHeight={1.3}
-				fontFamily={ink.mono} fontStyle="600" fill={ink.text} stroke={ink.paper} strokeWidth={3}
+				x={left} y={viewOnly ? Math.max(view.y0 + 6 / scale, Math.min(y + 6 / scale, view.y1 - h - 6 / scale)) : top}
+				{text} width={w} padding={viewOnly ? 0 : 4 / scale} fontSize={12 / scale} lineHeight={1.3}
+				fontFamily={ink.mono} fontStyle="600" fill={ink.text} stroke={viewOnly ? ink.paper : undefined} strokeWidth={3}
 				strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false}
 			/>
 		{/snippet}
@@ -527,6 +545,49 @@
 			<Line {points} closed stroke={diagram.paper} strokeWidth={5} strokeScaleEnabled={false} listening={false} />
 			<Line {points} closed stroke={diagram.selection} strokeWidth={3} strokeScaleEnabled={false} dash={[8, 4]} listening={false} />
 		{/snippet}
+		{#snippet handles(kind: string, item: { id: number; name: string; corners: Polygon | null }, color: string)}
+			{#if item.corners}
+				{@const b = extent(item.corners)}
+		{#each item.corners as c, i (i)}
+			<Circle
+				x={c.x}
+				y={c.y}
+				radius={HANDLE}
+				hitStrokeWidth={cornerHit}
+				fill={color}
+				draggable
+				onpointerclick={(e) => {
+					e.cancelBubble = true;
+					if (solo(e) && selected !== kind + ':' + item.id) onshapeclick?.(kind, item.id);
+				}}
+				ondragmove={(e) => oncornermove?.(item, i, e)}
+				ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
+				{...hov((2 * c.x - b.minX - b.maxX) * (2 * c.y - b.minY - b.maxY) > 0 ? 'nwse-resize' : 'nesw-resize')}
+			/>
+		{/each}
+		<!-- A smaller hollow handle mid-side: dragging it adds a corner there. -->
+		{#each midpoints(item.corners) as m, i (i)}
+			<Circle
+				x={m.x}
+				y={m.y}
+				radius={HANDLE / 2}
+				hitStrokeWidth={touch ? 38 : 0}
+				fill={ink.paper}
+				stroke={color}
+				strokeWidth={2}
+				strokeScaleEnabled={false}
+				draggable
+				onpointerclick={(e) => {
+					e.cancelBubble = true;
+					if (solo(e) && selected !== kind + ':' + item.id) onshapeclick?.(kind, item.id);
+				}}
+				ondragmove={(e) => onsidemove?.(item, i, e)}
+				ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
+				{...hov('copy')}
+			/>
+		{/each}
+			{/if}
+		{/snippet}
 		<Layer>
 			{#snippet quad(kind: string, item: { id: number; name: string; corners: Polygon | null }, color: string)}
 				{#if item.corners}
@@ -534,7 +595,9 @@
 					{@const corners = item.corners}
 					{@const points = flat(corners)}
 					{@const pad = 5 / scale}
-					<Group onpointerclick={(e) => {
+					<Group onmouseenter={() => { if (!viewOnly) shapeHover = { item, key: kind + ':' + item.id }; }}
+						onmouseleave={() => { if (shapeHover?.item === item) shapeHover = null; }}
+						onpointerclick={(e) => {
 						if (!editable || !onshapeclick || !solo(e)) return;
 						e.cancelBubble = true;
 						onshapeclick(kind, item.id);
@@ -560,39 +623,12 @@
 								for (const c of corners.slice(1)) ctx.lineTo(c.x, c.y);
 								ctx.closePath();
 							}}>
-								{@render nameplate(item.name, b.minX + pad, b.minY + pad, b.maxX - b.minX - 2 * pad, b.maxY - b.minY - 2 * pad)}
+								{@render nameplate(item.name, b.minX + pad, b.minY + (viewOnly ? pad : 12 / scale), b.maxX - b.minX - 2 * pad, b.maxY - b.minY - 2 * pad)}
 							</Group>
 						{/if}
-					{#if editable}
-						{#each item.corners as c, i (i)}
-							<Circle
-								x={c.x}
-								y={c.y}
-								radius={HANDLE}
-								fill={color}
-								draggable
-								ondragmove={(e) => oncornermove?.(item, i, e)}
-								ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
-								{...hov((2 * c.x - b.minX - b.maxX) * (2 * c.y - b.minY - b.maxY) > 0 ? 'nwse-resize' : 'nesw-resize')}
-							/>
-						{/each}
-						<!-- A smaller hollow handle mid-side: dragging it adds a corner there. -->
-						{#each midpoints(item.corners) as m, i (i)}
-							<Circle
-								x={m.x}
-								y={m.y}
-								radius={HANDLE / 2}
-								fill={ink.paper}
-								stroke={color}
-								strokeWidth={2}
-								strokeScaleEnabled={false}
-								draggable
-								ondragmove={(e) => onsidemove?.(item, i, e)}
-								ondragend={() => { if (!cancelling) onshapeend?.(`${kind}s`, item); }}
-								{...hov('copy')}
-							/>
-						{/each}
-					{/if}
+						{#if editable && shapeHover?.key === kind + ':' + item.id && selected !== shapeHover.key}
+							{@render handles(kind, item, color)}
+						{/if}
 					</Group>
 				{/if}
 			{/snippet}
@@ -729,6 +765,28 @@
 					{/each}
 				</Group>
 			{/each}
+			{#if !viewOnly}
+				{#each displayedWalls.slice(0, -1) as a, i (i)}
+					{@const b = displayedWalls[i + 1]}
+					{@const label = Math.round(segmentLength(a, b)) + ' mm'}
+					{@const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI}
+					<!-- Along its wall, centred, read left to right or bottom to top. -->
+					<Text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} text={label}
+						rotation={deg > 90 ? deg - 180 : deg <= -90 ? deg + 180 : deg}
+						offsetX={(label.length * 0.6 * 11) / 2 / scale} offsetY={18 / scale}
+						fontFamily={ink.mono} fontSize={11 / scale} fill={ink.text} stroke={ink.paper} strokeWidth={4}
+						strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false} />
+				{/each}
+				<Circle x={0} y={0} radius={8 / scale} fill={ink.paper} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
+				<Line points={[-6 / scale, 0, 6 / scale, 0]} stroke={ink.text} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
+				<Line points={[0, -6 / scale, 0, 6 / scale]} stroke={ink.text} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
+				<Text x={10 / scale} y={5 / scale} text="Origin (0, 0)" fontFamily={ink.mono} fontSize={11 / scale} fill={ink.text}
+					stroke={ink.paper} strokeWidth={4} strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false} />
+				{#each socketGhosts as point, i (i)}
+					<Circle {...point} radius={HANDLE} fill={ink.paper} stroke={ink.text} strokeWidth={2}
+						strokeScaleEnabled={false} dash={[3, 3]} listening={false} />
+				{/each}
+			{/if}
 			{#if ghost}
 				{#if ghost.length === 1}
 					<Circle {...ghost[0]} radius={HANDLE} stroke={ink.text} dash={[3, 3]} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
@@ -741,8 +799,54 @@
 				<Line points={flat(blocked.outline)} closed stroke={ink.danger} strokeWidth={3} strokeScaleEnabled={false} dash={[2, 5]} listening={false} />
 				{@render tag(blocked.text, blocked.at.x, blocked.at.y)}
 			{/if}
-			{#if marker}<Circle {...marker} radius={HANDLE} fill={ink.paper} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />{/if}
+
 			{#if measure}{@render tag(measure.text, measure.at.x, measure.at.y)}{/if}
+			{#if onwallcorner}
+				{#each (isClosed(walls) ? walls.slice(0, -1) : walls) as point, i (i)}
+					<Circle {...point} radius={HANDLE} hitStrokeWidth={touch ? 32 : 0} fill={ink.paper} stroke={ink.wall}
+						strokeWidth={2} strokeScaleEnabled={false} draggable staticConfig
+						onpointerclick={(e) => {
+							if (i === 0 && closable) return;
+							e.cancelBubble = true;
+							onwallcorner?.(i, point);
+						}}
+						ondragmove={(e) => {
+							const at = snapToGrid(e.target.position());
+							wallDrag = { index: i, point: at };
+							e.target.position(at);
+						}}
+						ondragend={(e) => {
+							const at = wallDrag?.point ?? point;
+							wallDrag = null;
+							if (cancelling) return;
+							e.target.position(point);
+							onwallcorner?.(i, at);
+						}} {...hov('move')} />
+				{/each}
+			{/if}
+			{#if editable && selected}
+				{#each placedRooms as item (item.id)}
+					{#if selected === 'room:' + item.id}{@render handles('room', item, diagram.room)}{/if}
+				{/each}
+				{#each floorStock as item (item.id)}
+					{#if selected === 'stock-area:' + item.id}{@render handles('stock-area', item, diagram.stock)}{/if}
+				{/each}
+				{#each contents as c (c.room.id)}
+					<Group {...c.origin}>
+						{#each c.tables as item (item.id)}
+							{#if selected === 'table:' + item.id}{@render handles('table', item, diagram.table)}{/if}
+						{/each}
+						{#each c.stock as item (item.id)}
+							{#if selected === 'stock-area:' + item.id}{@render handles('stock-area', item, diagram.stock)}{/if}
+						{/each}
+					</Group>
+				{/each}
+			{/if}
+			{#if shapeHover && !viewOnly}
+				{@const point = stage?.node.getRelativePointerPosition()}
+				{#if point}{@render tag(shapeHover.item.name, point.x + 8 / scale, point.y)}{/if}
+			{/if}
+			{#if marker}<Circle {...marker} radius={viewOnly ? HANDLE : HANDLE * 1.5} fill={viewOnly ? ink.paper : undefined} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />{/if}
 		</Layer>
 		{#if hasGlow}
 			<Layer listening={false}>
