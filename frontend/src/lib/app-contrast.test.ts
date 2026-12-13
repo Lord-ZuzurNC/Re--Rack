@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { COLORS, projectColor } from './scope';
 
 const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
 const tokens = (rule: string) => Object.fromEntries(
@@ -35,7 +36,17 @@ it.each(['latte', 'frappe', 'macchiato', 'mocha'])('%s meets the contrast floors
 	for (const fill of ['surface', 'surface-2', 'accent-soft']) check('accent-text', fill);
 	for (const status of ['danger', 'success', 'warning']) check(`${status}-text`, `${status}-soft`);
 	check('border-strong', 'surface', 3);
-	for (const fill of ['surface', 'accent-soft']) check('event-line', fill, 3);
+	for (const fill of ['surface', 'accent-soft']) {
+		check('event-line', fill, 3);
+		const weight = parseFloat(values['reservation-color-weight']) / 100;
+		const text = resolve(values.text);
+		const cell = luminance(resolve(values[fill]));
+		for (const color of [...Object.values(COLORS), projectColor(null, [])]) {
+			const outline = luminance(resolve(color).map((channel, i) => channel * weight + text[i] * (1 - weight)));
+			expect((Math.max(outline, cell) + 0.05) / (Math.min(outline, cell) + 0.05), `${color} outline on ${fill}`).toBeGreaterThanOrEqual(3);
+		}
+	}
+	check('warning-strong-ink', 'warning');
 	check('info', 'info-soft');
 	check('focus-on-paper', 'paper', 3);
 	for (const fill of ['plan-in-scope', 'plan-rack-fill', 'plan-free-fill', 'plan-hatch']) check('plan-paper-ink', fill);

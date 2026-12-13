@@ -205,17 +205,18 @@ func TestPendingRequestsRace(t *testing.T) {
 
 	a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", first), "")
 	r := a.asUser(se, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", second), "")
-	if want := fmt.Sprintf(`request #%v cannot be approved: conflict: U6–U7 overlaps server`, second); !strings.Contains(r.body, want) {
+	if want := fmt.Sprintf(`Blocked by approved #%v`, first); !strings.Contains(r.body, want) {
 		t.Errorf("second approval = %s, want %q", r.body, want)
 	}
 	a.asUser(pm, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", spaceA), "")
 	r = a.asUser(se, 409, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", spaceB), "")
-	if !strings.Contains(r.body, `rack-space \"rs\" already holds rack \"new\". Choose an empty rack-space`) {
+	if !strings.Contains(r.body, fmt.Sprintf("Blocked by approved #%v", spaceA)) {
 		t.Errorf("second rack-space approval = %s", r.body)
 	}
-	for _, id := range []any{second, spaceB} {
+	for _, pair := range [][2]any{{second, first}, {spaceB, spaceA}} {
+		id, blocker := pair[0], pair[1]
 		got := a.asUser(se, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json
-		if got["status"] != "pending" || got["item_id"] != nil || got["can_approve"] != true {
+		if got["status"] != "pending" || got["item_id"] != nil || got["can_approve"] != true || got["blocked_by"] != blocker {
 			t.Errorf("request %v after a failed approval = %v", id, got)
 		}
 		a.asUser(se, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/reject", id), "")
@@ -554,7 +555,7 @@ func TestOverride(t *testing.T) {
 	// Rejected, then the slot taken: the override's placement check fails.
 	id = decided(posReq(s.projA, s.four, srv5), "reject")
 	a.create("servers", fmt.Sprintf(`{"name":"taker","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":6,"rail":"front"}`, s.four))
-	if r := a.asUser(pm, 409, "POST", url(id, "approve"), ""); !strings.Contains(r.body, "cannot be approved: conflict: U5–U6 overlaps server") {
+	if r := a.asUser(pm, 409, "POST", url(id, "approve"), ""); !strings.Contains(r.body, "U5–U6 overlaps server") {
 		t.Errorf("approving into a taken slot = %s", r.body)
 	}
 	if got := a.asUser(pm, 200, "GET", fmt.Sprintf("/api/v1/requests/%v", id), "").json; got["status"] != "rejected" || got["decided_by_role"] != "system-engineer" || got["previous_decision"] != nil {
@@ -1099,7 +1100,7 @@ func TestItemReservationRequest(t *testing.T) {
 		t.Errorf("%d servers, want the 4 made by hand", n)
 	}
 	// Reserved since it was filed: its approval is refused, it stays pending.
-	if r := decide(seA, 409, racedBy, "approve"); !strings.Contains(r.body, "already has a reservation window") {
+	if r := decide(seA, 409, racedBy, "approve"); !strings.Contains(r.body, fmt.Sprintf("Blocked by approved #%v", second)) {
 		t.Errorf("second approval = %s", r.body)
 	}
 	// A project-manager overrides the approval: the window goes, the server stays.

@@ -511,10 +511,10 @@ from an *Edit* button there, nowhere else.
   stays until a `project manager` overrides the approval or the request is deleted.
 - An **item-reservation** request asks for a window on an existing object (§5):
   approving it sets that window on the object itself.
-- Requests are filed from one *Make a reservation* modal above the request list. The
+- Requests are filed from one *File request* modal above the request list. The
   form starts fresh each time, with the type and target from the link when supplied.
-  It selects the project automatically when only one applies. The type picker links
-  to the floor plan when there are no empty rack-spaces. The rack picker offers
+  It selects the project automatically when only one applies. The type picker disables
+  Rack space when there are no empty rack-spaces and explains that on the tile. The rack picker offers
   racks owned by the filer's projects and internal racks. An object (server,
   equipment, power-supply, non-rack-equipment) whose
   reservation is `none` links to it from its own page, opened on an item-reservation
@@ -522,12 +522,17 @@ from an *Edit* button there, nowhere else.
   pre-picked, only the window left to fill (the release date required). That type is not
   in the picker: choosing the object from a list there would be worse than starting from
   its own page.
-  A server-position request draws the picked rack, front and rear, with the slot asked
-  for as a dashed outline over what is there; clicking an empty U there sets the
-  position. On global-visual, **Request a rack here** in an empty rack-space's preview opens a
+  A rack-position request draws the picked rack, front and rear, with the requested
+  and other pending slots outlined. The U position starts empty unless prefilled.
+  Clicking an empty U sets the position. The form flags pending overlaps and prevents
+  filing on a slot that is already occupied. Queue rows offer **Show rack** to see
+  the proposed slot alongside the real rack contents and other pending requests. On global-visual, **Request a rack here** in an empty rack-space's preview opens a
   request with that rack-space selected, for readers who can file.
 - One paginated request list has **To decide**, **Mine** and **All requests** scopes
   with counts, status and project filters, and pending-first, newest or oldest sorting.
+  Scope, status, project and page are carried in the URL. Select pending rows on a
+  page to approve or reject them. Bulk approvals follow the individual conflict
+  confirmations, and a bulk rejection can use the same optional reason for each row.
   Links from a rack can filter the queue to that rack or to an individual request.
   Each entry names its target and, for a rack-position or rack-space request, where
   the item goes ("U30, 2U, front rail") or the rack it makes ("42U, 4-posts"). The entry
@@ -538,7 +543,13 @@ from an *Edit* button there, nowhere else.
   half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
   object, whose windows meet (no start: from now; no end: for good). Filing one asks first,
   naming the pending ones it overlaps; both rows then read "Conflicts with #n" until one is
-  decided. VM hosting never conflicts: a server hosts many projects' VMs.
+  decided. Approval names the requests it will block and offers to reject eligible
+  conflicts in the same decision. Selected rejections and the approval succeed
+  together, and each conflict rejection records “Conflicts with approved #n”. Any
+  remaining pending request that the approval blocks offers Reject and links to the
+  blocker. Reject asks for confirmation of finality and an optional reason, shown as
+  “Rejected: <reason>”. The project manager override rules still apply. VM hosting
+  never conflicts: a server hosts many projects' VMs.
 - Every date shown as text, in the UI, alert and notification messages and PDF reports,
   reads **day, short English month, year** ("6 Dec 2026", never mistaken for another day;
   a time, where one is shown, follows as HH:MM, UTC); date inputs keep the browser's own
@@ -609,7 +620,7 @@ becomes of its contents, §7; an object's lists what goes with it, its reservati
 cables, what it feeds and the VMs it hosts, and then asks for a tick before it confirms).
 The rack's *Reserve a slot* action opens the request form (§7). *VM hosting reservation* is available on an
 `internal` server when the reader holds a project role. On an object with no reservation
-window, *Make a reservation* is available to readers with a role on that object's project
+window, *Reserve* is available to readers with a role on that object's project
 and preselects that project. A server carrying `<project tag>::vm` relations (§4) says so under
 its own *VM hosting* card, apart from its tags: one row per hosted project, its swatch
 and name, and a *Stop hosting* button that, once confirmed, drops only that project's `::vm` (§4) from the server; on the rack page's contents, its card carries the same *VM host* badge,
@@ -639,7 +650,7 @@ points to Racks) without creating or listing what sits on its tables.
 
 **Creation modals.** Everywhere else a page creates something, the same pattern holds: a
 button above the list or table it creates into opens a modal holding the form, the refusal
-shows inside it, success closes it (Buildings, Projects, Templates, Make a reservation,
+shows inside it, success closes it (Buildings, Projects, Templates, File request,
 the calendar's milestone-events, the Reports page's project report and schedule).
 
 **After a delete.** Deleting the object a page is about (a rack, a building) returns to the
@@ -724,16 +735,21 @@ neutral.
   window, or an approved VM-hosting request's), outlined in their project's color over the
   page's own background and text, each naming its rack and U ("orion-db-1 · R01 U10") and
   linking to its object; then its milestones, filled in their project's color with that
-  color's text color (as on rack-view). Reservations are never folded away: past 3 events on
-  a day, only milestones fold into a "+n milestones" row that opens a bubble listing all of
-  that day's on hover or focus. A window with no reservation date runs from today to its
-  release (its release day alone once past). A *Pending requests* toggle adds pending
-  requests' windows, dashed and muted. Beside the month, **Frozen now / soon** lists the
-  reservations under way or starting within 7 days, soonest first: object, project, rack
-  and U, "now" or its start, and its end. Below the grid, the milestones'
-  table (name, project with its swatch, date) colors a date within 7 days (or under way)
-  in the warning hue and a past one in the danger hue: the status hues of a request, apart
-  from the project `orange` and `red`. In the visual views
+  color's text color (as on rack-view). Reservation start and end are shown on the bar
+  and in the day detail. Reservations stay visible. Milestones beyond the available
+  daily lanes fold into “+n milestones”. Click a day or press Enter to open its details,
+  including the project and dates of each event and links to the affected items. On a
+  phone, tapping an event also opens the day detail. Escape, a click outside or focus
+  leaving the disclosure closes it. A window with no reservation date runs from today
+  to its release (its release day alone once past). The *Pending requests* toggle
+  (`?pending=1`) adds dashed, muted windows grouped by dates and rack, with “+n pending”
+  counting the requests that did not fit. Beside the month, **Frozen now / soon** lists
+  reservations under way or starting within seven days, soonest first, alongside one
+  milestone summary per project in that period. The project line counts its owned
+  items, shows the latest relevant release date and links to that milestone's items
+  in device-list. Below the grid, the milestone table shows **Alert lead** in days.
+  Under-way milestones use the strongest warning treatment, approaching ones use the
+  warning hue, and past ones use a neutral badge. In the visual views
   (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
   project's color during the milestone window: on rack-view a rack's frame with a soft glow
   growing and fading around it, its items in that project held still with a ring in their text

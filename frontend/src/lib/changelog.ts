@@ -49,6 +49,31 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.20b',
+		date: '2026-12-13',
+		summary: 'Deciding a request settles its conflicts in one step, and the calendar shows every freeze.',
+		changes: {
+			new: [
+				'Rejecting a request asks first, says it is final, and takes an optional reason shown on the request.',
+				'Approving a request that clashes with others names them and can reject them in the same step; a request left in the way says "Blocked by approved #n" and cannot be approved.',
+				'"Show rack" on a rack-position request shows the rack with the asked slot and the other pending requests on it.',
+				'"Frozen now / soon" also lists projects in a milestone window, with their item count, linked to the device list.',
+				'Several requests can be approved or rejected together from one page.'
+			],
+			changed: [
+				'Pending requests on the calendar are grouped by window and rack ("12 pending · Rack 3").',
+				'Reservations on the calendar are outlined in their project colour and show their start and end dates.',
+				'Clicking a day opens its detail; on a phone, events open the same detail.',
+				'The request filters, scope and page are kept in the address.',
+				'Delete and Withdraw say what they remove.'
+			],
+			fixed: [
+				'A milestone bar keeps one height from its first day to its last.',
+				'The decision line on a request wraps instead of being cut off.'
+			]
+		}
+	},
+	{
 		version: '0.9.19b',
 		date: '2026-12-13',
 		summary: 'The building editor draws to the millimetre from a real origin, and undoes anything done on the page.',

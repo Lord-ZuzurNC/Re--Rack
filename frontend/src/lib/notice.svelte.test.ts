@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ask, asking, dismissForm, notice, say } from './notice.svelte';
+import { ask, asking, dismissForm, notice, say, type AskFields } from './notice.svelte';
 
 // First, before any call changes them.
 describe('at start', () => {
@@ -19,6 +19,13 @@ describe('say', () => {
 });
 
 describe('ask', () => {
+	it('writes the reason and selected choices back to the caller on confirmation', async () => {
+		const fields: AskFields = { reason: true, choices: [{ id: 7, label: 'Server' }] };
+		const result = ask('Approve request?', '', 'Approve', 'default', fields);
+		asking.q!.answer(true, 'Capacity available', [7]);
+		expect(await result).toBe(true);
+		expect(fields).toMatchObject({ reasonValue: 'Capacity available', selected: [7] });
+	});
 	it('holds the question until answered, with Delete by default', async () => {
 		const p = ask('Delete rack R1?', 'Its 3 items go to stock.');
 		expect(asking.q).toMatchObject({ title: 'Delete rack R1?', body: 'Its 3 items go to stock.', action: 'Delete' });

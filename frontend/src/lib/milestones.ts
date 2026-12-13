@@ -2,9 +2,8 @@
 // "breathe" in the visual views because one of their milestone windows is on today.
 // Dates are UTC days (YYYY-MM-DD), both ends of a window counted whole.
 import { formatDay } from './dates';
-import { targetOf, type Request } from './requests';
+import { requestTarget, targetOf, type Request } from './requests';
 import { objectHref, type Entry } from './scope';
-import { plural } from './text';
 
 export interface Milestone {
 	id: number;
@@ -87,6 +86,9 @@ export interface CalEvent {
 	to: string;
 	where: string;
 	href: string;
+	rackId?: number;
+	rackName?: string;
+	requestIds?: number[];
 }
 
 /**
@@ -99,7 +101,7 @@ export function calendarEvents(events: Milestone[], entries: Entry[], requests: 
 	const since = (from: string | null | undefined, to: string) => from ?? [today, to].sort()[0]; // a bare day sorts before its own timestamps
 	const rackName = (id: number) => entries.find((e) => e.kind === 'rack' && e.item.id === id)?.item.name ?? `rack #${id}`;
 	return [
-		...events.map((ev): CalEvent => ({ key: `milestone:${ev.id}`, kind: 'milestone', project_id: ev.project_id, label: ev.name, from: ev.from, to: ev.to, where: '', href: '' })),
+		...events.map((ev): CalEvent => ({ key: `milestone:${ev.id}`, kind: 'milestone', project_id: ev.project_id, label: ev.name, from: ev.from, to: ev.to, where: '', href: milestoneItemsHref(ev.project_id, ev.id) })),
 		...entries
 			.filter((e) => e.item.reservation_to)
 			.map((e): CalEvent => {
@@ -113,14 +115,57 @@ export function calendarEvents(events: Milestone[], entries: Entry[], requests: 
 				key: `request:${r.id}`,
 				kind: r.status === 'pending' ? 'pending' : 'reservation',
 				project_id: r.project_id,
-				label: r.item?.name || (r.type === 'vm' ? `VMs on server ${r.target_name || r.server_id}` : targetOf(r)),
+				label: r.item?.name || (r.type === 'vm' ? `VMs on server ${r.target_name || r.server_id}` : r.type === 'rack-position' ? requestTarget(r).name : targetOf(r)),
 				from: since(r.reservation_from, r.reservation_to!),
 				to: r.reservation_to!,
-				where: targetOf(r) + (r.type === 'rack-position' && r.item?.u_position != null ? ` U${r.item.u_position}` : ''),
-				href: '/requests/'
+				where: (r.type === 'rack-position' ? requestTarget(r).name : targetOf(r)) + (r.type === 'rack-position' && r.item?.u_position != null ? ` U${r.item.u_position}` : ''),
+				href: '/requests/',
+				...(r.status === 'pending' && {
+					requestIds: [r.id],
+					...(r.type === 'rack-position' && r.rack_id != null && { rackId: r.rack_id, rackName: requestTarget(r).name })
+				})
 			}))
 	];
 }
+
+export const milestoneItemsHref = (project: number, milestone: number) =>
+	`/device-list/?project=${project}&milestone=${milestone}`;
+
+export function groupPending(events: CalEvent[]): CalEvent[] {
+	const groups = new Map<string, CalEvent>();
+	return events.flatMap((ev) => {
+		if (ev.kind !== 'pending' || ev.rackId == null) return [ev];
+		const key = `pending:${ev.rackId}:${ev.from.slice(0, 10)}:${ev.to.slice(0, 10)}`;
+		const existing = groups.get(key);
+		if (existing) {
+			existing.requestIds!.push(...ev.requestIds!);
+			if (existing.project_id !== ev.project_id) existing.project_id = null;
+			existing.label = `${existing.requestIds!.length} pending · ${ev.rackName}`;
+			return [];
+		}
+		const group = { ...ev, key, label: `1 pending · ${ev.rackName}`, where: '', href: `/requests/?for_rack=${ev.rackId}&status=pending`, requestIds: [...ev.requestIds!] };
+		groups.set(key, group);
+		return [group];
+	});
+}
+
+export function frozenMilestones(events: Milestone[], entries: Entry[], today: string) {
+	const byProject = new Map<number, Milestone>();
+	for (const ev of events) {
+		if (due(ev, today) !== 'soon') continue;
+		const prior = byProject.get(ev.project_id);
+		if (!prior || ev.to > prior.to) byProject.set(ev.project_id, ev);
+	}
+	return [...byProject.values()].map((ev) => ({
+		projectId: ev.project_id,
+		count: milestoneItemCount(entries, ev.project_id),
+		until: ev.to,
+		href: milestoneItemsHref(ev.project_id, ev.id)
+	}));
+}
+
+export const milestoneItemCount = (entries: Entry[], project: number) =>
+	entries.filter(({ item }) => item.project_id === project).length;
 
 /**
  * What is frozen in place now or within SOON_DAYS of `today`: the reservation windows
@@ -156,34 +201,50 @@ export interface Slot {
 
 const RANK = { reservation: 0, pending: 1, milestone: 2 };
 
-/**
- * One week (`week`: its days, '' outside the month) laid out in lanes: each event keeps one
- * row across the week, the lowest free on all its days, reservations first, then pending
- * windows, then milestones, each by start. Per day: `rows`, null where a lane is empty under
- * a taken one, and `more`, the milestones folded away because their lane is `max` or beyond.
- * A reservation or a pending window is never folded.
- */
-export function layoutWeek(week: string[], events: CalEvent[], max: number): { rows: (Slot | null)[]; more: number }[] {
-	const days = week.map(() => ({ rows: [] as (Slot | null)[], more: 0 }));
-	const sorted = [...events].sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.from.localeCompare(b.from) || a.key.localeCompare(b.key));
+/** Reservations keep a lane across the week. Other events use the room available each day. */
+export function layoutWeek(week: string[], events: CalEvent[], max: number) {
+	const days = week.map(() => ({ rows: [] as (Slot | null)[], more: 0, pendingMore: 0 }));
+	const sorted = [...events].sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.from.localeCompare(b.from) || a.key.localeCompare(b.key, 'en', { numeric: true }));
 	for (const ev of sorted) {
-		const on = week.flatMap((day, i) => (covers(ev, day) ? [i] : [])); // '' sorts before any date: never covered
+		const on = week.flatMap((day, i) => covers(ev, day) ? [i] : []);
 		let lane = 0;
 		while (on.some((i) => days[i].rows[lane])) lane++;
 		for (const i of on) {
-			if (ev.kind === 'milestone' && lane >= max) days[i].more++;
-			else days[i].rows[lane] = { ev, lead: i === on[0], end: i === on[on.length - 1], span: on.length };
+			const day = days[i];
+			if (ev.kind !== 'reservation') {
+				lane = 0;
+				while (day.rows[lane]) lane++;
+				if (lane >= max) {
+					if (ev.kind === 'pending') day.pendingMore += ev.requestIds?.length ?? 1;
+					else day.more++;
+					continue;
+				}
+			}
+			// Stryker disable next-line BooleanLiteral: the second pass recomputes lead and end for every slot
+			day.rows[lane] = { ev, lead: true, end: true, span: 1 };
 		}
 	}
-	return days.map((d) => ({ rows: Array.from(d.rows, (s) => s ?? null), more: d.more }));
+	for (let i = days.length - 1; i >= 0; i--) {
+		for (const [lane, slot] of days[i].rows.entries()) {
+			if (!slot) continue;
+			const next = days[i + 1]?.rows[lane];
+			slot.lead = days[i - 1]?.rows[lane]?.ev !== slot.ev;
+			slot.end = next?.ev !== slot.ev;
+			slot.span = slot.end ? 1 : next!.span + 1;
+		}
+	}
+	return days.map((d) => ({ ...d, rows: Array.from(d.rows, (s) => s ?? null) }));
 }
 
-/** A day cell's name for a screen reader: its full date, "today", and what it holds by kind. */
+/** A day cell's date, contents and hand-offs, for screen readers. */
 export function dayLabel(day: string, list: CalEvent[], today: string): string {
-	const counts = (['reservation', 'pending request', 'milestone'] as const)
-		.map((word) => plural(list.filter((ev) => word.startsWith(ev.kind)).length, word))
-		.filter((s) => !s.startsWith('0 '));
-	return [formatDay(day), ...(day === today ? ['today'] : []), ...(counts.length ? counts : ['nothing scheduled'])].join(', ');
+	const labels = list.map((ev) => {
+		const starts = day === ev.from.slice(0, 10);
+		const ends = day === ev.to.slice(0, 10);
+		const edge = starts && ends ? ' starts and ends' : starts ? ' starts' : ends ? ' ends' : '';
+		return `${ev.kind} ${ev.label}${edge}`;
+	});
+	return [formatDay(day), ...(day === today ? ['today'] : []), ...(labels.length ? labels : ['nothing scheduled'])].join(', ');
 }
 
 /**

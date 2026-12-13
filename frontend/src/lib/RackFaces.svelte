@@ -25,6 +25,8 @@
 		proposed = [],
 		level = 3,
 		preview = false,
+		requestPreview = false,
+		offProposed = [],
 		tipId,
 		phoneFace,
 		phone = false,
@@ -43,6 +45,8 @@
 		proposed?: Proposal[]; // slots being asked for: a dashed outline on their rails
 		level?: 0 | 2 | 3;
 		preview?: boolean;
+		requestPreview?: boolean;
+		offProposed?: string[];
 		tipId?: string;
 		phoneFace?: Rail;
 		phone?: boolean;
@@ -127,6 +131,7 @@
 	data-rack={rack.name}
 	data-rack-id={rack.id}
 	class:breathing={!!lead}
+	class:requestPreview
 	class:coarse-rows={railSummary || phone}
 	data-breathing={!!lead}
 	style="--breathe: {projectColor(lead?.item.project_id, projects)}"
@@ -177,16 +182,19 @@
 								const u = item.item.u_position as number;
 								return u < p.u + p.size && p.u < u + heightU(item);
 							})}
-							<span class="proposed" class:overlaps class:roomy={p.size > 1} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}</span></span>
+							<span class="proposed" class:overlaps class:roomy={p.size > 1} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}{#if requestPreview && overlaps} · Occupied{/if}</span></span>
 						{/each}
 					</div>
 				</div>
 			{/each}
 		</div>
-		{#if cols.off.length}
+		{#if cols.off.length || offProposed.length}
 			<div class="off" role="group" aria-label="0U">
 				<div class="side" aria-hidden="true">0U</div>
-				<div class="strip">{#each cols.off as p (keyOf(p))}{@render thing(p, '')}{/each}</div>
+				<div class="strip">
+					{#each cols.off as p (keyOf(p))}{@render thing(p, '')}{/each}
+					{#each offProposed as label (label)}<span class="proposed off-proposed" data-proposed={label}>{label}</span>{/each}
+				</div>
 			</div>
 		{/if}
 	</div>
@@ -404,6 +412,17 @@
 		background: transparent;
 	}
 	.proposed.overlaps span { display: none; }
+	.requestPreview { width: min(100%, 26rem); }
+	.requestPreview .off-proposed { padding: var(--space-1); white-space: normal; }
+	.requestPreview .rail { flex: 1; min-width: 0; }
+	.requestPreview .face { width: 100%; }
+	.requestPreview .proposed.overlaps {
+		width: auto;
+		border: 2px solid var(--danger);
+		background: var(--paper);
+	}
+	.requestPreview .proposed.overlaps span { display: inline; }
+	.requestPreview .proposed[data-proposed^="Picked"] { z-index: 3; border-width: 2px; }
 	.reservation-mark { flex: none; padding-inline: 2px; }
 	@media (max-width: 45rem) {
 		.faces[data-phone-face="front"] [data-rail="rear"],

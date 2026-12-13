@@ -12,12 +12,15 @@ export function say(text: string): void {
 
 export type Tone = 'danger' | 'default';
 
+export type AskFields = { reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
+
 export interface Question {
 	title: string;
 	body: string;
 	action: string;
 	tone: Tone;
-	answer: (yes: boolean) => void;
+	fields?: AskFields;
+	answer: (yes: boolean, reason?: string, selected?: number[]) => void;
 }
 
 export const asking = $state<{ q: Question | null }>({ q: null });
@@ -26,10 +29,19 @@ export const asking = $state<{ q: Question | null }>({ q: null });
  * Asks before a destructive step: `title` names the item ("Delete project Orion?"), `body`
  * says what follows, `action` labels the danger button. Resolves true only if it is pressed.
  */
-export const ask = (title: string, body = '', action = 'Delete', tone: Tone = 'danger'): Promise<boolean> =>
+export const ask = (title: string, body = '', action = 'Delete', tone: Tone = 'danger', fields?: AskFields): Promise<boolean> =>
 	new Promise((answer) => {
 		asking.q?.answer(false);
-		asking.q = { title, body, action, tone, answer };
+		asking.q = {
+			title, body, action, tone, fields,
+			answer: (yes, reason, selected) => {
+				if (yes && fields) {
+					fields.reasonValue = reason;
+					fields.selected = selected;
+				}
+				answer(yes);
+			}
+		};
 	});
 
 /** Cancel a form, confirming first if the current values differ from the opening values. */

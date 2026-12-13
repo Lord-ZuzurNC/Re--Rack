@@ -8,3 +8,20 @@ export function autoDismiss(shown: () => unknown, clear: () => void, ms = 5000) 
 		return () => clearTimeout(timer);
 	});
 }
+
+/** Close a disclosure when focus or a pointer moves outside its anchor cell. */
+export function dismissOutside(anchor: () => HTMLElement | null, close: () => void) {
+	$effect(() => {
+		const host = anchor();
+		if (!host) return;
+		const dismiss = (event: Event) => {
+			if (event.target instanceof Node && !host.contains(event.target)) close();
+		};
+		document.addEventListener('pointerdown', dismiss);
+		document.addEventListener('focusin', dismiss);
+		return () => {
+			document.removeEventListener('pointerdown', dismiss);
+			document.removeEventListener('focusin', dismiss);
+		};
+	});
+}

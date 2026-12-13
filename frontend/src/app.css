@@ -49,6 +49,8 @@
 	--border: var(--ctp-surface1);
 	--border-strong: var(--ctp-overlay0);
 	--event-line: var(--ctp-overlay2);
+	--reservation-color-weight: 45%;
+	--warning-strong-ink: var(--surface);
 	--text: var(--ctp-text);
 	--muted: var(--ctp-subtext0);
 
@@ -154,6 +156,8 @@
 	--ctp-crust: #181926;
 }
 [data-theme='latte'] {
+	--warning-strong-ink: var(--paper);
+	--reservation-color-weight: 35%;
 	--ctp-rosewater: #dc8a78;
 	--ctp-flamingo: #dd7878;
 	--ctp-pink: #ea76cb;

@@ -5,17 +5,21 @@
 
 	let dialog: HTMLDialogElement;
 	let yes = false;
+	let reason = $state('');
+	let selected = $state<number[]>([]);
 
 	$effect(() => {
 		if (asking.q && !dialog.open) {
 			yes = false;
+			reason = '';
+			selected = [];
 			dialog.showModal();
 		}
 	});
 	const closed = () => {
 		const q = asking.q;
 		asking.q = null;
-		q?.answer(yes);
+		q?.answer(yes, reason, [...selected]);
 	};
 </script>
 
@@ -24,6 +28,12 @@
 		<form method="dialog">
 			<h2 id="confirm-title">{asking.q.title}</h2>
 			{#if asking.q.body}<p id="confirm-body">{asking.q.body}</p>{/if}
+			{#if asking.q.fields?.reason}
+				<label>Reason (optional) <textarea bind:value={reason}></textarea></label>
+			{/if}
+			{#each asking.q.fields?.choices ?? [] as choice (choice.id)}
+				<label class="row"><input type="checkbox" value={choice.id} bind:group={selected} />{choice.label}</label>
+			{/each}
 			<p class="row actions">
 				<button class:danger={asking.q.tone === 'danger'} onclick={() => (yes = true)}>{asking.q.action}</button>
 				<!-- svelte-ignore a11y_autofocus -->
@@ -43,5 +53,6 @@
 	}
 	p:not(.actions) {
 		text-wrap: pretty;
+		white-space: pre-line;
 	}
 </style>

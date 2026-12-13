@@ -27,7 +27,7 @@
 		error = $bindable('')
 	}: {
 		view: string;
-		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[] }]>;
+		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[]; milestoneFilter?: Milestone }]>;
 		formats?: ('svg' | 'pdf')[];
 		extra?: Record<string, string>;
 		title?: string;
@@ -57,6 +57,9 @@
 	const live = $derived(events.filter((ev) => covers(ev, today)));
 	const on = $derived(breathing(events, today));
 	const filter = $derived(readFilter(page.url.searchParams));
+	const milestoneFilter = $derived(view === 'device-list' ? events.find((ev) =>
+		String(ev.id) === page.url.searchParams.get('milestone') && String(ev.project_id) === filter.project
+	) : undefined);
 	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today, inv.index));
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
 	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
@@ -199,7 +202,7 @@
 	{/if}
 	<div class="muted loading" role="status">{loading ? 'Loading the inventory…' : ''}</div>
 	<div aria-busy={loading}>
-		{#if inv && s}{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live })}{/if}
+		{#if inv && s}{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live, milestoneFilter })}{/if}
 	</div>
 	<Callout bind:text={error} />
 </main>
