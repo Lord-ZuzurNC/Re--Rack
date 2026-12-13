@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from './ownership';
-import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, REPORT_TYPES, reportCoverage, pdfSize, scheduleBody, scopeName, windowOf, type Schedule, type ScheduleForm } from './reports';
+import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, REPORT_TYPES, reportCoverage, pdfSize, scheduleBody, scheduleSentence, scopeName, windowOf, type Schedule, type ScheduleForm } from './reports';
 
 const projects: Project[] = [{ id: 3, project_name: 'Acme', tag: 'acme', color: 'red' }];
 
 describe('scopeName', () => {
 	it('names global, a project, or an unknown one', () => {
-		expect(scopeName(null, projects)).toBe('global');
-		expect(scopeName(0, projects)).toBe('global');
+		expect(scopeName(null, projects)).toBe('Global');
+		expect(scopeName(0, projects)).toBe('Global');
 		expect(scopeName(3, projects)).toBe('Acme');
 		expect(scopeName(9, projects)).toBe('project 9');
 	});
@@ -30,7 +30,7 @@ const made: Schedule = {
 
 describe('windowOf', () => {
 	it('is since the previous run, the last n, else the range by day', () => {
-		expect(windowOf({ ...none, since_previous: true })).toBe('alerts since the previous run');
+		expect(windowOf({ ...none, since_previous: true })).toBe('alerts since last run');
 		expect(windowOf({ ...none, last_alerts: 5 })).toBe('last 5 alerts');
 		expect(windowOf({ ...none, last_alerts: 1 })).toBe('last 1 alert');
 		expect(windowOf({ ...none, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toBe('alerts from 1 Jan 2026 to 1 Feb 2026');
@@ -97,4 +97,13 @@ describe('report history details', () => {
 	it('shows the PDF size in bytes or rounded KiB', () => {
 		expect([0, 1023, 1024, 1537].map(pdfSize)).toEqual(['0 B', '1023 B', '1 KiB', '2 KiB']);
 	});
+});
+
+it('summarizes cadence, scope, coverage and the last run', () => {
+	expect(scheduleSentence({ ...made, cadence: 'weekly', since_previous: true, last_run_status: 'failed' }, projects))
+		.toEqual(['Every Sunday', 'Acme', 'alerts since last run', 'last run failed']);
+	expect(scheduleSentence({ ...made, cadence: 'daily', project_id: null, last_alerts: 2, last_run_status: '' }, projects))
+		.toEqual(['Every day', 'Global', 'last 2 alerts', 'never run']);
+	expect(scheduleSentence({ ...made, cadence: 'monthly', last_alerts: 1, last_run_status: 'not-mailed' }, projects))
+		.toEqual(['First day of each month', 'Acme', 'last 1 alert', 'last run not mailed']);
 });

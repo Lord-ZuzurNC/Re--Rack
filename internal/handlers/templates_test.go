@@ -268,3 +268,21 @@ func TestTemplateRejectsOverlappingPowerSupplies(t *testing.T) {
 		t.Errorf("invalid import left %d power-supplies", n)
 	}
 }
+
+func TestTemplateNameValidation(t *testing.T) {
+	a := newAPI(t)
+	body := func(name string) string {
+		return fmt.Sprintf(`{"name":%q,"layout":{}}`, name)
+	}
+	template := a.must(201, "POST", "/api/v1/building-templates", body("  Example plan  "))
+	if template.json["name"] != "Example plan" {
+		t.Fatalf("name = %v", template.json["name"])
+	}
+	path := fmt.Sprintf("/api/v1/building-templates/%v", template.json["id"])
+	boundary := strings.Repeat("é", 80)
+	a.must(422, "PUT", path, body(boundary+"x"))
+	if updated := a.must(200, "PUT", path, body(" "+boundary+" ")); updated.json["name"] != boundary {
+		t.Fatalf("name = %v", updated.json["name"])
+	}
+	a.must(422, "POST", "/api/v1/building-templates", body("   "))
+}

@@ -12,10 +12,10 @@
 	import { tagRows, type Project, type TagUse } from '#lib/ownership';
 	import { COLORS } from '#lib/scope';
 	import { errorText, plural } from '#lib/text';
-	import Callout from '#lib/Callout.svelte';
+	import { tagTargetError, type TagAction } from '#lib/tag-edit';
 
 	type Changes = { renamed: number; merged: number };
-	type Preview = Changes & { from: string; to: string; by_kind: Record<string, Changes> };
+	type Preview = Changes & { from: string; to: string; by_kind: Record<string, Changes>; items: { kind: string; item_id: number; name: string }[] };
 
 	let uses = $state<TagUse[]>([]);
 	let matches = $state<TagUse[]>([]);
@@ -23,8 +23,18 @@
 	let admin = $state(false);
 	let error = $state('');
 	let loaded = $state(false);
-	let search = $state('');
-	let sort = $state('tag');
+	const search = $derived(page.url.searchParams.get('q') ?? '');
+	const sort = $derived(page.url.searchParams.get('sort') === 'devices' ? 'devices' : 'tag');
+	function setQuery(key: string, value: string) {
+		const url = new URL(page.url);
+		if (value) url.searchParams.set(key, value);
+		else url.searchParams.delete(key);
+		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+	}
+	let action = $state<TagAction>('rename');
+	let highlighted = $state('');
+	let editorTitle = $state<HTMLHeadingElement>();
+	let opener: HTMLButtonElement | null = null;
 	let rename = $state({ from: '', to: '' });
 	let preview = $state<Preview | null>(null);
 	let busy = $state(false);
@@ -46,6 +56,9 @@
 		sharedBy: projects.filter((p) => p.tags?.includes(row.word))
 	})));
 	const renamable = $derived(rows.filter((r) => !r.project && r.word !== 'internal' && Object.keys(r.on).length));
+	const sourceRow = $derived(renamable.find((r) => r.word === rename.from));
+	const targetError = $derived(tagTargetError(action, rename.from, rename.to,
+		renamable.map((r) => r.word), ['internal', ...projects.map((p) => p.tag)]));
 	const shown = $derived.by(() => {
 		const q = search.trim().toLowerCase();
 		const result = rows.filter((r) =>
@@ -56,36 +69,73 @@
 		if (sort === 'devices') result.sort((a, b) => b.devices - a.devices || a.word.localeCompare(b.word));
 		return result;
 	});
-	const currentPreview = $derived(preview?.from === rename.from && preview.to === rename.to.trim() ? preview : null);
 
 	const tagLoad = task(() => api<{ uses: TagUse[]; matches: TagUse[] }>('GET', 'tags?matches=1'), (value) => { uses = value.uses; matches = value.matches; loaded = true; });
 	const projectLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
 	const accessLoad = task(() => api<{ global_role: string }>('GET', 'me'), (value) => { admin = value.global_role === 'admin'; });
 	const load = () => Promise.allSettled([tagLoad.run(), projectLoad.run(), accessLoad.run()]);
-	onMount(() => {
-		search = page.url.searchParams.get('q') ?? '';
-		void load();
-	});
+	onMount(() => { void load(); });
 
-	async function send(apply: boolean) {
-		const { from, to } = { from: rename.from, to: rename.to.trim() };
-		busy = true;
+	function reset(focus = false) {
+		rename = { from: '', to: '' };
 		preview = null;
 		error = '';
+		if (focus) (opener?.isConnected ? opener : editorTitle)?.focus();
+	}
+	async function start(word: string, next: TagAction, button: HTMLButtonElement) {
+		if (busy) return;
+		reset();
+		action = next;
+		rename.from = word;
+		opener = button;
+		await tick();
+		document.querySelector<HTMLElement>('#tag-target')?.focus();
+	}
+	async function undoRename(from: string, to: string) {
+		if (busy) return;
+		busy = true;
 		try {
-			const result = await api<Preview>('POST', 'tags/rename', { from, to, apply });
-			if (!apply) return void (preview = result);
-			say(`“${from}” is now “${to}” on ${plural(result.renamed + result.merged, 'item')}.`);
-			rename = { from: '', to: '' };
-			await tick();
-			document.querySelector<HTMLButtonElement>('[data-preview-button]')?.focus();
-			await load();
+			await api('POST', 'tags/rename', { from, to, apply: true });
+			highlighted = to;
+			say(`Tag rename undone. “${to}” restored.`);
 		} catch (err) {
+			say(`Could not undo the rename. ${errorText(err)}`);
+		} finally {
+			await load();
+			if (highlighted === to && !shown.some((r) => r.word === to)) setQuery('q', '');
+			busy = false;
+		}
+	}
+	async function send(apply: boolean) {
+		if (busy || targetError || !rename.from) return;
+		const { from, to } = { from: rename.from, to: rename.to.trim() };
+		const operation = action;
+		busy = true;
+		error = '';
+		try {
+			const result = await api<Preview>('POST', `tags/${operation}`, { from, to, apply });
+			if (!apply) {
+				preview = result;
+				await tick();
+				document.querySelector<HTMLButtonElement>('[data-apply-tag]')?.focus();
+				return;
+			}
+			highlighted = to;
+			say(`“${from}” is now “${to}” on ${plural(result.renamed + result.merged, 'item')}.`,
+				operation === 'rename' ? () => { void undoRename(to, from); } : undefined);
+			reset();
+			await tick();
+			editorTitle?.focus();
+			await load();
+			if (!shown.some((r) => r.word === to)) setQuery('q', '');
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
 			error = errorText(err);
 		} finally {
 			busy = false;
 		}
 	}
+
 </script>
 
 <svelte:head><title>Tags - Re::Rack</title></svelte:head>
@@ -95,39 +145,40 @@
 	<Load task={projectLoad} label="Project names" />
 	<Load task={accessLoad} label="Tag permissions" />
 	<header class="page-title"><h1>Tags</h1><Bell inline /></header>
-	<p class="hint">A project’s own tag identifies it. Shared tags describe projects, devices and containers. Devices match their own tags and their project’s tags. Container tags describe the container itself.</p>
-	<p class="hint"><code class="mono">internal</code> marks devices without a project and is set by admins. Approved requests tag shared racks and VM hosts for the project using them.</p>
+	<p>Browse the tags used to identify projects and group devices and containers.</p>
+	<details>
+		<summary>How tags match</summary>
+		<p class="hint">Devices match their own tags and shared tags on their project. Container tags describe the container itself. <code>internal</code> marks devices without a project. Approved requests tag shared racks and VM hosts for the project using them.</p>
+	</details>
 
-	{#if loaded}
-		<div class="row controls">
-			<label>Search tags <input type="search" bind:value={search} /></label>
-			<label>Sort by
-				<select bind:value={sort}>
-					<option value="tag">Tag name</option>
-					<option value="devices">Most matching devices</option>
-				</select>
-			</label>
-		</div>
+	{#if loaded && rows.length}
+		<form role="search" class="controls" onsubmit={(e) => e.preventDefault()}>
+			<label>Search tags <input type="search" value={search} oninput={(e) => setQuery('q', e.currentTarget.value)} /></label>
+			<label class="phone-sort">Sort by <select value={sort} onchange={(e) => setQuery('sort', e.currentTarget.value === 'devices' ? 'devices' : '')}>
+				<option value="tag">Tag name</option><option value="devices">Most matching devices</option>
+			</select></label>
+			<p class="count" role="status">{shown.length} of {rows.length} tags</p>
+		</form>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to the horizontal scroll region) -->
 		<div class="table-wrap" role="region" aria-labelledby="tag-inventory" tabindex="0">
 			<table class="stack">
 				<caption id="tag-inventory">Tag inventory</caption>
 				<thead>
 					<tr>
-						<th scope="col" aria-sort={sort === 'tag' ? 'ascending' : undefined}>Tag</th>
-						<th scope="col">Tagged directly</th>
-						<th scope="col" class="num" aria-sort={sort === 'devices' ? 'descending' : undefined}>Matching devices</th>
-						<th scope="col" class="num">VM hosts</th>
-						<th scope="col" class="num">Shared racks</th>
+						<th scope="col" aria-sort={sort === 'tag' ? 'ascending' : undefined}><button type="button" class="small" onclick={() => setQuery('sort', '')}>Tag</button></th>
+						<th scope="col">Tagged directly <small>Stored on the item</small></th>
+						<th scope="col" class="num" aria-sort={sort === 'devices' ? 'descending' : undefined}><button type="button" class="small" onclick={() => setQuery('sort', 'devices')}>Matching devices</button><small>Own, project and relation tags</small></th>
+						<th scope="col">Via relation <small>VM hosts and shared racks</small></th>
 						<th scope="col">Projects</th>
+						{#if admin}<th scope="col">Actions</th>{/if}
 					</tr>
 				</thead>
 				<tbody>
 					{#each shown as r (r.word)}
-						<tr data-tag={r.word}>
+						<tr data-tag={r.word} class:highlighted={r.word === highlighted}>
 							<td data-label="Tag" class="word">
-								<a href={tagHref(r.word)}><code class="mono">{r.word}</code></a>
-								{#if r.word === 'internal'}<span class="badge">Admin only</span>{/if}
+								<code class="mono">{r.word}</code>
+								{#if r.word === 'internal'}<span class="badge">Set by admins</span>{/if}
 							</td>
 							<td data-label="Tagged directly">
 								<ul class="direct">
@@ -137,13 +188,12 @@
 								</ul>
 							</td>
 							<td data-label="Matching devices" class="tabular num">
-								<a href={tagHref(r.word)} aria-label="{plural(r.devices, 'device')} matching {r.word}">{r.devices}</a>
+								{#if r.devices}<a href={tagHref(r.word)} aria-label="{plural(r.devices, 'device')} matching {r.word}">{r.devices}</a>{:else}–{/if}
 							</td>
-							<td data-label="VM hosts" class="tabular num">
-								{#if r.vm}<a href={tagHref(`${r.word}::vm`)} aria-label="{plural(r.vm, 'VM host')} for {r.word}">{r.vm}</a>{:else}0{/if}
-							</td>
-							<td data-label="Shared racks" class="tabular num">
-								{#if r.srv}<a href={tagHref(`${r.word}::srv`)} aria-label="{plural(r.srv, 'shared rack')} for {r.word}">{r.srv}</a>{:else}0{/if}
+							<td data-label="Via relation">
+								{#if r.vm}<a href={tagHref(`${r.word}::vm`)}>{plural(r.vm, 'VM host')}</a>{/if}
+								{#if r.srv}<a href={tagHref(`${r.word}::srv`)}>{plural(r.srv, 'shared rack')}</a>{/if}
+								{#if !r.vm && !r.srv}–{/if}
 							</td>
 							<td data-label="Projects" class="projects">
 								{#if r.project}
@@ -154,55 +204,71 @@
 								{/each}
 								{#if !r.project && !r.sharedBy.length}<span class="muted">–</span>{/if}
 							</td>
+							{#if admin}
+								<td data-label="Actions">
+									{#if renamable.some((tag) => tag.word === r.word)}
+										<div class="row">
+											<button type="button" class="small" aria-disabled={busy} onclick={(e) => start(r.word, 'rename', e.currentTarget)}>Rename</button>
+											<button type="button" class="small" aria-disabled={busy} disabled={renamable.length < 2} onclick={(e) => start(r.word, 'merge', e.currentTarget)}>Merge into…</button>
+										</div>
+									{:else}–{/if}
+								</td>
+							{/if}
 						</tr>
 					{:else}
-						<tr><td colspan="6" class="muted empty">{rows.length ? 'No tags match your search.' : 'No tags yet. Add a tag while editing a device, container or project.'}</td></tr>
+						<tr><td colspan={admin ? 6 : 5} class="muted empty">No tags match your search.</td></tr>
 					{/each}
 				</tbody>
 			</table>
 		</div>
-		<p class="hint">Matching devices includes direct, project and relation matches. The device list can also show the racks that hold matching devices.</p>
-	{:else if !error}
-		<div role="status" class="muted">Loading tags…</div>
+	{:else if loaded}
+		<p>No tags yet. Add a tag while editing a <a href="/device-list/">device</a>, a container in <a href="/">Buildings</a> or a <a href="/projects/">project</a>.</p>
 	{/if}
 
-	{#if admin && renamable.length}
-		<section class="card" aria-labelledby="rename-title">
-			<h2 id="rename-title">Rename or merge a tag</h2>
-			<p class="hint">Choose a tag and preview the changes by kind. Items that already carry the new name keep one copy.</p>
-			<form aria-label="Rename or merge a tag" onsubmit={(e) => { e.preventDefault(); send(false); }}>
-				<label>
-					Tag
-					<select required bind:value={rename.from} disabled={busy} onchange={() => (preview = null)}>
-						<option value="" disabled>Pick a tag</option>
-						{#each renamable as r (r.word)}<option value={r.word}>{r.word}</option>{/each}
-					</select>
-				</label>
-				<label>New name <input class="mono" required spellcheck="false" autocapitalize="off" disabled={busy} bind:value={rename.to} oninput={() => (preview = null)} /></label>
-				<button type="submit" data-preview-button class="secondary" aria-disabled={busy}>Preview</button>
-			</form>
-			{#if currentPreview}
-				<div class="preview">
-					<div role="status">
-						<p><code class="mono">{currentPreview.from}</code> → <code class="mono">{currentPreview.to}</code></p>
+	{#if admin && loaded}
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape dismisses this inline editor.) -->
+		<section class="card" aria-labelledby="rename-title" onkeydown={(e) => { if (e.key === 'Escape' && !busy) reset(true); }}>
+			<h2 id="rename-title" tabindex="-1" bind:this={editorTitle}>
+				{rename.from ? `${action === 'rename' ? 'Rename' : 'Merge'} “${rename.from}”` : 'Rename or merge a tag'}
+			</h2>
+			{#if rename.from}
+				<p class="hint">{Object.entries(sourceRow?.on ?? {}).map(([kind, count]) => kindCount(kind, count)).join(', ')}</p>
+				<form aria-labelledby="rename-title" onsubmit={(e) => { e.preventDefault(); void send(false); }}>
+					{#if action === 'rename'}
+						<label>New name <input id="tag-target" class="mono" spellcheck="false" autocapitalize="off" disabled={busy} bind:value={rename.to} oninput={() => { preview = null; error = ''; }} aria-describedby="tag-feedback" aria-invalid={!!error || (!!rename.to && !!targetError)} /></label>
+					{:else}
+						<label>Merge into <select id="tag-target" disabled={busy} bind:value={rename.to} onchange={() => { preview = null; error = ''; }} aria-describedby="tag-feedback" aria-invalid={!!error}>
+							<option value="">Choose an existing tag</option>
+							{#each renamable.filter((r) => r.word !== rename.from) as r (r.word)}<option value={r.word}>{r.word}</option>{/each}
+						</select></label>
+					{/if}
+					<button type="submit" class="secondary" disabled={!!targetError} aria-disabled={busy} data-preview-button>Preview</button>
+					<button type="button" aria-disabled={busy} onclick={() => { if (!busy) reset(true); }}>Cancel</button>
+				</form>
+				<p id="tag-feedback" role={error ? 'alert' : 'status'}>{error || targetError}</p>
+				{#if preview}
+					<div class="preview">
+						<p><strong>{action === 'merge' ? `Merge “${preview.from}” into “${preview.to}”` : `Rename “${preview.from}” to “${preview.to}”`}</strong></p>
+						{#if action === 'merge'}<p>This merge is permanent and can’t be undone.</p>{/if}
 						<ul class="tabular">
-							{#each Object.entries(currentPreview.by_kind) as [kind, change] (kind)}
-								<li>{kindCount(kind, change.renamed + change.merged)}: {change.renamed} renamed, {change.merged} merged</li>
+							{#each Object.entries(preview.by_kind) as [kind, change] (kind)}
+								<li>{kindCount(kind, change.renamed + change.merged)}: {[change.renamed && `${change.renamed} renamed`, change.merged && `${change.merged} merged`].filter(Boolean).join(', ')}</li>
 							{/each}
 						</ul>
-						{#if currentPreview.by_kind.project}
-							<p class="hint">Devices owned by affected projects will match the updated shared tag.</p>
+						{#if action === 'merge'}
+							<details open><summary>Affected items</summary>
+								<ul>{#each preview.items as item (item.kind + item.item_id)}<li>{kindName(item.kind)} {item.name || `#${item.item_id}`}</li>{/each}</ul>
+							</details>
 						{/if}
+						{#if preview.by_kind.project}<p class="hint">Devices owned by affected projects will match the updated shared tag.</p>{/if}
+						<button type="button" class="primary" data-apply-tag aria-disabled={busy} onclick={() => send(true)}>{action === 'merge' ? 'Merge' : 'Rename'} {plural(preview.renamed + preview.merged, 'item')}</button>
 					</div>
-					<p class="row">
-						<button type="button" class="primary" aria-disabled={busy} onclick={() => send(true)}>Apply to {plural(currentPreview.renamed + currentPreview.merged, 'item')}</button>
-						<button type="button" onclick={() => (preview = null)}>Cancel</button>
-					</p>
-				</div>
+				{/if}
+			{:else}
+				<p class="hint">{renamable.length ? `${plural(renamable.length, 'free tag')}: rename or merge one from its row. Project identifiers, relation tags and internal are managed by the app.` : 'There are no free tags to rename or merge.'}</p>
 			{/if}
 		</section>
 	{/if}
-	<Callout bind:text={error} />
 </main>
 
 <style>
@@ -266,6 +332,14 @@
 	form select {
 		max-width: min(60vw, 20rem);
 	}
+	th small { display: block; font-size: max(11px, 1em); text-transform: none; letter-spacing: normal; }
+	td[data-label="Via relation"] a { display: block; }
+	.highlighted > td { background: var(--surface-2); }
+	.phone-sort { display: none; }
+	@media (max-width: 45rem) {
+		.controls { align-items: stretch; flex-direction: column; }
+		.phone-sort { display: flex; }
+	}
 	.preview {
 		margin-top: var(--space-3);
 		overflow-wrap: anywhere;
@@ -273,4 +347,6 @@
 	.preview p {
 		margin: 0 0 var(--space-2);
 	}
+	/* A result count, not a message: no callout box. */
+	p.count { padding: 0; border: 0; background: none; color: var(--muted); }
 </style>

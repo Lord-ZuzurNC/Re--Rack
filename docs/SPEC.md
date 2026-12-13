@@ -213,7 +213,8 @@ Removing or reassigning these references clears the block.
   account by it, by its email when unset.
 - Creating an account takes a 6-digit code mailed to its address, which the new user gives
   the admin to confirm: nothing is created before. The initial MagicLink is then sent at
-  account creation. Afterwards, the user
+  account creation. The admin can resume an unexpired invitation from People or cancel
+  it to invalidate its code. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
 - **Login:** the user gives their email; a link (`/login/?token=…`, on the `PUBLIC_URL`
   host) and its token are mailed, valid 15 minutes and once. Asking again cancels the
@@ -851,6 +852,11 @@ viewing one is not enough.
   PDF. Older PDFs can have no recorded window. `GET /api/v1/reports/{id}/pdf`
   opens the PDF inline or downloads it with `?download=1`. Its filename includes
   the scope, UTC generation date and report ID.
+- **Reports page.** Generate a report by choosing a scope. The page highlights a new report
+  or a report opened from a link and offers the prior PDF before repeating generation within
+  one minute. Filter history by type, scope or a schedule’s runs. Schedule cards start with
+  their actions and summarize cadence, scope, coverage and the last result. Failed runs are
+  summarized above the cards. An available PDF from the last run opens directly from its card.
 - **Presentation.** Every PDF (reports and view exports alike) follows the visual identity in
   Catppuccin Latte: the first page opens on the symbol and the `Re::Rack` wordmark over a
   Mauve rule, then the title, its project code in a monospace face, and the generation lines;
@@ -914,19 +920,24 @@ sidebar's foot, flush with it, below the groups above it however short those are
 - **Tags** (`/tags/`): a standalone, searchable directory sorted by tag name or matching
   device count. Includes unused project tags, shared tags and tags on all object and
   container kinds (§4). Each row links to device-list (`?tag=`) and shows counts by kind
-  for directly tagged items, matching devices, VM hosts and shared racks. Matching devices
+  for directly tagged items, matching devices and matches via relation (VM hosts and shared
+  racks). Empty counts have an en dash. Search and sort are carried in the URL. Matching devices
   are counted once across direct, project and relation matches. The device list can also
   show racks containing a match. Relation counts link to the exact relation filter. Project
   names identify where the tag is an own or shared tag and link to that project's devices.
-  An `admin` can rename a free tag or merge it into another free tag after previewing
-  replacements and duplicate removals by kind. `internal`, project own tags and relation
-  tags are reserved.
+  An `admin` can rename a free tag to a new name or merge it into an existing free tag
+  from its row. The preview lists changes by kind and names the affected items for a merge.
+  Rename offers Undo. A merge is permanent. `internal`, project own tags and relation tags are reserved.
 - **Building templates**: the building templates page (§15). One kind of template so
   far.
 - **Views**: the 3 views (§10).
 - **Planning**: projects (above), requests (§5/§6), the calendar (§11) and **Reports**,
   the list of available reports (§12).
-- **Settings**: account and alert settings.
+- **Settings**: Your account holds personal settings. Every role can change its display
+  name. Admins also see People, a name- and project-filterable list of accounts, global roles,
+  project roles and account actions. Open invitations show their UTC expiry with actions to
+  enter the code or cancel the invite. Global role changes are staged per row, with confirmation
+  naming the person before any change to or from admin. Deactivation also asks for confirmation.
 - **Theme** (below Settings, no heading): a button showing the current color theme's emoji
   and name (the emoji alone when collapsed); it opens a menu of the four
   [Catppuccin](https://catppuccin.com/palette/) flavors, 🌻 Latte (light), 🪴 Frappé,
@@ -1018,7 +1029,7 @@ A **building-template** is a named, reusable building layout. Two entry points:
   banner saying what was created from which template and that its racks are `internal`,
   until dismissed.
 - **Save as template** (building editor): name the building's current layout (its walls
-  as saved) and store it as a new template. Template names are unique.
+  as saved) and store it as a new template. Template names are unique and trimmed, with a limit of 80 characters.
 
 **What a template captures**, in the coordinate frames of §6 (walls and room corners on the
 plan, everything in a room relative to the room's origin): the walls, the floors with their
@@ -1038,10 +1049,11 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
   applying is never a way around them; the first refusal is named and undoes the apply.
 
 Templates can be listed and exported by any signed-in role. Creating, editing and deleting
-them takes a `tech` or `admin`. Deleting a template leaves the buildings made from it in place. The Templates page, a library, lists them
-(each with its plan thumbnail: its first floor's walls, rooms and rack-spaces, a rack-space
-holding a rack filled; and its contents, as above),
-deletes one (not the default), and moves one between installs as a file:
+them takes a `tech` or `admin`. Deleting a template leaves the buildings made from it in place.
+The Templates gallery shows plans of all floors, counts of their contents, expandable rack
+details, and inline Rename. Duplicate, Export and Delete are icon actions. Only admins can
+Use a template to create a building. Cancelling Use returns to the gallery. Templates move
+between installs as files:
 
 - **Export**: a template downloads as `<name>.rrtmp`, a JSON object with `name`, `layout`,
   `format_version` (currently `1`) and `origin` containing `app_version` and an ISO 8601 UTC

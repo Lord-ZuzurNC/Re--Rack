@@ -10,8 +10,8 @@ import (
 
 // Tags registers GET /api/v1/tags, every stored tag with how many items of
 // each kind carry it (with matches=1, also how many objects match each filter),
-// and POST /api/v1/tags/rename (admin only, authz.RouteAllowed)
-// {"from","to","apply"}: renames, or merges into an existing tag, a free tag on
+// and POST /api/v1/tags/rename (and /api/v1/tags/merge, admin only)
+// {"from","to","apply"}: renames to a new name, or merges into an existing tag, on
 // every item; without "apply":true it only previews the counts.
 func Tags(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/tags", serve(func(r *http.Request) (int, any, error) {
@@ -25,19 +25,21 @@ func Tags(mux *http.ServeMux, db *gorm.DB) {
 			Matches []models.TagUse `json:"matches"`
 		}{uses, matches}, err
 	}))
-	mux.Handle("POST /api/v1/tags/rename", serve(func(r *http.Request) (int, any, error) {
-		var in struct {
-			From  string `json:"from"`
-			To    string `json:"to"`
-			Apply bool   `json:"apply"`
-		}
-		if err := decode(r, &in); err != nil {
-			return 0, nil, err
-		}
-		var out models.TagRename
-		return http.StatusOK, &out, db.Transaction(func(tx *gorm.DB) (err error) {
-			out, err = models.RenameTag(tx, in.From, in.To, in.Apply)
-			return err
-		})
-	}))
+	for _, action := range []string{"rename", "merge"} {
+		mux.Handle("POST /api/v1/tags/"+action, serve(func(r *http.Request) (int, any, error) {
+			var in struct {
+				From  string `json:"from"`
+				To    string `json:"to"`
+				Apply bool   `json:"apply"`
+			}
+			if err := decode(r, &in); err != nil {
+				return 0, nil, err
+			}
+			var out models.TagRename
+			return http.StatusOK, &out, db.Transaction(func(tx *gorm.DB) (err error) {
+				out, err = models.RenameTag(tx, in.From, in.To, in.Apply, action == "merge")
+				return err
+			})
+		}))
+	}
 }

@@ -2,7 +2,9 @@ package models
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 )
@@ -38,7 +40,13 @@ func (t *BuildingTemplate) SetID(id uint) { t.ID = id }
 
 // Validate requires a name. The handler checks the layout with the same
 // rules when saving and applying the template.
-func (t *BuildingTemplate) Validate() error { return required("name", t.Name) }
+func (t *BuildingTemplate) Validate() error {
+	t.Name = strings.TrimSpace(t.Name)
+	if utf8.RuneCountInString(t.Name) > 80 {
+		return invalid("template name must be at most 80 characters")
+	}
+	return required("name", t.Name)
+}
 
 // Check keeps Seeded, CreatedBy and CreatedAt the server's whatever a client
 // sends: a new template is never the seeded one and is stamped on creation (the

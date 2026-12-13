@@ -77,17 +77,30 @@ export interface Allowed {
 	mail: boolean;
 }
 
-/** A scope's name: "global" for none, else its project's name. */
+/** A scope's name: "Global" for none, else its project's name. */
 export const scopeName = (id: number | null, projects: Project[]): string =>
-	id ? (projects.find((p) => p.id === id)?.project_name ?? `project ${id}`) : 'global';
+	id ? (projects.find((p) => p.id === id)?.project_name ?? `project ${id}`) : 'Global';
 
 /** A schedule's alert window in words: with neither since nor last n, the server always gives both dates. */
 export const windowOf = (s: Pick<Schedule, 'since_previous' | 'last_alerts' | 'alerts_from' | 'alerts_to'>): string =>
 	s.since_previous
-		? 'alerts since the previous run'
+		? 'alerts since last run'
 		: s.last_alerts
 			? `last ${plural(s.last_alerts, 'alert')}`
 			: `alerts from ${formatDate(s.alerts_from)} to ${formatDate(s.alerts_to)}`;
+
+const SCHEDULE_DAYS: Record<Cadence, string> = {
+	daily: 'Every day',
+	weekly: 'Every Sunday',
+	monthly: 'First day of each month'
+};
+
+export const scheduleSentence = (s: Schedule, projects: Project[]) => [
+	SCHEDULE_DAYS[s.cadence],
+	scopeName(s.project_id, projects),
+	windowOf(s),
+	s.last_run_status ? `last run ${runWord(s.last_run_status)}` : runWord(s.last_run_status)
+];
 
 export interface ScheduleForm {
 	scope: string; // a project id, '0' for global

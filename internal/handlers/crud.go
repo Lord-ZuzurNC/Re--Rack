@@ -59,6 +59,8 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	au := auth{db, m}
 	mux.Handle("POST /api/v1/accounts", serve(au.requestAccount))
 	mux.Handle("POST /api/v1/accounts/confirm", serve(au.confirmAccount))
+	mux.Handle("GET /api/v1/accounts/pending", serve(au.listPendingAccounts))
+	mux.Handle("DELETE /api/v1/accounts/pending/{id}", serve(au.cancelPendingAccount))
 	mux.Handle("POST /api/v1/auth/request-link", http.HandlerFunc(au.requestLink))
 	mux.Handle("POST /api/v1/auth/verify", http.HandlerFunc(au.verify))
 	mux.Handle("POST /api/v1/auth/logout", http.HandlerFunc(au.logout))

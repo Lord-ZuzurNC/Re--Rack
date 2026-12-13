@@ -31,6 +31,8 @@ describe('errorText', () => {
 		[new ApiError(409, 'Two words here'), 'Two words here.'],
 		[new TypeError('Failed to fetch'), "Can't reach the Re::Rack server. Check your connection, then try again."],
 		[new Error('  pick a rack  '), 'Pick a rack.'],
+		[new ApiError(409, 'conflict: reader@example.com already exists'), 'reader@example.com already exists.'],
+		[new ApiError(409, 'conflict: invite for reader@example.com expired'), 'Invite for reader@example.com expired.'],
 		['plain text?', 'Plain text?'],
 		// Only a leading kind goes; a colon later in the sentence stays.
 		[new ApiError(409, 'U3 is taken: pick another'), 'U3 is taken: pick another.'],

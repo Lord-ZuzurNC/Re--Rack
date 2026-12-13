@@ -38,5 +38,7 @@ const BARE: Record<number, string> = {
 
 const sentence = (s: string): string => {
 	const t = s.trim();
-	return t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.');
+	// Stryker disable next-line Regex: one domain character after @ already tells an email apart
+	const text = /^[^\s@]+@[^\s@]+/.test(t) ? t : t.charAt(0).toUpperCase() + t.slice(1);
+	return text + (/[.!?]$/.test(t) ? '' : '.');
 };

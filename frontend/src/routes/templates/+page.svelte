@@ -12,11 +12,11 @@
 	import Icon from '#lib/Icon.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import { formatDate } from '#lib/dates';
-	import { contentsText, nextTemplateName, readTemplateFile, TEMPLATE_EXT, templateFile, type BuildingTemplate } from '#lib/templates';
+	import { contentsText, nextTemplateName, readTemplateFile, TEMPLATE_EXT, TEMPLATE_NAME_MAX, templateFile, type BuildingTemplate } from '#lib/templates';
 	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
-	import { ask, say } from '#lib/notice.svelte';
+	import { ask, dismissForm, say } from '#lib/notice.svelte';
 	import { canWriteTemplates, type Me } from '#lib/roles';
 
 	let templates = $state<BuildingTemplate[]>([]);
@@ -25,28 +25,40 @@
 	let error = $state('');
 	const loading = $derived(templateLoad.loading);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
+	let search = $state('');
+	let order = $state<'name' | 'recent'>('name');
+	let renaming = $state<number | null>(null);
+	let renameName = $state('');
+	let renameError = $state('');
+	const visible = $derived(templates.filter((t) => t.name.toLowerCase().includes(search.trim().toLowerCase())).sort(
+		(a, b) => order === 'recent' ? b.created_at.localeCompare(a.created_at) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name)
+	));
 	let fileInput = $state<HTMLInputElement>();
 	let nameInput: HTMLInputElement;
 	let dialog: HTMLDialogElement;
 	type Draft =
-		| { action: 'Import'; layout: unknown }
-		| { action: 'Rename' | 'Duplicate'; template: BuildingTemplate };
+		| { action: 'Import'; layout: unknown; file: string }
+		| { action: 'Duplicate'; template: BuildingTemplate };
 	let draft = $state<Draft>();
 	let name = $state('');
 	let formError = $state('');
 	let conflictName = $state('');
 	let busy = $state(false);
 	const nameTaken = $derived(name.trim() !== '' && (name.trim() === conflictName
-		|| templates.some((t) => t.name === name.trim() && (draft?.action !== 'Rename' || t.id !== draft.template.id))));
+		|| templates.some((t) => t.name === name.trim())));
 	const draftTitle = $derived(!draft ? '' : draft.action === 'Import' ? 'Import with another name' : `${draft.action} ${draft.template.name}`);
 
 	const suggestion = (base: string) => nextTemplateName(base.trim(), templates.map((t) => t.name));
 	const nameConflict = (err: unknown) =>
 		err instanceof ApiError && err.status === 409 && err.message === 'conflict: this already exists: reload the page to see it';
-	const importError = (err: unknown) =>
-		err instanceof ApiError && err.status === 400
-			? 'The layout could not be read. Export the template again and retry with the new file.'
-			: errorText(err);
+	const importError = (err: unknown, file: string) => {
+		if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 401) {
+			return err.status === 403
+				? `Could not import “${file}”. Ask an admin or technician to import it.`
+				: `Could not import “${file}”. ${errorText(err)} Check the layout or export it again, then retry.`;
+		}
+		return `Could not import “${file}”. ${errorText(err)}`;
+	};
 
 	async function run(fn: () => Promise<void>) {
 		try {
@@ -64,7 +76,7 @@
 
 	async function deleteTemplate(t: BuildingTemplate, button: HTMLButtonElement) {
 		if (busy) return;
-		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-delete-template]'));
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-template-action]'));
 		if (!(await ask(`Delete template ${t.name}?`, 'Buildings already made from it keep their plan.'))) return;
 		run(async () => {
 			await api('DELETE', `building-templates/${t.id}`);
@@ -85,17 +97,48 @@
 	}
 
 	let draftOpener: HTMLElement | null = null;
-	function openDraft(next: Draft, proposed: string, message = '') {
+	let initialName = '';
+	async function openDraft(next: Draft, proposed: string, message = '') {
 		draftOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
 		draft = next;
-		name = proposed;
+		name = initialName = proposed;
 		formError = message;
 		conflictName = '';
+		await tick();
 		dialog.showModal();
 		nameInput.select();
 	}
-	function openTemplateAction(action: 'Rename' | 'Duplicate', template: BuildingTemplate) {
-		openDraft({ action, template }, action === 'Rename' ? template.name : suggestion(template.name));
+	async function beginRename(t: BuildingTemplate) {
+		if (busy) return;
+		renaming = t.id;
+		renameName = t.name;
+		renameError = '';
+		await tick();
+		document.querySelector<HTMLInputElement>('#rename-template')?.select();
+	}
+	async function closeRename(id: number) {
+		renaming = null;
+		await tick();
+		document.getElementById(`rename-button-${id}`)?.focus();
+	}
+	async function renameTemplate(t: BuildingTemplate) {
+		const proposed = renameName.trim();
+		if (busy || !proposed || proposed === t.name) return;
+		busy = true;
+		renameError = '';
+		try {
+			const changed = await api<BuildingTemplate>('PUT', `building-templates/${t.id}`, { name: proposed, layout: t.layout });
+			templates = templates.map((x) => x.id === t.id ? changed : x);
+			search = '';
+			await closeRename(t.id);
+			say(`Template ${changed.name} renamed.`);
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
+			renameError = nameConflict(err) ? 'This name is already in use.' : errorText(err);
+			document.getElementById('rename-template')?.focus();
+		} finally {
+			busy = false;
+		}
 	}
 
 	async function saveDraft(e: SubmitEvent) {
@@ -103,16 +146,19 @@
 		if (!draft || busy || nameTaken || !name.trim()) return;
 		const pending = draft;
 		const proposed = name.trim();
-		const renaming = pending.action === 'Rename';
-		const path = renaming ? `building-templates/${pending.template.id}` : 'building-templates';
 		const layout = pending.action === 'Import' ? pending.layout : pending.template.layout;
 		busy = true;
 		formError = '';
 		try {
-			const t = await api<BuildingTemplate>(renaming ? 'PUT' : 'POST', path, { name: proposed, layout });
-			templates = renaming ? templates.map((x) => x.id === t.id ? t : x) : [...templates, t];
+			const t = await api<BuildingTemplate>('POST', 'building-templates', { name: proposed, layout });
+			templates = [...templates, t];
+			search = '';
+			draftOpener = null;
+			busy = false;
 			dialog.close();
-			const done = { Import: 'imported', Rename: 'renamed', Duplicate: 'created' };
+			const done = { Import: 'imported', Duplicate: 'created' };
+			await tick();
+			document.getElementById(`template-${t.id}`)?.focus();
 			say(`Template ${t.name} ${done[pending.action]}.`);
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
@@ -121,7 +167,7 @@
 				nameInput.focus();
 				nameInput.select();
 			} else {
-				formError = pending.action === 'Import' ? importError(err) : errorText(err);
+				formError = pending.action === 'Import' ? importError(err, pending.file) : errorText(err);
 			}
 		} finally {
 			busy = false;
@@ -135,12 +181,14 @@
 		if (!file || busy) return;
 		busy = true;
 		run(async () => {
-			const text = await file.text().catch(() => {
-				throw new Error('This file could not be opened. Choose a readable .rrtmp or .json template export.');
-			});
-			const content = readTemplateFile(text);
+			let content: ReturnType<typeof readTemplateFile>;
+			try {
+				content = readTemplateFile(await file.text());
+			} catch (err) {
+				throw new Error(importError(err, file.name));
+			}
 			const resolveClash = () => openDraft(
-				{ action: 'Import', layout: content.layout }, suggestion(content.name),
+				{ action: 'Import', layout: content.layout, file: file.name }, suggestion(content.name),
 				`“${content.name}” is already in use. Choose a name for the imported copy.`
 			);
 			if (templates.some((t) => t.name === content.name)) {
@@ -153,8 +201,8 @@
 				say(`Template ${t.name} imported.`);
 			} catch (err) {
 				if (nameConflict(err)) resolveClash();
-				else if (err instanceof ApiError && err.status === 400) throw new Error(importError(err));
-				else throw err;
+				else if (err instanceof ApiError && err.status === 401) throw err;
+				else throw new Error(importError(err, file.name));
 			}
 		}).finally(() => (busy = false));
 	}
@@ -166,71 +214,85 @@
 <main>
 	<Bell />
 	<h1 id="templates-title" tabindex="-1">Building templates</h1>
-	<div class="grid">
-		<div class="card wide">
-			{#if writable}<p class="row">
-				<button type="button" aria-disabled={busy} onclick={() => { if (!busy) fileInput?.click(); }}><Icon name="upload" size={16} /> Import a template file…</button>
-				<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
-			</p>{/if}
-			<div class="sr-only" role="status">{loading ? 'Loading templates…' : !loaded || templates.length ? '' : 'No template yet.'}</div>
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-			<div class="table-wrap" role="region" aria-labelledby="templates-title" tabindex="0" aria-busy={loading}>
-			<Load task={templateLoad} label="Templates" />
-			<Load task={accountLoad} label="Template permissions" />
-			<!-- svelte-ignore a11y_no_redundant_roles (The explicit roles preserve table semantics when cells stack on phones.) -->
-			<table class="stack" aria-labelledby="templates-title" role="table">
-				<thead>
-					<tr>
-						<th scope="col">Plan</th>
-						<th scope="col">Name</th>
-						<th scope="col">Contents</th>
-						<th scope="col">Created</th>
-						<th scope="col">Created by</th>
-						<th scope="col">Actions</th>
-					</tr>
-				</thead>
-				<!-- svelte-ignore a11y_no_redundant_roles (Stacked table on phones.) -->
-				<tbody role="rowgroup">
-					{#each templates as t (t.id)}
-						<!-- svelte-ignore a11y_no_redundant_roles (Stacked table on phones.) -->
-						<tr data-template={t.name} role="row">
-							<td data-label="Plan" role="cell"><TemplateThumb layout={t.layout} label="Plan of {t.name}" /></td>
-							<th class="name" scope="row" role="rowheader">{t.name}</th>
-							<td data-label="Contents" class="tabular" role="cell" data-contents>{contentsText(t.layout)}</td>
-							<td data-label="Created" class="tabular" role="cell">{t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)}</td>
-							<td data-label="Created by" role="cell">{#if t.seeded}<span class="badge">default</span>{:else}{t.created_by_name || '—'}{/if}</td>
-							<td data-label="Actions" role="cell">
-								<div class="row actions">
-									<button class="icon" onclick={() => exportTemplate(t)} aria-label="Export {t.name} as a {TEMPLATE_EXT} file" title="Export {TEMPLATE_EXT} file"><Icon name="download" /></button>
-									{#if me?.global_role === 'admin'}<a class="button small" href="/?new={t.id}" aria-label="Use {t.name} to create a building">Use</a>{/if}
-									{#if writable}
-										<button type="button" class="small" aria-disabled={busy} onclick={() => { if (!busy) openTemplateAction('Rename', t); }} aria-label="Rename {t.name}">Rename</button>
-										<button type="button" class="small" aria-disabled={busy} onclick={() => { if (!busy) openTemplateAction('Duplicate', t); }} aria-label="Duplicate {t.name}">Duplicate</button>
-										{#if !t.seeded}<button class="danger icon" data-delete-template aria-disabled={busy} onclick={(e) => deleteTemplate(t, e.currentTarget)} aria-label="Delete {t.name}" title="Delete"><Icon name="trash" /></button>{/if}
-									{/if}
-								</div>
-							</td>
-						</tr>
-					{:else}
-						<!-- svelte-ignore a11y_no_redundant_roles (Stacked table on phones.) -->
-						<tr role="row"><td colspan="6" role="cell" class="muted">{loaded ? 'No template yet.' : loading ? 'Loading…' : 'Could not load templates.'}</td></tr>
-					{/each}
-				</tbody>
-			</table>
-			</div>
-			<p class="hint">A template is saved from a building, in its editor ("Save as template"), and exported as a <code>{TEMPLATE_EXT}</code> file to import elsewhere.</p>
-		</div>
+	<p>Reuse saved building layouts. Only admins can use a template to create a building.</p>
+	{#if me?.global_role === 'tech'}<p class="hint">Technicians can save, import and edit templates. Ask an admin to create the building.</p>{/if}
+	<div class="row toolbar">
+		{#if writable}
+			<button type="button" aria-disabled={busy} onclick={() => { if (!busy) fileInput?.click(); }}>Import a template file…</button>
+			<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
+			<a href="/#buildings">Save from a building</a>
+		{/if}
+		{#if templates.length}
+			<label>Search templates <input type="search" bind:value={search} /></label>
+			<label>Sort by <select bind:value={order}><option value="name">Name</option><option value="recent">Newest</option></select></label>
+		{/if}
 	</div>
-	<dialog bind:this={dialog} aria-labelledby="template-action-title" onclose={() => restoreFocus(draftOpener, document.getElementById('templates-title'))} oncancel={(e) => { if (busy) e.preventDefault(); }}>
+	<Load task={templateLoad} label="Templates" />
+	<Load task={accountLoad} label="Template permissions" />
+	{#if loaded && !templates.length}
+		<p>No templates yet.{#if writable} Import a file above or <a href="/#buildings">choose a building</a> and use Save as template in its editor.{/if}</p>
+	{:else if loaded && !visible.length}
+		<p role="status">No templates match your search.</p>
+	{/if}
+	<div class="gallery" aria-busy={loading}>
+		{#each visible as t (t.id)}
+			<article class="card" data-template={t.name} aria-labelledby="template-{t.id}">
+				<div class="card-head">
+					<h2 id="template-{t.id}" tabindex="-1">{t.name}{#if t.seeded} <span class="badge">default</span>{/if}</h2>
+					{#if writable && renaming !== t.id}
+						<button type="button" class="small" id="rename-button-{t.id}" aria-disabled={busy} onclick={() => beginRename(t)}>Rename</button>
+					{/if}
+				</div>
+				{#if renaming === t.id}
+					<form aria-label="Rename {t.name}" onsubmit={(e) => { e.preventDefault(); void renameTemplate(t); }}>
+						<label>Name <input id="rename-template" required maxlength={TEMPLATE_NAME_MAX} bind:value={renameName} aria-invalid={!!renameError} aria-describedby={renameError ? 'rename-template-error' : undefined} /></label>
+						<button disabled={!renameName.trim() || renameName.trim() === t.name} aria-disabled={busy}>Save</button>
+						<button type="button" aria-disabled={busy} onclick={() => { if (!busy) void closeRename(t.id); }}>Cancel</button>
+					</form>
+					{#if renameError}<p role="alert" id="rename-template-error">{renameError}</p>{/if}
+				{/if}
+				{#each t.layout.floors ?? [] as floor, index (index)}
+					<figure>
+						<TemplateThumb large layout={{ ...t.layout, floors: [floor] }} label="Plan of {floor.name}" />
+						<figcaption>{floor.name}{#if floor.name !== `Floor ${index + 1}`}{' '}<span class="muted">· Floor {index + 1} of {t.layout.floors?.length}</span>{/if}</figcaption>
+					</figure>
+				{:else}
+					<TemplateThumb large layout={t.layout} label="Plan of {t.name}" />
+				{/each}
+				<p data-contents>{contentsText(t.layout)}</p>
+				<details>
+					<summary>Rack details</summary>
+					<ul>
+						{#each (t.layout.floors ?? []).flatMap((f) => (f.rooms ?? []).flatMap((r) => (r.rack_spaces ?? []).filter((s) => s.rack).map((s) => ({ floor: f.name, room: r.name, space: s })))) as rack, i (i)}
+							<li>{rack.space.rack?.name} · {rack.space.rack?.height}U · {rack.floor}, {rack.room}, {rack.space.name}</li>
+						{:else}
+							<li>No racks in this plan.</li>
+						{/each}
+					</ul>
+				</details>
+				<p class="hint metadata">Created {t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)} · By {t.created_by_name || '—'}</p>
+				<div class="row actions">
+					{#if me?.global_role === 'admin'}<a class="button primary" href="/?new={t.id}" aria-label="Use {t.name} to create a building">Use</a>{/if}
+					{#if writable}<button type="button" class="icon" aria-disabled={busy} onclick={() => { if (!busy) void openDraft({ action: 'Duplicate', template: t }, suggestion(t.name)); }} aria-label="Duplicate {t.name}" title="Duplicate"><Icon name="template" /></button>{/if}
+					<button class="icon" data-template-action onclick={() => exportTemplate(t)} aria-label="Export {t.name} as a {TEMPLATE_EXT} file" title="Export"><Icon name="download" /></button>
+					{#if writable}
+						<button type="button" class="danger icon" data-template-action aria-disabled={busy || t.seeded} onclick={(e) => { if (!t.seeded) void deleteTemplate(t, e.currentTarget); }} aria-label="Delete {t.name}" title={t.seeded ? 'The default template is always available' : 'Delete'} aria-describedby={t.seeded ? 'seeded-reason' : undefined}><Icon name="trash" /></button>
+					{/if}
+				</div>
+				{#if writable && t.seeded}<p id="seeded-reason" class="hint">The default template is always available.</p>{/if}
+			</article>
+		{/each}
+	</div>
+	<dialog bind:this={dialog} aria-labelledby="template-action-title" onclose={() => { if (draftOpener) restoreFocus(draftOpener, document.getElementById('templates-title')); }} oncancel={(e) => { e.preventDefault(); void dismissForm(dialog, name !== initialName, busy); }}>
 		<form onsubmit={saveDraft} aria-labelledby="template-action-title">
 			<h2 id="template-action-title">{draftTitle}</h2>
-			<label>Name <input required bind:this={nameInput} bind:value={name} aria-invalid={nameTaken} aria-describedby={nameTaken || formError ? 'template-name-error' : undefined} /></label>
+			<label>Name <input required maxlength={TEMPLATE_NAME_MAX} bind:this={nameInput} bind:value={name} aria-invalid={nameTaken} aria-describedby={nameTaken || formError ? 'template-name-error' : undefined} /></label>
 			{#if nameTaken || formError}
 				<p id="template-name-error" role="alert">{nameTaken ? 'This name is already in use. Choose another name.' : formError}</p>
 			{/if}
 			<p class="row actions">
-				<button aria-disabled={busy || nameTaken || !name.trim()}>{busy ? 'Saving…' : draft?.action}</button>
-				<button type="button" aria-disabled={busy} onclick={() => { if (!busy) dialog.close(); }}>Cancel</button>
+				<button aria-disabled={busy || nameTaken || !name.trim()}>{busy ? 'Saving…' : (draft?.action ?? 'Save')}</button>
+				<button type="button" aria-disabled={busy} onclick={() => { void dismissForm(dialog, name !== initialName, busy); }}>Cancel</button>
 			</p>
 		</form>
 	</dialog>
@@ -238,28 +300,16 @@
 </main>
 
 <style>
-	.wide {
-		grid-column: 1 / -1;
-		min-width: 0;
+	.gallery {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+		gap: var(--space-3);
 	}
-	table {
-		margin-bottom: var(--space-4);
-		overflow: visible;
-	}
-	tbody :is(th, td) {
-		overflow-wrap: anywhere;
-	}
-	.name {
-		background: none;
-		color: var(--text);
-		font-size: inherit;
-		letter-spacing: normal;
-		text-transform: none;
-		white-space: normal;
-	}
-	tbody tr:last-child .name {
-		border-bottom: none;
-	}
-
-	td[data-contents] { white-space: normal; }
+	.toolbar { flex-wrap: wrap; align-items: end; margin-block: var(--space-3); }
+	article { min-width: 0; overflow-wrap: anywhere; }
+	h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	figure { margin: var(--space-3) 0; background: var(--surface-2); padding: var(--space-2); border-radius: var(--radius); }
+	figcaption { margin-top: var(--space-2); }
+	.metadata { overflow-wrap: break-word; }
+	article form { flex-wrap: wrap; align-items: end; }
 </style>

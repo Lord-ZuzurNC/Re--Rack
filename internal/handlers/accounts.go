@@ -117,3 +117,26 @@ func (au auth) confirmAccount(r *http.Request) (int, any, error) {
 	}
 	return http.StatusCreated, &a, err
 }
+
+// listPendingAccounts lists live invitations without their codes or attempts.
+func (au auth) listPendingAccounts(_ *http.Request) (int, any, error) {
+	pending := []models.PendingAccount{}
+	err := au.db.Where("expires_at > ?", time.Now()).Order("email").Find(&pending).Error
+	return http.StatusOK, pending, err
+}
+
+// cancelPendingAccount removes the pending invite so its code cannot be used.
+func (au auth) cancelPendingAccount(r *http.Request) (int, any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	deleted := au.db.Where("id = ? AND expires_at > ?", id, time.Now()).Delete(&models.PendingAccount{})
+	if deleted.Error != nil {
+		return 0, nil, deleted.Error
+	}
+	if deleted.RowsAffected == 0 {
+		return 0, nil, fmt.Errorf("%w: no pending invitation %d", errNotFound, id)
+	}
+	return http.StatusNoContent, nil, nil
+}

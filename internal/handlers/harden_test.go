@@ -192,13 +192,18 @@ func TestRenameTag(t *testing.T) {
 		t.Errorf("tags = %s", list)
 	}
 	a.asUser(tech, 403, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab"}`)
-	preview := a.must(200, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab"}`)
+	a.asUser(tech, 403, "POST", "/api/v1/tags/merge", `{"from":"lab","to":"Lab"}`)
+	a.must(409, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab"}`)
+	a.must(409, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab","apply":true}`)
+	a.must(422, "POST", "/api/v1/tags/merge", `{"from":"lab","to":"absent","apply":true}`)
+	preview := a.must(200, "POST", "/api/v1/tags/merge", `{"from":"lab","to":"Lab"}`)
 	if preview.json["renamed"] != 1.0 || preview.json["merged"] != 1.0 || a.count(&models.Tag{}, "tag = ?", "lab") != 2 ||
 		!strings.Contains(preview.body, `"building":{"renamed":0,"merged":1}`) ||
-		!strings.Contains(preview.body, `"project":{"renamed":1,"merged":0}`) {
+		!strings.Contains(preview.body, `"project":{"renamed":1,"merged":0}`) ||
+		!strings.Contains(preview.body, `"name":"HQ"`) || !strings.Contains(preview.body, `"name":"Orion"`) {
 		t.Errorf("preview = %s, and it wrote", preview.body)
 	}
-	a.must(200, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"Lab","apply":true}`)
+	a.must(200, "POST", "/api/v1/tags/merge", `{"from":"lab","to":"Lab","apply":true}`)
 	if a.count(&models.Tag{}, "tag = ?", "lab") != 0 || a.count(&models.Tag{}, "tag = ? AND kind = ? AND item_id = ?", "Lab", models.KindBuilding, b) != 1 {
 		t.Error("merge left the old tag, or doubled the new one")
 	}

@@ -49,6 +49,30 @@ export function clauses(summary: string): string[] {
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.22b',
+		date: '2026-12-13',
+		summary: 'Settings, tags, templates and reports: one People list, safer renames, plan cards and schedules that read as sentences.',
+		changes: {
+			new: [
+				'Settings has one People tab: each account with its global role and project roles, filtered by name or project.',
+				'Invitations waiting for their code are listed with their expiry; you can enter the code or cancel the invite.',
+				'Tags have two row actions: Rename (to a new name) and Merge into… (an existing tag, listing the items it changes).',
+				'Building templates show as plan cards with every floor, rack details, Use, and icon actions.',
+				'Report schedules read as sentences ("Every Sunday · Orion · alerts since last run"), with a failure line above them when a run failed.'
+			],
+			changed: [
+				'A global role change is drafted, then applied with Apply; a change to or from admin asks first and names the person.',
+				'Viewers can change their own display name.',
+				'Tags: VM hosts and shared racks share one "Via relation" column; empty counts show a dash.',
+				'Template names are trimmed and limited to 80 characters.',
+				'Reports and tags remember their filters in the address.'
+			],
+			fixed: [
+				'An error message that starts with an email address keeps its case.'
+			]
+		}
+	},
+	{
 		version: '0.9.21b',
 		date: '2026-12-13',
 		summary: 'An object says what holds it, projects lead with their milestones, and Home says what to do today.',

@@ -35,7 +35,7 @@
 	import Cables from '#lib/Cables.svelte';
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
 	import { canWriteTemplates, type Me } from '#lib/roles';
-	import { captureLayout, contentsText, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
+	import { captureLayout, contentsText, TEMPLATE_NAME_MAX, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
 	import { OBJ_PATHS, objectHref, rackColors, type ObjKind } from '#lib/scope';
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -854,7 +854,7 @@
 		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
 		withEditorLock(async () => {
 			const epoch = buildingEpoch;
-			await create('building-templates', { name: templateName, layout });
+			await create('building-templates', { name: templateName.trim(), layout });
 			if (epoch !== buildingEpoch) return;
 			templateName = '';
 			closeDisclosure(buildingActions);
@@ -1532,7 +1532,7 @@
 						<section>{@render owned('buildings', building)}</section>
 						{#if templateWriter}
 							<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
-								<label>Template name <input required bind:value={templateName} /></label>
+								<label>Template name <input required maxlength={TEMPLATE_NAME_MAX} bind:value={templateName} /></label>
 								<button disabled={writing || placing}><Icon name="template" size={16} /> Save as template</button>
 							</form>
 						{/if}
