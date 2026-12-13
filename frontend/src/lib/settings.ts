@@ -3,6 +3,7 @@ import type { Membership } from './roles';
 // The Settings page's alert preferences (SPEC §11, §13): one checkbox per channel, the
 // API storing opt-outs.
 export interface Account {
+	last_seen_version?: string;
 	id: number;
 	email: string;
 	global_role: 'viewer' | 'tech' | 'admin';

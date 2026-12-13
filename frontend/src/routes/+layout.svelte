@@ -9,7 +9,9 @@
 	import { setContext, tick, untrack, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, logout as endSession, rememberNext } from '#lib/api';
+	import { api, ApiError, EMAIL_KEY, logout as endSession, rememberNext, takeNext } from '#lib/api';
+	import { VERSION } from '#lib/about';
+	import { hasUnseenVersion } from '#lib/about-history';
 	import { loadBuildings, sidebar } from '#lib/buildings.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import Logo from '#lib/Logo.svelte';
@@ -35,35 +37,42 @@
 	let loggingOut = false;
 	beforeNavigate(({ from, to }) => {
 		if (to?.url.pathname === '/login/' && from && from.url.pathname !== '/login/' && !loggingOut)
-			rememberNext(from.url.pathname + from.url.search);
+			rememberNext(from.url.pathname + from.url.search + from.url.hash);
 		loggingOut = false;
 	});
 	// Check the account before mounting protected pages. About checks again on each visit.
 	let me = $state<Account>();
 	setContext('account', () => me);
 	setContext('updateAccount', (account: Account) => { me = account; });
-	let aboutChecked = $state<URL>();
+	setContext('seeVersion', async (id: number) => {
+		await api('PUT', 'me/last-seen-version', { version: VERSION });
+		if (me?.id === id) me = { ...me, last_seen_version: VERSION };
+	});
+	let aboutReady = $state(false);
+	const pathname = $derived(page.url.pathname);
 	let error = $state('');
-	const aboutReady = $derived(aboutChecked === page.url);
 	$effect(() => {
-		const url = page.url;
+		const path = pathname;
+		aboutReady = false;
 		error = '';
-		if (url.pathname === '/login/') {
+		if (path === '/login/') {
 			me = undefined;
 			return;
 		}
-		const about = url.pathname === '/about/';
+		const about = path === '/about/';
 		if (!about && untrack(() => me)) return;
 		let current = true;
 		api<Account>('GET', 'me').then((account) => {
 			if (!current) return;
 			me = account;
-			if (about) aboutChecked = url;
+			if (about) aboutReady = true;
 		}, (err) => {
 			if (!current) return;
-			if (err instanceof ApiError && err.status === 401)
-				void goto(about ? '/login/?next=/about/' : '/login/', { replace: true });
-			else error = 'Could not verify your session. Reload the page to try again.';
+			if (err instanceof ApiError && err.status === 401) {
+				const url = page.url;
+				const next = url.pathname + url.search + url.hash;
+				void goto(`/login/?next=${encodeURIComponent(next)}`, { replace: true });
+			} else error = 'Could not verify your session. Reload the page to try again.';
 		});
 		return () => { current = false; };
 	});
@@ -154,7 +163,9 @@
 		try {
 			await endSession();
 			loggingOut = true;
-			await goto('/login/');
+			localStorage.removeItem(EMAIL_KEY);
+			takeNext('/');
+			await goto('/login/?logged-out=1');
 		} catch (err) {
 			error = err instanceof ApiError ? err.message : 'Could not log out. Check your connection and try again.';
 		}
@@ -218,8 +229,11 @@
 						<button type="button" aria-pressed={theme === id} onclick={() => pickTheme(id)}><span class="emoji" aria-hidden="true">{emoji}</span>{name}</button>
 					{/each}
 				</div>
-				<a href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
+				<a class="about-link" href="/about/" title={open ? undefined : 'About Re::Rack'} aria-current={page.url.pathname === '/about/' ? 'page' : undefined}>
 					<Icon name="info" /><span class="slide"><span class="label">About Re::Rack</span></span>
+					{#if hasUnseenVersion(VERSION, me.last_seen_version ?? '')}
+						<span class="about-dot" aria-hidden="true"></span><span class="sr-only">New version</span>
+					{/if}
 				</a>
 				</div>
 			</nav>
@@ -557,6 +571,19 @@
 
 	/* The phone: a top bar over the page, the sidebar an overlay drawer sliding in from the
 	   left at its open width, the page taking the whole width. */
+	.about-link {
+		position: relative;
+	}
+	.about-dot {
+		position: absolute;
+		top: var(--space-1);
+		right: var(--space-1);
+		pointer-events: none;
+		width: var(--space-2);
+		height: var(--space-2);
+		border-radius: 50%;
+		background: var(--accent-text);
+	}
 	.phonebar,
 	.scrim {
 		display: none;

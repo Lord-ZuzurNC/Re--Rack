@@ -20,6 +20,8 @@ curl -X POST localhost:2463/api/v1/auth/verify -d '{"token":"<login token>","cli
 curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildings
 ```
 
+- Public `GET /api/v1/auth/mail-mode` returns only `{"mail":true}` or `{"mail":false}`.
+  The flag matches `reports/allowed` and reflects whether SMTP is configured.
 - `request-link` answers `200` `{"status"}` whether or not the email has an account (plus
   `"delivery":"log"` when no SMTP relay is set), and `429` with `Retry-After` when the same
   address asked less than a minute ago. The mail carries a link to
@@ -391,7 +393,9 @@ server. Deleting a server deletes the `vm` requests targeting it.
 | `GET /api/v1/requests`, `GET /api/v1/requests/{id}` | everyone; `can_approve` says whether the reader may decide it now (an override included), and `decision_reason` explains when they cannot |
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `DELETE /api/v1/requests/{id}` | its filer, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` says whether the reader may. An approved request's item stays |
-| `GET /api/v1/me` | everyone: the logged-in account |
+| `GET /api/v1/me` | everyone: the logged-in account, including `last_seen_version` (empty until seen) |
+| `PUT /api/v1/me/last-seen-version` | everyone: set the caller's seen version with `{"version":"0.9.22b"}`, returns `204` |
+| `GET /api/v1/support/admins` | everyone: active instance admins, with only `display_name` and `email` on each row |
 | `GET /api/v1/me/projects` | everyone: the projects the logged-in account may file a request against (a role on them, never as a `viewer`), the request form's list |
 
 Filing checks the placeholder exactly as a `POST` of it would (fields, container,

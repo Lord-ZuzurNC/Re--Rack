@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, login, logout, rememberNext, requestLink, takeExpired, takeNext } from './api';
+import { api, ApiError, EMAIL_KEY, nextDestination, login, logout, rememberNext, requestLink, takeExpired, takeNext } from './api';
 
 const KEY = 'rerack.session';
 let store: Map<string, string>;
@@ -153,7 +153,9 @@ describe('back after login', () => {
 
 	it('returns to the remembered page of this app, once, else home', () => {
 		rememberNext('/rack/?id=4');
-		expect(tab.get('rerack.next')).toBe('/rack/?id=4'); // this tab only
+		expect(localStorage.getItem('rerack.next')).toMatch(/^\d+:\/rack\/\?id=4$/); // a stored key: renaming it loses a pending return
+		expect(EMAIL_KEY).toBe('rerack.email');
+		expect(nextDestination()).toBe('/rack/?id=4');
 		expect(takeNext()).toBe('/rack/?id=4');
 		expect(takeNext()).toBe('/');
 		rememberNext('/a//b'); // a doubled slash further on is still this app
@@ -181,4 +183,19 @@ it.each([
 	rememberNext('/devices/');
 	expect(takeNext(next)).toBe(want);
 	expect(takeNext(null)).toBe('/');
+});
+
+it('shares the return path across tabs for exactly 15 minutes', () => {
+	const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+	try {
+		rememberNext('/about/#v0.9.9b');
+		tab.clear();
+		now.mockReturnValue(900999);
+		expect(nextDestination()).toBe('/about/#v0.9.9b');
+		now.mockReturnValue(901000);
+		expect(takeNext()).toBe('/');
+		expect(store.has('rerack.next')).toBe(false);
+	} finally {
+		now.mockRestore();
+	}
 });

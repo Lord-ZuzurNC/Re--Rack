@@ -1,123 +1,171 @@
 <script lang="ts">
-	// Logging in (SPEC §5): ask for a login link by email, then open it, or paste its token
-	// here. The link lands on this page as /login/?token=…, used at once and taken out of
-	// the address bar. Once in, back to the page that sent here, else home.
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { api, login, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
-	import { explain, invalidText } from '#lib/login';
+	import { api, ApiError, EMAIL_KEY, login, nextDestination, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
+	import { restoreFocus } from '#lib/focus';
+	import { explain, invalidText, retryDelay } from '#lib/login';
+	import { plural } from '#lib/text';
+	import { BOTTOM, current, navGroups } from '#lib/nav';
+	import Load from '#lib/Load.svelte';
+	import { loadTask } from '#lib/load.svelte';
 	import Logo from '#lib/Logo.svelte';
 
-	const EMAIL_KEY = 'rerack.email';
-	let email = $state(localStorage.getItem(EMAIL_KEY) ?? '');
+	const savedEmail = localStorage.getItem(EMAIL_KEY) ?? '';
+	let email = $state(savedEmail);
+	let remembered = $state(Boolean(savedEmail));
 	let token = $state('');
-	let step = $state<'email' | 'token'>('email');
+	let step = $state<'email' | 'token' | 'checking-link' | 'failed-link'>('email');
 	let busy = $state(false);
-	let sending = $state(false); // another link is being asked for, from the token step
-	let invalid = $state<'' | 'email' | 'token'>(''); // the field the browser refused, said in words below
 	let error = $state('');
 	let notice = $state('');
-	let logOnly = $state(false); // no mail server: the link is in the app log
-	let viaLink = $state(false); // reached from a login link, not this page's email form
+	let mode = $state<'mail' | 'log'>();
+	let logOnly = $derived(mode === 'log');
 	let emailInput = $state<HTMLInputElement>();
 	let tokenInput = $state<HTMLInputElement>();
+	let retryAction = $state<HTMLButtonElement>();
 	let nextPath: string | null = null;
+	let destination = $state('/');
+	const destinations = [...navGroups([]), ...BOTTOM];
+	const destinationName = $derived.by(() => {
+		const url = new URL(destination, location.origin);
+		if (url.pathname === '/about/') return 'About Re::Rack';
+		const match = current(url, destinations);
+		const label = destinations.flatMap((group) => group.items).find((item) => item.href === match)?.label;
+		return match.split('?')[0] === url.pathname ? label ?? url.pathname : url.pathname;
+	});
+	let time = $state(Date.now());
+	let waits = $state<Record<string, number>>({});
+	const normalizedEmail = $derived(email.trim().toLowerCase());
+	const seconds = $derived(Math.max(0, Math.ceil(((waits[normalizedEmail] ?? 0) - time) / 1000)));
 
-	// What was said about the last try no longer holds once the field changes.
-	const edited = () => (error = notice = invalid = '');
-	const refused = (field: 'email' | 'token') => {
-		invalid = field;
-		error = invalidText(field);
-	};
-
+	const edited = () => { error = notice = ''; };
 	const showExpiry = () => {
 		if (takeExpired()) notice = 'Your session expired. Log in again to continue where you were.';
 	};
+	const delivery = loadTask(
+		() => api<{ mail: boolean }>('GET', 'auth/mail-mode'),
+		({ mail }) => { mode = mail ? 'mail' : 'log'; },
+		() => {}
+	);
 	onMount(() => {
 		showExpiry();
 		const params = new URLSearchParams(location.search);
 		nextPath = params.get('next');
-		if (nextPath !== null) rememberNext(nextPath); // a mailed link opened in this tab can return here
+		if (nextPath !== null) rememberNext(nextPath);
+		destination = nextDestination(nextPath);
+		if (params.has('logged-out')) notice = 'You are logged out.';
 		const fromLink = params.get('token');
-		if (fromLink) {
-			history.replaceState(history.state, '', '/login/'); // the token is used once: keep it out of history
-			[step, token, viaLink] = ['token', fromLink, true];
-			return void signIn();
+		let mounted = true;
+		async function checkSession() {
+			if (document.hidden || busy) return;
+			try {
+				await api('GET', 'me');
+				if (mounted && !busy) await goto(takeNext(nextPath), { replace: true });
+			} catch {
+				if (mounted) showExpiry();
+			}
 		}
-		emailInput?.focus();
-		let current = true;
-		api('GET', 'me').then(() => {
-			if (current && !busy) void goto(takeNext(nextPath), { replace: true });
-		}, () => {
-			if (current) showExpiry();
-		});
-		return () => { current = false; };
+		void delivery.run();
+		if (fromLink) {
+			history.replaceState(history.state, '', '/login/');
+			step = 'checking-link';
+			void signIn(fromLink);
+		} else {
+			emailInput?.focus();
+			void checkSession();
+		}
+		document.addEventListener('visibilitychange', checkSession);
+		const timer = window.setInterval(() => { time = Date.now(); }, 1000);
+		return () => {
+			mounted = false;
+			document.removeEventListener('visibilitychange', checkSession);
+			window.clearInterval(timer);
+		};
 	});
 
-	async function request(e: SubmitEvent) {
-		e.preventDefault();
-		if (busy) return;
-		if (!emailInput?.validity.valid) {
-			refused('email');
+	function wait(address: string, duration: number) {
+		time = Date.now();
+		waits[address] = time + duration * 1000;
+	}
+
+	async function send(e?: SubmitEvent) {
+		e?.preventDefault();
+		if (busy || seconds || !mode) return;
+		const requesting = step === 'email';
+		if (requesting && !emailInput?.validity.valid) {
+			error = invalidText('email', logOnly);
 			emailInput?.focus();
 			return;
 		}
+		const address = email.trim();
+		const key = normalizedEmail;
 		busy = true;
-		error = '';
+		edited();
 		try {
-			logOnly = (await requestLink(email.trim())).delivery === 'log';
-			localStorage.setItem(EMAIL_KEY, email.trim());
+			mode = (await requestLink(address)).delivery === 'log' ? 'log' : 'mail';
+			wait(key, 60);
+			localStorage.setItem(EMAIL_KEY, address);
+			remembered = true;
+			token = '';
 			step = 'token';
+			if (!requesting) notice = logOnly ? 'A new login token is in the server log.' :
+				`A new link was sent to ${address}, if it has an account.`;
 			await tick();
 			tokenInput?.focus();
 		} catch (err) {
-			error = explain(err);
+			const delay = retryDelay(err);
+			if (delay) wait(key, delay);
+			else error = explain(err);
 		} finally {
 			busy = false;
 		}
 	}
 
-	// Another link for the same address, without leaving this step (one a minute: the server says so).
-	async function resend() {
-		if (busy || sending) return;
-		sending = true;
+	async function signIn(fromLink?: string) {
+		busy = true;
 		edited();
 		try {
-			logOnly = (await requestLink(email.trim())).delivery === 'log';
-			notice = logOnly ? 'A new login token is in the server log; the earlier one no longer works.' : `A new link was sent to ${email.trim()}, if it has an account. The earlier one no longer works.`;
-		} catch (err) {
-			error = explain(err);
-		} finally {
-			sending = false;
-		}
-	}
-
-	async function signIn() {
-		busy = true;
-		error = '';
-		try {
-			await login(token.trim());
+			await login(fromLink ?? token.trim());
 			const next = takeNext(nextPath);
-			// The one animated navigation (app.css): a browser without view transitions just goes.
 			if (document.startViewTransition) await document.startViewTransition(() => goto(next)).updateCallbackDone;
 			else await goto(next);
 		} catch (err) {
 			error = explain(err);
+			if (fromLink) {
+				token = '';
+				step = 'failed-link';
+				await tick();
+				retryAction?.focus();
+			} else if (err instanceof ApiError && err.status === 401) {
+				tokenInput?.focus();
+			}
+		} finally {
 			busy = false;
 		}
 	}
 
-	const verify = (e: SubmitEvent) => {
+	function verify(e: SubmitEvent) {
 		e.preventDefault();
-		if (!busy && !sending) void signIn();
-	};
+		if (busy) return;
+		if (!token.trim()) {
+			error = invalidText('token', logOnly);
+			tokenInput?.focus();
+			return;
+		}
+		void signIn();
+	}
 
-	async function otherAddress() {
-		[step, viaLink] = ['email', false];
+	async function otherAddress(clear = false) {
+		if (clear) {
+			localStorage.removeItem(EMAIL_KEY);
+			remembered = false;
+			email = '';
+		}
+		step = 'email';
 		token = '';
 		edited();
 		await tick();
-		document.getElementById('email')?.focus();
+		restoreFocus(emailInput, null);
 	}
 </script>
 
@@ -130,40 +178,64 @@
 			<span class="mono wordmark">Re<span class="sep">::</span>Rack</span>
 			<span class="tagline">Plan. Reserve. Deploy.</span>
 		</div>
-		<!-- Both live regions are there from the start, so their first message is read out. -->
 		<p role="status">{notice}</p>
-		{#if step === 'email'}
-			<h1>Log in with your work email</h1>
-			<form novalidate onsubmit={request}>
-				<label>Email <input id="email" type="email" name="email" autocomplete="email" required aria-invalid={invalid === 'email' ? 'true' : undefined} aria-describedby={invalid === 'email' ? 'email-error' : undefined} bind:this={emailInput} bind:value={email} oninput={edited} />{#if invalid === 'email'}<span id="email-error" class="field-error">{error}</span>{/if}</label>
-				<button class="primary" aria-disabled={busy}>{busy ? 'Sending…' : 'Email me a login link'}</button>
-			</form>
-			<p class="hint">No password: each login uses a link that works once. No account yet? Ask a Re::Rack admin.</p>
-		{:else}
-			<h1>{viaLink ? 'Logging in with your link' : 'Check your email'}</h1>
-			{#if viaLink}
-				<p class="hint">The link carries a login token, shown below. If it did not work, <button type="button" class="link" onclick={otherAddress}>ask for a new link</button>.</p>
-			{:else if logOnly}
-				<p class="hint">This Re::Rack has no mail server yet, so nothing was mailed. Ask your Re::Rack admin for the login token: it is in the server log, after <q>paste this login token</q>.</p>
-			{:else}
-				<p class="hint">If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.</p>
-			{/if}
-			<form onsubmit={verify}>
-				<label>Login token
-					<input bind:this={tokenInput} class="mono" name="token" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" required aria-invalid={invalid === 'token' ? 'true' : undefined} aria-describedby="login-error" bind:value={token} oninput={edited} oninvalid={() => refused('token')} />
-				</label>
-				<button class="primary" aria-disabled={busy || sending}>{busy ? 'Logging in…' : 'Log in'}</button>
-			</form>
-			{#if !viaLink}<p class="hint">Nothing after a minute? {#if !logOnly}Check your spam folder,{/if}{!logOnly ? ' ' : ''}<button type="button" class="link" aria-disabled={busy || sending} onclick={resend}>{sending ? 'Sending…' : logOnly ? 'Ask for a new token' : 'send a new link'}</button>, or <button type="button" class="link" onclick={otherAddress}>use another address</button>.</p>{/if}
+		{#if destination !== '/'}
+			<p class="hint">Log in to open {destinationName}. You'll come back after logging in.</p>
 		{/if}
-		<p id="login-error" role="alert">{invalid === 'email' ? '' : error}</p>
+		{#if step === 'email'}
+			<h1>{logOnly ? 'Get your login token' : 'Log in with your work email'}</h1>
+			<p class="hint" role="status">{#if logOnly}Mail isn't configured. Your login token will be in the server log.{/if}</p>
+			<form novalidate onsubmit={send}>
+				<label>Email
+					<input id="email" type="email" name="email" autocomplete="email" required readonly={busy} aria-invalid={error ? 'true' : undefined} aria-describedby="login-error" bind:this={emailInput} bind:value={email} oninput={edited} />
+				</label>
+				<p id="login-error" role="alert">{error}</p>
+				{#if mode}
+					<button class="primary" aria-disabled={busy} disabled={seconds > 0}>{busy ? 'Sending…' : logOnly ? 'Get a login token' : 'Email me a login link'}</button>
+				{/if}
+				<Load task={delivery} label="Login delivery" />
+			</form>
+			{#if remembered}<button type="button" class="link" disabled={busy} onclick={() => otherAddress(true)}>Not you? Clear</button>{/if}
+			<p class="hint">{#if mode}{logOnly ? 'Each login uses a token that works once.' : 'No password: each login uses a link that works once.'}{' '}{/if}No account yet? Ask a Re::Rack admin.</p>
+		{:else if step === 'checking-link'}
+			<h1>Logging in with your link</h1>
+		{:else if step === 'failed-link'}
+			<h1>This link did not work</h1>
+			<p role="alert">{error}</p>
+			<button type="button" class="primary" bind:this={retryAction} onclick={() => otherAddress()}>{logOnly ? 'Get a login token' : 'Send a new link'}</button>
+		{:else}
+			<h1>{logOnly ? 'Get your login token' : 'Check your email'}</h1>
+			<p id="token-hint" class="hint">
+				{#if logOnly}
+					Mail isn't configured. Ask a Re::Rack admin for the login token from the server log. It works once, for 15 minutes.
+				{:else}
+					If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.
+				{/if}
+			</p>
+			<form novalidate onsubmit={verify}>
+				<label>Login token
+					<input bind:this={tokenInput} class="mono" name="token" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" required aria-invalid={error ? 'true' : undefined} aria-describedby="token-hint login-error" bind:value={token} oninput={edited} />
+				</label>
+				<p id="login-error" role="alert">{error}</p>
+				<button class="primary" aria-disabled={busy}>{busy ? 'Working…' : 'Log in'}</button>
+			</form>
+			{#if !logOnly}<p class="hint">Check your spam folder if the link hasn't arrived.</p>{/if}
+			<div class="recovery">
+				<button type="button" class="link" disabled={busy || seconds > 0} onclick={() => send()}>{logOnly ? 'Ask for a new token' : 'Send a new link'}</button>
+				<button type="button" class="link" disabled={busy} onclick={() => otherAddress()}>Use another address</button>
+			</div>
+		{/if}
+		<p role="status" class="sr-only">{#if seconds > 0 && (step === 'email' || step === 'token')}Please wait before asking for another {logOnly ? 'token' : 'link'}.{/if}</p>
+		{#if seconds > 0 && (step === 'email' || step === 'token')}
+			<p class="hint" role="timer">Wait {plural(seconds, 'second')} before asking for another {logOnly ? 'token' : 'link'}.</p>
+		{/if}
 	</div>
 </main>
 
 <style>
 	.login {
 		display: grid;
-		place-items: center;
+		place-items: start center;
 		min-height: 100vh;
 		max-width: none;
 		padding: var(--space-5);
@@ -171,7 +243,7 @@
 	.card {
 		width: min(100%, 26rem);
 		padding: var(--space-6);
-		box-shadow: var(--shadow-lg);
+		box-shadow: var(--shadow);
 	}
 	/* The symbol, the wordmark (only its :: in the accent), the signature: centered. */
 	.brand {
@@ -210,16 +282,12 @@
 		flex-direction: column;
 		align-items: stretch;
 	}
-	form + form {
-		padding-top: var(--space-4);
-		border-top: 1px solid var(--border);
-	}
 	form button {
 		justify-content: center;
 	}
 	[role='status'],
 	[role='alert'] {
-		margin: var(--space-4) 0 0;
+		margin: 0;
 		overflow-wrap: anywhere;
 	}
 	[role='status'] {
@@ -244,6 +312,8 @@
 	}
 	.hint {
 		margin: var(--space-3) 0 0;
+		color: var(--text);
+		font-size: inherit;
 		text-wrap: pretty;
 	}
 	/* A button that reads as a link: it changes this page, it opens no other. */
@@ -264,5 +334,11 @@
 	}
 	.hint strong {
 		overflow-wrap: anywhere;
+	}
+	.recovery {
+		display: flex;
+		flex-direction: column;
+		align-items: start;
+		margin-top: var(--space-2);
 	}
 </style>

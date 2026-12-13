@@ -26,20 +26,31 @@ export class ApiError extends Error {
 	}
 }
 
-// Why and from where the login page was reached, for this tab only: it says the session
-// expired, and returns there once logged in again.
 const EXPIRED_KEY = 'rerack.expired';
 const NEXT_KEY = 'rerack.next';
+export const EMAIL_KEY = 'rerack.email';
+const NEXT_TTL = 15 * 60 * 1000;
 
-/** Remembers `path` (path + query) as where to go back after logging in. */
-export const rememberNext = (path: string): void => sessionStorage.setItem(NEXT_KEY, path);
+export function rememberNext(path: string): void {
+	const value = `${Date.now() + NEXT_TTL}:${path}`;
+	localStorage.setItem(NEXT_KEY, value);
+}
 
-/** The explicit next path, or the remembered path when absent. Both stay on this app. */
-export function takeNext(explicit: string | null = null): string {
-	const next = explicit ?? sessionStorage.getItem(NEXT_KEY);
-	sessionStorage.removeItem(NEXT_KEY);
+export function nextDestination(explicit: string | null = null): string {
+	let next = explicit;
+	const stored = localStorage.getItem(NEXT_KEY);
+	if (next === null && stored !== null) {
+		const separator = stored.indexOf(':');
+		if (Number(stored.slice(0, separator)) > Date.now()) next = stored.slice(separator + 1);
+	}
 	// URL parsers also strip tabs and newlines, so reject those before checking the prefix.
 	return next?.startsWith('/') && next === next.trim() && !/^\/[/\\]|[\t\n\r]/.test(next) && !next.startsWith('/login/') ? next : '/';
+}
+
+export function takeNext(explicit: string | null = null): string {
+	const next = nextDestination(explicit);
+	localStorage.removeItem(NEXT_KEY);
+	return next;
 }
 
 /** Whether a session just ran out (a call answered 401), forgotten as it is read. */

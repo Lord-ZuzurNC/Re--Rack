@@ -10,7 +10,7 @@
     <script>
       // Before first paint, so the page never flashes the default flavor (Settings sets it).
       localStorage.removeItem('rerack.session');
-      document.documentElement.dataset.theme = localStorage.getItem('rerack.theme') || 'macchiato';
+      document.documentElement.dataset.theme = localStorage.getItem('rerack.theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'latte' : 'macchiato');
     </script>
     %sveltekit.head%
   </head>

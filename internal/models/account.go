@@ -48,6 +48,8 @@ type Account struct {
 	// alert still counts as sent on a muted channel: unmuting does not replay it.
 	MuteMail  bool `gorm:"not null;default:false" json:"mute_mail"`
 	MuteInApp bool `gorm:"not null;default:false" json:"mute_in_app"`
+	// LastSeenVersion is private to the account and written through its About endpoint.
+	LastSeenVersion string `gorm:"<-:false;not null;default:''" json:"-"`
 	// LastLoginAt is read-only: set by a completed login (auth/verify), never
 	// by a create or an update; null until the first one (SPEC §12).
 	LastLoginAt *time.Time `gorm:"<-:false" json:"last_login_at"`
