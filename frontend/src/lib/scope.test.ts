@@ -736,18 +736,19 @@ describe('rackNote', () => {
 		expect(RACK_NOTES).toEqual({ free: 'Free U', power: 'Power', reservations: 'Reservations' });
 	});
 	it('free: the U left in the rack', () => {
-		expect(rackNote(rack, entries, 'free', T)).toBe('6U · 3U block');
-		expect(rackNote(rack, [], 'free', T)).toBe('10U · 10U block');
-		expect(rackNote({ ...rack, item: { ...rack.item, height: 0 } }, [], 'free', T)).toBe('0U · 0U block');
+		expect(rackNote(rack, entries, 'free', T)).toBe('6U · largest 3U');
+		expect(rackNote(rack, [], 'free', T)).toBe('10U · largest 10U');
+		expect(rackNote({ ...rack, item: { ...rack.item, height: 0 } }, [], 'free', T)).toBe('0U · largest 0U');
 	});
 	it("power: what its own contents declare, rounded, a power-supply's load left out", () => {
 		expect(rackNote(rack, entries, 'power', T)).toBe('500W');
 		expect(rackNote(e('rack', obj(7, { height: 4 })), entries, 'power', T)).toBe('0W');
 	});
 	it('reservations: under way or to come, the rack itself counted, expired ones not', () => {
-		expect(rackNote(rack, entries, 'reservations', T)).toBe('2 res.');
-		expect(rackNote(e('rack', obj(9, { height: 10, reservation_to: '2026-06-20T00:00:00Z' })), entries, 'reservations', T)).toBe('3 res.');
-		expect(rackNote(e('rack', obj(8, { height: 10 })), entries, 'reservations', T)).toBe('1 res.');
+		expect(rackNote(rack, [], 'reservations', T)).toBe('No reservations');
+		expect(rackNote(rack, entries, 'reservations', T)).toBe('2 reservations');
+		expect(rackNote(e('rack', obj(9, { height: 10, reservation_to: '2026-06-20T00:00:00Z' })), entries, 'reservations', T)).toBe('3 reservations');
+		expect(rackNote(e('rack', obj(8, { height: 10 })), entries, 'reservations', T)).toBe('1 reservation');
 	});
 });
 

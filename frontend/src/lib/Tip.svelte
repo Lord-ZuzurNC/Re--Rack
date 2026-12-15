@@ -1,6 +1,6 @@
 <script lang="ts" generics="T">
 	import { onDestroy, tick, type Snippet } from 'svelte';
-	import { tipPosition } from '#lib/tip';
+	import { entersTip, tipPosition } from '#lib/tip';
 
 	type Anchor = { x: number; y: number; span?: number };
 	type Trigger = { value: T; at: Anchor; source: EventTarget; bounds?: HTMLElement; row?: HTMLElement };
@@ -76,7 +76,7 @@
 		const current = active;
 		const measure = () => {
 			bounds = current.bounds?.getBoundingClientRect();
-			row = current.row?.getBoundingClientRect();
+			row = (current.row?.closest('.table-wrap') ?? current.row)?.getBoundingClientRect();
 			sourceRect = current.source instanceof HTMLElement ? current.source.getBoundingClientRect() : undefined;
 		};
 		measure();
@@ -86,6 +86,20 @@
 			window.removeEventListener('scroll', measure, true);
 			window.removeEventListener('resize', measure);
 		};
+	});
+	// Scroll only the preview, never the surrounding page. Reposition after layout
+	// settles, including when a passive hover becomes an interactive preview.
+	$effect(() => {
+		if (!planPreview || !active || !element || !h) return;
+		const panel = element;
+		const frame = requestAnimationFrame(() => {
+			const unit = panel.querySelector<HTMLElement>('[data-preview-unit]')?.dataset.previewUnit;
+			const target = panel.querySelector<HTMLElement>(`[data-unit="${unit}"]`);
+			const header = panel.querySelector<HTMLElement>('[data-preview-header]')?.offsetHeight ?? 0;
+			panel.scrollTop = target ? panel.scrollTop + target.getBoundingClientRect().top
+				- panel.getBoundingClientRect().top - (panel.clientHeight + header) / 2 : 0;
+		});
+		return () => cancelAnimationFrame(frame);
 	});
 	// Leave room below the last trigger so even a bottom-row item can scroll above the sheet.
 	$effect(() => {
@@ -118,11 +132,12 @@
 					top: Math.max(0, Math.min(sourceRect.top, vh - h))
 				};
 			}
-			const below = Math.max(0, vh - row.bottom - gap);
-			const above = Math.max(0, row.top - gap);
+			const trigger = active.row.getBoundingClientRect();
+			const below = Math.max(0, vh - trigger.bottom - gap);
+			const above = Math.max(0, trigger.top - gap);
 			return {
 				left: Math.max(0, Math.min(sourceRect.left, vw - w)),
-				top: below >= above ? Math.max(0, row.bottom + gap) : Math.max(0, Math.min(vh - h, row.top - gap - h)),
+				top: below >= above ? Math.max(0, trigger.bottom + gap) : Math.max(0, Math.min(vh - h, trigger.top - gap - h)),
 				maxHeight: Math.max(above, below)
 			};
 		}
@@ -134,8 +149,7 @@
 	if (!active) return;
 	if (e.key === 'Escape') {
 		close();
-	} else if (actionable && e.target === active.source &&
-		(e.key === 'ArrowDown' || (planPreview && e.key === 'Tab' && !e.shiftKey))) {
+	} else if (entersTip(e.key, actionable, e.target === active.source)) {
 		const action = element?.querySelector<HTMLElement>(planPreview ? 'a, button' : 'a');
 		if (!action) return;
 		e.preventDefault();
@@ -146,7 +160,7 @@
 	if (planPreview && panel && !element?.contains(e.target as Node) && panel.source !== e.target) dismiss();
 }} />
 
-<div {id} bind:this={element} class="tip" class:plan-preview={planPreview} class:passive={planPreview && !actionable} class:sheet
+<div {id} bind:this={element} class="tip" data-table-preview={active?.row ? true : undefined} class:plan-preview={planPreview} class:passive={planPreview && !actionable} class:sheet
 	role={actionable ? 'dialog' : 'tooltip'} aria-label={actionable ? (planPreview ? 'Rack preview' : 'Item details') : undefined}
 	hidden={!active || placement?.maxHeight === 0} bind:offsetWidth={w} bind:offsetHeight={h}
 	style:left={placement ? `${placement.left}px` : undefined}
@@ -187,6 +201,7 @@
 		border-radius: var(--radius);
 		box-shadow: var(--shadow-lg);
 	}
+	.plan-preview:not(.sheet) { width: min(27rem, 100vw); }
 	.passive {
 		pointer-events: none;
 	}

@@ -173,10 +173,10 @@ export function indexInventory(entries: Entry[], places: Places): InventoryIndex
 }
 
 /** What is mounted in rack `rackId`. */
-export const contentsOf = (entries: Entry[] | InventoryIndex, rackId: number): Placed[] =>
+export const contentsOf = (entries: Entry[] | InventoryIndex, rackId: number): (Entry & Placed)[] =>
 	(Array.isArray(entries)
 		? entries.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === rackId)
-		: entries.byParent.get(`rack:${rackId}`) ?? []) as Placed[];
+		: entries.byParent.get(`rack:${rackId}`) ?? []) as (Entry & Placed)[];
 
 /** A placement interval on the rack grid. An omitted rail list applies to both rails. */
 export type Slot = { u: number; size: number; rails?: readonly string[] };
@@ -323,9 +323,12 @@ export type RackNote = keyof typeof RACK_NOTES;
 export function rackNote(rack: Entry, entries: Entry[] | InventoryIndex, show: RackNote, today: string): string {
 	const inside = contentsOf(entries, rack.item.id);
 	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))}W`;
-	if (show === 'reservations') return `${[rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length} res.`;
+	if (show === 'reservations') {
+		const count = [rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length;
+		return count ? plural(count, 'reservation') : 'No reservations';
+	}
 	const height = rack.item.height as number;
-	return `${freeU(height, inside)}U · ${largestRun(height, inside)?.size ?? 0}U block`;
+	return `${freeU(height, inside)}U · largest ${largestRun(height, inside)?.size ?? 0}U`;
 }
 
 /** Everything loaded for a view. */

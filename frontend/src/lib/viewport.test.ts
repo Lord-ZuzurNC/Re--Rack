@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCALE, MIN_SCALE, SCALE, clampScale, clipped, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt, fitView } from './viewport';
+import { floorPoints, MAX_SCALE, MIN_SCALE, SCALE, clampScale, clipped, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt, fitView } from './viewport';
 
 describe('viewOf', () => {
 	it('is the stage in mm when the origin is its corner', () => {
@@ -169,4 +169,14 @@ describe('fitView', () => {
 		const far = fitView({ minX: 0, minY: 0, maxX: 100000, maxY: 100000 }, 1020, 510, inset);
 		expect(far).toEqual({ scale: 0.004, pan: { x: 310, y: 100 } });
 	});
+});
+
+it('fits rooms and racks before distant walls, falling back through stock to an empty floor', () => {
+	const rooms = [{ x: 200, y: 400 }];
+	const stock = [{ x: 3000, y: 2000 }];
+	const walls = [{ x: 90000, y: 80000 }];
+	expect(floorPoints(rooms, stock, walls)).toEqual(rooms);
+	expect(floorPoints([], stock, walls)).toEqual(stock);
+	expect(floorPoints([], [], walls)).toEqual(walls);
+	expect(floorPoints([], [], [])).toEqual([]);
 });

@@ -150,7 +150,7 @@
 		class:tall={style !== '' && heightU(e) >= 2}
 		class:roomy={style !== '' && heightU(e) > 1}
 		class:out={lit && !lit.has(keyOf(e))}
-		class:ringed={breathes(e, breathing)}
+		class:ringed={!preview && breathes(e, breathing)}
 		class:subject={subject === keyOf(e)}
 		data-breathing={breathes(e, breathing)}
 		title={e.item.name}
@@ -217,7 +217,7 @@
 					<div class="scale" aria-hidden="true">
 						<div class="side">U</div>
 						<div class="ruler tabular" style="grid-template-rows: repeat({height * 2}, calc(var(--u-height) / 2))">
-							{#each { length: height } as _, i (i)}<span class:major={(height - i) % 5 === 0} style="grid-row: span 2">{height - i}</span>{/each}
+							{#each { length: height } as _, i (i)}<span data-unit={preview ? height - i : undefined} class:major={(height - i) % 5 === 0} style="grid-row: span 2">{height - i}</span>{/each}
 						</div>
 					</div>
 				{/if}

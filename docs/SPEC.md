@@ -606,7 +606,8 @@ list's All view requires each returned object's own name to match, racks include
 global-visual fills in-scope racks in neutral grey and hatches out-of-scope racks at full
 opacity. Empty rack-spaces have a fixed fill and a **Free** nameplate in every scope.
 Rack nameplates show the rack name and the chosen figure (free U and largest contiguous
-block, declared watts, or active and upcoming reservation count). Floor tabs and the
+block, declared watts, or active and upcoming reservation count). Tight plates keep only
+the figure at 12 screen pixels. Undrawn floors say “not drawn yet”. Otherwise floor tabs and the
 selected floor's summary give the physical rack count, total free U and empty rack-space
 count regardless of scope. Floor contents lists each rack-space once, with a Scope column
 and an **Only in scope** toggle. The separate list holds the other floor contents.
@@ -698,16 +699,21 @@ thick front edge of its rack-space, in its project's color; an empty rack-space'
 neutral.
 
 - **global-visual**: building and floor tabs lead to a plan showing rooms, rack-spaces and
-  power sockets on a faint grid (40% opacity). The plan fits on entry and floor change.
-  **Fit** and 0 fit it again, and the plan toolbar includes zoom and rack-note controls.
-  A click, tap or focus on a table rack link opens the interactive front and rear rack
-  preview. A desktop table preview appears beside its row. On phones the
-  preview appears as a bottom sheet, with the tapped rack visible above it. **Open rack**
+  power sockets on a faint grid (40% opacity). Entry, floor changes, **Fit** and 0 frame
+  drawn rooms and rack-spaces, falling back to floor stock areas, walls and finally the
+  default view. Zoom buttons and keys anchor on the visible selection or content centre.
+  The toolbar groups **Show**, zoom and **Export**. The key reflects marks on this floor.
+  Click or tap a rack-space to preview it. In the desktop table, click a rack button or
+  press Enter to open the preview beside the table. Tab follows the table controls and
+  Down moves into preview actions. The faces scroll to the first occupied U from the top
+  or the largest free run. **Show on plan** keeps the toolbar visible. On phones, filters
+  fold behind a count and compact contents rows open the same sheet as a plan tap.
+  A placed rack-space zooms to at least 60 px wide above the sheet. **Open rack**
   goes to the rack. **Reserve** starts a rack-position request for eligible readers,
   prefilled at the start of the largest free block when one exists. Empty rack-spaces
   offer **Request a rack here** to readers who may file. Close, Escape and an outside tap
-  dismiss the preview. Changing a filter or floor clears the plan selection. The plan key
-  names each mark and lists device-appropriate controls. A floor with no rooms or stock
+  dismiss the preview. Changing a filter or floor clears the plan selection. Device-specific
+  hints explain the controls. A floor with no rooms or stock
   areas has an empty state that links authorized readers to the building editor.
 - **rack-view**: all racks by default, filterable. Front and rear faces (front only on two-post racks), all
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button

@@ -28,7 +28,7 @@
 		error = $bindable('')
 	}: {
 		view: string;
-		children: Snippet<[Inventory & { updateItem: (key: string, saved: Obj) => void; scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[]; milestoneFilter?: Milestone }]>;
+		children: Snippet<[Inventory & { downloads: Snippet; updateItem: (key: string, saved: Obj) => void; scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[]; milestoneFilter?: Milestone }]>;
 		formats?: ('svg' | 'pdf')[];
 		extra?: Record<string, string>;
 		title?: string;
@@ -69,7 +69,7 @@
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
 	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
 	const rackCount = $derived(shown.filter((e) => e.kind === 'rack').length);
-	const foldable = $derived(list || view === 'rack-view');
+	const foldable = $derived(list || view === 'rack-view' || view === 'global-visual');
 	const showKind = $derived(kinds.length > 0 && !title);
 	const active = $derived.by(() => {
 		if (!inv) return [];
@@ -165,6 +165,13 @@
 	<label title="Minimum size of one contiguous run on the rack.">Free U at least <input name="free_u" type="number" min="0" step="0.5" value={filter.freeU ?? ''} /></label>
 {/snippet}
 
+{#snippet downloads()}
+	<p class="row">
+		{#each formats as f (f)}<button type="button" data-export={f} disabled={!shown.length} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
+		{#if !shown.length}<span class="hint">Nothing to export</span>{/if}
+	</p>
+{/snippet}
+
 <main class:rack-overview={view === 'rack-view'}>
 	<Bell />
 	<header class="head">
@@ -189,7 +196,7 @@
 			<label>Name <input bind:this={nameField} name="name" type="search" placeholder={foldable ? "Search names — /" : "Search names"} value={filter.name} /></label>
 			{#if promoteFree}{@render freeField()}{/if}
 			<button type="button" aria-expanded={more} aria-controls="more-filters" onclick={() => (more = !more)}>More filters ({moreCount}) <span aria-hidden="true">{more ? "▴" : "▾"}</span></button>
-			<button type="button" onclick={clear}>Clear</button>
+			{#if view !== 'global-visual' || active.length}<button type="button" onclick={clear}>Clear</button>{/if}
 			<!-- hidden, not removed: a filter set here stays in the form (and the URL) while folded -->
 			<div class="more" id="more-filters" hidden={!more}>
 				<label>Tag <input name="tag" list="filter-tags" value={filter.tag} /></label>
@@ -217,13 +224,7 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if formats.length}
-				{#snippet downloads()}
-				<p class="row">
-				{#each formats as f (f)}<button type="button" data-export={f} disabled={!shown.length} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
-				{#if !shown.length}<span class="hint">Nothing to export</span>{/if}
-			</p>
-				{/snippet}
+			{#if formats.length && view !== 'global-visual'}
 				{#if view === 'rack-view'}
 					<details><summary>Export</summary>{@render downloads()}</details>
 				{:else}
@@ -234,7 +235,7 @@
 	{/if}
 	<div class="muted loading" role="status">{loading ? 'Loading the inventory…' : ''}</div>
 	<div aria-busy={loading}>
-		{#if inv && s}{@render children({ ...inv, updateItem, scope: s, filter, today, breathing: on, milestones: live, milestoneFilter })}{/if}
+		{#if inv && s}{@render children({ ...inv, downloads, updateItem, scope: s, filter, today, breathing: on, milestones: live, milestoneFilter })}{/if}
 	</div>
 	<Callout bind:text={error} />
 </main>

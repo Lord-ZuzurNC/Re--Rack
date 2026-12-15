@@ -28,3 +28,10 @@ export function floorFigures(rows: FloorSpaceRow[]): string {
 	const empty = rows.length - racks;
 	return `${plural(racks, 'rack')} · ${free}U free${empty ? ` · ${plural(empty, 'empty space')}` : ''}`;
 }
+
+/** Faces read downwards, with U1 at the bottom. */
+export function previewUnit(contents: { item: { u_position?: number | null } }[], fallback: number): number {
+	return Math.ceil(Math.max(0, ...contents.map(({ item }) => item.u_position ?? 0)) || fallback);
+}
+
+export const spaceLabel = (name: string) => name.replace(/^RS ?([0-9]+)$/, 'Rack-space $1');

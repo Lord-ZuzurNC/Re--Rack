@@ -380,6 +380,13 @@ hover and focus. A separate list provides distinct targets for dense rows. 0U it
 sit below the face as full-sized chips. The face looks the same in every theme and in the PDF and SVG
 exports.
 
+### Floor plan
+
+Use 12px screen type for rack figures, dropping the name when space is tight. Keep
+matches in full paper ink and mute names on hatched racks. Selection uses a dashed
+`--plan-view-selection` stroke over `--paper`. The preview keeps a sticky heading and
+actions, with a milestone badge in place of item rings.
+
 ## Do's and Don'ts
 
 ### Do:

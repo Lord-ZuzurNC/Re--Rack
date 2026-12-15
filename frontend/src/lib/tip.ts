@@ -36,3 +36,7 @@ export function anchorOf(ev: Event): { x: number; y: number } {
 	const r = (ev.target as Element).getBoundingClientRect();
 	return { x: r.left, y: r.bottom };
 }
+
+/** An open preview leaves Tab and Shift+Tab to the trigger's normal tab order. */
+export const entersTip = (key: string, actionable: boolean, atTrigger: boolean): boolean =>
+	actionable && atTrigger && key === 'ArrowDown';

@@ -7,6 +7,22 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.27b',
+		date: '2026-12-15',
+		summary: 'The floor plan fits what is on a floor, keeps rack labels readable and works better on phones.',
+		changes: {
+			changed: [
+				'The floor plan opens on rooms and racks instead of distant walls, and zoom keeps the selected rack in view.',
+				'Rack labels stay readable at any zoom, and the selected rack has a clear dashed outline.',
+				'Rack previews open at the highest used U or the largest free run.',
+				'Floors with nothing drawn say so, and notes read Rack-space 3, 2 reservations, largest 12U.'
+			],
+			new: [
+				'Phones get compact rack rows that open the same sheet as a tap on the plan.'
+			]
+		}
+	},
+	{
 		version: '0.9.26b',
 		date: '2026-12-15',
 		summary: 'Rack faces, the rack view and the device list show pending claims clearly and work on phones.',
