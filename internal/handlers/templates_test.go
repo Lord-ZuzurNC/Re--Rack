@@ -286,3 +286,37 @@ func TestTemplateNameValidation(t *testing.T) {
 	}
 	a.must(422, "POST", "/api/v1/building-templates", body("   "))
 }
+
+func TestTemplateLayoutRoundTrip(t *testing.T) {
+	a := newAPI(t)
+	if _, err := models.SeedTemplates(a.gdb); err != nil {
+		t.Fatal(err)
+	}
+	read := func(id int) string {
+		var row struct{ Layout json.RawMessage }
+		if err := json.Unmarshal([]byte(a.must(200, "GET", fmt.Sprint("/api/v1/building-templates/", id), "").body), &row); err != nil {
+			t.Fatal(err)
+		}
+		return string(row.Layout)
+	}
+	seed := read(1)
+	layout := seed
+	// Save, Duplicate and Import all POST a name and a layout.
+	for _, name := range []string{"Saved", "Duplicate", "Imported"} {
+		id := a.create("building-templates", fmt.Sprintf(`{"name":%q,"layout":%s}`, name, layout))
+		layout = read(id)
+		if layout != seed {
+			t.Fatalf("%s changed layout: %s", name, layout)
+		}
+	}
+	for _, name := range []string{"First", "Second"} {
+		r := a.must(201, "POST", "/api/v1/building-templates/2/apply", fmt.Sprintf(`{"name":%q}`, name))
+		var room models.Room
+		if err := a.gdb.Joins("JOIN floors ON floors.id = rooms.floor_id").Where("floors.building_id = ?", r.json["id"]).First(&room).Error; err != nil {
+			t.Fatal(err)
+		}
+		if room.Corners[0] != (models.Point{X: 500, Y: 500}) || read(2) != seed || read(1) != seed {
+			t.Fatal("apply changed wall-to-room offset or source")
+		}
+	}
+}

@@ -2353,6 +2353,7 @@
 			padding: var(--space-1);
 		}
 		main > .ribbon {
+			position: relative;
 			margin: 0;
 			max-height: none;
 			overflow: visible;
@@ -2372,7 +2373,7 @@
 			order: -1;
 		}
 		.floor-picker {
-			position: relative;
+			position: static;
 			order: 1;
 		}
 		.floor-picker .floors,
@@ -2387,8 +2388,8 @@
 			box-shadow: var(--shadow);
 		}
 		.floor-picker .floors {
-			right: 0;
-			width: min(21rem, calc(100vw - 2 * var(--space-3)));
+			left: var(--space-1);
+			width: min(21rem, calc(100% - 2 * var(--space-1)));
 		}
 		.building-actions {
 			position: relative;

@@ -1,6 +1,8 @@
 package db
 
 import (
+	"slices"
+
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -15,7 +17,7 @@ type OriginGeometry struct {
 }
 
 func TranslateOrigin(tx *gorm.DB, b models.Building, at models.Point) (OriginGeometry, error) {
-	out := OriginGeometry{Walls: b.Walls, Rooms: []models.Room{}, StockAreas: []models.StockArea{}}
+	out := OriginGeometry{Walls: slices.Clone(b.Walls), Rooms: []models.Room{}, StockAreas: []models.StockArea{}}
 	floors := tx.Model(&models.Floor{}).Select("id").Where("building_id = ?", b.ID)
 	lock := clause.Locking{Strength: "UPDATE"}
 	if err := tx.Clauses(lock).Where("floor_id IN (?) AND corners IS NOT NULL", floors).Find(&out.Rooms).Error; err != nil {

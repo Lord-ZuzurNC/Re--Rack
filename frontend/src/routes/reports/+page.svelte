@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { firstInvalid } from '#lib/firstInvalid';
 	import { focusAfterRemove, restoreFocus } from '#lib/focus';
 	import Load from '#lib/Load.svelte';
 	import { loadTask } from '#lib/load.svelte';
@@ -156,7 +157,7 @@
 		e.preventDefault();
 		if (busy) return;
 		invalidDate = null;
-		const invalid = scheduleDialog.querySelector<HTMLInputElement | HTMLSelectElement>(':invalid');
+		const invalid = firstInvalid(scheduleDialog);
 		if (invalid) {
 			invalidDate = invalid.id;
 			await tick();

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"gorm.io/gorm"
 
@@ -74,7 +75,7 @@ func apply(tx *gorm.DB, a models.Account, l models.TemplateLayout, name, prefix 
 		}
 		return nil
 	}
-	*b = models.Building{Base: base(name), Walls: l.Walls}
+	*b = models.Building{Base: base(name), Walls: slices.Clone(l.Walls)}
 	if err := put("building", b); err != nil {
 		return err
 	}
