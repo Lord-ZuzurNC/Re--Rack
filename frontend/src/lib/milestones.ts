@@ -1,7 +1,7 @@
 // Milestone-events (SPEC §10-11): the calendar's month grid, and which projects
 // "breathe" in the visual views because one of their milestone windows is on today.
 // Dates are UTC days (YYYY-MM-DD), both ends of a window counted whole.
-import { formatDay } from './dates';
+import { formatDate, formatDay } from './dates';
 import { requestTarget, targetOf, type Request } from './requests';
 import { objectHref, type Entry } from './scope';
 
@@ -199,9 +199,18 @@ export interface Slot {
 	span: number;
 }
 
-const RANK = { reservation: 0, pending: 1, milestone: 2 };
+const RANK = { reservation: 0, milestone: 1, pending: 2 };
 
-/** Reservations keep a lane across the week. Other events use the room available each day. */
+export const agendaDays = (dates: Map<string, CalEvent[]>) =>
+	[...dates].filter(([, list]) => list.length > 0);
+
+export const projectReturn = (url: string | null) =>
+	url && /^\/projects\/(?:[?#]|$)/.test(url) ? url : null;
+
+export const windowDates = (from: string, to: string) =>
+	from.slice(0, 10) === to.slice(0, 10) ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`;
+
+/** Reserve whole weekly spans, then allow one pending group below them per day. */
 export function layoutWeek(week: string[], events: CalEvent[], max: number) {
 	const days = week.map(() => ({ rows: [] as (Slot | null)[], more: 0, pendingMore: 0 }));
 	const sorted = [...events].sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.from.localeCompare(b.from) || a.key.localeCompare(b.key, 'en', { numeric: true }));
@@ -211,14 +220,15 @@ export function layoutWeek(week: string[], events: CalEvent[], max: number) {
 		while (on.some((i) => days[i].rows[lane])) lane++;
 		for (const i of on) {
 			const day = days[i];
-			if (ev.kind !== 'reservation') {
-				lane = 0;
-				while (day.rows[lane]) lane++;
-				if (lane >= max) {
-					if (ev.kind === 'pending') day.pendingMore += ev.requestIds?.length ?? 1;
-					else day.more++;
+			if (ev.kind === 'pending') {
+				lane = day.rows.length;
+				if (lane >= max || day.rows.at(-1)?.ev.kind === 'pending') {
+					day.pendingMore += ev.requestIds?.length ?? 1;
 					continue;
 				}
+			} else if (ev.kind === 'milestone' && lane >= max) {
+				day.more++;
+				continue;
 			}
 			// Stryker disable next-line BooleanLiteral: the second pass recomputes lead and end for every slot
 			day.rows[lane] = { ev, lead: true, end: true, span: 1 };

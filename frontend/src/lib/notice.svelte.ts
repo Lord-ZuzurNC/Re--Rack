@@ -15,7 +15,7 @@ export function say(text: string, undo?: () => void): void {
 
 export type Tone = 'danger' | 'default';
 
-export type AskFields = { stakes?: StakesData; blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
+export type AskFields = { stakes?: StakesData; blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; choiceAction?: (ids: number[]) => string; reasonValue?: string; selected?: number[] };
 
 export interface Question {
 	title: string;

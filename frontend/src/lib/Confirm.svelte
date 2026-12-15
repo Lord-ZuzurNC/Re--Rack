@@ -40,13 +40,17 @@
 				</ul>
 			{/if}
 			{#if asking.q.fields?.reason}
-				<label>Reason (optional) <textarea bind:value={reason}></textarea></label>
+				<label>Reason (optional) <textarea rows="3" bind:value={reason}></textarea></label>
 			{/if}
 			{#each asking.q.fields?.choices ?? [] as choice (choice.id)}
 				<label class="row"><input type="checkbox" value={choice.id} bind:group={selected} />{choice.label}</label>
 			{/each}
 			<p class="row actions">
-				{#if !asking.q.fields?.blocked}<button disabled={!!asking.q.fields?.stakes && !checked} class:danger={asking.q.tone === 'danger'} onclick={() => (yes = true)}>{asking.q.action}</button>{/if}
+				{#if !asking.q.fields?.blocked}
+					<button disabled={!!asking.q.fields?.stakes && !checked} class:danger={asking.q.tone === 'danger'} onclick={() => (yes = true)}>
+						{asking.q.fields?.choiceAction?.(selected) ?? asking.q.action}
+					</button>
+				{/if}
 				<!-- svelte-ignore a11y_autofocus -->
 				<button type="button" autofocus onclick={() => dialog.close()}>{asking.q.fields?.blocked ? 'Close' : 'Cancel'}</button>
 			</p>
@@ -55,6 +59,7 @@
 </dialog>
 
 <style>
+	textarea { display: block; width: 100%; }
 	dialog {
 		width: min(28rem, calc(100vw - 2rem));
 	}

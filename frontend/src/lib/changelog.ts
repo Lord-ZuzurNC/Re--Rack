@@ -7,6 +7,26 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.29b',
+		date: '2026-12-15',
+		summary: 'Conflicting requests are decided as one choice, and the calendar keeps milestones steady and lists days on phones.',
+		changes: {
+			new: [
+				'Two requests for the same space show as one card: approving one rejects the other in the same step.',
+				'Phones get a calendar agenda of the days with events, and any day can start a milestone.'
+			],
+			changed: [
+				'Cancelling a confirmation stops a batch decision and keeps the undecided ticks.',
+				'Approve selected is disabled when two ticked requests conflict; Reject selected stays available.',
+				'Milestones keep one lane per week, before pending requests, with counted overflow.',
+				'Only a project in a milestone window today is highlighted; Today keeps its own mark.'
+			],
+			fixed: [
+				'Single-day windows show one date, and empty projects no longer appear as frozen.'
+			]
+		}
+	},
+	{
 		version: '0.9.28b',
 		date: '2026-12-15',
 		summary: 'The building editor says what each rack-space holds, keeps menus and messages in place and fits phones better.',

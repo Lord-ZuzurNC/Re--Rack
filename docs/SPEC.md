@@ -548,15 +548,19 @@ from an *Edit* button there, nowhere else.
   its own page.
   A rack-position request draws the picked rack, front and rear, with the requested
   and other pending slots outlined. The U position starts empty unless prefilled.
-  Clicking an empty U sets the position. The form flags pending overlaps and prevents
+  Pick an empty U or activate a free range by keyboard or touch to set the position.
+  Rack selection and the face precede the object and date fields. Mounting details
+  are collapsed. Cancel returns to the originating rack view when supplied. The form flags pending overlaps and prevents
   filing on a slot that is already occupied. Queue rows offer **Show rack** to see
   the proposed slot alongside the real rack contents and other pending requests. On global-visual, **Request a rack here** in an empty rack-space's preview opens a
   request with that rack-space selected, for readers who can file.
 - One paginated request list has **To decide**, **Mine** and **All requests** scopes
-  with counts, status and project filters, and pending-first, newest or oldest sorting.
+  with counts scoped to the linked rack or request, status and project filters, and pending-first, newest or oldest sorting.
   Scope, status, project and page are carried in the URL. Select pending rows on a
   page to approve or reject them. Bulk approvals follow the individual conflict
-  confirmations, and a bulk rejection can use the same optional reason for each row.
+  confirmations. Cancelling stops the batch and preserves undecided selections.
+  A conflicting selection disables bulk approval. Bulk rejection remains available
+  with one optional reason for the selected rows.
   Links from a rack can filter the queue to that rack or to an individual request.
   Each entry names its target and, for a rack-position or rack-space request, where
   the item goes ("U30, 2U, front rail") or the rack it makes ("42U, 4-posts"). The entry
@@ -567,8 +571,10 @@ from an *Edit* button there, nowhere else.
   half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
   object, whose windows meet (no start: from now; no end: for good). Filing one asks first,
   naming the pending ones it overlaps; both rows then read "Conflicts with #n" until one is
-  decided. Approval names the requests it will block and offers to reject eligible
-  conflicts in the same decision. Selected rejections and the approval succeed
+  decided. **To decide** pairs each pending request with its first available
+  competitor in queue order before pagination. Approving either rejects its paired
+  peer in the same transaction. The confirmation names both outcomes and offers
+  explicit checkboxes for any additional eligible conflicts. Selected rejections and the approval succeed
   together, and each conflict rejection records “Conflicts with approved #n”. Any
   remaining pending request that the approval blocks offers Reject and links to the
   blocker. Reject asks for confirmation of finality and an optional reason, shown as
@@ -774,24 +780,27 @@ neutral.
   page's own background and text, each naming its rack and U ("orion-db-1 · R01 U10") and
   linking to its object; then its milestones, filled in their project's color with that
   color's text color (as on rack-view). Reservation start and end are shown on the bar
-  and in the day detail. Reservations stay visible. Milestones beyond the available
-  daily lanes fold into “+n milestones”. Click a day or press Enter to open its details,
+  and in the day detail. Reservations stay visible. Reservations and milestones each keep
+  a fixed-height lane for their whole span within a week. Milestones take priority
+  over pending windows. Overflow counts distinguish milestones from pending requests. Click a day or press Enter to open its details,
   including the project and dates of each event and links to the affected items. On a
-  phone, tapping an event also opens the day detail. Escape, a click outside or focus
+  phone below 45rem, an agenda shows only days with events, with dates, counts
+  and full labels. Day details let planners add a milestone for that day. A sole
+  eligible project is preselected. Save and Cancel honor a local return to `/projects/`. Escape, a click outside or focus
   leaving the disclosure closes it. A window with no reservation date runs from today
   to its release (its release day alone once past). The *Pending requests* toggle
   (`?pending=1`) adds dashed, muted windows grouped by dates and rack, with “+n pending”
   counting the requests that did not fit. Beside the month, **Frozen now / soon** lists
   reservations under way or starting within seven days, soonest first, alongside one
-  milestone summary per project in that period. The project line counts its owned
+  milestone summary per project with owned items in that period. The project line counts its owned
   items, shows the latest relevant release date and links to that milestone's items
   in device-list. Below the grid, the milestone table shows **Alert lead** in days.
   Under-way milestones use the strongest warning treatment, approaching ones use the
   warning hue, and past ones use a neutral badge. Rack faces use static rings and a caption naming the milestone,
   its end and the affected count. Device lists show the milestone once above the rows
-  and tint the affected rows. The calendar chip for an event today and the row tint
-  share the existing breathe animation (2.4 s, ease-in-out), held at its peak under
-  reduced motion. Global-visual marks a rack with a **Milestone**
+  and tint the affected rows. Only calendar events belonging to a project in a
+  milestone window today share the row tint’s breathing animation (2.4 s, ease-in-out), held at its peak under
+  reduced motion; the legend names that highlight when it shows. Today has a separate date marker. Global-visual marks a rack with a **Milestone**
   label on the plan and in the table when its project or contents have a milestone today.
 
 ## 11. Alerts & Notifications

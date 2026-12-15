@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvalConflicts, itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, filterRequests, filingProject, requestPage, requestWindow, type Request } from './requests';
+import { approvalChoice, remainingSelection, decisionCards, batchConflict, runBatch, approvalConflicts, itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, filterRequests, filingProject, requestPage, requestWindow, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
 const window = { reservation_from: '2099-01-01T00:00:00Z', reservation_to: '2099-02-01T00:00:00Z' };
@@ -346,4 +346,45 @@ it('names only overlapping pending competitors when overriding a rejection', () 
 		{ ...pending, id: 5, status: 'approved' }
 	];
 	expect(approvalConflicts(candidate, list)).toEqual([pending]);
+});
+
+describe('decision cards', () => {
+	const row = (id: number, rack_space_id = 1) => ({ id, rack_space_id, type: 'rack-space', status: 'pending' }) as Request;
+	const a = row(2), b = row(3), c = row(4), other = row(5, 2);
+	it('pairs in queue order before pagination, leaving additional conflicts explicit', () => {
+		expect(decisionCards([a, other, b, c])).toEqual([[a, b], [other], [c]]);
+		expect(decisionCards([b, a])).toEqual([[b, a]]);
+		expect(decisionCards([a, b, c, row(6)])).toEqual([[a,b],[c,row(6)]]);
+		const decided = { ...a, status: 'approved' as const };
+		expect(decisionCards([decided,b])).toEqual([[decided],[b]]);
+	});
+	it('identifies a conflict anywhere in the selection and allows unrelated requests', () => {
+		expect(batchConflict([other,b,a,c])).toBe('#2 and #3 conflict; approve one');
+		expect(batchConflict([a,other])).toBe('');
+		expect(batchConflict([])).toBe('');
+	});
+	it('stops at cancellation or failure, leaving later rows untouched', async () => {
+		const seen: number[] = [];
+		await runBatch([a,b,c], async r => { seen.push(r.id); return r !== b; });
+		expect(seen).toEqual([2,3]);
+	});
+});
+
+it('uses exactly the confirmed rejection IDs for the action and payload', () => {
+	expect(approvalChoice('Approve', 2, 3, [])).toEqual({ label: 'Approve #2 and reject #3', reject_ids: [3] });
+	expect(approvalChoice('Approve', 3, 2, [7, 9])).toEqual({ label: 'Approve #3 and reject #2, #7, #9', reject_ids: [2, 7, 9] });
+	expect(approvalChoice('Override and approve', 4, undefined, [])).toEqual({ label: 'Override and approve #4', reject_ids: [] });
+	expect(approvalChoice('Approve', 1, undefined, [8])).toEqual({ label: 'Approve #1 and reject #8', reject_ids: [8] });
+});
+
+it('retains the undecided ticks when a later confirmation is cancelled', async () => {
+	const batch = [2, 4, 5].map(id => ({ id }) as Request);
+	let ticks = [2, 3, 4, 5, 6];
+	await runBatch(batch, async (row) => {
+		if (row.id === 4) return false;
+		ticks = remainingSelection(ticks, row.id, [3, 6]);
+		return true;
+	});
+	expect(ticks).toEqual([4, 5]);
+	expect(remainingSelection(ticks, 5, [])).toEqual([4]);
 });

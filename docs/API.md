@@ -421,7 +421,9 @@ trimmed and returned as `rejection_reason` by reads and decisions. It is an empt
 string if omitted or after an override to approved. Approve accepts an optional JSON
 body `{"reject_ids":[3]}`. Every listed request must still be pending, overlap the
 approval's target and window, and be rejectable by the caller. The approval and all
-selected rejections commit together. Each selected request records the reason
+selected rejections commit together with one decision timestamp. The To decide
+pair sends the other request in `reject_ids` whichever side is approved. Additional
+conflicts are included only when selected. A stale peer rolls back the entire decision. Each selected request records the reason
 “Conflicts with approved #n” and the caller's decision. Either endpoint also accepts
 an empty body. Either role decides alone. The decision records
 `decided_by`, `decided_at` and `decided_by_role`. Each request read also names its filer,

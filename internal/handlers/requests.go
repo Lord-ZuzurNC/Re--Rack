@@ -31,9 +31,9 @@ func self(a models.Account) selfAccount {
 // A pending request occupies nothing: filing checks the placeholder against
 // the rack's (or rack-space's) real current contents only, so two pending
 // requests may ask for the same slot. The first approved wins; approving the
-// other then fails with a 409 naming the approval now in the way, and the request
-// stays pending for its approver to reject. Approval locks the request and its
-// target rack or rack-space row, so concurrent approvals are serialized.
+// other then fails with a 409 naming the approval now in the way. Only peers
+// named in reject_ids are rejected atomically with the approval. Approval locks
+// the request and its target rack or rack-space row to serialize approvals.
 func Requests(mux *http.ServeMux, db *gorm.DB) {
 	rq := requests{db, time.Now}
 	mux.Handle("GET /api/v1/me", serve(func(r *http.Request) (int, any, error) {
@@ -454,7 +454,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 		}
 		a := account(r)
 		var req models.Request
-		return http.StatusOK, &req, rq.db.Transaction(func(tx *gorm.DB) error {
+		return http.StatusOK, &req, rq.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 			if status == models.StatusApproved {
 				// Serialize approvals before locking any conflicting request rows.
 				if err := find(tx, &req, id); err != nil {
@@ -488,6 +488,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			if req.Status == status {
 				return fmt.Errorf("%w: request #%d is already %s", models.ErrConflict, id, status)
 			}
+			now := rq.now().UTC()
 			if status == models.StatusApproved {
 				blockedBy, err := blocker(tx, &req)
 				if err != nil {
@@ -496,7 +497,6 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				if blockedBy != nil {
 					return approvalConflict{fmt.Sprintf("Blocked by approved #%d", *blockedBy)}
 				}
-				now := rq.now().UTC()
 				for _, otherID := range input.RejectIDs {
 					var other models.Request
 					if err := find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &other, otherID); err != nil {
@@ -541,7 +541,6 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 					Status: req.Status, DecidedBy: req.DecidedBy, DecidedAt: req.DecidedAt,
 				}
 			}
-			now := rq.now().UTC()
 			req.Status, req.DecidedBy, req.DecidedAt = status, &a.ID, &now
 			req.DecidedByRole = authz.ProjectRole(a, ms, req.ProjectID)
 			req.RejectionReason = strings.TrimSpace(input.Reason)

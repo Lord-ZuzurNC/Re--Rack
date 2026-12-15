@@ -304,7 +304,9 @@ picks one of them by how high it floats, never a new value.
 **The Breathing Exception.** The one glow in the system is the milestone pulse: an element
 that belongs to a project in a milestone window today pulses in that project's color (2.4s,
 ease-in-out). Rows pulse a background tint instead of a glow: 25% at most (15% over a hovered row), their links underlined in the text color, so text keeps 4.5:1 through the pulse. Under reduced motion it holds
-at its peak.
+at its peak. Calendar events use this same project rule. Today has an independent
+date marker. Weekly bars use fixed-height lanes, with reservations first and
+milestones before pending requests. Below 45rem the agenda replaces the grid.
 
 ## Shapes
 

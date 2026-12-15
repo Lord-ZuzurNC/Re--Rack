@@ -245,7 +245,7 @@
 						{#each cols[face] as p (keyOf(p))}
 							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front') && !phone)}
 						{/each}
-						{#each openRuns.filter((slot) => slot.rail === face) as { run, rail } (run.from)}
+						{#each openRuns.filter((slot) => !requestPreview && slot.rail === face) as { run, rail } (run.from)}
 							<button type="button" class="free-run" style="grid-row: {gridRow(height, run.from, run.size)}" aria-label="Pick {formatURange(run)} on the {rail} rail" onclick={() => onrun?.(run.from, rail)}>{formatURange(run)}</button>
 						{/each}
 						{#each markings(face) as p (p.u)}
