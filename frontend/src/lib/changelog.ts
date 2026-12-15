@@ -7,6 +7,21 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.32b',
+		date: '2026-12-15',
+		summary: 'Login says where it will take you and how your token arrives, and About shows each release on its own.',
+		changes: {
+			changed: [
+				'Login names the page you will return to, says whether the token comes by mail or in the server log, and accepts the whole link pasted as a token.',
+				'A failed or used link offers a new one in one click when your email is known.',
+				'About lists one fold per release, with New to you and Running marks, a Since filter and a link to each release.'
+			],
+			fixed: [
+				'Opening About on an older build no longer lowers what you have seen.'
+			]
+		}
+	},
+	{
 		version: '0.9.31b',
 		date: '2026-12-15',
 		summary: 'Reports, Settings, Tags and Templates are quicker to use and safer to change.',

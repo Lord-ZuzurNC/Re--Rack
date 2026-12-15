@@ -16,16 +16,27 @@ export const hasUnseenVersion = (running: string, seen: string): boolean => seen
 export const isNewRelease = (version: string, running: string, seen: string): boolean =>
 	!isFuture(version, running) && isFuture(version, seen);
 
-export const minorVersion = (version: string): string => version.split('.', 2).join('.');
+/** Releases from `since` on, newest first as given. */
+export const releasesSince = (releases: Release[], since: string): Release[] =>
+	releases.filter((release) => compareVersions(release.version, since) >= 0);
 
-export function releaseGroups(releases: Release[], since: string): [string, Release[]][] {
-	const groups = new Map<string, Release[]>();
-	for (const release of releases) {
-		if (compareVersions(release.version, since) < 0) continue;
-		const minor = minorVersion(release.version);
-		const group = groups.get(minor) ?? [];
-		group.push(release);
-		groups.set(minor, group);
-	}
-	return [...groups];
+/**
+ * The Since filter: the one asked for (?since=) when it is a listed release, else `fallback`;
+ * all releases when a permalinked one would fall outside it.
+ */
+export function pickSince(releases: Release[], asked: string | null, fallback: string, target: string): string {
+	const since = releases.some((release) => release.version === asked) ? asked! : fallback;
+	const linked = releases.find((release) => `v${release.version}` === target);
+	return linked && isFuture(since, linked.version) ? releases[releases.length - 1].version : since;
+}
+
+/**
+ * The seen version before this visit, kept for this tab (one key per account and build), so
+ * the releases new to the reader stay marked after About saves the running one as seen.
+ */
+export function visitBaseline(storage: Pick<Storage, 'getItem' | 'setItem'>, key: string, saved: string): string {
+	const kept = storage.getItem(key);
+	if (kept !== null) return kept;
+	storage.setItem(key, saved);
+	return saved;
 }

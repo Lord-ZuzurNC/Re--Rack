@@ -40,7 +40,7 @@ flow per project, and time-boxed reservations with alerts.
 
 - Self-hosted single Go binary + PostgreSQL via docker compose, on a trusted internal
   network behind a TLS proxy; default port 2463.
-- Passwordless login: single-use emailed token (15 min), 24 h session.
+- Passwordless login: single-use emailed token (15 min), a session that lasts 7 days from its last use.
 - Hierarchy: building → floor → room → rack-space / table / stock-area → rack → mounted
   servers, equipment, power supplies; power sockets and PDU/UPS fill.
 - Requests (rack space, server position, VM hosting, item reservation) filed from one

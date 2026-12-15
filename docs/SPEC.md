@@ -229,13 +229,23 @@ Removing or reassigning these references clears the block.
   generates their own MagicLink/OTP at each login. No password.
 - **Login:** the user gives their email; a link (`/login/?token=…`, on the `PUBLIC_URL`
   host) and its token are mailed, valid 15 minutes and once. Without a configured public
-  URL the email carries the token alone. Before accepting a request, Login checks the public
-  mail-mode flag. With mail off, it announces setup mode and offers *Get a login token*,
-  which is written to the server log for an existing account. Asking again cancels the
-  earlier one, and an address may ask once a minute. Login shows the remaining wait and
-  disables another request for that address during the wait. The answer never says whether the
-  address has an account. Following the link logs in at once; the token can be pasted
-  instead. The browser receives a host-only HttpOnly session cookie, with `SameSite=Lax`,
+  URL the email carries the token alone. Login asks the public mail-mode flag while it
+  loads (a failure offers Retry) and learns the mode again from each request's answer, so
+  its button works before the flag arrives: *Continue*, then *Get a login link* with mail,
+  *Get a login token* with mail off (setup mode, the token written to the server log for an
+  existing account, the token step naming the address and `docker compose logs re-rack`).
+  One noun per mode (link or token) and one verb (*Get*). Asking again cancels the
+  earlier one, and an address may ask once a minute. During the wait the button stays
+  focusable (`aria-disabled`); the remaining time sits under it and pressing it says to
+  wait. The answer never says whether the address has an account. Following the link logs
+  in at once; the token can be pasted instead, or the whole link: Login takes the 64 hex
+  digits out of what is pasted. The email step always offers *I have a login token*; the
+  token step survives a reload in the tab (sessionStorage). A link that fails while the
+  browser already has a session goes on to the destination; otherwise it explains why
+  links fail, then requests a new one in one click for the remembered address (landing on
+  *Check your email*) or offers *Enter your email again*. *Change address* returns to the
+  email step with the address selected. Login names the destination in words (a sidebar
+  label, or "this item", "this rack", "this building"). The browser receives a host-only HttpOnly session cookie, with `SameSite=Lax`,
   `Path=/` and `Secure` over HTTPS (including HTTPS terminated at the proxy). A session
   lasts 7 days from its last use. Renewal extends the database expiry and refreshes the
   cookies at most once an hour. A failed emailed link is cleared and offers a fresh request.
@@ -1069,7 +1079,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
   grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
-- **About** (a single link below the theme, no heading): the symbol, tool name and signature,
+- **About** (a single link below the theme, no heading): the symbol (not on a phone, whose top
+  bar carries it), tool name and signature,
   then a left-aligned sheet: the running version, the day it was built, the GitHub repo and
   its MIT license, the credits (fonts and palette, each with its license) and support. A
   link that opens a new tab says so. Version string
@@ -1079,22 +1090,31 @@ sidebar's foot, flush with it, below the groups above it however short those are
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
   itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
-  on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
-  line names active instance admins, using their email when a display name is absent.
-  *Bugs in Re::Rack itself (public)* opens a new GitHub issue with the version and prompts
-  for what happened and what was expected. Below, **Changelog** lists releases from 0.9.0b
-  onward, newest first, folded by minor version. The running minor opens by default and
-  *Since* filters inclusively by release. *Earlier history on GitHub* links to the releases
-  page. Each entry has a version heading, a copyable `#v<version>` permalink, a separate
-  release-notes link, a date, a summary, and the changes grouped by kind. A permalink
-  opens its fold and highlights and scrolls to the entry after fonts load. If copying
-  the version or release link fails, a read-only field selects the text for manual copying.
-  The account stores the running version as seen on opening About. The sidebar About link
-  has a dot on a first visit or when the running version is newer than the saved version.
-  About keeps the previous seen version for the duration of the visit so shipped releases
-  since that version keep their *New since your last visit* badge. The running release is
-  marked *Running*, future entries say *Not on this server yet*, and a build without an entry
-  explains that in the version row. Append release entries at the top of
+  on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". **Support**
+  routes access, role and data questions to the active instance admins, each a `mailto:`
+  link named by display name or email (a failed load offers Retry), and keeps *Bugs in
+  Re::Rack itself (public)*, which opens a new GitHub issue with the version and prompts
+  for what happened and what was expected. Below, **Changelog** opens with a line: *First
+  visit: this server runs <version>*, *N releases since your last visit (<seen>)* with
+  *Show all releases* while filtered, or *Nothing new since your last visit*. It lists
+  releases from 0.9.0b onward, newest first, one fold per release: closed, a fold is one
+  line (version, date, marks, summary); the running release, releases new to the reader and a
+  permalinked one open. *Since* filters inclusively: *All releases*, *Since your last visit*
+  (the default when there are new releases) or a release by version and date; it is kept in
+  the URL (`?since=<version>`). A permalink to a release outside Since shows all releases.
+  *Earlier history on GitHub* links to the releases page. An open entry lists the changes by
+  kind, then its `#v<version>` permalink, a copy-link icon button and the release-notes link.
+  A permalink opens its fold and highlights (inside the rule between entries) and scrolls to
+  the entry after fonts load; one to a release the changelog does not hold says so and links
+  to it on GitHub. If copying the version or release link fails, a read-only field selects
+  the text for manual copying. The account stores the running version as seen on opening
+  About, only ever forward: an older build never lowers it. The sidebar About link has a dot
+  on a first visit or when the running version is newer than the saved version. The tab keeps
+  the seen version from before its first About visit (sessionStorage, per account and build),
+  so releases since then keep their *New to you* badge (accent) across reloads and
+  navigation in that tab; the durable value stays on the account. The running release is
+  marked *Running* (neutral), future entries say *Not on this server yet*, and a build without
+  an entry explains that in the version row. Append release entries at the top of
   `frontend/src/lib/changelog.ts` when tagging. The release notes themselves are built by
   the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
   scoped (`feat(rack): …`) or not.

@@ -340,6 +340,8 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Background:** base surface on the mantle page, 1px quiet border.
 - **Shadow Strategy:** the card shadow.
 - **Internal Padding:** 1.5rem; a first heading has no top margin.
+- **Login:** the one card on its page, set 15vh from the top; under 30rem it drops its frame
+  (border, fill, shadow, padding) and the page is the card.
 
 ### Inputs / Fields
 - **Style:** 2.25rem tall, base surface, 1px strong border, 6px radius, rest shadow.

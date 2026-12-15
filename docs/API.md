@@ -413,7 +413,7 @@ server. Deleting a server deletes the `vm` requests targeting it.
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `DELETE /api/v1/requests/{id}` | its filer, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` says whether the reader may. An approved request's item stays |
 | `GET /api/v1/me` | everyone: the logged-in account, including `last_seen_version` (empty until seen) |
-| `PUT /api/v1/me/last-seen-version` | everyone: set the caller's seen version with `{"version":"0.9.22b"}`, returns `204` |
+| `PUT /api/v1/me/last-seen-version` | everyone: set the caller's seen version with `{"version":"0.9.22b"}`, returns `204`; only ever forward: a version not after the saved one (by major, minor and patch) leaves it as is |
 | `GET /api/v1/support/admins` | everyone: active instance admins, with only `display_name` and `email` on each row |
 | `GET /api/v1/me/projects` | everyone: the projects the logged-in account may file a request against (a role on them, never as a `viewer`), the request form's list |
 

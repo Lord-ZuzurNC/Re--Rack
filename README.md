@@ -39,9 +39,10 @@ Stop with `docker compose down`. `docker compose down -v` also deletes the datab
 ### First login
 
 On boot, if no account exists yet, `ADMIN_BOOTSTRAP_EMAIL` becomes an `admin` account.
-On the login page, enter that email and **Send login token**, then paste the token from
-the mail (or, without SMTP, from `docker compose logs re-rack`) and **Log in**. There are no
-passwords: every login is a single-use token, valid 15 minutes; a session lasts 24 hours.
+On the login page, enter that email and **Get a login link** (**Get a login token** without
+SMTP), then open the link or paste the token from the mail (or, without SMTP, from
+`docker compose logs re-rack`) and **Log in**. There are no passwords: every login is a
+single-use token, valid 15 minutes; a session lasts 7 days from its last use.
 
 The admin then creates the other accounts under **Settings** (each gets its first login
 token by mail) and gives them project roles there. SPEC §5 says what each role may do.
