@@ -73,7 +73,7 @@ func Reports(mux *http.ServeMux, db *gorm.DB, m mail.Mailer, now func() time.Tim
 
 	mux.Handle("GET /api/v1/reports", serve(func(r *http.Request) (int, any, error) {
 		var all []reportEntry
-		if err := db.Model(&models.Report{}).Select("id, type, project_id, schedule_id, created_by, created_at, last_alerts, alerts_from, alerts_to, length(pdf) AS pdf_bytes").Order("id DESC").Find(&all).Error; err != nil {
+		if err := db.Model(&models.Report{}).Select("id, type, project_id, schedule_id, created_by, created_at, last_alerts, alerts_from, alerts_to, since_previous, length(pdf) AS pdf_bytes").Order("id DESC").Find(&all).Error; err != nil {
 			return 0, nil, err
 		}
 		a := account(r)

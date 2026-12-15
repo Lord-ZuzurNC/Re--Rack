@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cornerName, nextName, resizeWallSide, segmentLength, translateOrigin } from './building-editor';
+import { numberIssue, fieldFeedback, occupants, cornerName, nextName, resizeWallSide, segmentLength, translateOrigin } from './building-editor';
 
 const p = (x: number, y: number) => ({ x, y });
 
@@ -60,4 +60,25 @@ it('uses the translated centroid and assigns ties to upper and left', () => {
 	const points = [p(100, 200), p(300, 200), p(300, 400), p(200, 300), p(100, 400)];
 	expect(cornerName(points[3], points, 3)).toBe('Upper left · Corner 4');
 	expect(cornerName(points[1], points, 1)).toBe('Upper right · Corner 2');
+});
+
+it('indexes only placed racks by rack-space, even when other parents share IDs', () => {
+	const rack = { id: 8, name: 'North', parent_type: 'rack-space', parent_id: 4 };
+	expect(occupants([rack, { ...rack, parent_type: 'stock-area' }, { ...rack, parent_id: null }]))
+		.toEqual(new Map([[4, rack]]));
+	expect(occupants([]).size).toBe(0);
+});
+
+it('allows negative coordinates and angles, but rejects empty numbers and short sides', () => {
+	expect(numberIssue(NaN, '')).toBe('Enter a number.');
+	expect(numberIssue(Infinity, '100')).toBe('Enter a number.');
+	expect(numberIssue(-45, '')).toBe('');
+	expect(numberIssue(99, '100')).toBe('Enter at least 100 mm.');
+	expect(numberIssue(100, '100')).toBe('');
+});
+
+it('keeps refused text across rollback and only acknowledges accepted values', () => {
+	const attempt = { key: 'x', values: { x: '3100' } };
+	expect(fieldFeedback(attempt, 'Overlaps RS 2.')).toEqual({ pending: attempt, saved: '', dirty: true });
+	expect(fieldFeedback(attempt, '')).toEqual({ pending: undefined, saved: 'x', dirty: false });
 });

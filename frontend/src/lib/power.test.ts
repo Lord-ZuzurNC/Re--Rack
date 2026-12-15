@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawText, feeds, inputText, rackPower, supplyGroups, label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, powerLinks, preview, providers, watts, type Cable, type Load, type Power } from './power';
+import { drawText, feeds, inputText, overloads, rackPower, racksInRoom, supplyGroups, label, MAINS, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, powerLinks, preview, providers, watts, type Cable, type Load, type Power } from './power';
 
 const p = (value: number, unit: Power['unit']): Power => ({ value, unit });
 const load = (load_watts: number, maximum_watts: number | null): Load => ({
@@ -200,10 +200,10 @@ describe('supplyGroups', () => {
 
 	it("puts the consumer's rack first, other racks by name, the rest last, no empty group", () => {
 		expect(supplyGroups(all, racks, 2)).toEqual([
-			{ label: 'In this rack', supplies: [all[2], all[4]] },
-			{ label: 'Elsewhere: Rack 9', supplies: [all[0]] },
-			{ label: 'Elsewhere: Rack 10', supplies: [all[3]] },
-			{ label: 'Not in a rack', supplies: [all[1], all[5]] }
+			{ label: 'In this rack', supplies: [all[2], all[4]], far: false },
+			{ label: 'Elsewhere: Rack 9', supplies: [all[0]], far: false },
+			{ label: 'Elsewhere: Rack 10', supplies: [all[3]], far: false },
+			{ label: 'Not in a rack', supplies: [all[1], all[5]], far: false }
 		]);
 	});
 	it('has no own rack for a consumer outside any, and keeps the given order of racks untouched', () => {
@@ -211,6 +211,16 @@ describe('supplyGroups', () => {
 		expect(supplyGroups(all, racks, undefined).map((g) => g.label)).toEqual(['Elsewhere: rack R2', 'Elsewhere: Rack 9', 'Elsewhere: Rack 10', 'Not in a rack']);
 		expect(racks).toEqual(given);
 		expect(supplyGroups([], racks, 2)).toEqual([]);
+	});
+	it("leads with the racks of the consumer's room and marks every other group far", () => {
+		expect(supplyGroups(all, racks, 2, [2, 1])).toEqual([
+			{ label: 'In this rack', supplies: [all[2], all[4]], far: false },
+			{ label: 'Same room: Rack 10', supplies: [all[3]], far: false },
+			{ label: 'Elsewhere: Rack 9', supplies: [all[0]], far: true },
+			{ label: 'Not in a rack', supplies: [all[1], all[5]], far: true }
+		]);
+		expect(supplyGroups(all, racks, undefined, []).map((g) => g.far)).toEqual([true, true, true, true]);
+		expect(supplyGroups(all, racks, undefined, [3, 1]).map((g) => g.label)).toEqual(['Same room: Rack 9', 'Same room: Rack 10', 'Elsewhere: rack R2', 'Not in a rack']);
 	});
 });
 
@@ -238,5 +248,34 @@ describe('rackPower', () => {
 	it('has no maximum when no supply has one', () => {
 		expect(rackPower([s('a', { load_watts: 5, maximum_watts: null }), s('b', { load_watts: 5 })])).toEqual({ load: 10, maximum: null, over: [] });
 		expect(rackPower([])).toEqual({ load: 0, maximum: null, over: [] });
+	});
+});
+
+describe('overloads', () => {
+	const c = (id: number, consumer_kind: string, consumer_id: number, provider_kind: Cable['provider_kind'], provider_id: number): Cable => ({ id, consumer_kind, consumer_id, provider_kind, provider_id });
+	const pdu = (id: number, power_alert: boolean) => ({ id, name: `PDU ${id}`, power_alert, load_watts: 1200, maximum_watts: 1000 });
+	it('names an overloaded power-supply on its own page, and nothing for one within its limit', () => {
+		expect(overloads('power-supply', pdu(1, true), [], [])).toEqual([{ id: 1, label: 'Overloaded: 1200 W on a 1000 W limit' }]);
+		expect(overloads('power-supply', pdu(1, false), [c(1, 'power-supply', 1, 'power-supply', 2)], [pdu(2, true)])).toEqual([]);
+	});
+	it('names each overloaded power-supply feeding an object, not sockets, other consumers or healthy supplies', () => {
+		const cables = [
+			c(1, 'server', 5, 'power-supply', 2), c(2, 'server', 5, 'power-supply', 3), c(3, 'server', 5, 'power-socket', 4),
+			c(4, 'equipment', 5, 'power-supply', 4), c(5, 'server', 6, 'power-supply', 4)
+		];
+		expect(overloads('server', { id: 5, name: 'web' }, cables, [pdu(2, true), pdu(3, false), pdu(4, true)])).toEqual([
+			{ id: 2, label: 'Fed by overloaded power supply PDU 2: 1200 W on a 1000 W limit' }
+		]);
+		expect(overloads('server', { id: 5, name: 'web' }, cables, [{ ...pdu(2, true), name: 'Power supply A' }])[0].label).toBe('Fed by overloaded Power supply A: 1200 W on a 1000 W limit');
+	});
+});
+
+describe('racksInRoom', () => {
+	const racks = [{ id: 1, parent_type: 'rack-space', parent_id: 10 }, { id: 2, parent_type: 'rack-space', parent_id: 11 }, { id: 3, parent_type: 'stock-area', parent_id: 10 }, { id: 4, parent_type: 'rack-space', parent_id: 99 }];
+	const spaces = [{ id: 10, room_id: 5 }, { id: 11, room_id: 6 }];
+	it('keeps the racks whose rack-space is in the room, and knows nothing without a room', () => {
+		expect(racksInRoom(racks, spaces, 5)).toEqual([1]);
+		expect(racksInRoom(racks, spaces, 7)).toEqual([]);
+		expect(racksInRoom(racks, spaces, undefined)).toBeUndefined();
 	});
 });

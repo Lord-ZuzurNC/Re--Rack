@@ -83,7 +83,7 @@ func TestFloorPlan(t *testing.T) {
 		`<polygon points="1100,1100 1900,1100 1900,1600 1100,1600" fill="#2e8b57" fill-opacity="0.2" stroke="#2e8b57" stroke-width="20" opacity="1"/>`,
 		`<polygon points="3000,2200 3800,2200 3800,2800 3000,2800" fill="#b8860b" fill-opacity="0.2" stroke="#b8860b" stroke-width="20" opacity="0.25"/>`,
 		`<g transform="translate(2500 1800) rotate(30)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#c4c9cf" stroke="#555" stroke-width="20"/><line x1="-300" y1="-500" x2="300" y2="-500" stroke="#8e24aa" stroke-width="50"/></g>`, // its rack's project color
-		`<line x1="-300" y1="-500" x2="300" y2="-500" stroke="#555" stroke-width="50"/></g>`, // empty: neutral
+		`<line x1="-300" y1="-500" x2="300" y2="-500" stroke="#555" stroke-width="50"/></g>`,                                                                                                 // empty: neutral
 		`<g transform="translate(1500 2500) rotate(0)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#eee" stroke="#555" stroke-width="20" stroke-dasharray="60 40"/>`, // empty: dashed, not dimmed
 		`<circle cx="1100" cy="2900" r="60" fill="#c60" stroke="#c00" stroke-width="40"/>`,
 		`<circle cx="1200" cy="2900" r="60" fill="#c60" stroke="#000" stroke-width="10"/>`,
@@ -144,11 +144,11 @@ func TestRack(t *testing.T) {
 		t.Fatalf("size %gx%g", d.W, d.H)
 	}
 	want := []Label{
-		{"r1: 6U, 4-posts, 3 U free", 0, 0, 350, 30, ""},
+		{"r1: 6U, 4-post, 3 U free", 0, 0, 350, 30, ""},
 		{"Front", 0, 30, 160, 20, ""},
 		{"Rear", 190, 30, 160, 20, ""},
 		{"a", 0, 50, 160, 40, "#000"},
-		{"b · rear", 0, 150, 160, 16, ""}, // the front face's ghost of b
+		{"b · rear", 0, 150, 160, 20, "#000"}, // the front face's ghost of b
 		{"a", 190, 50, 160, 40, "#000"},
 		{"b", 190, 150, 160, 20, "#000"},
 		{"1", 160, 153, 30, 14, ""}, {"2", 160, 133, 30, 14, ""}, {"3", 160, 113, 30, 14, ""},
@@ -179,10 +179,13 @@ func TestRack(t *testing.T) {
 
 func TestRackTwoPosts(t *testing.T) {
 	d := Rack(Obj{Name: "two", Height: 6, Shape: "2-posts"}, nil, Scope{}, nil)
-	if d.H != 180 || len(d.Labels) != 4+6 || d.Labels[3] != (Label{"2-posts: no rear rails", 190, 98, 160, 20, ""}) {
+	if d.H != 180 || len(d.Labels) != 3+6 || d.Labels[2] != (Label{"2-post: no rear rails", 190, 98, 160, 20, ""}) {
 		t.Fatal(d.H, d.Labels)
 	}
-	wantSVG(t, string(d.SVG), `<rect x="190" y="50" width="160" height="120" fill="#f4f4f4"`, `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
+	if strings.Contains(string(d.SVG), `<rect x="190" y="50"`) {
+		t.Fatal("rear grid on two-post rack")
+	}
+	wantSVG(t, string(d.SVG), `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
 }
 
 // A room and a table grown past 4 corners (SPEC §6) are drawn with every point,

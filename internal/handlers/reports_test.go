@@ -300,6 +300,10 @@ func (w *reportsWorld) edits(a string) {
 	if r.json["last_run_status"] != "sent" || r.json["last_run_detail"] != "report 3 mailed to 4 recipients" || r.json["paused"] != true || len(r.json["recipients"].([]any)) != 4 {
 		t.Errorf("run now = %s", r.body)
 	}
+	// The list says the run's window was "since the previous run".
+	if list := w.asUser(w.se, 200, "GET", "/api/v1/reports", "").body; !strings.Contains(list, `"since_previous":true`) {
+		t.Errorf("reports after a since-previous run = %s", list)
+	}
 	if len(w.mail.bodies) != 4 || w.mail.bodies[0] != "Your weekly scheduled report (schedule 1) is ready: https://rr.example/reports/?report=3" {
 		t.Errorf("run now mailed %q", w.mail.bodies)
 	}

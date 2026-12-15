@@ -91,8 +91,8 @@ func Standalone(d Drawing) []byte {
 }
 
 // ItemFont is a rack item's name size in a box h high, rack-view's
-// clamp(9px, 45cqh, 22px) at its 12px a U: 0.75 U at 1U, 45% of the box, at most 22/12 U.
-func ItemFont(h float64) float64 { return min(max(0.75*U, 0.45*h), 22.0/12*U) }
+// clamp(11px, 45cqh, 22px) at 12px a U, capped to fit short slots.
+func ItemFont(h float64) float64 { return min(h, max(11.0/12*U, 0.45*h), 22.0/12*U) }
 
 // Plan is what one floor's plan draws (global-visual, SPEC §6, §10), in
 // millimetres: room corners on the floor plan, anything in a room relative to
@@ -436,7 +436,7 @@ const RackW = 2*FaceW + Gap
 // dashed grey ghost naming its rail: that slot is not free there either. The U
 // numbers run down the gap between the faces. Labels: the header, the face
 // titles, the U numbers, every content's name in bold in its box, in its fill's
-// Ink, each ghost's "name · rail", the 2-posts note on the rear face.
+// Ink, each ghost's "name · rail", the 2-post note on the rear face.
 func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	top := Header + Titles
 	faceH := float64(rack.Height) * U
@@ -452,9 +452,11 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	}
 	var d svg
 	labels := []Label{
-		{fmt.Sprintf("%s: %dU, %s, %g U free", rack.Name, rack.Height, rack.Shape, FreeU(rack.Height, contents)), 0, 0, RackW, Header, ""},
+		{fmt.Sprintf("%s: %dU, %s, %g U free", rack.Name, rack.Height, strings.TrimSuffix(rack.Shape, "s"), FreeU(rack.Height, contents)), 0, 0, RackW, Header, ""},
 		{"Front", 0, Header, FaceW, Titles, ""},
-		{"Rear", FaceW + Gap, Header, FaceW, Titles, ""},
+	}
+	if rack.Shape != "2-posts" {
+		labels = append(labels, Label{"Rear", FaceW + Gap, Header, FaceW, Titles, ""})
 	}
 	d.f(`<rect width="%g" height="%g" fill="#fff"/>`, RackW, h)
 	item := func(c Obj, x, y, w, ih float64) {
@@ -468,12 +470,11 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 	}
 	for i, face := range []string{"front", "rear"} {
 		x := float64(i) * (FaceW + Gap)
-		fill := "#fff"
 		if face == "rear" && rack.Shape == "2-posts" {
-			fill = "#f4f4f4"
-			labels = append(labels, Label{"2-posts: no rear rails", x, top + faceH*0.4, FaceW, Titles, ""})
+			labels = append(labels, Label{"2-post: no rear rails", x, top + faceH*0.4, FaceW, Titles, ""})
+			continue
 		}
-		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="%s" stroke="#555" stroke-width="2"/>`, x, top, FaceW, faceH, fill)
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#fff" stroke="#555" stroke-width="2"/>`, x, top, FaceW, faceH)
 		for u := 1; u < rack.Height; u++ {
 			y := top + float64(u)*U
 			d.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#ddd" stroke-width="0.5"/>`, x, y, x+FaceW, y)
@@ -492,7 +493,7 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 				continue // no rear rails: nothing to keep free there
 			}
 			d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`, x+1, y+1, FaceW-2, ih-2)
-			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U) * 0.8, ""})
+			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U), Ink[NoProject]})
 		}
 	}
 	for u := 1; u <= rack.Height; u++ {
@@ -504,4 +505,63 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 		item(c, float64(i)*w, top+faceH+10, w, ZeroU)
 	}
 	return d.done(RackW, h, labels)
+}
+
+// PendingInk mirrors --paper-pending, independent of the screen flavour.
+const PendingInk = "#8839ef"
+
+// WithClaims adds the planning layer to an exported rack view. A separate
+// strip keeps the request numbers readable even over a mounted item.
+func WithClaims(base Drawing, rack Obj, contents, claims []Obj) Drawing {
+	var d svg
+	d.b.WriteString(base.body)
+	labels := slices.Clone(base.Labels)
+	box := func(x, y, w, h float64) {
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#fff" stroke="%s" stroke-width="1.5" stroke-dasharray="4 2"/>`, x+1, y+1, w-2, h-2, PendingInk)
+	}
+	for i, face := range []string{"front", "rear"} {
+		if i == 1 && rack.Shape == "2-posts" {
+			break
+		}
+		// Adjacent half-U slots with the same set of requests share one label.
+		slots := make([]string, 2*rack.Height)
+		for _, c := range claims {
+			if !has(c.Rails, face) {
+				continue
+			}
+			start := int((*c.UPosition - 1) * 2)
+			for j := max(0, start); j < min(len(slots), start+2*c.SizeU); j++ {
+				if slots[j] != "" {
+					slots[j] += ", "
+				}
+				slots[j] += fmt.Sprintf("#%d", c.ID)
+			}
+		}
+		x := float64(i) * (FaceW + Gap)
+		const strip = FaceW * 0.45
+		for j := 0; j < len(slots); {
+			end := j + 1
+			for end < len(slots) && slots[end] == slots[j] {
+				end++
+			}
+			if slots[j] != "" {
+				y := Header + Titles + float64(len(slots)-end)*U/2
+				h := float64(end-j) * U / 2
+				for k, l := range labels {
+					if l.X == x && l.Ink != "" && l.Y < y+h && l.Y+l.H > y {
+						labels[k].W = FaceW - strip
+					}
+				}
+				box(x+FaceW-strip, y, strip, h)
+				labels = append(labels, Label{slots[j], x + FaceW - strip + 2, y, strip - 4, h, ""})
+			}
+			j = end
+		}
+	}
+	combined := slices.Concat(contents, claims)
+	asked := FreeU(rack.Height, contents) - FreeU(rack.Height, combined)
+	run := LargestFreeRun(rack.Height, combined)
+	box(90, base.H+Titles, 32, Titles)
+	labels = append(labels, Label{fmt.Sprintf("%gU asked for · %gU largest unclaimed", asked, run), 0, base.H, RackW, Titles, ""}, Label{"Pending request", 125, base.H + Titles, 135, Titles, ""})
+	return d.done(base.W, base.H+2*Titles, labels)
 }

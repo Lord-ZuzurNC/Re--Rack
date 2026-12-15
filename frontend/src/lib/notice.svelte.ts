@@ -1,3 +1,5 @@
+import type { StakesData } from './move';
+
 // The app's two shared voices, mounted once in +layout.svelte: `say` confirms that something
 // was saved (a status line that clears itself), `ask` asks before something is destroyed (a
 // modal naming what goes and what follows, answered true only by its own action button).
@@ -13,7 +15,7 @@ export function say(text: string, undo?: () => void): void {
 
 export type Tone = 'danger' | 'default';
 
-export type AskFields = { blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
+export type AskFields = { cancel?: string; stakes?: StakesData; blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; choiceAction?: (ids: number[]) => string; reasonValue?: string; selected?: number[] };
 
 export interface Question {
 	title: string;
@@ -48,5 +50,5 @@ export const ask = (title: string, body = '', action = 'Delete', tone: Tone = 'd
 /** Cancel a form, confirming first if the current values differ from the opening values. */
 export async function dismissForm(dialog: HTMLDialogElement, dirty: boolean, busy = false): Promise<void> {
 	if (busy) return;
-	if (!dirty || await ask('Discard changes?', '', 'Discard')) dialog.close();
+	if (!dirty || await ask('Discard changes?', 'What you entered in this form is not saved.', 'Discard', 'danger', { cancel: 'Keep editing' })) dialog.close();
 }

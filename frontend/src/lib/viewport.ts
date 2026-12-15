@@ -97,3 +97,8 @@ export function fitView(box: { minX: number; minY: number; maxX: number; maxY: n
 	const scale = Math.min(MAX_SCALE, fw / bw, fh / bh);
 	return { scale, pan: { x: inset.x + (fw - bw * scale) / 2 - box.minX * scale, y: inset.y + (fh - bh * scale) / 2 - box.minY * scale } };
 }
+
+/** Distant building walls should not shrink a populated floor. */
+export function floorPoints(occupied: Point[], stock: Point[], walls: Point[]): Point[] {
+	return occupied.length ? occupied : stock.length ? stock : walls;
+}

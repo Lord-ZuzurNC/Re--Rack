@@ -27,6 +27,7 @@ export const ICONS = {
 	tag: 'M3 3h8l10 10-8 8L3 11zM7 7h.01',
 	back: 'M19 12H5M12 19l-7-7 7-7',
 	minus: 'M5 12h14',
+	chevron: 'M15 5l-7 7 7 7',
 	close: 'M6 6l12 12M18 6L6 18',
 	walls: 'M3 20V8l8-5 10 6v11', // an open run of walls
 	move: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
@@ -38,6 +39,7 @@ export const ICONS = {
 	download: 'M12 3v12M7 10l5 5 5-5M3 15v6h18v-6', // an arrow into a tray
 	cord: 'M14 2v4M18 2v4M12 6h8v3a4 4 0 0 1-8 0zM16 13v1a4 4 0 0 1-4 4H7a3 3 0 0 0-3 3v1', // a plug on its cord: plug this item into something
 	relocate: 'M14 5l-2-2m0 0l-2 2m2-2v18m0 0l2-2m-2 2l-2-2m9-5l2-2m0 0l-2-2m2 2H3m0 0l2 2m-2-2l2-2', // iconamoon's move: a rack's or object's own Move (the ribbon's edit tool keeps `move`)
-	menu: 'M4 6h16M4 12h16M4 18h16' // three bars: the phone's top bar opens the sidebar drawer
+	menu: 'M4 6h16M4 12h16M4 18h16', // three bars: the phone's top bar opens the sidebar drawer
+	link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1' // two chain links: copy a permalink
 };
 export type IconName = keyof typeof ICONS;

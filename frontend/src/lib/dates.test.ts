@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatDate, formatDay, formatUTC, formatMonth, localDay } from './dates';
+import { daysUntil, formatDate, formatDay, formatRange, formatUTC, formatMonth, localDay } from './dates';
 
 describe('formatDate', () => {
 	it.each([
@@ -65,5 +65,23 @@ describe('localDay', () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date(2031, 3, 9, 12));
 		expect(localDay()).toBe('2031-04-09');
+	});
+});
+
+describe('formatRange', () => {
+	it.each([
+		['2026-12-13T00:00:00Z', '2026-12-17T00:00:00Z', '13–17 Dec 2026'],
+		['2026-11-28', '2026-12-03', '28 Nov – 3 Dec 2026'],
+		['2026-12-30', '2027-01-02', '30 Dec 2026 – 2 Jan 2027'],
+		['2026-12-13', '2027-12-17', '13 Dec 2026 – 17 Dec 2027'], // the same month, another year
+		['2026-12-13T08:00:00Z', '2026-12-13T18:00:00Z', '13 Dec 2026']
+	])('%s to %s is %s', (from, to, want) => expect(formatRange(from, to)).toBe(want));
+});
+
+describe('daysUntil', () => {
+	it('counts whole days from today to a day or timestamp', () => {
+		expect(daysUntil('2026-12-22T13:00:00Z', '2026-12-14')).toBe(8); // its day, whatever the hour
+		expect(daysUntil('2026-12-14', '2026-12-14')).toBe(0);
+		expect(daysUntil('2026-12-13', '2026-12-14')).toBe(-1);
 	});
 });

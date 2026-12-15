@@ -91,7 +91,7 @@ export function readFilter(q: URLSearchParams): Filter {
 		tag: (q.get('tag') ?? '').trim(),
 		name: (q.get('name') ?? '').trim(),
 		freeU: freeThreshold(num('free_u')),
-		power: num('power'),
+		power: freeThreshold(num('power')),
 		reservation: RESERVATIONS.includes(r) ? r : ''
 	};
 }
@@ -173,10 +173,10 @@ export function indexInventory(entries: Entry[], places: Places): InventoryIndex
 }
 
 /** What is mounted in rack `rackId`. */
-export const contentsOf = (entries: Entry[] | InventoryIndex, rackId: number): Placed[] =>
+export const contentsOf = (entries: Entry[] | InventoryIndex, rackId: number): (Entry & Placed)[] =>
 	(Array.isArray(entries)
 		? entries.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === rackId)
-		: entries.byParent.get(`rack:${rackId}`) ?? []) as Placed[];
+		: entries.byParent.get(`rack:${rackId}`) ?? []) as (Entry & Placed)[];
 
 /** A placement interval on the rack grid. An omitted rail list applies to both rails. */
 export type Slot = { u: number; size: number; rails?: readonly string[] };
@@ -202,7 +202,7 @@ export function freeU(height: number, contents: Placed[]): number {
 
 /** Contiguous free intervals, lowest U first. With a rail, measure only that rail. */
 // Stryker disable next-line ArrayDeclaration: equivalent, a junk default slot claims no U
-export function freeRuns(height: number, contents: Placed[], pending: Slot[] = [], rail?: Rail): Run[] {
+export function freeRuns(height: number, contents: Placed[], pending: Slot[] = [], rail?: Rail, excludePending = false): Run[] {
 	const taken = occupied(contents, rail);
 	const claimed = new Set<number>();
 	for (const slot of pending) {
@@ -211,7 +211,7 @@ export function freeRuns(height: number, contents: Placed[], pending: Slot[] = [
 	const runs: Run[] = [];
 	let current: Run | undefined;
 	for (let half = 2; half < 2 * (height + 1); half++) {
-		if (taken.has(half)) {
+		if (taken.has(half) || (excludePending && claimed.has(half))) {
 			current = undefined;
 			continue;
 		}
@@ -227,10 +227,10 @@ export function freeRuns(height: number, contents: Placed[], pending: Slot[] = [
 	return runs;
 }
 
-/** The largest interval. Equal sizes keep the one with the lowest starting U. */
+/** The largest interval excluding supplied claims. Equal sizes keep the one with the lowest starting U. */
 export function largestRun(height: number, contents: Placed[], pending?: Slot[], rail?: Rail): Run | undefined {
 	let largest: Run | undefined;
-	for (const run of freeRuns(height, contents, pending, rail)) {
+	for (const run of freeRuns(height, contents, pending, rail, true)) {
 		if (!largest || run.size > largest.size) largest = run;
 	}
 	return largest;
@@ -323,9 +323,12 @@ export type RackNote = keyof typeof RACK_NOTES;
 export function rackNote(rack: Entry, entries: Entry[] | InventoryIndex, show: RackNote, today: string): string {
 	const inside = contentsOf(entries, rack.item.id);
 	if (show === 'power') return `${Math.round(inside.reduce((w, e) => w + (e.kind === 'power-supply' ? 0 : (wattsOf(e) ?? 0)), 0))}W`;
-	if (show === 'reservations') return `${[rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length} res.`;
+	if (show === 'reservations') {
+		const count = [rack, ...inside].filter((e) => ['upcoming', 'active'].includes(reservationStatus(e.item, today))).length;
+		return count ? plural(count, 'reservation') : 'No reservations';
+	}
 	const height = rack.item.height as number;
-	return `${freeU(height, inside)}U · ${largestRun(height, inside)?.size ?? 0}U block`;
+	return `${freeU(height, inside)}U · largest ${largestRun(height, inside)?.size ?? 0}U`;
 }
 
 /** Everything loaded for a view. */
@@ -430,13 +433,14 @@ export function readSort(q: URLSearchParams, columns: readonly Column[]): { col:
 	return { col: columns.includes(col) ? col : 'name', desc: q.get('desc') === '1' };
 }
 
-/** `q` after a click on column `col`: the sorted one flips, another sorts ascending; name ascending, the default, writes nothing. */
+/** `q` after a click on column `col`: descending resets to the default, another sorts ascending; name ascending, the default, writes nothing. */
 export function withSort(q: URLSearchParams, col: Column, now: { col: Column; desc: boolean }): URLSearchParams {
 	const out = new URLSearchParams(q);
 	out.delete('sort');
 	out.delete('desc');
+	if (col === now.col && now.desc) return out;
 	if (col !== 'name') out.set('sort', col);
-	if (col === now.col && !now.desc) out.set('desc', '1');
+	if (col === now.col) out.set('desc', '1');
 	return out;
 }
 
@@ -446,7 +450,7 @@ export type Row = Record<Column, string> & { key: string; href: string; color: s
 
 /**
  * One device-list row. Size: a rack's height, a mounted object's U count. Position: its U
- * (`0U` on the frame), empty outside a rack. Free U: the largest run.
+ * (`frame` for a 0U mount), empty outside a rack. Free U: the largest run.
  * Reservation: its window, sorted by release date. Power: wattsOf, in W.
  */
 export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry[] | InventoryIndex): Row {
@@ -459,7 +463,7 @@ export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry
 		name: item.name,
 		kind: KIND_LABELS[kind],
 		rack: kind === 'rack' ? '' : l.rack?.name ?? '',
-		position: kind !== 'rack' && l.rack ? (item.u_position == null ? '0U' : `U${item.u_position}`) : '',
+		position: kind !== 'rack' && l.rack ? (item.u_position == null ? 'frame' : `U${item.u_position}`) : '',
 		size: kind === 'rack' ? `${item.height}U` : l.rack ? `${item.mount_mode === '0u' ? 0 : heightU(e as Placed)}U` : '',
 		free: kind === 'rack' ? `${largestRun(item.height as number, contentsOf(entries, item.id))?.size ?? 0}U` : '',
 		reservation: item.reservation_to ? `${item.reservation_from ? `${formatDate(item.reservation_from)} – ` : 'until '}${formatDate(item.reservation_to)}` : '',
@@ -477,8 +481,12 @@ export function rowOf(e: Entry, l: Location, projects: Project[], entries: Entry
 /** Rows sorted on `col`, numbers inside text in numeric order (U9 before U10). */
 export function sortRows(rows: Row[], col: Column, desc: boolean): Row[] {
 	const at = (r: Row) => r.order[col] ?? r[col];
-	const up = [...rows].sort((a, b) => at(a).localeCompare(at(b), undefined, { numeric: true }));
-	return desc ? up.reverse() : up;
+	const compare = new Intl.Collator(undefined, { numeric: true }).compare;
+	return [...rows].sort((a, b) => {
+		const x = at(a), y = at(b);
+		if (!x !== !y) return x ? -1 : 1;
+		return (desc ? compare(y, x) : compare(x, y)) || compare(a.name, b.name);
+	});
 }
 
 /**

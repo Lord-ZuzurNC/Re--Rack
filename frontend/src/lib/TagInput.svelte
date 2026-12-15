@@ -170,4 +170,9 @@
 	.chip button:focus-visible {
 		outline-color: var(--accent-text);
 	}
+	@media (pointer: coarse) {
+		.chips input {
+			min-height: 44px;
+		}
+	}
 </style>

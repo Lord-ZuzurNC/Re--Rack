@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -563,6 +564,83 @@ func freeTag(tx *gorm.DB, field, tag string) error {
 	return nil
 }
 
+// MaxTagLength bounds a tag name written by a rename (SPEC §4).
+const MaxTagLength = 64
+
+// newTagName refuses a rename target that an existing name already takes
+// whatever its case: TagInternal, a project's tag, or another stored tag
+// (from itself may change case). A comma separates tags in a tag field, so
+// none sits inside one, and the name holds MaxTagLength characters at most.
+func newTagName(tx *gorm.DB, from, to string) error {
+	if strings.Contains(to, ",") {
+		return invalid("Target name %q: a comma separates tags, it cannot sit inside one", to)
+	}
+	if n := utf8.RuneCountInString(to); n > MaxTagLength {
+		return invalid("Target name is %d characters long: a tag holds %d at most", n, MaxTagLength)
+	}
+	lower := strings.ToLower(to)
+	if lower == TagInternal {
+		return invalid("Target name %q: %q marks items of no project, whatever its case", to, TagInternal)
+	}
+	var owner []string
+	if err := tx.Model(&Project{}).Where("tag = ?", lower).Limit(1).Pluck("project_name", &owner).Error; err != nil {
+		return err
+	}
+	if len(owner) > 0 {
+		return invalid("Target name %q: %q is the project tag of %s", to, lower, owner[0])
+	}
+	var taken []string
+	if err := tx.Model(&Tag{}).Where("LOWER(tag) = ? AND tag <> ?", lower, from).Limit(1).Pluck("tag", &taken).Error; err != nil {
+		return err
+	}
+	if len(taken) > 0 {
+		return fmt.Errorf("%w: target tag %q already exists; choose Merge into", ErrConflict, taken[0])
+	}
+	return nil
+}
+
+// TagRemoval is what removing a free tag does: Removed items lose it.
+type TagRemoval struct {
+	Tag     string          `json:"tag"`
+	Removed int64           `json:"removed"`
+	ByKind  map[Kind]int64  `json:"by_kind"`
+	Items   []TagChangeItem `json:"items"`
+}
+
+// RemoveTag drops the free tag from every item carrying it, or, with apply
+// false, only lists them. An apply states how many items its preview showed
+// (expected): eligibility and the affected set are read again here, in the
+// caller's transaction, and a set that changed since is refused, untouched.
+func RemoveTag(tx *gorm.DB, tag string, apply bool, expected int64) (TagRemoval, error) {
+	r := TagRemoval{Tag: tag, ByKind: map[Kind]int64{}}
+	if apply && tx.Dialector.Name() == "postgres" {
+		if err := tx.Exec("LOCK TABLE tags IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
+			return r, err
+		}
+	}
+	if err := freeTag(tx, "Tag", tag); err != nil {
+		return r, err
+	}
+	var err error
+	if r.Items, err = tagChangeItems(tx, tag); err != nil {
+		return r, err
+	}
+	if len(r.Items) == 0 {
+		return r, invalid("no item carries the tag %q", tag)
+	}
+	for _, item := range r.Items {
+		r.ByKind[item.Kind]++
+	}
+	r.Removed = int64(len(r.Items))
+	if !apply {
+		return r, nil
+	}
+	if r.Removed != expected {
+		return r, fmt.Errorf("%w: the tag %q is now on %s, not %d: check the list again", ErrConflict, tag, Plural(r.Removed, "item"), expected)
+	}
+	return r, tx.Where("tag = ?", tag).Delete(&Tag{}).Error
+}
+
 // RenameTag renames the free tag from to to on every item carrying it, or,
 // with apply false, only counts what that would do. An item that already
 // carries to keeps one when merging.
@@ -587,8 +665,10 @@ func RenameTag(tx *gorm.DB, from, to string, apply, merge bool) (TagRename, erro
 	if merge && targetCount == 0 {
 		return r, invalid("no item carries the target tag %q", to)
 	}
-	if !merge && targetCount > 0 {
-		return r, fmt.Errorf("%w: target tag %q already exists; choose Merge into", ErrConflict, to)
+	if !merge {
+		if err := newTagName(tx, from, to); err != nil {
+			return r, err
+		}
 	}
 	both := "tag = ? AND EXISTS (SELECT 1 FROM tags t2 WHERE t2.kind = tags.kind AND t2.item_id = tags.item_id AND t2.tag = ?)"
 	var changes []struct {

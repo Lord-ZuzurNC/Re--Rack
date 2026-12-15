@@ -2,7 +2,7 @@
 // Who may generate, see or schedule what is the server's (GET reports/allowed); this
 // only names and shapes.
 import type { Project } from './ownership';
-import { formatDate } from './dates';
+import { formatDate, formatUTC } from './dates';
 import { plural } from './text';
 
 export const REPORT_TYPES = {
@@ -22,14 +22,17 @@ export interface Report {
 	last_alerts: number;
 	alerts_from: string | null;
 	alerts_to: string | null;
+	/** The window ran from the schedule's previous run (alerts_from, to the second), not between two days. */
+	since_previous?: boolean;
 	/** Read-only: its creator, an admin, or a system-engineer/project-manager of its project. */
 	can_delete: boolean;
 }
 
 /** Coverage is frozen at generation time, independently of any later schedule edits. */
-export function reportCoverage(r: Pick<Report, 'type' | 'last_alerts' | 'alerts_from' | 'alerts_to'>): string {
+export function reportCoverage(r: Pick<Report, 'type' | 'last_alerts' | 'alerts_from' | 'alerts_to' | 'since_previous'>): string {
 	if (r.type !== 'scheduled') return 'Current inventory and alerts';
 	if (r.last_alerts) return `Last ${plural(r.last_alerts, 'alert')}`;
+	if (r.since_previous && r.alerts_from) return `Alerts since the previous run (${formatUTC(r.alerts_from)})`;
 	if (r.alerts_from && r.alerts_to) return `Alerts from ${formatDate(r.alerts_from)} to ${formatDate(r.alerts_to)}`;
 	return 'Alert window unavailable';
 }
@@ -95,12 +98,56 @@ const SCHEDULE_DAYS: Record<Cadence, string> = {
 	monthly: 'First day of each month'
 };
 
-export const scheduleSentence = (s: Schedule, projects: Project[]) => [
-	SCHEDULE_DAYS[s.cadence],
-	scopeName(s.project_id, projects),
-	windowOf(s),
-	s.last_run_status ? `last run ${runWord(s.last_run_status)}` : runWord(s.last_run_status)
-];
+/** A schedule named by when and for whom: "Every Sunday · Orion". */
+const scheduleLabel = (s: Schedule, projects: Project[]): string => `${SCHEDULE_DAYS[s.cadence]} · ${scopeName(s.project_id, projects)}`;
+
+/**
+ * Each schedule's name, told apart from the others: two of one cadence and scope add their
+ * alert window, and their number if that is the same too.
+ */
+export function scheduleNames(schedules: Schedule[], projects: Project[]): Map<number, string> {
+	const twice = (names: string[]) => (name: string) => names.filter((other) => other === name).length > 1;
+	const short = schedules.map((s) => scheduleLabel(s, projects));
+	const long = schedules.map((s, i) => (twice(short)(short[i]) ? `${short[i]} · ${windowOf(s)}` : short[i]));
+	return new Map(schedules.map((s, i) => [s.id, twice(long)(long[i]) ? `${long[i]} · #${s.id}` : long[i]]));
+}
+
+/**
+ * Who a schedule's report goes to, as the server computed it (`recipients`), and whether it
+ * went: mailed on its last run, to be mailed on the next, or only "would be" with mail off.
+ */
+export function audienceText(s: Pick<Schedule, 'project_id' | 'recipients' | 'last_run_status'>, projects: Project[], mail: boolean): string {
+	const scope = s.project_id ? scopeName(s.project_id, projects) : '';
+	if (!s.recipients.length) return `Nobody to mail yet: ${scope ? `no one on ${scope}` : 'no admin'} has logged in.`;
+	const verb = !mail ? 'Would be mailed to' : s.last_run_status === 'sent' ? 'Mailed to' : 'To be mailed to';
+	return `${verb} ${plural(s.recipients.length, 'person', 'people')} (${scope ? `everyone on ${scope}` : 'every admin'} who has logged in)`;
+}
+
+/** What Run now did, from the schedule it returned: `ok` false when the run failed. */
+export function runResult(title: string, s: Pick<Schedule, 'last_run_status' | 'last_run_detail'>): { ok: boolean; text: string } {
+	const ok = s.last_run_status !== 'failed';
+	const detail = s.last_run_detail ? `: ${s.last_run_detail}` : '';
+	return { ok, text: `The ${title} ${ok ? 'ran' : 'failed'}${detail}.` };
+}
+
+/** What to do about a failed run: a mail that did not leave still left its PDF in the history. */
+export const failureAdvice = (detail: string): string =>
+	detail.includes('not mailed')
+		? 'The PDF is in the report history. Check the address in Settings, People, then use Run now.'
+		: 'Use Run now to try again.';
+
+/** A scope kept as text (localStorage) back as an id, null for anything else. */
+export const savedScope = (text: string | null): number | null => (/^\d+$/.test(String(text)) ? Number(text) : null);
+
+/** The first preferred scope still allowed, else the only one allowed, else none. */
+export function pickScope(preferred: (number | null)[], allowed: number[]): number | null {
+	const kept = preferred.find((id) => allowed.includes(id as number));
+	return kept ?? (allowed.length === 1 ? allowed[0] : null);
+}
+
+/** A report named for its deletion: "project report #2 (Orion, 14 Dec 2026, 22:44 UTC)". */
+export const reportTitle = (r: Pick<Report, 'id' | 'type' | 'project_id' | 'created_at'>, projects: Project[]): string =>
+	`${REPORT_TYPES[r.type].toLowerCase()} #${r.id} (${scopeName(r.project_id, projects)}, ${formatUTC(r.created_at)})`;
 
 export interface ScheduleForm {
 	scope: string; // a project id, '0' for global

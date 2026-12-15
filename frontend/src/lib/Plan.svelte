@@ -8,7 +8,8 @@
 	import type { Stage as KonvaStage } from 'konva/lib/Stage';
 	import type { KonvaEventObject, Node } from 'konva/lib/Node';
 	import { GRID_SIZE_MM, snapToGrid, type Point } from '#lib/geometry/grid';
-	import { MIN_SCALE, SCALE, clampScale, fitView, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
+	import { spaceLabel } from '#lib/floor-plan';
+	import { MIN_SCALE, SCALE, clampScale, floorPoints, fitView, gridPoints, isPan, pinch, scrollBy, viewOf, zoomAt } from '#lib/viewport';
 	import { flat, offset, planKey, powerLines, rackQuad, roomOrigin, RACK_FOOTPRINT, type RackSpace, type Room, type Shaped, type Socket, type StockArea } from '#lib/plan';
 	import { extent } from '#lib/geometry/containment';
 	import { midpoints, type Polygon } from '#lib/geometry/deformableQuad';
@@ -145,6 +146,7 @@
 	const displayedWalls = $derived(wallDrag && onwallcorner ? walls.map((p, i) =>
 		i === wallDrag!.index || (i === walls.length - 1 && wallDrag!.index === 0 && isClosed(walls)) ? wallDrag!.point : p
 	) : walls);
+	let rackHover = $state<RackSpace | null>(null);
 	let shapeHover = $state<{ item: { id: number; name: string }; key: string } | null>(null);
 	const DOT = $derived(1.2 / scale); // grid dot radius
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
@@ -166,8 +168,25 @@
 	// Where the plan's origin is on the stage, in px.
 	const pan = $derived(inset ? { x: inset.x - scroll.x, y: inset.y - scroll.y } : { x: 0, y: 0 });
 	const view = $derived(viewOf(pan, width, height, scale));
-	/** Zooms to `next` (clamped) around `at`, px on the stage (its centre by default): the plan point there stays put. */
-	export function zoomTo(next: number, at: Point = { x: width / 2, y: height / 2 }) {
+	const occupied = $derived(contents.flatMap(({ room, origin, racks }) => [
+		...room.corners,
+		...racks.flatMap((rack) => rackQuad(rack).map((p) => offset(p, origin)))
+	]));
+	const focusPoints = $derived(floorPoints(occupied, floorStock.flatMap((s) => s.corners ?? []), walls));
+	function zoomAnchor(): Point {
+		const centre = { x: width / 2, y: height / 2 };
+		if (!viewOnly || !focusPoints.length) return centre;
+		const box = extent(focusPoints);
+		let point = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+		for (const { racks, origin } of contents) {
+			const rack = racks.find((r) => selected === `rack-space:${r.id}`);
+			if (rack) point = offset(rack, origin);
+		}
+		const x = pan.x + point.x * scale;
+		const y = pan.y + point.y * scale;
+		return x >= 0 && x <= width && y >= 0 && y <= height ? { x, y } : centre;
+	}
+	export function zoomTo(next: number, at: Point = zoomAnchor()) {
 		if (!inset) return;
 		next = clampScale(next, minScale);
 		const p = zoomAt(pan, scale, next, at);
@@ -176,17 +195,27 @@
 	}
 	export const zoomBy = (factor: number) => zoomTo(scale * factor);
 	/** Bring a point in the floor frame into view from the DOM counterpart. */
-	export function showPoint(at: Point, focus = true) {
+	export function showPoint(at: Point, focus = true, aboveSheet = false) {
 		if (!inset) return;
-		scroll = { x: inset.x + at.x * scale - width / 2, y: inset.y + at.y * scale - height / 2 };
-		if (focus) frame.focus();
+		// The phone sheet occupies at most 42svh. Leave space for a rotated rack
+		// even when the previous view was zoomed all the way in.
+		const available = aboveSheet
+			? Math.min(height, window.innerHeight * 0.58 - frame.getBoundingClientRect().top)
+			: height;
+		if (viewOnly) {
+			const limit = aboveSheet ? Math.min(width, available) / 1200 : scale;
+			scale = Math.max(SCALE, Math.min(scale, limit));
+		}
+		const targetY = Math.max(50, available / 2);
+		scroll = { x: inset.x + at.x * scale - width / 2, y: inset.y + at.y * scale - targetY };
+		if (focus) frame.focus({ preventScroll: true });
 	}
 	/** Shows the floor whole, including contents that extend past older room outlines. */
 	export function fit() {
 		if (!inset || width <= 2 * inset.x || height <= inset.y + inset.x) return;
-		const all = [
+		const all = viewOnly ? focusPoints : [
 			...walls,
-			...(viewOnly ? [] : [{ x: 0, y: 0 }]),
+			{ x: 0, y: 0 },
 			...floorStock.flatMap((s) => s.corners ?? []),
 			...contents.flatMap(({ room, origin, tables, stock, racks, sockets }) => [
 				...room.corners,
@@ -308,6 +337,7 @@
 		hover = turning = null;
 		wallDrag = null;
 		shapeHover = null;
+		rackHover = null;
 		pointers.clear();
 		cancelling = true;
 		for (const [node, at] of dragOrigins) node.position(at);
@@ -515,7 +545,15 @@
 			<!-- The ring is where a click closes the loop, in mm, so it matches at any zoom. -->
 			{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke={ink.text} strokeWidth={3} dash={[8, 4]} strokeScaleEnabled={false} />{/if}
 		</Layer>
-		<!-- A name in neutral ink, never dimmed; over a shape's tint, a paper halo keeps it apart from what it crosses. -->
+		<!-- Keep editor names at screen size, including when a footprint is narrower than its name. -->
+		<!-- max (mm) keeps side-by-side rack names apart; hover shows the whole name. -->
+		{#snippet plate(text: string, x: number, y: number, centered = false, max = Infinity)}
+			{@const w = Math.min(width / scale, (10 + text.length * 7.5) / scale, max)}
+			{@const left = centered ? x - w / 2 : x}
+			<Rect x={left} {y} width={w} height={18 / scale} cornerRadius={3 / scale} fill={ink.paper} listening={false} />
+			<Text x={left} y={y + 3 / scale} width={w} align="center" text={text} fontFamily={ink.mono} fontSize={12 / scale}
+				fill={ink.text} wrap="none" ellipsis listening={false} />
+		{/snippet}
 		{#snippet nameplate(name: string, x: number, y: number, w: number, h: number, mono = false, fill = ink.text)}
 			<Text
 				{x} {y} text={name} width={w} height={h}
@@ -616,7 +654,9 @@
 							{...hov('move')}
 						/>
 						{#if selected === `${kind}:${item.id}`}{@render outline(points)}{/if}
-						{#if b.maxX - b.minX > 2 * pad && b.maxY - b.minY > 2 * pad}
+						{#if !viewOnly}
+							{@render plate(item.name, b.minX + pad, b.minY + pad)}
+						{:else if b.maxX - b.minX > 2 * pad && b.maxY - b.minY > 2 * pad}
 							<Group listening={false} clipFunc={(ctx) => {
 								ctx.beginPath();
 								ctx.moveTo(corners[0].x, corners[0].y);
@@ -656,10 +696,12 @@
 							}}
 							onmouseenter={(e) => {
 								hover = 'move';
+								if (!viewOnly) rackHover = r;
 								onrackhover?.(r, e);
 							}}
 							onmouseleave={(e) => {
 								hover = null;
+								rackHover = null;
 								onrackhover?.(null, e);
 							}}
 						>
@@ -680,23 +722,30 @@
 							{#if selected === `rack-space:${r.id}`}
 								{#if viewOnly}
 									<Line points={flat(RACK_FOOTPRINT)} closed stroke={diagram.paper} strokeWidth={6} strokeScaleEnabled={false} listening={false} />
-									<Line points={flat(RACK_FOOTPRINT)} closed stroke={diagram.viewSelection} strokeWidth={3} strokeScaleEnabled={false} listening={false} />
+									<Line points={flat(RACK_FOOTPRINT)} closed stroke={diagram.viewSelection} dash={[9, 5]} strokeWidth={3} strokeScaleEnabled={false} listening={false} />
 								{:else}
 									{@render outline(flat(RACK_FOOTPRINT))}
 								{/if}
 							{/if}
 							{#if viewOnly}
 								{@const name = empty ? 'Free' : rackNames.get(r.id) ?? r.name}
-								{@const note = empty ? r.name : notes.get(r.id) ?? ''}
-								{@const milestone = breathing.has(`rack-space:${r.id}`)}
-								{@const font = Math.min(12 / scale, 125)}
-								<Text x={-250} y={-420} width={500} text={name} wrap="none" ellipsis fontSize={font} fontFamily={ink.mono} fontStyle="600" fill={diagram.paperInk} listening={false} />
-								<Text x={-250} y={-420 + 1.4 * font} text={note} fontSize={Math.min(font, 500 / Math.max(1, note.length) / 0.63)} fontFamily={ink.mono} fill={diagram.paperInk} listening={false} />
-								{#if milestone}
-									<Text x={-250} y={-420 + 2.8 * font} text="Milestone" fontSize={Math.min(font, 85)} fontFamily={ink.mono} fill={diagram.paperInk} listening={false} />
+								{@const note = empty ? spaceLabel(r.name) : notes.get(r.id) ?? ''}
+								{@const lines = [name, ...note.split(' · ')]}
+								{@const compact = 500 * scale < Math.max(...lines.map(line => line.length)) * 7.6 || 840 * scale < 42}
+								{@const figure = empty ? 'Free' : note === 'No reservations' ? '0' : note.split(' ')[0]}
+								{@const label = compact ? figure : lines.join('\n')}
+								{@const w = Math.max(500, (figure.length * 7.6 + 4) / scale)}
+								{#if compact}
+									<Rect x={-w / 2} y={-8 / scale} width={w} height={16 / scale} fill={empty ? diagram.freeFill : inScope ? diagram.inScope : diagram.rackFill} listening={false} />
+								{/if}
+								<Text x={-w / 2} y={compact ? -6 / scale : -420} width={w} align="center" text={label} fontSize={12 / scale} fontFamily={ink.mono} fontStyle="bold" fill={empty || inScope ? diagram.paperInk : diagram.rackEdge} listening={false} />
+								{#if breathing.has(`rack-space:${r.id}`)}
+									<Circle x={210} y={370} radius={4 / scale} fill={diagram.paperInk} stroke={diagram.paper} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
 								{/if}
 							{:else}
-								{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, diagram.paperInk)}
+								<Group rotation={-(turning?.id === r.id ? turning.angle : r.orientation)} listening={false}>
+									{@render plate(rackNames.get(r.id) ?? r.name, 0, -9 / scale, true, 500)}
+								</Group>
 							{/if}
 						</Group>
 						{#if editable && onrackrotate && selected === `rack-space:${r.id}`}
@@ -780,8 +829,14 @@
 				<Circle x={0} y={0} radius={8 / scale} fill={ink.paper} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
 				<Line points={[-6 / scale, 0, 6 / scale, 0]} stroke={ink.text} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
 				<Line points={[0, -6 / scale, 0, 6 / scale]} stroke={ink.text} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
-				<Text x={10 / scale} y={5 / scale} text="Origin (0, 0)" fontFamily={ink.mono} fontSize={11 / scale} fill={ink.text}
-					stroke={ink.paper} strokeWidth={4} strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false} />
+				{#if view.x0 <= 0 && view.x1 >= 0 && view.y0 <= 0 && view.y1 >= 0}
+					{@const bounds = displayedWalls.length ? extent(displayedWalls) : null}
+					{@const left = bounds && -bounds.minX > bounds.maxX}
+					{@const above = bounds && -bounds.minY > bounds.maxY}
+					{@const x = Math.max(view.x0, Math.min(view.x1 - 108 / scale, (left ? -132 : 24) / scale))}
+					{@const y = Math.max(view.y0, Math.min(view.y1 - 18 / scale, (above ? -40 : 22) / scale))}
+					{@render plate('Origin (0, 0)', x, y)}
+				{/if}
 				{#each socketGhosts as point, i (i)}
 					<Circle {...point} radius={HANDLE} fill={ink.paper} stroke={ink.text} strokeWidth={2}
 						strokeScaleEnabled={false} dash={[3, 3]} listening={false} />
@@ -842,7 +897,10 @@
 					</Group>
 				{/each}
 			{/if}
-			{#if shapeHover && !viewOnly}
+			{#if rackHover && !viewOnly}
+				{@const point = stage?.node.getRelativePointerPosition()}
+				{#if point}{@render tag(rackHover.name + ' · ' + (rackNames.get(rackHover.id) ?? 'Unknown'), point.x + 8 / scale, point.y)}{/if}
+			{:else if shapeHover && !viewOnly}
 				{@const point = stage?.node.getRelativePointerPosition()}
 				{#if point}{@render tag(shapeHover.item.name, point.x + 8 / scale, point.y)}{/if}
 			{/if}

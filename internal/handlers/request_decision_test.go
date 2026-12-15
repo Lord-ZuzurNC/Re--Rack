@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -103,5 +107,64 @@ func TestProjectRoleRefusals(t *testing.T) {
 		if msg := fmt.Sprint(r.json["error"]); !strings.Contains(msg, tc.want) {
 			t.Errorf("project role refusal = %q, want %q", msg, tc.want)
 		}
+	}
+}
+
+func TestChooseConflictingRequest(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	filer := a.user("filer@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleEngineer})
+	lead := a.user("lead@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleProjectManager})
+	file := func() string {
+		return fmt.Sprint(a.asUser(filer, 201, "POST", "/api/v1/requests", posReq(s.projA, s.four, srv5)).json["id"])
+	}
+	const base = "/api/v1/requests/"
+	read := func(id string) map[string]any { return a.asUser(filer, 200, "GET", base+id, "").json }
+	first, second, extra := file(), file(), file()
+	path := base + second + "/approve"
+	body := `{"reject_ids":[` + first + `]}`
+	unchanged := func() {
+		t.Helper()
+		for _, id := range []string{first, second, extra} {
+			if row := read(id); row["status"] != "pending" || row["decided_at"] != nil || row["rejection_reason"] != "" {
+				t.Fatalf("unexpected decision on #%s: %v", id, row)
+			}
+		}
+		if n := a.count(&models.Server{}, "1 = 1"); n != 0 {
+			t.Fatalf("found %d unexpected placeholders", n)
+		}
+	}
+
+	// A cancellation reaching the handler before the decision must leave both sides intact.
+	r := httptest.NewRequest("POST", path, strings.NewReader(body))
+	r.SetPathValue("id", second)
+	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), accountKey{}, lead.acc))
+	cancel()
+	if _, _, err := (requests{a.gdb, time.Now}).decide(models.StatusApproved)(r.WithContext(ctx)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled choice returned %v", err)
+	}
+	unchanged()
+
+	stale := file()
+	a.asUser(filer, 204, "DELETE", base+stale, "")
+	a.asUser(lead, 409, "POST", path, `{"reject_ids":[`+stale+`]}`)
+	unchanged()
+
+	// A peer decided elsewhere invalidates the whole choice, including the first rejection.
+	stale = file()
+	a.asUser(lead, 200, "POST", base+stale+"/reject", `{"reason":"Withdrawn by team"}`)
+	a.asUser(lead, 409, "POST", path, `{"reject_ids":[`+first+","+stale+`]}`)
+	unchanged()
+	if row := read(stale); row["rejection_reason"] != "Withdrawn by team" {
+		t.Fatalf("overwrote prior rejection: %v", row)
+	}
+
+	// Choose the later request. Only the named peer is rejected.
+	a.asUser(lead, 200, "POST", path, body)
+	winner, loser, pending := read(second), read(first), read(extra)
+	if winner["status"] != "approved" || winner["item_id"] == nil ||
+		loser["status"] != "rejected" || loser["rejection_reason"] != "Conflicts with approved #"+second ||
+		loser["decided_at"] != winner["decided_at"] || pending["status"] != "pending" || fmt.Sprint(pending["blocked_by"]) != second {
+		t.Fatalf("choice: winner %v, loser %v, extra %v", winner, loser, pending)
 	}
 }

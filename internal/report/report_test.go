@@ -421,6 +421,24 @@ func (f *fakeMailer) list() []string {
 	return out
 }
 
+// A since-previous run keeps the moment of the previous run, not its day.
+func TestRunSincePrevious(t *testing.T) {
+	w := newWorld(t)
+	w.accounts()
+	last := now.Add(-90 * time.Minute)
+	since := models.ScheduledReport{Cadence: "monthly", SincePrevious: true, CreatedBy: "admin@x.io", LastRunAt: &last}
+	w.create(&since)
+	r := Runner{DB: w.db, Mailer: &fakeMailer{}, Now: func() time.Time { return now }}
+	if err := r.RunOne(context.Background(), &since); err != nil {
+		t.Fatal(err)
+	}
+	var kept models.Report
+	w.db.First(&kept)
+	if !kept.SincePrevious || kept.AlertsFrom == nil || !kept.AlertsFrom.Equal(last) || !kept.AlertsTo.Equal(now) {
+		t.Fatalf("since-previous report window = %v to %v (since %v)", kept.AlertsFrom, kept.AlertsTo, kept.SincePrevious)
+	}
+}
+
 func TestRun(t *testing.T) {
 	w := newWorld(t)
 	w.accounts()
@@ -440,7 +458,7 @@ func TestRun(t *testing.T) {
 	w.db.Order("id").Find(&reps)
 	if len(reps) != 2 || reps[0].LastAlerts != 2 || reps[0].AlertsFrom != nil ||
 		reps[1].LastAlerts != 0 || reps[1].AlertsFrom == nil || reps[1].AlertsTo == nil ||
-		!reps[1].AlertsFrom.Equal(from.UTC().Truncate(day)) || !reps[1].AlertsTo.Equal(to.UTC().Truncate(day)) {
+		!reps[1].AlertsFrom.Equal(from.UTC().Truncate(day)) || !reps[1].AlertsTo.Equal(to.UTC().Truncate(day)) || reps[1].SincePrevious {
 		t.Fatal("scheduled reports did not retain their generated alert windows")
 	}
 	// The PDF identifies the scheduler by account email even when a display name is set.

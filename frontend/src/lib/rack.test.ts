@@ -136,10 +136,10 @@ describe('mountFormOf', () => {
 	});
 });
 
-it('edits mounted hardware attributes without including placement or changing mounted depth', () => {
+it('edits hardware attributes without the position: a mounted depth takes its rail with it', () => {
 	const form = { ...newMountForm(), size: 3, depth: 'full', rail: 'rear', uPosition: 12, mountMode: '0u' };
-	expect(editMountFields('server', form, true)).toEqual({ size: 3 });
-	expect(editMountFields('equipment', form, true)).toEqual({ size_u: 3 });
+	expect(editMountFields('server', form, true)).toEqual({ size: 3, depth: 'full', rail: null });
+	expect(editMountFields('equipment', { ...form, depth: 'half' }, true)).toEqual({ size_u: 3, depth: 'half', rail: 'rear' });
 	expect(editMountFields('server', form, false)).toEqual({ size: 3, depth: 'full' });
 	expect(editMountFields('power-supply', form, true)).toEqual({ size_u: 3, outlet_count: 8, socket_type: SOCKET_TYPES[0] });
 });

@@ -60,6 +60,21 @@
 		align-items: center;
 		gap: var(--space-1);
 	}
+	[data-move][aria-expanded='true'] {
+		background: var(--accent-soft);
+		border-color: var(--accent-text);
+		color: var(--accent-text);
+		box-shadow: none;
+	}
+	/* On a phone, one wrapping row under the title instead of a line per action. */
+	@media (max-width: 45rem) {
+		.actions {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: flex-end;
+			align-items: center;
+		}
+	}
 	.row button,
 	.button {
 		display: inline-flex;

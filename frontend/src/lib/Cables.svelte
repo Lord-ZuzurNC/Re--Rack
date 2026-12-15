@@ -10,7 +10,7 @@
 	import Icon from '#lib/Icon.svelte';
 	import { drawText, feeds, inputText, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, supplyGroups, type Cable, type Power, type PowerItem, type Unit } from '#lib/power';
 	import { objectHref, type ObjKind } from '#lib/scope';
-	import { ask, say } from './notice.svelte';
+	import { say } from './notice.svelte';
 	import Panel from './Panel.svelte';
 	import { named, plural } from './text';
 
@@ -23,9 +23,11 @@
 		racks = [],
 		rooms = [],
 		roomId,
+		nearRacks,
 		objects = [],
 		brief = false,
 		cardPower = false,
+		capacityUnknown = false,
 		editable = true,
 		run,
 		reload
@@ -37,10 +39,12 @@
 		sockets: { id: number; name: string; shared_socket: boolean; room_id?: number }[];
 		rooms?: { id: number; name: string }[];
 		roomId?: number;
+		nearRacks?: number[]; // the racks of the consumer's room: the rest wait behind "Other racks…"
 		racks?: { id: number; name: string }[]; // every rack: where the picker's power-supplies are
 		objects?: { kind: string; item: { id: number; name: string; power_usage?: Power | null } }[]; // what a power-supply's Feeds row names
 		brief?: boolean;
 		cardPower?: boolean;
+		capacityUnknown?: boolean;
 		editable?: boolean;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
 		reload: () => Promise<void>; // after a plug or an unplug
@@ -55,7 +59,10 @@
 	const mine = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === item.id));
 	const taken = $derived(mine.map((c) => `${c.provider_kind}:${c.provider_id}`));
 	const offers = $derived(providers(kind));
-	const groups = $derived(supplyGroups(supplies, racks, item.parent_type === 'rack' ? item.parent_id : undefined));
+	const groups = $derived(supplyGroups(supplies, racks, item.parent_type === 'rack' ? item.parent_id : undefined, nearRacks));
+	let otherRacks = $state(false);
+	let otherRooms = $state(false);
+	const ownRoom = $derived(rooms.length > 0 && roomId !== undefined && sockets.some((socket) => socket.room_id === roomId));
 	const socketGroups = $derived.by(() => {
 		const grouped = Map.groupBy(sockets, (socket) => rooms.length ? socket.room_id : undefined);
 		return [...grouped].map(([id, sockets]) => ({
@@ -74,12 +81,17 @@
 		if (s.load_watts === undefined) return '';
 		const a = preview(s as Parameters<typeof preview>[0], item.power_usage);
 		const max = s.maximum_watts !== null && s.maximum_watts !== undefined ? ` of ${s.maximum_watts} W` : '';
-		return `, load would be ${a.watts} W${max}${a.skipped ? ` (this one adds nothing: ${a.skipped})` : ''}${a.alert ? ', over its maximum draw' : ''}`;
+		return `, load would be ${a.watts} W${max}${a.alert ? ', over its maximum draw' : ''}`;
 	}
+	// Why this item adds nothing to any supply's load: said once, over the list.
+	const skipped = $derived(preview({ power_alert: false, load_watts: 0, maximum_watts: null, load_uncomputed: '', incomparable_loads: [] }, item.power_usage).skipped);
+	const cableOf = (c: Cable) => ({ consumer_kind: c.consumer_kind, consumer_id: c.consumer_id, provider_kind: c.provider_kind, provider_id: c.provider_id });
+	const providerName = (c: Pick<Cable, 'provider_kind' | 'provider_id'>) => c.provider_kind === 'power-supply' ? named('power-supply', supplyName(c.provider_id)) : named('power-socket', socketOf(c.provider_id)?.name ?? `#${c.provider_id}`);
 
 	function plug(provider_kind: string, provider_id: number) {
 		run(async () => {
-			await api<Cable>('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
+			const cable = await api<Cable>('POST', 'power-cables', { consumer_kind: kind, consumer_id: item.id, provider_kind, provider_id });
+			const to = providerName({ provider_kind: provider_kind as Cable['provider_kind'], provider_id });
 			const returnFocus = document.activeElement?.closest(`[id="${pickerId}"]`) != null;
 			picking = false;
 			if (returnFocus) cableCount?.focus();
@@ -88,7 +100,11 @@
 			if (returnFocus && document.activeElement === cableCount) {
 				toggle?.focus();
 			}
-			say(`${item.name} plugged in.`);
+			say(`${item.name} plugged into ${to}.`, () => run(async () => {
+				await api('DELETE', `power-cables/${cable.id}`);
+				await reload();
+				say(`${item.name} unplugged from ${to} again.`);
+			}));
 		});
 	}
 	function close(e: KeyboardEvent) {
@@ -115,16 +131,23 @@
 		});
 	}
 
-	async function unplug(c: Cable, to: string) {
-		if (!(await ask(`Unplug ${item.name} from ${to}?`, 'The cable goes; plugging it back in is a new cable.', 'Unplug'))) return;
+	// No question first: the toast's Undo plugs it back in.
+	function unplug(c: Cable, to: string) {
 		run(async () => {
 			await api('DELETE', `power-cables/${c.id}`);
 			await reload();
-			say(`${item.name} unplugged from ${to}.`);
+			say(`${item.name} unplugged from ${to}.`, () => run(async () => {
+				await api('POST', 'power-cables', cableOf(c));
+				await reload();
+				say(`${item.name} plugged back into ${to}.`);
+			}));
 		});
 	}
 </script>
 
+{#if capacityUnknown}
+	<p>Power capacity unknown. Load cables before plugging in.</p>
+{:else}
 <dl class="power" data-power>
 	{#if !brief || item.power_mode === 'redundant'}
 		<dt>Input</dt>
@@ -184,9 +207,11 @@
 			<!-- Escape from any of its buttons closes it. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<span class="picker" id={pickerId} role="group" aria-label="Plug {me} into" onkeydown={close}>
+				<span class="picker-top"><span class="head">Plug into</span><button type="button" class="small" onclick={() => { picking = false; toggle?.focus(); }}>Cancel</button></span>
 				{#if offers.includes('power-supply')}
 					<span class="head">Power supplies</span>
-					{#each groups as g (g.label)}
+					{#if skipped}<span class="note">{skipped === 'no declared draw' ? 'This item declares no draw' : 'This item declares its draw in volts'}: it adds nothing to a supply's load.</span>{/if}
+					{#each groups.filter((g) => otherRacks || !g.far) as g (g.label)}
 						<span class="where">{g.label}</span>
 						{#each g.supplies as s (s.id)}
 							{@const full = outletsFull(cables, s)}
@@ -195,30 +220,33 @@
 							</button>
 						{/each}
 					{:else}
-						<span>none</span>
+						<span>{groups.length ? 'none in this room' : 'none'}</span>
 					{/each}
+					{#if !otherRacks && groups.some((g) => g.far)}<button type="button" class="small" onclick={() => (otherRacks = true)} data-other-racks>Other racks…</button>{/if}
 				{/if}
-				<span class="head">Power sockets{#if kind !== 'power-supply'}<span class="note">: straight into the wall, counted in no power supply's load</span>{/if}</span>
-				{#each socketGroups as group (group.id)}
+				<span class="head">Power sockets</span>
+				{#if kind !== 'power-supply'}<span class="note">Straight into the wall, counted in no power supply's load.</span>{/if}
+				{#if sockets.some((s) => onSocket(s.id))}<span class="note">A socket already in use becomes a shared socket.</span>{/if}
+				{#each socketGroups.filter((group) => otherRooms || !ownRoom || group.id === roomId) as group (group.id)}
 					{#if rooms.length}<span class="where">{group.label}</span>{/if}
 					{#each group.sockets as s (s.id)}
 						<button class="small" disabled={taken.includes(`power-socket:${s.id}`)} onclick={() => plug('power-socket', s.id)}>
-							{s.name}{#if onSocket(s.id)}<span class="line">{plural(onSocket(s.id), 'cable')} already connected. This becomes a shared socket.</span>{/if}
+							{s.name}{onSocket(s.id) ? ` (${plural(onSocket(s.id), 'cable')} on it)` : ''}
 						</button>
 					{/each}
 				{:else}
 					<span>none</span>
 				{/each}
-				{#if cardPower}<button type="button" class="small" onclick={() => { picking = false; toggle?.focus(); }}>Cancel</button>{/if}
+				{#if ownRoom && !otherRooms && socketGroups.length > 1}<button type="button" class="small" onclick={() => (otherRooms = true)}>Other rooms…</button>{/if}
 			</span>
 		{/if}
 		<!-- One cable per line, wrapping the target and warning. -->
 		{#each mine as c (c.id)}
-			{@const to = c.provider_kind === 'power-supply' ? named('power-supply', supplyName(c.provider_id)) : named('power-socket', socketOf(c.provider_id)?.name ?? `#${c.provider_id}`)}
+			{@const to = providerName(c)}
 			{@const shared = c.provider_kind === 'power-socket' && socketOf(c.provider_id)?.shared_socket}
 			<span class="cable">
 				<span class="to" title="to {to}{shared ? `, shared socket: ${plural(onSocket(c.provider_id), 'cable')} on it` : ''}">
-					to {to}
+					to {#if c.provider_kind === 'power-supply'}<a href={objectHref({ kind: 'power-supply', item: { id: c.provider_id } })}>{to}</a>{:else}{to}{/if}
 					{#if shared}<strong data-shared-socket>Shared socket: {plural(onSocket(c.provider_id), 'cable')} on it.</strong>{/if}
 				</span>
 				{#if editable}<button class="small" data-unplug={c.id} onclick={() => unplug(c, to)} aria-label="Unplug from {to}">Unplug</button>{/if}
@@ -226,6 +254,7 @@
 		{/each}
 	</dd>
 </dl>
+{/if}
 
 <style>
 	/* The same two columns as an object's Details (ItemInfo). */
@@ -268,6 +297,25 @@
 		border: 1px solid var(--border);
 		border-radius: var(--radius-sm);
 		background: var(--surface);
+	}
+	.picker-top {
+		position: sticky;
+		top: calc(-1 * var(--space-2));
+		z-index: 1;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+		align-self: stretch;
+		margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
+		padding: var(--space-2);
+		background: var(--surface);
+		border-bottom: 1px solid var(--border);
+	}
+	/* The list reads at the card's own size, not a small button's. */
+	.picker,
+	.picker button {
+		font-size: 1em;
 	}
 	.picker button {
 		max-width: 100%;

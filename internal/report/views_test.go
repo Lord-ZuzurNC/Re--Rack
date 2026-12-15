@@ -34,8 +34,8 @@ func labels(d render.Drawing) []string {
 }
 
 // TestDeviceList: device-list's rows are the filter's in-scope set, in the
-// live table's columns, sorted as sortRows does: numbers in numeric order, a
-// tie kept in inventory order, descending the ascending order reversed.
+// live table's columns, sorted as sortRows does: numbers in numeric order, blanks
+// last in both directions and ties by name.
 func TestDeviceList(t *testing.T) {
 	w := newWorld(t)
 	row := map[string]string{
@@ -56,7 +56,7 @@ func TestDeviceList(t *testing.T) {
 		return out
 	}
 	two := 2.0
-	full := "Name|Kind|Rack|Position|Size|Free U|Rack-space|Room|Building|Project"
+	full := "Name|Kind|Rack|Position|Size|Free U|Rack space|Room|Building|Project"
 	for _, tt := range []struct {
 		what   string
 		q      ViewQuery
@@ -68,17 +68,17 @@ func TestDeviceList(t *testing.T) {
 			rowsOf("a-db", "b-app", "c-box", "c-ws", "ra", "rc", "ri", "vm-host")},
 		{"A's scope, by name descending", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Sort: "name", Desc: true}, "4 rows", full,
 			rowsOf("vm-host", "ri", "ra", "a-db")},
-		{"by size: empty first, 6U before 12U, 1U ties in inventory order", ViewQuery{Sort: "size"}, "8 rows", full,
-			rowsOf("c-ws", "a-db", "vm-host", "b-app", "c-box", "rc", "ra", "ri")},
-		{"by size descending: the ascending order reversed", ViewQuery{Sort: "size", Desc: true}, "8 rows", full,
-			rowsOf("ri", "ra", "rc", "c-box", "b-app", "vm-host", "a-db", "c-ws")},
+		{"by size: empty last, ties by name", ViewQuery{Sort: "size"}, "8 rows", full,
+			rowsOf("a-db", "b-app", "c-box", "vm-host", "rc", "ra", "ri", "c-ws")},
+		{"by size descending: empty last, ties by name", ViewQuery{Sort: "size", Desc: true}, "8 rows", full,
+			rowsOf("ra", "ri", "rc", "a-db", "b-app", "c-box", "vm-host", "c-ws")},
 		{"by free U: 5U, 7U and 11U", ViewQuery{Sort: "free", Desc: true}, "8 rows", full,
-			rowsOf("ra", "ri", "rc", "c-ws", "c-box", "b-app", "vm-host", "a-db")},
+			rowsOf("ra", "ri", "rc", "a-db", "b-app", "c-box", "c-ws", "vm-host")},
 		{"by project: All only matches the object name", ViewQuery{Filter: render.Filter{Name: "c-"}, Sort: "project"}, "2 rows", "Name|Kind|Rack|Position|Size|Room|Building|Project", []string{"c-box|Server|rc|U1|1U|R1|HQ|C", "c-ws|Non-rack equipment||||R1|HQ|C"}},
-		{"free U: racks with a contiguous run of at least 2U", ViewQuery{Filter: render.Filter{FreeU: &two, Tag: "internal"}, Sort: "kind"}, "1 row", "Name|Kind|Size|Free U|Rack-space|Room|Building|Project",
+		{"free U: racks with a contiguous run of at least 2U", ViewQuery{Filter: render.Filter{FreeU: &two, Tag: "internal"}, Sort: "kind"}, "1 row", "Name|Kind|Size|Free U|Rack space|Room|Building|Project",
 			[]string{"ri|Rack|12U|7U|rs2|R1|HQ|Internal"}},
-		{"nothing", ViewQuery{Filter: render.Filter{Name: "zzz"}}, "0 rows", "Room|Building", nil},
-		{"only the kinds asked for: no rack holding them", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Kinds: []models.Kind{models.KindServer, models.KindNonRackEquipment}}, "2 rows", "Name|Kind|Rack|Position|Size|Rack-space|Room|Building|Project",
+		{"nothing", ViewQuery{Filter: render.Filter{Name: "zzz"}}, "0 rows", "Name|Kind|Rack|Position|Size|Free U|Rack space|Room|Building|Reservation|Power|Project", nil},
+		{"only the kinds asked for: no rack holding them", ViewQuery{Filter: render.Filter{Project: w.a.ID}, Kinds: []models.Kind{models.KindServer, models.KindNonRackEquipment}}, "2 rows", "Name|Kind|Rack|Position|Size|Rack space|Room|Building|Project",
 			[]string{"a-db|Server|ra|U1|1U|rs1|R1|HQ|A", "vm-host|Server|ri|U5|1U|rs2|R1|HQ|Internal"}},
 	} {
 		d, dr := export(t, w.db, DeviceList, tt.q)
@@ -97,13 +97,13 @@ func TestDeviceList(t *testing.T) {
 		t.Errorf("not-rackable: %q %q", tb.Title, tb.Header)
 	}
 	want(t, "not-rackable", rows(d.Tables[0]), []string{"c-ws|dock|R1|HQ|C"})
-	// Racks only: no Rack (its own name) nor Kind; Rackable only: no Rack-space; and a
+	// Racks only: no Rack (its own name) nor Kind; Rackable only: no Rack space; and a
 	// list sorted on a column it dropped is refused, as any unknown column.
 	for _, tt := range []struct {
 		kinds  []models.Kind
 		header string
 	}{
-		{[]models.Kind{models.KindRack}, "Name|Size|Free U|Rack-space|Room|Building|Project"},
+		{[]models.Kind{models.KindRack}, "Name|Size|Free U|Rack space|Room|Building|Project"},
 		{[]models.Kind{models.KindServer, models.KindEquipment, models.KindPowerSupply}, "Name|Kind|Rack|Position|Size|Room|Building|Project"},
 	} {
 		d, _ := export(t, w.db, DeviceList, ViewQuery{Kinds: tt.kinds})
@@ -124,7 +124,7 @@ func TestDeviceList(t *testing.T) {
 	// On the rack's frame, no U position: 0U.
 	w.create(&models.PowerSupply{Base: models.Base{Name: "pdu"}, Parent: inRack(w.ra), OutletCount: 4, SocketType: models.SocketTypes[0], SizeU: 1, MountMode: ptr(models.Mount0U)})
 	d, _ = export(t, w.db, DeviceList, ViewQuery{Filter: render.Filter{Name: "pdu"}})
-	want(t, "0U", rows(d.Tables[0]), []string{"pdu|Power supply|ra|0U|0U|rs1|R1|HQ|Internal"})
+	want(t, "0U", rows(d.Tables[0]), []string{"pdu|Power supply|ra|frame|0U|rs1|R1|HQ|Internal"})
 }
 
 func TestDeviceListSelection(t *testing.T) {
@@ -137,6 +137,19 @@ func TestDeviceListSelection(t *testing.T) {
 	table := d.Tables[0]
 	if table.Title != "1 of 4 rows selected" {
 		t.Errorf("selection count: %q", table.Title)
+	}
+	q.Selected = q.Selected[1:]
+	all, _ := export(t, w.db, DeviceList, q)
+	if got := all.Tables[0]; got.Title != "4 rows" || len(got.Rows) != 4 {
+		t.Errorf("hidden-only selection: %+v", got)
+	}
+	q.Filter.Name = "does-not-exist"
+	empty, _ := export(t, w.db, DeviceList, q)
+	if got := empty.Tables[0]; len(got.Rows) != 0 || !got.KeepHeader || got.Header[0] != "Name" {
+		t.Errorf("no matches with hidden ticks: %+v", got)
+	}
+	if _, err := pdf.Build(empty); err != nil {
+		t.Fatal(err)
 	}
 	want(t, "visible selected rack only", rows(table), []string{"ra|Rack|12U|11U|rs1|R1|HQ|A"})
 }
@@ -241,7 +254,7 @@ func TestRackView(t *testing.T) {
 	}
 	// a-db's rack: its header, a-db lit, nothing else in it.
 	_, dr := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Name: "a-db"}})
-	want(t, "ra labels", labels(dr), append([]string{"ra: 12U, 4-posts, 11 U free", "Front", "Rear", "a-db", "a-db"}, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"))
+	want(t, "ra labels", labels(dr), append([]string{"ra: 12U, 4-post, 11 U free", "Front", "Rear", "a-db", "a-db"}, "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "0U asked for · 11U largest unclaimed", "Pending request"))
 	d, dr := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Name: "zzz"}})
 	if len(d.Views) != 0 || d.Lines[2] != "0 racks in scope." || dr.W != render.RackW || dr.H != render.Header ||
 		len(dr.Labels) != 1 || dr.Labels[0] != (render.Label{Text: "No rack in scope.", W: render.RackW, H: render.Header}) {
@@ -318,5 +331,31 @@ func TestGlobalVisualPowerLine(t *testing.T) {
 	wantLine := `<line x1="1000" y1="1500" x2="1000" y2="3000" ` + line + ` stroke-width="30" stroke-linecap="round" opacity="1"/>`
 	if !strings.Contains(string(dr.SVG), wantLine) || strings.Count(string(dr.SVG), line) != 1 {
 		t.Errorf("want one %s in\n%s", wantLine, dr.SVG)
+	}
+}
+
+func TestRackViewClaims(t *testing.T) {
+	w := newWorld(t)
+	for i, start := range []float64{2.5, 3, 5} {
+		status := models.StatusPending
+		if i == 2 {
+			status = models.StatusRejected
+		}
+		w.create(&models.Request{ID: uint(42 + i), Type: models.RequestRackPosition, RackID: &w.ra.ID, ProjectID: w.b.ID, Status: status, ItemKind: models.KindServer, Item: []byte(fmt.Sprintf(`{"name":"new","u_position":%g,"size":1,"depth":"half","rail":"rear"}`, start))})
+	}
+	doc, svg := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Project: w.a.ID}})
+	for _, drawing := range []render.Drawing{doc.Views[0].Drawings[0], svg} {
+		body := string(render.Standalone(drawing))
+		for _, expected := range []string{"#8839ef", "#42, #43", "11 U free", "1.5U asked for", "9U largest unclaimed", "Pending request"} {
+			if !strings.Contains(body, expected) {
+				t.Errorf("missing %q in %v", expected, labels(drawing))
+			}
+		}
+		if strings.Contains(body, "#44") {
+			t.Error("rejected claim shown")
+		}
+	}
+	if _, err := pdf.Build(doc); err != nil {
+		t.Fatal(err)
 	}
 }

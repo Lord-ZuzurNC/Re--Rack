@@ -224,6 +224,75 @@ func TestRenameTag(t *testing.T) {
 	}
 }
 
+// TestTagNames: a rename target folds case against internal, project tags and
+// stored tags, holds no comma and 64 characters at most; a tag may change its
+// own case.
+func TestTagNames(t *testing.T) {
+	a := newAPI(t)
+	a.create("buildings", `{"name":"HQ","tags":["lab","noc"]}`)
+	a.create("projects", `{"project_code":"OR","project_name":"Orion","color":"red"}`)
+	for body, want := range map[string]string{
+		`{"from":"lab","to":"Internal"}`:                        "marks items of no project",
+		`{"from":"lab","to":"ORION"}`:                           `\"orion\" is the project tag of Orion`,
+		`{"from":"lab","to":"a,b"}`:                             "a comma separates tags",
+		`{"from":"lab","to":"` + strings.Repeat("é", 65) + `"}`: "65 characters long: a tag holds 64 at most",
+	} {
+		if r := a.must(422, "POST", "/api/v1/tags/rename", body); !strings.Contains(r.body, want) {
+			t.Errorf("%s = %s, want %q", body, r.body, want)
+		}
+	}
+	if r := a.must(409, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"NOC","apply":true}`); !strings.Contains(r.body, `target tag \"noc\" already exists`) {
+		t.Errorf("case clash = %s", r.body)
+	}
+	a.must(200, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"`+strings.Repeat("é", 64)+`"}`)
+	a.must(200, "POST", "/api/v1/tags/rename", `{"from":"lab","to":"LAB","apply":true}`)
+	if a.count(&models.Tag{}, "tag = ?", "LAB") != 1 || a.count(&models.Tag{}, "tag = ?", "lab") != 0 {
+		t.Error("a tag could not change its own case")
+	}
+}
+
+// TestRemoveTag: an admin previews then removes a free tag from every item
+// carrying it; reserved names and other roles are refused, and an apply whose
+// preview is stale changes nothing.
+func TestRemoveTag(t *testing.T) {
+	a := newAPI(t)
+	tech := a.user("tech@example.com", models.RoleTech, nil)
+	a.create("buildings", `{"name":"HQ","tags":["lab","keep"]}`)
+	a.create("projects", `{"project_code":"OR","project_name":"Orion","color":"red","tags":["lab"]}`)
+
+	a.asUser(tech, 403, "POST", "/api/v1/tags/remove", `{"tag":"lab"}`)
+	for body, want := range map[string]string{
+		`{"tag":"orion"}`:     "rename the project instead",
+		`{"tag":"orion::vm"}`: "relation tag",
+		`{"tag":"internal"}`:  "marks items of no project",
+		`{"tag":""}`:          "Tag is required",
+		`{"tag":"nothing"}`:   `no item carries the tag \"nothing\"`,
+	} {
+		if r := a.must(422, "POST", "/api/v1/tags/remove", body); !strings.Contains(r.body, want) {
+			t.Errorf("%s = %s, want %q", body, r.body, want)
+		}
+	}
+	preview := a.must(200, "POST", "/api/v1/tags/remove", `{"tag":"lab"}`)
+	if preview.json["removed"] != 2.0 || !strings.Contains(preview.body, `"by_kind":{"building":1,"project":1}`) ||
+		!strings.Contains(preview.body, `"name":"HQ"`) || !strings.Contains(preview.body, `"name":"Orion"`) || a.count(&models.Tag{}, "tag = ?", "lab") != 2 {
+		t.Errorf("preview = %s, and it wrote", preview.body)
+	}
+	// Another item gets the tag after the preview: the stale apply is refused whole.
+	a.create("buildings", `{"name":"Annex","tags":["lab"]}`)
+	if r := a.must(409, "POST", "/api/v1/tags/remove", `{"tag":"lab","apply":true,"expected":2}`); !strings.Contains(r.body, "now on 3 items, not 2") {
+		t.Errorf("stale apply = %s", r.body)
+	}
+	if a.count(&models.Tag{}, "tag = ?", "lab") != 3 {
+		t.Error("a refused removal wrote")
+	}
+	if r := a.must(200, "POST", "/api/v1/tags/remove", `{"tag":"lab","apply":true,"expected":3}`); r.json["removed"] != 3.0 {
+		t.Errorf("apply = %s", r.body)
+	}
+	if a.count(&models.Tag{}, "tag = ?", "lab") != 0 || a.count(&models.Tag{}, "tag = ?", "keep") != 1 {
+		t.Error("removal left the tag, or took another")
+	}
+}
+
 // TestLogout: logging out ends the session on the server.
 func TestLogout(t *testing.T) {
 	a := newAPI(t)

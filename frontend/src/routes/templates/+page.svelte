@@ -9,10 +9,10 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError } from '#lib/api';
-	import Icon from '#lib/Icon.svelte';
 	import Bell from '#lib/Bell.svelte';
 	import { formatDate } from '#lib/dates';
-	import { contentsText, nextTemplateName, readTemplateFile, TEMPLATE_EXT, TEMPLATE_NAME_MAX, templateFile, type BuildingTemplate } from '#lib/templates';
+	import { contentsText, nameFull, nextTemplateName, readTemplateFile, TEMPLATE_EXT, TEMPLATE_KEEPS, TEMPLATE_NAME_MAX, templateFile, templatesIntro, type BuildingTemplate } from '#lib/templates';
+	import { sidebar } from '#lib/buildings.svelte';
 	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -30,6 +30,7 @@
 	let renaming = $state<number | null>(null);
 	let renameName = $state('');
 	let renameError = $state('');
+	let sourceBuilding = $state<number | null>(null); // the building whose editor saves a template
 	const visible = $derived(templates.filter((t) => t.name.toLowerCase().includes(search.trim().toLowerCase())).sort(
 		(a, b) => order === 'recent' ? b.created_at.localeCompare(a.created_at) || a.name.localeCompare(b.name) : a.name.localeCompare(b.name)
 	));
@@ -72,8 +73,20 @@
 
 	const templateLoad = task(() => api<BuildingTemplate[]>('GET', 'building-templates'), (value) => { templates = value; loaded = true; });
 	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
-	onMount(() => { void Promise.allSettled([templateLoad.run(), accountLoad.run()]); });
+	onMount(() => {
+		void accountLoad.run();
+		void templateLoad.run().then(async () => {
+			await tick();
+			if (/^#template-\d+$/.test(location.hash)) document.getElementById(location.hash.slice(1))?.focus();
+		});
+	});
 
+	// A new card, shown whatever the search was, and focused.
+	async function reveal(t: BuildingTemplate) {
+		search = '';
+		await tick();
+		document.getElementById(`template-${t.id}`)?.focus();
+	}
 	async function deleteTemplate(t: BuildingTemplate, button: HTMLButtonElement) {
 		if (busy) return;
 		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-template-action]'));
@@ -83,7 +96,15 @@
 			templates = templates.filter((x) => x.id !== t.id);
 			await tick();
 			focusAfterRemove(actions, button, document.getElementById('templates-title'));
-			say(`Template ${t.name} deleted.`);
+			// Undo saves the same layout again under the same name: a new template, made now.
+			say(`Template ${t.name} deleted.`, () => {
+				void run(async () => {
+					const back = await api<BuildingTemplate>('POST', 'building-templates', { name: t.name, layout: t.layout });
+					templates = [...templates, back];
+					await reveal(back);
+					say(`Template ${back.name} restored.`);
+				});
+			});
 		});
 	}
 
@@ -134,7 +155,7 @@
 			say(`Template ${changed.name} renamed.`);
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
-			renameError = nameConflict(err) ? 'This name is already in use.' : errorText(err);
+			renameError = nameConflict(err) ? `This name is already in use. Try “${suggestion(proposed)}”.` : errorText(err);
 			document.getElementById('rename-template')?.focus();
 		} finally {
 			busy = false;
@@ -152,13 +173,11 @@
 		try {
 			const t = await api<BuildingTemplate>('POST', 'building-templates', { name: proposed, layout });
 			templates = [...templates, t];
-			search = '';
 			draftOpener = null;
 			busy = false;
 			dialog.close();
 			const done = { Import: 'imported', Duplicate: 'created' };
-			await tick();
-			document.getElementById(`template-${t.id}`)?.focus();
+			await reveal(t);
 			say(`Template ${t.name} ${done[pending.action]}.`);
 		} catch (err) {
 			if (err instanceof ApiError && err.status === 401) return goto('/login/');
@@ -178,7 +197,7 @@
 		const input = e.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		input.value = ''; // the same file can be picked again
-		if (!file || busy) return;
+		if (!file || busy || !loaded) return;
 		busy = true;
 		run(async () => {
 			let content: ReturnType<typeof readTemplateFile>;
@@ -198,6 +217,7 @@
 			try {
 				const t = await api<BuildingTemplate>('POST', 'building-templates', content);
 				templates.push(t);
+				await reveal(t);
 				say(`Template ${t.name} imported.`);
 			} catch (err) {
 				if (nameConflict(err)) resolveClash();
@@ -214,13 +234,20 @@
 <main>
 	<Bell />
 	<h1 id="templates-title" tabindex="-1">Building templates</h1>
-	<p>Reuse saved building layouts. Only admins can use a template to create a building.</p>
-	{#if me?.global_role === 'tech'}<p class="hint">Technicians can save, import and edit templates. Ask an admin to create the building.</p>{/if}
+	<p>{templatesIntro(me?.global_role)}</p>
+	<p class="hint keeps">{TEMPLATE_KEEPS}</p>
 	<div class="row toolbar">
 		{#if writable}
-			<button type="button" aria-disabled={busy} onclick={() => { if (!busy) fileInput?.click(); }}>Import a template file…</button>
+			<button type="button" aria-disabled={busy || !loaded} aria-describedby={loaded ? undefined : 'import-why'} onclick={() => { if (!busy && loaded) fileInput?.click(); }}>Import a template file…</button>
 			<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
-			<a href="/#buildings">Save from a building</a>
+			{#if !loaded}<span id="import-why" class="hint">Import waits for the templates to load: a name must not clash.</span>{/if}
+			{#if sidebar.buildings.length}
+				<label>Save from a building <select bind:value={sourceBuilding}>
+					<option value={null}>Choose a building</option>
+					{#each sidebar.buildings as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+				</select></label>
+				{#if sourceBuilding !== null}<a class="button" href="/building/?id={sourceBuilding}&saveTemplate=1">Open its Save as template</a>{/if}
+			{/if}
 		{/if}
 		{#if templates.length}
 			<label>Search templates <input type="search" bind:value={search} /></label>
@@ -230,56 +257,73 @@
 	<Load task={templateLoad} label="Templates" />
 	<Load task={accountLoad} label="Template permissions" />
 	{#if loaded && !templates.length}
-		<p>No templates yet.{#if writable} Import a file above or <a href="/#buildings">choose a building</a> and use Save as template in its editor.{/if}</p>
+		<p>No templates yet.{#if writable}{' '}Import a file above, or choose a building above and use Save as template in its editor.{/if}</p>
 	{:else if loaded && !visible.length}
 		<p role="status">No templates match your search.</p>
 	{/if}
 	<div class="gallery" aria-busy={loading}>
 		{#each visible as t (t.id)}
 			<article class="card" data-template={t.name} aria-labelledby="template-{t.id}">
-				<div class="card-head">
-					<h2 id="template-{t.id}" tabindex="-1">{t.name}{#if t.seeded} <span class="badge">default</span>{/if}</h2>
-					{#if writable && renaming !== t.id}
-						<button type="button" class="small" id="rename-button-{t.id}" aria-disabled={busy} onclick={() => beginRename(t)}>Rename</button>
-					{/if}
-				</div>
+				<h2 id="template-{t.id}" tabindex="-1">{t.name}{#if t.seeded}{' '}<span class="badge">default</span>{/if}</h2>
 				{#if renaming === t.id}
-					<form aria-label="Rename {t.name}" onsubmit={(e) => { e.preventDefault(); void renameTemplate(t); }}>
-						<label>Name <input id="rename-template" required maxlength={TEMPLATE_NAME_MAX} bind:value={renameName} aria-invalid={!!renameError} aria-describedby={renameError ? 'rename-template-error' : undefined} /></label>
+					<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape dismisses this inline form.) -->
+					<form aria-label="Rename {t.name}" onsubmit={(e) => { e.preventDefault(); void renameTemplate(t); }} onkeydown={(e) => { if (e.key === 'Escape' && !busy) { e.stopPropagation(); void closeRename(t.id); } }}>
+						<label>Name <input id="rename-template" required maxlength={TEMPLATE_NAME_MAX} bind:value={renameName} aria-invalid={!!renameError} aria-describedby="rename-template-note" /></label>
 						<button disabled={!renameName.trim() || renameName.trim() === t.name} aria-disabled={busy}>Save</button>
 						<button type="button" aria-disabled={busy} onclick={() => { if (!busy) void closeRename(t.id); }}>Cancel</button>
+						<p id="rename-template-note">
+							{#if renameError}<span class="field-error" role="alert">{renameError}</span>
+							{:else if nameFull(renameName)}<span class="hint">A name holds {TEMPLATE_NAME_MAX} characters at most.</span>{/if}
+						</p>
 					</form>
-					{#if renameError}<p role="alert" id="rename-template-error">{renameError}</p>{/if}
 				{/if}
-				{#each t.layout.floors ?? [] as floor, index (index)}
-					<figure>
-						<TemplateThumb large layout={{ ...t.layout, floors: [floor] }} label="Plan of {floor.name}" />
-						<figcaption>{floor.name}{#if floor.name !== `Floor ${index + 1}`}{' '}<span class="muted">· Floor {index + 1} of {t.layout.floors?.length}</span>{/if}</figcaption>
-					</figure>
-				{:else}
-					<TemplateThumb large layout={t.layout} label="Plan of {t.name}" />
-				{/each}
-				<p data-contents>{contentsText(t.layout)}</p>
+				<p data-contents class="tabular">{contentsText(t.layout)}</p>
+				<ul class="floors" aria-label="Floors of {t.name}">
+					{#each t.layout.floors ?? [] as floor, index (index)}
+						{@const one = { ...t.layout, floors: [floor] }}
+						<li>
+							<TemplateThumb layout={one} label="Plan of {floor.name}" />
+							<span>{floor.name}</span>
+							<span class="hint tabular">{contentsText(one, false)}</span>
+						</li>
+					{:else}
+						<li><TemplateThumb layout={t.layout} label="Plan of {t.name}" /></li>
+					{/each}
+				</ul>
+				<details>
+					<summary>Full {t.layout.floors && t.layout.floors.length > 1 ? 'plans' : 'plan'}</summary>
+					{#each t.layout.floors ?? [] as floor, index (index)}
+						<figure>
+							<TemplateThumb large layout={{ ...t.layout, floors: [floor] }} label="Full plan of {floor.name}" />
+							<figcaption>{floor.name}{#if floor.name !== `Floor ${index + 1}`}{' '}<span class="muted">· Floor {index + 1} of {t.layout.floors?.length}</span>{/if}</figcaption>
+						</figure>
+					{:else}
+						<TemplateThumb large layout={t.layout} label="Full plan of {t.name}" />
+					{/each}
+				</details>
 				<details>
 					<summary>Rack details</summary>
 					<ul>
 						{#each (t.layout.floors ?? []).flatMap((f) => (f.rooms ?? []).flatMap((r) => (r.rack_spaces ?? []).filter((s) => s.rack).map((s) => ({ floor: f.name, room: r.name, space: s })))) as rack, i (i)}
-							<li>{rack.space.rack?.name} · {rack.space.rack?.height}U · {rack.floor}, {rack.room}, {rack.space.name}</li>
+							<li><span class="mono">{rack.space.rack?.name}</span> · <span class="tabular">{rack.space.rack?.height}U</span> · {rack.floor}, {rack.room}, <span class="mono">{rack.space.name}</span></li>
 						{:else}
 							<li>No racks in this plan.</li>
 						{/each}
 					</ul>
 				</details>
-				<p class="hint metadata">Created {t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)} · By {t.created_by_name || '—'}</p>
+				<p class="hint metadata">{#if t.seeded}Built in{:else}Created {t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)} · By {t.created_by_name || '—'}{/if}</p>
 				<div class="row actions">
-					{#if me?.global_role === 'admin'}<a class="button primary" href="/?new={t.id}" aria-label="Use {t.name} to create a building">Use</a>{/if}
-					{#if writable}<button type="button" class="icon" aria-disabled={busy} onclick={() => { if (!busy) void openDraft({ action: 'Duplicate', template: t }, suggestion(t.name)); }} aria-label="Duplicate {t.name}" title="Duplicate"><Icon name="template" /></button>{/if}
-					<button class="icon" data-template-action onclick={() => exportTemplate(t)} aria-label="Export {t.name} as a {TEMPLATE_EXT} file" title="Export"><Icon name="download" /></button>
+					{#if me?.global_role === 'admin'}<a class="button primary" href="/?new={t.id}&from=templates" aria-label="Use {t.name} to create a building">Use</a>{/if}
 					{#if writable}
-						<button type="button" class="danger icon" data-template-action aria-disabled={busy || t.seeded} onclick={(e) => { if (!t.seeded) void deleteTemplate(t, e.currentTarget); }} aria-label="Delete {t.name}" title={t.seeded ? 'The default template is always available' : 'Delete'} aria-describedby={t.seeded ? 'seeded-reason' : undefined}><Icon name="trash" /></button>
+						<button type="button" class="small" id="rename-button-{t.id}" aria-disabled={busy} aria-expanded={renaming === t.id} aria-label="Rename {t.name}" onclick={() => { if (renaming !== t.id) void beginRename(t); }}>Rename</button>
+						<button type="button" class="small" aria-disabled={busy} onclick={() => { if (!busy) void openDraft({ action: 'Duplicate', template: t }, suggestion(t.name)); }} aria-label="Duplicate {t.name}">Duplicate</button>
+					{/if}
+					<button class="small" data-template-action onclick={() => exportTemplate(t)} aria-label="Export {t.name} as a {TEMPLATE_EXT} file">Export</button>
+					{#if writable && !t.seeded}
+						<button type="button" class="danger small" data-template-action aria-disabled={busy} onclick={(e) => deleteTemplate(t, e.currentTarget)} aria-label="Delete {t.name}">Delete…</button>
 					{/if}
 				</div>
-				{#if writable && t.seeded}<p id="seeded-reason" class="hint">The default template is always available.</p>{/if}
+				{#if writable && t.seeded}<p class="hint">The default template is always available: it cannot be deleted.</p>{/if}
 			</article>
 		{/each}
 	</div>
@@ -287,6 +331,7 @@
 		<form onsubmit={saveDraft} aria-labelledby="template-action-title">
 			<h2 id="template-action-title">{draftTitle}</h2>
 			<label>Name <input required maxlength={TEMPLATE_NAME_MAX} bind:this={nameInput} bind:value={name} aria-invalid={nameTaken} aria-describedby={nameTaken || formError ? 'template-name-error' : undefined} /></label>
+			{#if nameFull(name)}<p class="hint">A name holds {TEMPLATE_NAME_MAX} characters at most.</p>{/if}
 			{#if nameTaken || formError}
 				<p id="template-name-error" role="alert">{nameTaken ? 'This name is already in use. Choose another name.' : formError}</p>
 			{/if}
@@ -303,13 +348,33 @@
 	.gallery {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-		gap: var(--space-3);
+		gap: var(--space-5);
 	}
+	.gallery > .card { margin-bottom: 0; }
 	.toolbar { flex-wrap: wrap; align-items: end; margin-block: var(--space-3); }
+	.keeps { max-width: 50ch; }
 	article { min-width: 0; overflow-wrap: anywhere; }
+	h2 .badge { margin-inline-start: var(--space-1); }
 	h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	/* One small plan per floor, side by side: a template stays one short card. */
+	.floors {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-3);
+		margin: var(--space-3) 0;
+		padding: 0;
+		list-style: none;
+	}
+	.floors li {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		width: 6rem;
+	}
 	figure { margin: var(--space-3) 0; background: var(--surface-2); padding: var(--space-2); border-radius: var(--radius); }
 	figcaption { margin-top: var(--space-2); }
 	.metadata { overflow-wrap: break-word; }
 	article form { flex-wrap: wrap; align-items: end; }
+	#rename-template-note:empty { display: none; }
+	.actions { flex-wrap: wrap; }
 </style>

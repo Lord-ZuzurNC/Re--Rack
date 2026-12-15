@@ -53,6 +53,40 @@ func TestLastSeenVersionUpgradeAndAccountScope(t *testing.T) {
 	if r := a.do("GET", me, ""); r.code != 200 || r.json["last_seen_version"] != "" {
 		t.Fatalf("other account: %d %s", r.code, r.body)
 	}
+	for _, step := range []struct{ put, want string }{
+		{"0.9.21b", "0.9.22b"},   // an older build never lowers it
+		{"0.0.0-dev", "0.9.22b"}, // nor does a dev build
+		{"0.9.22", "0.9.22b"},    // the same release, another stage
+		{"0.10.0b", "0.10.0b"},
+	} {
+		if r := a.as(viewer, "PUT", seen, `{"version":"`+step.put+`"}`); r.code != 204 {
+			t.Fatalf("put %s: %d %s", step.put, r.code, r.body)
+		}
+		if r := a.as(viewer, "GET", me, ""); r.json["last_seen_version"] != step.want {
+			t.Fatalf("after %s: %s", step.put, r.body)
+		}
+	}
+}
+
+func TestNewerVersion(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"0.9.1b", "", true},
+		{"0.9.1b", "junk", true},
+		{"0.9.10b", "0.9.9b", true},
+		{"0.9.9b", "0.9.10b", false},
+		{"0.10.0b", "0.9.99b", true},
+		{"1.0.0", "0.10.99b", true},
+		{"0.9.10b", "0.9.10", false},
+		{"0.0.0-dev", "0.0.0", false},
+		{"0.0.1", "0.0.0-dev", true},
+	} {
+		if got := newerVersion(c.a, c.b); got != c.want {
+			t.Errorf("newerVersion(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
 }
 
 func TestSupportAdminAccess(t *testing.T) {

@@ -182,6 +182,11 @@ position outside the rack; `409` for an overlap with an item on a shared rail (`
 U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is refused
 (`409`) when something it holds would no longer fit.
 
+The rack and object pages check affected inventory, requests, milestone events and
+power cables before changes. Acknowledgment is local to the UI. No confirmation
+field is sent with a move, project change or deletion. Failed reads do not imply
+empty results, and the UI withholds Plug until cable capacity is known.
+
 **Moves** are plain `PUT`s of the item with a new parent (and, into a rack, a new mount).
 A `PUT` that changes an item's parent, mount (`u_position`, `rail`, `mount_mode`) or
 `project_id` is a move: it takes a `system-engineer` or `project-manager` of the project the
@@ -208,7 +213,9 @@ no project), anywhere. Other edits only need `tech`.
 - Either choice moves or deletes each item in it, so needs the right to (`403` naming
   the first project in the way).
 
-A rack-space holding a rack is emptied by moving or deleting that rack first. Every other
+A rack-space holding a rack is emptied by moving or deleting that rack first.
+The editor checks known occupancy before confirmation. The server still returns
+`409` with the blocking rack if the plan is stale. Every other
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
 refuses deletion while it holds anything, and ignores these parameters.
 The `409` response includes `blockers`, an array of direct contents with `kind`,
@@ -340,6 +347,18 @@ replaced. `merged` counts items that already carry `to` and lose only `from`. Om
 `kind`, `item_id` and `name`. Sending `true` applies all changes in one transaction
 and returns the counts from that operation. Blank or spaced names, equal names, relation
 tags, `internal`, project own tags and a source tag no item carries return `422`.
+A rename target is also compared without case: `internal` and a project's own tag in any
+case return `422` (naming the project), another stored tag differing only by case returns
+`409`; a tag may change its own case. A target holding a comma or more than 64 characters
+returns `422`.
+
+`POST /api/v1/tags/remove` accepts `{"tag","apply","expected"}` from an `admin` and
+removes a free tag from every item carrying it. It returns
+`{"tag","removed","by_kind","items"}`: `by_kind` counts the items per kind and `items`
+lists them as for a rename. Without `apply` it only previews. With `"apply": true`,
+`expected` must be the `removed` count of the preview: the items are read again in the
+same transaction and a different count returns `409` and removes nothing. Relation tags,
+`internal`, project own tags and a tag no item carries return `422`.
 
 Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
 tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
@@ -394,7 +413,7 @@ server. Deleting a server deletes the `vm` requests targeting it.
 | `POST /api/v1/requests/{id}/approve`, `.../reject` | a `system-engineer` or `project-manager` of the request's project, no one else (`admin` included); a `system-engineer` never on a request they filed |
 | `DELETE /api/v1/requests/{id}` | its filer, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` says whether the reader may. An approved request's item stays |
 | `GET /api/v1/me` | everyone: the logged-in account, including `last_seen_version` (empty until seen) |
-| `PUT /api/v1/me/last-seen-version` | everyone: set the caller's seen version with `{"version":"0.9.22b"}`, returns `204` |
+| `PUT /api/v1/me/last-seen-version` | everyone: set the caller's seen version with `{"version":"0.9.22b"}`, returns `204`; only ever forward: a version not after the saved one (by major, minor and patch) leaves it as is |
 | `GET /api/v1/support/admins` | everyone: active instance admins, with only `display_name` and `email` on each row |
 | `GET /api/v1/me/projects` | everyone: the projects the logged-in account may file a request against (a role on them, never as a `viewer`), the request form's list |
 
@@ -414,7 +433,9 @@ trimmed and returned as `rejection_reason` by reads and decisions. It is an empt
 string if omitted or after an override to approved. Approve accepts an optional JSON
 body `{"reject_ids":[3]}`. Every listed request must still be pending, overlap the
 approval's target and window, and be rejectable by the caller. The approval and all
-selected rejections commit together. Each selected request records the reason
+selected rejections commit together with one decision timestamp. The To decide
+pair sends the other request in `reject_ids` whichever side is approved. Additional
+conflicts are included only when selected. A stale peer rolls back the entire decision. Each selected request records the reason
 “Conflicts with approved #n” and the caller's decision. Either endpoint also accepts
 an empty body. Either role decides alone. The decision records
 `decided_by`, `decided_at` and `decided_by_role`. Each request read also names its filer,
@@ -482,7 +503,7 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 | ----- | --- |
 | `POST /api/v1/reports` `{"type": "global-report"}` | an `admin` |
 | `POST /api/v1/reports` `{"type": "project-report", "project_id"}` | an `admin`, or any role on that project |
-| `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by` |
+| `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by`; a scheduled one carries its alert window (`last_alerts`, or `alerts_from` and `alerts_to`), `since_previous` true when it ran from the schedule's previous run, `alerts_from` then being that moment |
 | `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
 | `DELETE /api/v1/reports/{id}` | narrower: its creator, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` on each listed report says whether the reader may |
 | `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set) |
@@ -540,8 +561,17 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 every role may call it, a `viewer` included. The query carries the view's state as its
 URL does: the filter (`project`, `tag`, `name`, `free_u`, `power`, `reservation`),
 `building` and `floor` for `global-visual`, `sort` (a device-list column: `name`, `kind`,
-`rack`, `height`, `rackSpace`, `room`, `building`, `project`) and `desc=1` for
-`device-list`. The `tag` parameter matches exact object tags, the owning project's
+`rack`, `position`, `size`, `free`, `rackSpace`, `location`, `room`, `building`, `reservation`,
+`power`, `project`) and `desc=1` for `device-list`. Available columns depend on `kind`.
+Negative and nonfinite power minima are ignored. The physical `free_u` threshold
+includes pending positions. Rack SVG and PDF show all pending position claims on each
+visible rack with a key, the requested free capacity and largest unclaimed run.
+
+For device PDF, repeat `selected=<kind>:<id>` to export the matching visible rows.
+When no key matches, all visible rows are exported. Zero results retain column headers.
+Blanks sort last in either direction and ties use ascending name order.
+Bulk actions use the existing item PUT and request POST endpoints once per eligible row.
+The `tag` parameter matches exact object tags, the owning project's
 own and shared tags, and project tags named by VM-host or shared-rack relations.
 
 | View | `format` |

@@ -244,7 +244,7 @@ export function filterRequests(list: Request[], status: Request['status'] | '', 
 }
 
 /** Use the nearest available page when requests leave the scope or filter. */
-export function requestPage(list: Request[], wantedPage: number) {
+export function requestPage<T>(list: T[], wantedPage: number) {
 	const size = 15;
 	const pages = Math.max(1, Math.ceil(list.length / size));
 	const page = Math.min(pages, Math.max(wantedPage, 1));
@@ -257,3 +257,42 @@ export const decisions = (r: Request): ('approve' | 'reject')[] => {
 	if (r.status === 'pending') return r.blocked_by ? ['reject'] : ['approve', 'reject'];
 	return r.status === 'approved' ? ['reject'] : ['approve'];
 };
+
+/** Pair before pagination. Each request appears once, with its first unpaired competitor. */
+export function decisionCards(list: Request[]): Request[][] {
+	const peers = conflicts(list);
+	const used = new Set<number>();
+	const cards: Request[][] = [];
+	for (const r of list) {
+		if (used.has(r.id)) continue;
+		used.add(r.id);
+		const peer = list.find((p) => !used.has(p.id) && peers.get(r.id)?.includes(p.id));
+		if (peer) used.add(peer.id);
+		cards.push(peer ? [r, peer] : [r]);
+	}
+	return cards;
+}
+
+export function batchConflict(list: Request[]): string {
+	for (const [id, [peer]] of conflicts(list)) {
+		return `#${Math.min(id, peer)} and #${Math.max(id, peer)} conflict; approve one`;
+	}
+	return '';
+}
+
+/** A cancelled confirmation or failed write ends the batch immediately. */
+export async function runBatch(batch: Request[], decide: (row: Request) => Promise<boolean>) {
+	for (const row of batch) {
+		if (!(await decide(row))) break;
+	}
+}
+
+/** Keep the confirmation label and the atomic decision's reject_ids in sync. */
+export function approvalChoice(action: string, id: number, peer: number | undefined, selected: number[]) {
+	const reject_ids = peer === undefined ? selected : [peer, ...selected];
+	const suffix = reject_ids.length ? ' and reject ' + reject_ids.map((n) => `#${n}`).join(', ') : '';
+	return { label: `${action} #${id}${suffix}`, reject_ids };
+}
+
+export const remainingSelection = (ticks: number[], decided: number, rejected: number[]) =>
+	ticks.filter((id) => id !== decided && !rejected.includes(id));

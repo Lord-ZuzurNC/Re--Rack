@@ -139,18 +139,38 @@ export const inputText = (mode: string | undefined): string => (mode === 'redund
 /**
  * The power-supplies a plug picker offers, by where they are: those in the consumer's own
  * rack (`here`) first, then each other rack by name, last those in no known rack. No empty group.
+ * With `near` (the ids of the racks in the consumer's room), those racks lead as "Same room"
+ * and every other group is `far`: kept behind the picker's "Other racks…".
  */
-export function supplyGroups<T extends PowerItem>(supplies: T[], racks: { id: number; name: string }[], here: number | undefined): { label: string; supplies: T[] }[] {
+export function supplyGroups<T extends PowerItem>(supplies: T[], racks: { id: number; name: string }[], here: number | undefined, near?: number[]): { label: string; supplies: T[]; far: boolean }[] {
 	const inRack = (id: number | undefined) => supplies.filter((s) => s.parent_type === 'rack' && s.parent_id === id);
+	const close = (id: number) => !!near?.includes(id);
 	const groups = [
-		{ label: 'In this rack', supplies: inRack(here) },
+		{ label: 'In this rack', supplies: inRack(here), far: false },
 		...racks
 			.filter((r) => r.id !== here)
-			.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-			.map((r) => ({ label: `Elsewhere: ${named('rack', r.name)}`, supplies: inRack(r.id) }))
+			.sort((a, b) => Number(close(b.id)) - Number(close(a.id)) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+			.map((r) => ({ label: `${close(r.id) ? 'Same room' : 'Elsewhere'}: ${named('rack', r.name)}`, supplies: inRack(r.id), far: !!near && !close(r.id) }))
 	];
 	const placed = new Set(groups.flatMap((g) => g.supplies));
-	return [...groups, { label: 'Not in a rack', supplies: supplies.filter((s) => !placed.has(s)) }].filter((g) => g.supplies.length);
+	return [...groups, { label: 'Not in a rack', supplies: supplies.filter((s) => !placed.has(s)), far: !!near }].filter((g) => g.supplies.length);
+}
+
+/** The ids of the racks standing in room `roomId`, through their rack-spaces; undefined while the room is unknown (then no group is far). */
+export const racksInRoom = (racks: readonly Held[], spaces: readonly { id: number; room_id?: number }[], roomId: number | undefined): number[] | undefined =>
+	roomId === undefined ? undefined : racks.filter((r) => r.parent_type === 'rack-space' && spaces.find((s) => s.id === r.parent_id)?.room_id === roomId).map((r) => r.id);
+
+/**
+ * Overload as a hold on an object's page: a power-supply over its maximum draw, or each
+ * overloaded power-supply `item` is plugged into, by id and in words.
+ */
+export function overloads(kind: string, item: PowerItem, cables: Cable[], supplies: PowerItem[]): { id: number; label: string }[] {
+	const figures = (s: PowerItem) => `${s.load_watts} W on a ${s.maximum_watts} W limit`;
+	if (kind === 'power-supply') return item.power_alert ? [{ id: item.id, label: `Overloaded: ${figures(item)}` }] : [];
+	return cables
+		.filter((c) => c.consumer_kind === kind && c.consumer_id === item.id && c.provider_kind === 'power-supply')
+		.flatMap((c) => supplies.filter((s) => s.id === c.provider_id && s.power_alert))
+		.map((s) => ({ id: s.id, label: `Fed by overloaded ${named('power-supply', s.name)}: ${figures(s)}` }));
 }
 
 /** What a power-supply feeds: the consumer of each cable landing on it, `#id` for one not in `objects`. */

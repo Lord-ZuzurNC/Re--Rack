@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { anchorOf, besideOf, tipPosition } from './tip';
+import { entersTip, anchorOf, besideOf, tipPosition } from './tip';
 
 describe('tipPosition', () => {
 	it.each<[string, number, number, { left: number; top: number }]>([
@@ -77,4 +77,12 @@ describe('anchorOf', () => {
 		Object.defineProperty(ev, 'target', { value: target });
 		expect(anchorOf(ev)).toEqual({ x: 5, y: 30 });
 	});
+});
+
+it('leaves Tab traversal native and enters actions only on Down from the open trigger', () => {
+	expect(entersTip('Tab', true, true)).toBe(false);
+	expect(entersTip('Enter', true, true)).toBe(false);
+	expect(entersTip('ArrowDown', false, true)).toBe(false);
+	expect(entersTip('ArrowDown', true, false)).toBe(false);
+	expect(entersTip('ArrowDown', true, true)).toBe(true);
 });

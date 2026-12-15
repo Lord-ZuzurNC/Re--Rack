@@ -101,7 +101,7 @@ func TestViewExport(t *testing.T) {
 	// The kind list and visible selection reach the PDF table.
 	if _, err := exec.LookPath("pdftotext"); err == nil {
 		for q, want := range map[string]string{"sort=kind&desc=1": "2 rows", "kind=rack,server": "2 rows",
-			"kind=server,": "0 rows", "selected=rack:1": "1 of 2 rows selected"} {
+			"kind=server,": "0 rows", "kind=server&selected=rack:1": "Name", "selected=server:99": "2 rows", "selected=rack:1": "1 of 2 rows selected"} {
 			cmd := exec.Command("pdftotext", "-", "-")
 			cmd.Stdin = get(viewer.token, "/api/v1/views/device-list/export?format=pdf&"+q).Body
 			if out, err := cmd.Output(); err != nil || !strings.Contains(string(out), want) {

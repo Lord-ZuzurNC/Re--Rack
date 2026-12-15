@@ -84,7 +84,7 @@ describe('dismissForm', () => {
 	it('asks before discarding a dirty form, and keeps it on Cancel', async () => {
 		const d = dialog();
 		const kept = dismissForm(d, true);
-		expect(asking.q).toMatchObject({ title: 'Discard changes?', body: '', action: 'Discard' });
+		expect(asking.q).toMatchObject({ title: 'Discard changes?', body: 'What you entered in this form is not saved.', action: 'Discard', tone: 'danger', fields: { cancel: 'Keep editing' } });
 		asking.q!.answer(false);
 		await kept;
 		expect(d.close).not.toHaveBeenCalled();

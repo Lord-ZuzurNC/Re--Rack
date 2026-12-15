@@ -24,6 +24,8 @@ func TestReadFilter(t *testing.T) {
 		{"project=x", Filter{}, `project "x" is not a project id`},
 		{"project=-1", Filter{}, `project "-1" is not a project id`},
 		{"free_u=x", Filter{}, ""},
+		{"power=-5", Filter{}, ""},
+		{"power=NaN", Filter{}, ""},
 		{"power=x", Filter{}, `power "x" is not a number`},
 	} {
 		q, _ := url.ParseQuery(tt.q)
@@ -54,12 +56,12 @@ func TestRowAndStandalone(t *testing.T) {
 		t.Errorf("svg %s", r.SVG)
 	}
 	// A&<b>: 5 runes in 60 wide, 0.7·20 = 14 high: 14 < 60/3 = 20. bb, an item's name, bold in its
-	// Ink: ItemFont(40) = 18 < 30/1.2 = 25.
+	// Ink: ItemFont(40) ≈ 18.33 < 30/1.2 = 25.
 	got := string(Standalone(r))
 	want := `<svg xmlns="http://www.w3.org/2000/svg" width="170" height="80" viewBox="0 0 170 80">` +
 		`<g transform="translate(0 0)"><rect id="a"/></g><g transform="translate(140 0)"><rect id="b"/></g>` +
 		`<text x="40" y="14.9" font-size="14" font-family="sans-serif" text-anchor="middle" fill="#111">A&amp;&lt;b&gt;</text>` +
-		`<text x="155" y="36.3" font-size="18" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#fff">bb</text></svg>`
+		`<text x="155" y="36.42" font-size="18.33" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#fff">bb</text></svg>`
 	if got != want {
 		t.Errorf("standalone\n got %s\nwant %s", got, want)
 	}
@@ -73,9 +75,9 @@ func TestRowAndStandalone(t *testing.T) {
 	}
 }
 
-// ItemFont is rack-view's clamp(9px, 45cqh, 22px) at 12px a U, in drawing units.
+// ItemFont is rack-view's clamp(11px, 45cqh, 22px) at 12px a U, in drawing units.
 func TestItemFont(t *testing.T) {
-	for h, want := range map[float64]float64{U: 15, 1.5 * U: 15, 2 * U: 18, 4 * U: 36, 10 * U: 22.0 / 12 * U} {
+	for h, want := range map[float64]float64{U / 2: 10, U: 11.0 / 12 * U, 1.5 * U: 11.0 / 12 * U, 2 * U: 11.0 / 12 * U, 4 * U: 36, 10 * U: 22.0 / 12 * U} {
 		if got := ItemFont(h); math.Abs(got-want) > 1e-9 {
 			t.Errorf("ItemFont(%g) = %g, want %g", h, got, want)
 		}

@@ -57,13 +57,14 @@ export const kindTitle = (kind: string): string => STATIC[0].items.find((i) => i
 /** The group at the sidebar's foot: its link, above the theme picker, About and who is signed in. */
 export const BOTTOM: NavGroup[] = [{ title: 'Account', items: [{ href: '/settings/', label: 'Settings', icon: 'settings' }] }];
 
-/** The sidebar: one link per building into its editor, the home page (where one is added) first, their templates last. */
+/** The sidebar: up to five building links into its editor, the home page (where one is added) first, their templates last. */
 export const navGroups = (buildings: { id: number; name: string }[]): NavGroup[] => [
 	{
 		title: 'Spaces',
 		items: [
 			{ href: '/', label: 'Home', icon: 'home' },
-			...buildings.map((b): NavItem => ({ href: `/building/?id=${b.id}`, label: b.name, icon: 'building' })),
+			...buildings.slice(0, 5).map((b): NavItem => ({ href: `/building/?id=${b.id}`, label: b.name, icon: 'building' })),
+			...(buildings.length > 5 ? [{ href: '/#buildings', label: 'All buildings…', icon: 'list' as const }] : []),
 			{ href: '/templates/', label: 'Building templates', icon: 'template' }
 		]
 	},

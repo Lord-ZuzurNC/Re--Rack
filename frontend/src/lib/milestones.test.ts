@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, dayLabel, due, frozen, frozenMilestones, groupPending, layoutWeek, milestoneScope, monthGrid, moveDay, validMonth, type CalEvent, type Milestone } from './milestones';
+import { agendaDays, projectReturn, windowDates, addMonths, breathes, breathing, breathingPlaces, calendarEvents, covers, dayLabel, due, frozen, frozenMilestones, groupPending, layoutWeek, milestoneScope, monthGrid, moveDay, validMonth, type CalEvent, type Milestone } from './milestones';
 import type { Request } from './requests';
 import type { Entry } from './scope';
 
@@ -33,6 +34,12 @@ describe('covers', () => {
 
 describe('breathing', () => {
 	const events = [ev(1, 1, '2026-12-10', '2026-12-12'), ev(2, 2, '2026-12-12', '2026-12-20'), ev(3, 3, '2026-11-01', '2026-11-02')];
+	it('holds the shared project highlight still at peak under reduced motion', () => {
+		const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+		const reduced = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.breathing\s*\{([^}]+)\}/)?.[1];
+		expect(reduced).toContain('animation: none');
+		expect(reduced).toContain('--breathe-level: 1');
+	});
 	it('projects with a window on today', () => {
 		expect([...breathing(events, '2026-12-12')]).toEqual([1, 2]);
 		expect([...breathing(events, '2026-12-13')]).toEqual([2]);
@@ -247,7 +254,7 @@ describe('layoutWeek', () => {
 		const out = keys(layoutWeek(['', '', '2027-06-01', '2027-06-02', '', '', ''], [ce('r', 'reservation', '2027-05-20', '2027-06-10')], 3));
 		expect(out).toEqual([[], [], ['r<'], ['r>'], [], [], []]);
 	});
-	it('reservations first, then pending, then milestones, each by start then key, whatever the order given', () => {
+	it('reservations first, then milestones, then one pending group, each by start then key, whatever the order given', () => {
 		const out = layoutWeek(
 			week,
 			[
@@ -260,7 +267,7 @@ describe('layoutWeek', () => {
 			],
 			9
 		);
-		expect(keys(out)[0]).toEqual(['r0<>', 'r1<>', 'r2<>', 'p0<>', 'p<>', 'm<>']);
+		expect(keys(out)[0]).toEqual(['r0<>', 'r1<>', 'r2<>', 'm<>', 'p0<>']);
 	});
 	it('takes the lowest lane free on all its days, leaving null under a taken lane', () => {
 		const out = keys(
@@ -273,7 +280,7 @@ describe('layoutWeek', () => {
 		const out = keys(layoutWeek(week, [ce('a', 'reservation', '2027-06-14', '2027-06-14'), ce('b', 'reservation', '2027-06-15', '2027-06-15')], 3));
 		expect(out.slice(0, 2)).toEqual([['a<>'], ['b<>']]);
 	});
-	it('folds per day, counting the underlying requests in a hidden pending group', () => {
+	it('folds complete milestone spans, counting the underlying requests in a hidden pending group', () => {
 		const out = layoutWeek(
 			week,
 			[
@@ -286,14 +293,33 @@ describe('layoutWeek', () => {
 			],
 			2
 		);
-		expect(keys(out).slice(0, 2)).toEqual([['r1<>', 'r2<>'], ['m1<>', 'm3<>']]);
-		expect(out.map((d) => d.more)).toEqual([2, 0, 0, 0, 0, 0, 0]);
+		expect(keys(out).slice(0, 2)).toEqual([['r1<>', 'r2<>'], ['m3<>']]);
+		expect(out.map((d) => d.more)).toEqual([2, 1, 0, 0, 0, 0, 0]);
 		expect(out.map((d) => d.pendingMore)).toEqual([2, 0, 0, 0, 0, 0, 0]);
 	});
 	it('shows a milestone in the last lane under max', () => {
 		const out = layoutWeek(week, [ce('r', 'reservation', '2027-06-14', '2027-06-14'), ce('m1', 'milestone', '2027-06-14', '2027-06-14'), ce('m2', 'milestone', '2027-06-14', '2027-06-14')], 2);
 		expect(keys(out)[0]).toEqual(['r<>', 'm1<>']);
 		expect(out[0].more).toBe(1);
+	});
+	it('keeps a milestone in its weekly lane across reservation gaps and restarts on Monday before pending', () => {
+		const events = [
+			ce('p', 'pending', '2027-06-18', '2027-06-21'),
+			ce('m', 'milestone', '2027-06-18', '2027-06-21'),
+			ce('r', 'reservation', '2027-06-19', '2027-06-19')
+		];
+		const out = layoutWeek(week, events, 2);
+		expect(keys(out).slice(4)).toEqual([[null, 'm<'], ['r<>', 'm'], [null, 'm>']]);
+		expect(out.slice(4).map(d => d.pendingMore)).toEqual([1, 1, 1]);
+		expect(keys(layoutWeek(['2027-06-21'], events, 2))).toEqual([['m<>', 'p<>']]);
+		expect(keys(layoutWeek(week, events, 0))[5]).toEqual(['r<>']);
+	});
+	it('lists only occupied days on phones, including all groups', () => {
+		const day = '2027-06-18';
+		const events = [ce('p', 'pending', day, day), ce('r', 'reservation', day, day), ce('m', 'milestone', day, day)];
+		const dates = new Map(monthGrid(2027, 6).flat().map(d => [d, d === day ? events : []]));
+		expect(agendaDays(dates)).toEqual([[day, events]]);
+		expect(agendaDays(new Map())).toEqual([]);
 	});
 	it('leaves the list it was given in its order', () => {
 		const list = [ce('m', 'milestone', '2027-06-14', '2027-06-14'), ce('r', 'reservation', '2027-06-14', '2027-06-14')];
@@ -385,8 +411,8 @@ it('lists each frozen project once, counts owned items, and links the milestone 
 		ev(3, 2, '2027-06-14', '2027-06-22'), ev(4, 3, '2027-06-10', '2027-06-13'),
 		ev(5, 4, '2027-06-22', '2027-06-24'), ev(6, 5, '2027-06-14', '2027-06-14')
 	], entries, '2027-06-14')).toEqual([
-		{ projectId: 2, count: 2, until: '2027-06-24T00:00:00Z', href: '/device-list/?project=2&milestone=2' },
-		{ projectId: 5, count: 0, until: '2027-06-14T00:00:00Z', href: '/device-list/?project=5&milestone=6' }
+		{ projectId: 2, count: 2, from: '2027-06-10T00:00:00Z', until: '2027-06-24T00:00:00Z', href: '/device-list/?project=2&milestone=2' },
+		{ projectId: 5, count: 0, from: '2027-06-14T00:00:00Z', until: '2027-06-14T00:00:00Z', href: '/device-list/?project=5&milestone=6' }
 	]);
 });
 
@@ -396,6 +422,11 @@ it('sorts numeric pending lanes and counts an individual folded window', () => {
 	const [out] = layoutWeek([day], [pending, { ...pending, key: 'request:2', label: 'two' }], 1);
 	expect(out.rows[0]?.ev.label).toBe('two');
 	expect(out.pendingMore).toBe(1);
+});
+
+it('starts a frozen project at its earliest window, whatever the order', () => {
+	const events = [ev(1, 2, '2027-06-16', '2027-06-20'), ev(2, 2, '2027-06-12', '2027-06-13'), ev(3, 2, '2027-06-15', '2027-06-18')];
+	expect(frozenMilestones(events, [], '2027-06-12').map((line) => line.from)).toEqual(['2027-06-12T00:00:00Z']);
 });
 
 it('links the first frozen milestone when two milestones for a project end together', () => {
@@ -411,4 +442,15 @@ it('distinguishes a start, an end and an ongoing event in the day label', () => 
 		ongoing, { ...ongoing, label: 'Rack', from: '2027-06-14T09:00:00Z' }, { ...ongoing, label: 'Supply', to: '2027-06-14T18:00:00Z' }
 	], '2027-06-15');
 	expect(label).toBe('Monday 14 June 2027, reservation Host, reservation Rack starts, reservation Supply ends');
+});
+
+it('accepts only a projects page return with optional query or fragment', () => {
+	for (const url of ['/projects/', '/projects/?project=3#events', '/projects/#project-1']) expect(projectReturn(url)).toBe(url);
+	for (const url of [null, '', 'https://other/projects/', '//other/', '/projects/../login/', '/projects/other', '/projectsX', '/projects', '/projects/x?foo', 'x/projects/?', '/projects/xx#', '/projects/.']) expect(projectReturn(url)).toBeNull();
+});
+
+it('formats a single calendar date once regardless of time', () => {
+	expect(windowDates('2027-06-14', '2027-06-14T18:00:00Z')).toBe('14 Jun 2027');
+	expect(windowDates('2027-06-14T00:00:00Z', '2027-06-14')).toBe('14 Jun 2027');
+	expect(windowDates('2027-06-14T12:00:00Z', '2027-06-15')).toBe('14 Jun 2027 – 15 Jun 2027');
 });

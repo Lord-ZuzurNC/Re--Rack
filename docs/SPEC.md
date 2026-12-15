@@ -121,7 +121,18 @@ any item in stock:             stock-area (own project or internal, no inheritan
   a tag containing whitespace. The editor suggests existing tags and warns about similar
   spellings, including case, spacing, common English plurals and single-character edits.
   A warning leaves the entered text available to save. See **Tags** (§13) for discovery
-  and admin rename or merge.
+  and admin rename, merge or removal.
+- **Free-tag names.** A free tag is one that is neither `internal`, a project's own tag
+  nor a relation tag. A name given by a rename holds no whitespace, no comma and no `::`,
+  64 characters at most, and is compared without case against `internal`, every project's
+  own tag and every other stored tag: `ORION` is refused as "`orion` is Orion's project
+  tag", `Noc` as already existing when `noc` does. A tag may change its own case. The Tags
+  page checks the same rules before sending and warns, without refusing, about a close
+  spelling of another tag.
+- **Removing a free tag.** An `admin` can remove a free tag from every item carrying it
+  (§13). The items stay. The server reads the affected items again in the transaction that
+  removes the tag and refuses, changing nothing, if their number is no longer the one the
+  admin was shown.
 
 ## 5. Accounts & Permissions
 
@@ -213,18 +224,28 @@ Removing or reassigning these references clears the block.
   account by it, by its email when unset.
 - Creating an account takes a 6-digit code mailed to its address, which the new user gives
   the admin to confirm: nothing is created before. The initial MagicLink is then sent at
-  account creation. The admin can resume an unexpired invitation from People or cancel
+  account creation. The admin can resume an unexpired invitation from People or revoke
   it to invalidate its code. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
 - **Login:** the user gives their email; a link (`/login/?token=…`, on the `PUBLIC_URL`
   host) and its token are mailed, valid 15 minutes and once. Without a configured public
-  URL the email carries the token alone. Before accepting a request, Login checks the public
-  mail-mode flag. With mail off, it announces setup mode and offers *Get a login token*,
-  which is written to the server log for an existing account. Asking again cancels the
-  earlier one, and an address may ask once a minute. Login shows the remaining wait and
-  disables another request for that address during the wait. The answer never says whether the
-  address has an account. Following the link logs in at once; the token can be pasted
-  instead. The browser receives a host-only HttpOnly session cookie, with `SameSite=Lax`,
+  URL the email carries the token alone. Login asks the public mail-mode flag while it
+  loads (a failure offers Retry) and learns the mode again from each request's answer, so
+  its button works before the flag arrives: *Continue*, then *Get a login link* with mail,
+  *Get a login token* with mail off (setup mode, the token written to the server log for an
+  existing account, the token step naming the address and `docker compose logs re-rack`).
+  One noun per mode (link or token) and one verb (*Get*). Asking again cancels the
+  earlier one, and an address may ask once a minute. During the wait the button stays
+  focusable (`aria-disabled`); the remaining time sits under it and pressing it says to
+  wait. The answer never says whether the address has an account. Following the link logs
+  in at once; the token can be pasted instead, or the whole link: Login takes the 64 hex
+  digits out of what is pasted. The email step always offers *I have a login token*; the
+  token step survives a reload in the tab (sessionStorage). A link that fails while the
+  browser already has a session goes on to the destination; otherwise it explains why
+  links fail, then requests a new one in one click for the remembered address (landing on
+  *Check your email*) or offers *Enter your email again*. *Change address* returns to the
+  email step with the address selected. Login names the destination in words (a sidebar
+  label, or "this item", "this rack", "this building"). The browser receives a host-only HttpOnly session cookie, with `SameSite=Lax`,
   `Path=/` and `Secure` over HTTPS (including HTTPS terminated at the proxy). A session
   lasts 7 days from its last use. Renewal extends the database expiry and refreshes the
   cookies at most once an hour. A failed emailed link is cleared and offers a fresh request.
@@ -245,6 +266,9 @@ Removing or reassigning these references clears the block.
 
 
 ## 6. Placement & Spatial Model
+
+Before changing a placement, the object and rack pages show the effects on reservations,
+requests, milestones and hosted VMs (§§7, 10). These checks leave server permissions unchanged.
 
 - Background grid: **1 cell = 100×100 mm**, drawn as a dot on each grid point.
 - **building**: its wall outline defines its footprint. Pointer-placed and dragged
@@ -337,19 +361,22 @@ Removing or reassigning these references clears the block.
   convex hull. The server independently guards wall saves and minimum rack-space
   centre distances.
 - **Editor layout**: the ribbon holds building actions, floor navigation, history, zoom,
-  and the tool picker with its options. Floor actions include Rename and Delete.
+  and the tool picker with a fixed-height options row. Escape and outside presses
+  close menus. Floor actions include Rename and Delete.
   Buildings with walls and an existing floor open in Move / deform. Creating a floor
   switches to Add room and shows the next step. Default numbered names fill the first
   free number in the current building. A mouse or keyboard can open concise gesture
-  help. Phones get icon tools with accessible names, 44 px targets on coarse pointers,
+  help and a Keys reference from How to. Rack-spaces show the rack name or Free.
+  The thick edge marks the front and uses the rack project's colour. Phones get icon tools with accessible names, 44 px targets on coarse pointers,
   and a canvas at least 55% of the viewport height. History stays outside overflow.
   Measurements and clash labels use solid chips, and editor notices appear above the plan.
-- **Details**: opens beside the canvas on wide screens and in a bottom sheet on phones.
-  The reserved desktop column keeps selection from reflowing the plan. The Select list
+- **Details**: opens beside the canvas on wide screens. Closing it returns the space to
+  the plan. Phones use a bottom sheet in portrait and a side sheet in landscape.
+  Undo, Redo and Fit stay in the sheet header. The Select list
   holds the floor's rooms, tables, stock-areas, rack-spaces and power sockets. X and Y in
   millimetres describe the centre of a rack-space or socket or a polygon's top-left.
-  The fields identify their coordinate frame and show an inline refusal if an edit
-  fails. Shape handles appear for the selected or hovered shape. Selected handles sit
+  The fields identify their coordinate frame, retain refused input with a nearby
+  error and acknowledge saved values. Wall edits stay drafts until Save walls. Shape handles appear for the selected or hovered shape. Selected handles sit
   above the rest of the plan. The first corner is selected initially. Extra vertices
   can be removed while keeping at least four corners and the room origin. Rack-space
   Angle and Rotate controls appear together. The socket type is editable.
@@ -360,7 +387,8 @@ Removing or reassigning these references clears the block.
   that removed connected cables, requests or alerts is refused with a reason. A creator
   can undo creation of a spatial container during their authenticated session.
   Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes, with Command equivalents.
-  Escape cancels a drawing or clears the selection. Delete opens confirmation when
+  Successful undo and redo name the edit. In-app navigation asks before discarding
+  unsaved changes. With menus closed, Escape cancels a drawing or clears the selection. Delete opens confirmation when
   allowed. On the focused plan, V, W, R, T, S, K and P pick tools. Arrows move the selected
   object or drawing cursor by 100 mm. Ctrl or Alt with an arrow moves it by 1 m.
   Position accepts typed X and Y and an optional wall-segment length. Enter places a
@@ -397,28 +425,33 @@ Removing or reassigning these references clears the block.
 - **Supported moves**: rack → another rack-space; server/equipment/power-supply → a different
   slot in the same rack or another rack; power-supply → another power-socket; any item → stock-area.
   An item move into a rack shows the destination faces and lets the user pick a free slot.
-- **Cascading deletion**: deleting a non-empty container offers to move its contents to a
-  `stock-area` (default behavior) or delete everything.
+- **Occupied rack-spaces**: the editor blocks deletion before confirmation and links
+  to the rack so it can be moved first. The server still checks for a stale plan.
+- **Cascading deletion**: deleting a non-empty rack offers to move its contents to a
+  `stock-area` (default behavior) or delete everything. Before a rack move or deletion,
+  a confirmation names the affected items, live and upcoming milestones and pending
+  requests. Moving the rack keeps its contents mounted. Moving the contents to stock
+  unmounts them. Cascading deletion removes them and their power connections.
 - **Rack page** (`/rack/?id=`): draws the front and rear faces, with half-depth ghosts,
   today's milestone and dashed outlines for pending rack-position requests. The caption
-  gives the same free U as every view (a U taken on either rail is not free), the largest
-  free run with its position, and how much of the free space pending requests ask for
+  gives total physical free U across both rails, the largest unclaimed run with its position, and how much of the free space pending requests ask for
   (each half-U counted once even when several requests claim it). Requests that overlap mounted equipment
   have a narrow outline and name the blocking item in the linked request list.
   **Free run** shows each contiguous stretch of physically unoccupied U on the selected
   rail. Choosing a run or clicking a gap selects a position and outlines it as **Picked**.
-  The position selector within the run offers half-U steps, and pending claims are
-  named in the selector and selection status. On a phone the status and actions are
-  brought into view after tapping the face.
-  **Mount here** opens the creation dialog on the rack with the U and rail preselected.
+  The numeric position stays within the run in half-U steps. Switching rails keeps the
+  position if it fits. A tap opens actions beside the pick or in a sticky phone bar.
+  A solid outline and a single warning identify all pending requests on the pick.
+  **Mount** opens creation in place with kind, name, height and project first. **More**
+  includes placement and power settings. U-mounted power supplies always use the rear
+  rail. A blocked position offers the nearest fit when available.
   The same role that can move the rack can mount there, with an admin required when the
   chosen placement overlaps a pending request. A successful mount stays on the rack
   and focuses the new item. **Reserve a slot** opens the request form for readers who
   can file for the rack's project or for any of their projects on an internal rack.
   It carries the selected U and rail and warns about pending claims before opening the form.
   The power section shows load, known maximum draw, unplugged power supplies and overloads.
-  An item move opens under its card with this rack preselected. Use the main faces to
-  pick a position here and the preview faces to pick a position in another rack.
+  An item move opens under its card with this rack preselected. Pick a position on the compact preview beside the fields for either the current or another rack.
   The rack title is its name, with its kind, height, shape and location below it. A full-depth
   item has one card under Front and a stub under Rear. Items that take no U are grouped
   under **On the frame (0U)**. Cards group ownership and tags under **Project and tags**.
@@ -503,9 +536,14 @@ the exports' color on paper (3:1 or more on the page, where Latte's own yellow i
 beside its Cables line; clicking it opens a picker under that line, every provider it may
 take as one button (power-supplies with their load once this one is on them, sockets
 with how many cables they already carry), disabled where the server would refuse it. One
-click plugs; Escape or the icon again closes it. No permanently visible dropdown. The
-power-supplies are grouped by where they are: *In this rack* first, then *Elsewhere:
-<rack>* per other rack, then *Not in a rack*. A power-supply's own rows also say what it
+click plugs; Escape, the icon again or the picker's *Cancel* closes it. No permanently
+visible dropdown. The power-supplies are grouped by where they are: *In this rack* first,
+then *Same room: <rack>*; the rest (*Elsewhere: <rack>*, *Not in a rack*) and the sockets
+of other rooms wait behind *Other racks…* and *Other rooms…*. Without a known room
+every group shows. A caveat that holds for the whole list (no declared draw, a shared
+socket) is said once above it. Plugging and unplugging take effect at once, each with an
+*Undo* in its confirmation; neither asks first. A cable to a power-supply links to that
+power-supply's page. A power-supply's own rows also say what it
 *Feeds* (each consumer, linked, with its declared draw), and its maximum draw is changed
 from an *Edit* button there, nowhere else.
 
@@ -536,15 +574,19 @@ from an *Edit* button there, nowhere else.
   its own page.
   A rack-position request draws the picked rack, front and rear, with the requested
   and other pending slots outlined. The U position starts empty unless prefilled.
-  Clicking an empty U sets the position. The form flags pending overlaps and prevents
+  Pick an empty U or activate a free range by keyboard or touch to set the position.
+  Rack selection and the face precede the object and date fields. Mounting details
+  are collapsed. Cancel returns to the originating rack view when supplied. The form flags pending overlaps and prevents
   filing on a slot that is already occupied. Queue rows offer **Show rack** to see
   the proposed slot alongside the real rack contents and other pending requests. On global-visual, **Request a rack here** in an empty rack-space's preview opens a
   request with that rack-space selected, for readers who can file.
 - One paginated request list has **To decide**, **Mine** and **All requests** scopes
-  with counts, status and project filters, and pending-first, newest or oldest sorting.
+  with counts scoped to the linked rack or request, status and project filters, and pending-first, newest or oldest sorting.
   Scope, status, project and page are carried in the URL. Select pending rows on a
   page to approve or reject them. Bulk approvals follow the individual conflict
-  confirmations, and a bulk rejection can use the same optional reason for each row.
+  confirmations. Cancelling stops the batch and preserves undecided selections.
+  A conflicting selection disables bulk approval. Bulk rejection remains available
+  with one optional reason for the selected rows.
   Links from a rack can filter the queue to that rack or to an individual request.
   Each entry names its target and, for a rack-position or rack-space request, where
   the item goes ("U30, 2U, front rail") or the rack it makes ("42U, 4-posts"). The entry
@@ -555,8 +597,10 @@ from an *Edit* button there, nowhere else.
   half-U of a rail in one rack, two requests for one rack-space, or two reservations of one
   object, whose windows meet (no start: from now; no end: for good). Filing one asks first,
   naming the pending ones it overlaps; both rows then read "Conflicts with #n" until one is
-  decided. Approval names the requests it will block and offers to reject eligible
-  conflicts in the same decision. Selected rejections and the approval succeed
+  decided. **To decide** pairs each pending request with its first available
+  competitor in queue order before pagination. Approving either rejects its paired
+  peer in the same transaction. The confirmation names both outcomes and offers
+  explicit checkboxes for any additional eligible conflicts. Selected rejections and the approval succeed
   together, and each conflict rejection records “Conflicts with approved #n”. Any
   remaining pending request that the approval blocks offers Reject and links to the
   blocker. Reject asks for confirmation of finality and an optional reason, shown as
@@ -600,14 +644,15 @@ list's All view requires each returned object's own name to match, racks include
 global-visual fills in-scope racks in neutral grey and hatches out-of-scope racks at full
 opacity. Empty rack-spaces have a fixed fill and a **Free** nameplate in every scope.
 Rack nameplates show the rack name and the chosen figure (free U and largest contiguous
-block, declared watts, or active and upcoming reservation count). Floor tabs and the
+block, declared watts, or active and upcoming reservation count). Tight plates keep only
+the figure at 12 screen pixels. Undrawn floors say “not drawn yet”. Otherwise floor tabs and the
 selected floor's summary give the physical rack count, total free U and empty rack-space
 count regardless of scope. Floor contents lists each rack-space once, with a Scope column
 and an **Only in scope** toggle. The separate list holds the other floor contents.
 rack-view draws the racks in
-scope, dims their contents that are out of scope, and lists the in-scope objects outside
+scope, hatches their contents that are out of scope, and lists the in-scope objects outside
 any rack. device-list has one row per object in scope. Its *size* is a rack's own height
-or a mounted item's U count, its *position* a mounted item's U (`0U` on the frame), its
+or a mounted item's U count, its *position* a mounted item's U (`frame` for a 0U mount), its
 *free U* the largest contiguous run on a rack, and its *reservation* the dates of the
 window (sorting by release date). Its *power* is a power supply's load when positive or
 another object's declared watts. A row opens the
@@ -620,17 +665,28 @@ shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
 or to the building plan on its room; a mounted one also shows its rack's faces, every other
-item dimmed and the subject outlined. A strip below the title and actions lists approved
-reservations, pending requests, active or upcoming milestones and VM hosting windows
-with their dates and links to the relevant request, calendar or rack view. With no
-holds it says "Nothing holds this object". The title area also shows its kind, the project
-swatch and name, *Copy name* and labelled previous and next links.
-*Move* opens the destination form. When mounted in a rack, its faces show clickable
-free U runs for the selected mount. Changing the object's project during a reservation
-or milestone freeze shows the Move stakes and requires acknowledgment. The object
-Delete modal explains what goes with it, including reservations, milestone holds,
-cables and VM hosting, and says the deletion cannot be undone. Cancel receives focus.
-The rack page keeps its own Move and Delete behaviour (§7).
+item dimmed and the subject ringed in a fixed dark outline; the sentence above them names
+the rack, U, room, floor and building and is followed by a *Rack view* link. A strip
+below the title and actions lists approved reservations, pending requests, active or
+upcoming milestones and VM hosting windows with their dates and links to the relevant
+request or calendar day. A milestone under way reads "Now, until <date>"; one ahead gives
+its window and the days left ("22–24 Dec 2026 (in 8 days)") and, like a reservation not
+begun, is shown quieter. An overloaded power-supply leads the strip of its own page and
+of every object plugged into it, in the danger colour, so the strip never says "Nothing
+holds this object" over an overload. With no holds and no overload it says so. The title
+area also shows its kind, the project swatch and name, a *Copy name* icon and labelled
+previous and next links. A link naming an unknown kind, no id or an id that no longer
+exists says which, with *Back* and a link to the device list, and loads nothing else.
+*Move* opens the destination form: its targets are grouped by building and room, the
+current one marked, with a filter on place or name. When mounted in a rack, its faces show clickable
+free U runs for the selected mount. Move, project changes and Delete show the same reservations,
+pending requests, milestones, VM windows and power connections. Acknowledgment names
+the project leads other than the reader. A change of target resets the checkbox. The
+Delete dialog focuses Cancel and disables Delete until the reader acknowledges the
+listed stakes. A failed requests or events lookup leaves holds unknown. The reader
+can retry or acknowledge the uncertainty and proceed. When cables cannot load,
+capacity stays unknown and Plug is unavailable until a successful retry.
+The rack page confirms its own Move and Delete actions (§7).
 Reservation actions sit beside the other page actions. An object reservation starts
 with its project preselected and returns to the object after filing. The *VM hosting*
 card lists each hosted project's name, swatch, window and request, and the authorized
@@ -638,7 +694,9 @@ card lists each hosted project's name, swatch, window and request, and the autho
 *VM host* badge with those project swatches.
 Each editable card has an *Edit* action in its header. Its form replaces the card's
 read view and has *Save* and *Cancel*. Power is edited in the Power card. Rail, U
-position and destination change through *Move*. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
+position and destination change through *Move*. Depth and height change in place when
+nothing else occupies the rails and U they would take (a full-depth item going half picks
+the rail it keeps); otherwise the form names what is in the way and points to *Move*. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
 link above its title, to the page it hangs off: the list of its kind for an object (Racks,
 Rackable or Not-Rackable), Buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
@@ -689,18 +747,23 @@ thick front edge of its rack-space, in its project's color; an empty rack-space'
 neutral.
 
 - **global-visual**: building and floor tabs lead to a plan showing rooms, rack-spaces and
-  power sockets on a faint grid (40% opacity). The plan fits on entry and floor change.
-  **Fit** and 0 fit it again, and the plan toolbar includes zoom and rack-note controls.
-  A click, tap or focus on a table rack link opens the interactive front and rear rack
-  preview. A desktop table preview appears beside its row. On phones the
-  preview appears as a bottom sheet, with the tapped rack visible above it. **Open rack**
+  power sockets on a faint grid (40% opacity). Entry, floor changes, **Fit** and 0 frame
+  drawn rooms and rack-spaces, falling back to floor stock areas, walls and finally the
+  default view. Zoom buttons and keys anchor on the visible selection or content centre.
+  The toolbar groups **Show**, zoom and **Export**. The key reflects marks on this floor.
+  Click or tap a rack-space to preview it. In the desktop table, click a rack button or
+  press Enter to open the preview beside the table. Tab follows the table controls and
+  Down moves into preview actions. The faces scroll to the first occupied U from the top
+  or the largest free run. **Show on plan** keeps the toolbar visible. On phones, filters
+  fold behind a count and compact contents rows open the same sheet as a plan tap.
+  A placed rack-space zooms to at least 60 px wide above the sheet. **Open rack**
   goes to the rack. **Reserve** starts a rack-position request for eligible readers,
   prefilled at the start of the largest free block when one exists. Empty rack-spaces
   offer **Request a rack here** to readers who may file. Close, Escape and an outside tap
-  dismiss the preview. Changing a filter or floor clears the plan selection. The plan key
-  names each mark and lists device-appropriate controls. A floor with no rooms or stock
+  dismiss the preview. Changing a filter or floor clears the plan selection. Device-specific
+  hints explain the controls. A floor with no rooms or stock
   areas has an empty state that links authorized readers to the building editor.
-- **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
+- **rack-view**: all racks by default, filterable. Front and rear faces (front only on two-post racks), all
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
   drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
   is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
@@ -709,32 +772,40 @@ neutral.
   `dark-blue`, `dark-green`, `purple` and `brown`. The U numbers run between the two faces,
   1 at the bottom. A half-depth item leaves the other face free: that face draws it as a
   dashed grey ghost reading "name · rail" (not on a 2-posts rack, which has no rear rails).
-  The SVG and PDF exports also draw these ghosts. The rack caption gives total free U
-  and the largest contiguous run with inclusive positions. The legend above the racks
+  The SVG and PDF exports also draw these ghosts, pending outlines and their key.
+  The caption separates physical free U, the union of pending claims on that free space
+  and the largest unclaimed run. The Free U filter still uses the largest physically
+  free run. The collapsible legend above the racks
   explains project colors, pending outlines, the filter hatch, milestone rings and the
   reservation markers. A diamond marks an active or upcoming reservation; an exclamation
   mark beside it indicates an active reservation ending within seven days. The rack's
-  pending claims are shown on their rails, filtered by project when a project is selected.
+  pending claims include every project on each displayed rack.
   On phones one Front/Rear control switches all the racks together. Item details open on
   hover, keyboard focus or the first touch. They include an **Open** link and a **Reserve**
   link for eligible objects and readers. A free U opens a prefilled rack-position request
-  for readers allowed to file for that rack.
+  for readers allowed to file for that rack. **Request space** offers the same action by
+  keyboard. Filing and cancelling return to the filtered rack view. On phones details
+  open in a closable sheet below the item. Changing filters dismisses details.
 - **device-list**: table, one row per item. Columns: name, kind, rack, position, size,
   free U, rack-space, room, building, reservation, power, project; the project name follows
   a swatch of its color (grey and "Internal" for none, sorted after every project); counts
   and positions are right-aligned. The sort lives in the URL (`sort=<column>`, `desc=1`), as
   the filter does. The header stays in view down a long list, and one result count sits
   beside CSV and PDF. All and Racks put Free U in the first filter row. On phones the
-  filter form folds under **Filters**, and the name column stays visible during horizontal
-  scrolling. Press `/` to focus the Name filter.
+  filter form folds under **Filters** and rows stack below 45rem. On desktop Name stays
+  visible during horizontal scrolling. Sorts place blanks last and break ties by name.
+  A third click restores ascending name order. Press `/` to focus the Name filter.
   The sidebar's three lists (§13) drop redundant columns: Racks has no Rack, Kind, Position
   or Power; Rackable has no Rack-space or Free U; Not-Rackable shows Location in place of
   the rack columns and omits Kind. Columns empty across the list are omitted, with Room
-  and Building always included. Rack rows leave the Rack cell blank.
+  and Building always included alongside Name. Empty lists retain their headers. Rack rows leave the Rack cell blank.
   Checkboxes select individual rows or all visible rows. Filtering preserves hidden
-  ticks, reports how many are hidden and offers **Clear selection**. CSV and PDF export
+  ticks, reports how many are hidden and offers **Show them** and **Clear selection**.
+  Shift-click selects a range in displayed order. **Add tag** and **Reserve** preview
+  eligible visible ticks and name skipped rows. Each write uses the existing permissions.
+  Successful rows are unchecked and failures remain selected with a reason. CSV and PDF export
   the checked visible rows, or all visible rows if none are checked, in the same column
-  order and sort. Both always include Room and Building. Their filenames include the
+  order and sort. Both show the export count and always include Name, Room and Building. Their filenames include the
   list name and UTC date. The device-list PDF query may repeat `selected=<kind>:<id>`
   to restrict the export to specific rows within the current filter. An empty list
   offers to clear its filters and shows the largest available run when a Free U filter
@@ -745,28 +816,27 @@ neutral.
   page's own background and text, each naming its rack and U ("orion-db-1 · R01 U10") and
   linking to its object; then its milestones, filled in their project's color with that
   color's text color (as on rack-view). Reservation start and end are shown on the bar
-  and in the day detail. Reservations stay visible. Milestones beyond the available
-  daily lanes fold into “+n milestones”. Click a day or press Enter to open its details,
+  and in the day detail. Reservations stay visible. Reservations and milestones each keep
+  a fixed-height lane for their whole span within a week. Milestones take priority
+  over pending windows. Overflow counts distinguish milestones from pending requests. Click a day or press Enter to open its details,
   including the project and dates of each event and links to the affected items. On a
-  phone, tapping an event also opens the day detail. Escape, a click outside or focus
+  phone below 45rem, an agenda shows only days with events, with dates, counts
+  and full labels. Day details let planners add a milestone for that day. A sole
+  eligible project is preselected. Save and Cancel honor a local return to `/projects/`. Escape, a click outside or focus
   leaving the disclosure closes it. A window with no reservation date runs from today
   to its release (its release day alone once past). The *Pending requests* toggle
   (`?pending=1`) adds dashed, muted windows grouped by dates and rack, with “+n pending”
   counting the requests that did not fit. Beside the month, **Frozen now / soon** lists
   reservations under way or starting within seven days, soonest first, alongside one
-  milestone summary per project in that period. The project line counts its owned
+  milestone summary per project with owned items in that period. The project line counts its owned
   items, shows the latest relevant release date and links to that milestone's items
   in device-list. Below the grid, the milestone table shows **Alert lead** in days.
   Under-way milestones use the strongest warning treatment, approaching ones use the
-  warning hue, and past ones use a neutral badge. In the visual views
-  (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
-  project's color during the milestone window: on rack-view a rack's frame with a soft glow
-  growing and fading around it, its items in that project held still with a ring in their text
-  color, and the rack's caption naming the milestone and its end ("Milestone: Orion go-live ·
-  until 11 Dec 2026"), as an item's tooltip does, a device-list row with its background
-  swinging between transparent and a light tint, and the calendar's chip of an event on
-  today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
-  reduced motion it holds still at its peak. Global-visual marks a rack with a **Milestone**
+  warning hue, and past ones use a neutral badge. Rack faces use static rings and a caption naming the milestone,
+  its end and the affected count. Device lists show the milestone once above the rows
+  and tint the affected rows. Only calendar events belonging to a project in a
+  milestone window today share the row tint’s breathing animation (2.4 s, ease-in-out), held at its peak under
+  reduced motion; the legend names that highlight when it shows. Today has a separate date marker. Global-visual marks a rack with a **Milestone**
   label on the plan and in the table when its project or contents have a milestone today.
 
 ## 11. Alerts & Notifications
@@ -776,6 +846,8 @@ neutral.
   views, Calendar, Reports, Requests and Templates: the bell icon alone with a bare count
   of the unread ones. Its list is a popover that Escape or a click outside closes, headed by
   **Mark all read** and **Delete all read**; each notification has a × that deletes it.
+  The count appears once the list has loaded. A deletion leaves the list at once and
+  offers *Undo* for 15 seconds; the server is told when that time is up or the page is left.
   Hardware alerts link to the rack or object. Request alerts link to Requests,
   and `GET /api/v1/notifications` includes a `milestone_url` for alerts whose
   milestone still exists, opening Calendar for its project and start month.
@@ -858,14 +930,27 @@ viewing one is not enough.
 - **History API.** `GET /api/v1/reports` and successful `POST /api/v1/reports` return
   `pdf_bytes` without returning the PDF body. For scheduled reports, `last_alerts`
   or `alerts_from` and `alerts_to` record the alert window used to generate that
-  PDF. Older PDFs can have no recorded window. `GET /api/v1/reports/{id}/pdf`
+  PDF; `since_previous` marks a window that ran from the schedule's previous run, with
+  `alerts_from` its moment instead of a day. Older PDFs can have no recorded window. `GET /api/v1/reports/{id}/pdf`
   opens the PDF inline or downloads it with `?download=1`. Its filename includes
   the scope, UTC generation date and report ID.
-- **Reports page.** Generate a report by choosing a scope. The page highlights a new report
-  or a report opened from a link and offers the prior PDF before repeating generation within
-  one minute. Filter history by type, scope or a schedule’s runs. Schedule cards start with
-  their actions and summarize cadence, scope, coverage and the last result. Failed runs are
-  summarized above the cards. An available PDF from the last run opens directly from its card.
+- **Reports page.** Generate a report by choosing a scope. The scope starts on the one last
+  generated for in this browser if it is still allowed, else on Global for an `admin`, else
+  on the only scope allowed; Generate stays enabled and names a missing scope inline. A new
+  schedule starts on the scope last scheduled, else on that one. The page highlights a new
+  report or a report opened from a link and offers the prior PDF before repeating generation
+  within one minute. History filters by type and scope appear past five reports; a
+  schedule's runs filter shows as a removable chip and is cleared when that schedule is
+  removed, whose reports then read "From a removed schedule". A since-previous run reads
+  "Alerts since the previous run" with that run's UTC time. Schedules are rows of one list:
+  a name telling them apart ("Every Sunday · Orion", with the alert window or the number
+  when two would read alike), a badge for the last result and one for Paused, then the
+  window, next run and last run. Run now, Edit, the last PDF and its runs come first;
+  Pause and Remove schedule sit under More. Failed runs are named, each with its own link,
+  in a danger banner above the list, and a failed run says what to do next.
+- **Run now** answers with the run's own result: its sentence in the notice when it ran,
+  in the error callout when it failed. The report it stored is marked in the history either
+  way, a failed mail included.
 - **Presentation.** Every PDF (reports and view exports alike) follows the visual identity in
   Catppuccin Latte: the first page opens on the symbol and the `Re::Rack` wordmark over a
   Mauve rule, then the title, its project code in a monospace face, and the generation lines;
@@ -889,7 +974,10 @@ viewing one is not enough.
   and a sentence on it. The result is `sent` (stored and mailed to every recipient),
   `not-mailed` (stored, nobody mailed: no SMTP is configured, or no recipient yet) or
   `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
-  and says so beforehand when the server has no mail set up. The times of the Reports page
+  and says so beforehand when the server has no mail set up. Each schedule counts its
+  recipients rather than listing them ("Mailed to 13 people (everyone on Orion who has
+  logged in)", their addresses one disclosure away), worded by what happened: mailed on
+  the last run, to be mailed on the next, would be mailed when mail is off, or nobody yet. The times of the Reports page
   are UTC and labelled so, as in the PDFs.
 - **Recipients** are computed, never picked: the accounts allowed to view that scope's
   report (every `admin`; for a project, every holder of a role on it) that have **logged
@@ -904,28 +992,47 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone. It slide
 closed (a short width transition): closing, each label slides away behind its icon as the
 icons glide to the rail and the group headings fold; opening, the labels slide back out from
 behind them. It snaps instead under reduced motion. Four groups: **Spaces** (Home,
-one link per building, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
+the first five buildings, *All buildings…* linking to Home’s Buildings section when there
+are more, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
 Tags), **Views** and **Planning** (Projects, Requests, Calendar, Reports). **Account**
 (Settings, Theme, About, then who is signed in and Log out) is one block pinned to the
 sidebar's foot, flush with it, below the groups above it however short those are:
-- **Home**: The *Today* section links to requests to decide, the reader's pending
-  requests, reservations ending within seven days, power alerts and milestone freezes.
-  A freeze tile uses its project's color, counts affected objects and says "Do not move
-  until" its end date. Zero counts share a quiet line. The next milestone appears beneath
-  the tiles. The *Buildings* section has the building table with free U, the number of
+- **Home**: The *Today* section has at most four action tiles: requests to decide, the
+  reader's own pending requests (for a lead, those waiting on someone else), reservations
+  ending within seven days and power alerts. Notifications stay with the bell. Milestone
+  freezes are one compact *Do not move* list: project swatch and name, affected objects
+  and "Frozen until <end>", or "Freeze from <start> to <end>" for a window not begun.
+  Zero counts share a quiet line. The next milestone appears beneath, unless a freeze line
+  already covers it. A count is shown only once every list it depends on has loaded:
+  otherwise the cell shows an en dash or *Unavailable*, never a zero. On a phone each
+  building is a compact card and a *Sort by* select replaces the column headers. The *Buildings* section has the building table with free U, the number of
   racks with available U and the largest continuous run, linked to the building's rack
   inventory. It also shows floors, rooms, stock areas and racks placed out of rack
   spaces. An admin can open *New building* and start from a template or an empty plan.
-  `/?new=<template id>` opens the form with that template selected.
+  `/?new=<template id>` opens the form with that template selected, titled *New building
+  from <template>*; an unknown id says the template was not found. The name comes first,
+  the rack prefix shows the first rack's resulting name live, and a cancelled draft is
+  kept until a building is created. Cancel returns to Templates only when the form was
+  opened from there (`&from=templates`).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
 - **Projects** (`/projects/`): Search and sort projects, or open a card directly with
-  `?id=<project id>`. The card leads with its active freeze or next milestone, lists its
-  milestones and links to add one in Calendar with the project prefilled. The footprint
-  links to matching inventory and shows when an active reservation ends. Managers can
-  open the team fold to stage role changes and apply them with *Save*. *Show closed*
-  reveals closed cards and authorized users can reopen them.
+  `?id=<project id>`. Search covers name, code, own tag and shared tags; search, sort and
+  *Show closed* are carried in the URL (`q`, `sort`, `closed`). Cards are ranked: frozen
+  now, then the soonest next milestone, then by name; name and code sorts stay selectable.
+  The card leads with "Do not move: …" or its next milestone, lists its next three
+  milestones with "+N more" to Calendar, and links to add one there with the project
+  prefilled, returning to Projects on save or cancel (`return=`). The quieter footprint
+  links to matching inventory and shows when an active reservation ends; while inventory
+  is loading or failed it says so instead of counting. Edit, Close and Delete sit together
+  in the card head; Delete names what blocks it. Managers can open the team fold to stage
+  role changes and apply them with *Save*; a staged change is marked unsaved on its row
+  and on the closed fold. *Show closed (N)* reveals closed cards and authorized users can
+  reopen them. Closing confirms what it means (read-only, hidden behind *Show closed*,
+  left out of project pickers), says where the card went and offers *Undo*. The project
+  form names the owner of a code or tag already in use before saving. Deleting a card
+  opened alone returns to the full list.
 - **Tags** (`/tags/`): a standalone, searchable directory sorted by tag name or matching
   device count. Includes unused project tags, shared tags and tags on all object and
   container kinds (§4). Each row links to device-list (`?tag=`) and shows counts by kind
@@ -935,8 +1042,17 @@ sidebar's foot, flush with it, below the groups above it however short those are
   show racks containing a match. Relation counts link to the exact relation filter. Project
   names identify where the tag is an own or shared tag and link to that project's devices.
   An `admin` can rename a free tag to a new name or merge it into an existing free tag
-  from its row. The preview lists changes by kind and names the affected items for a merge.
-  Rename offers Undo. A merge is permanent. `internal`, project own tags and relation tags are reserved.
+  from its row: the editor opens as a row directly beneath it, and the row a change landed
+  on takes the focus and a badge. A new name follows the free-tag rules of §4, shown once
+  something was typed or sent. The merge target is searched by typing, close spellings
+  first. The preview says, by kind, what each item gets, and links the affected items.
+  Rename offers Undo in the notice and *Undo last rename* on the Tags page until another
+  change or departure. A merge is permanent: its button is a danger button and asks again.
+  **Remove from N items** takes a free tag off every item carrying it: a danger confirmation
+  counts the items by kind and links them, the items stay, and it cannot be undone (§4).
+  `internal`, project own tags and relation tags are reserved, and their rows say why they
+  have no action. While a source failed to load (tags, project names or permissions) the
+  page names it, offers Retry and shows no action: which tag is a project's is not known.
 - **Building templates**: the building templates page (§15). One kind of template so
   far.
 - **Views**: the 3 views (§10).
@@ -944,9 +1060,15 @@ sidebar's foot, flush with it, below the groups above it however short those are
   the list of available reports (§12).
 - **Settings**: Your account holds personal settings. Every role can change its display
   name. Admins also see People, a name- and project-filterable list of accounts, global roles,
-  project roles and account actions. Open invitations show their UTC expiry with actions to
-  enter the code or cancel the invite. Global role changes are staged per row, with confirmation
-  naming the person before any change to or from admin. Deactivation also asks for confirmation.
+  project roles and account actions, each person named above their email, sorted by name
+  with numbers in order. Open invitations come first, counted, with their UTC expiry and
+  actions to enter the code or revoke the invite. A status filter keeps everyone, the active,
+  the deactivated or the pending invitations, and a count says how many people are shown of
+  how many. A global role applies as soon as it is picked: between `viewer` and `tech` at
+  once, with Undo in the notice; to or from `admin` after a confirmation naming the person
+  and what an admin may do. Cancelled or refused, the row shows the stored role again.
+  `viewer` cannot be picked for a holder of project roles. Deactivation also asks for
+  confirmation. An account that never logged in can be deleted without deactivating it first.
 - **Theme** (below Settings, no heading): a button showing the current color theme's emoji
   and name (the emoji alone when collapsed); it opens a menu of the four
   [Catppuccin](https://catppuccin.com/palette/) flavors, 🌻 Latte (light), 🪴 Frappé,
@@ -957,7 +1079,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
   grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
   meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
-- **About** (a single link below the theme, no heading): the symbol, tool name and signature,
+- **About** (a single link below the theme, no heading): the symbol (not on a phone, whose top
+  bar carries it), tool name and signature,
   then a left-aligned sheet: the running version, the day it was built, the GitHub repo and
   its MIT license, the credits (fonts and palette, each with its license) and support. A
   link that opens a new tab says so. Version string
@@ -967,21 +1090,31 @@ sidebar's foot, flush with it, below the groups above it however short those are
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
   `git describe --tags --abbrev=0` and `git rev-parse --short HEAD`; a local build asks git
   itself). A build with no git at all shows `0.0.0-dev` and no commit. The commit links to it
-  on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". A **Support**
-  line names active instance admins, using their email when a display name is absent.
-  *Bugs in Re::Rack itself (public)* opens a new GitHub issue with the version and prompts
-  for what happened and what was expected. Below, **Changelog** lists releases from 0.9.0b
-  onward, newest first, folded by minor version. The running minor opens by default and
-  *Since* filters inclusively by release. *Earlier history on GitHub* links to the releases
-  page. Each entry has a version heading, a copyable `#v<version>` permalink, a separate
-  release-notes link, a date, a summary, and the changes grouped by kind. A permalink
-  opens its fold and highlights and scrolls to the entry after fonts load.
-  The account stores the running version as seen on opening About. The sidebar About link
-  has a dot on a first visit or when the running version is newer than the saved version.
-  About keeps the previous seen version for the duration of the visit so shipped releases
-  since that version keep their *New since your last visit* badge. The running release is
-  marked *Running*, future entries say *Not on this server yet*, and a build without an entry
-  explains that in the version row. Append release entries at the top of
+  on GitHub, and *Copy version* copies "Re::Rack <version> (commit <hash>)". **Support**
+  routes access, role and data questions to the active instance admins, each a `mailto:`
+  link named by display name or email (a failed load offers Retry), and keeps *Bugs in
+  Re::Rack itself (public)*, which opens a new GitHub issue with the version and prompts
+  for what happened and what was expected. Below, **Changelog** opens with a line: *First
+  visit: this server runs <version>*, *N releases since your last visit (<seen>)* with
+  *Show all releases* while filtered, or *Nothing new since your last visit*. It lists
+  releases from 0.9.0b onward, newest first, one fold per release: closed, a fold is one
+  line (version, date, marks, summary); the running release, releases new to the reader and a
+  permalinked one open. *Since* filters inclusively: *All releases*, *Since your last visit*
+  (the default when there are new releases) or a release by version and date; it is kept in
+  the URL (`?since=<version>`). A permalink to a release outside Since shows all releases.
+  *Earlier history on GitHub* links to the releases page. An open entry lists the changes by
+  kind, then its `#v<version>` permalink, a copy-link icon button and the release-notes link.
+  A permalink opens its fold and highlights (inside the rule between entries) and scrolls to
+  the entry after fonts load; one to a release the changelog does not hold says so and links
+  to it on GitHub. If copying the version or release link fails, a read-only field selects
+  the text for manual copying. The account stores the running version as seen on opening
+  About, only ever forward: an older build never lowers it. The sidebar About link has a dot
+  on a first visit or when the running version is newer than the saved version. The tab keeps
+  the seen version from before its first About visit (sessionStorage, per account and build),
+  so releases since then keep their *New to you* badge (accent) across reloads and
+  navigation in that tab; the durable value stays on the account. The running release is
+  marked *Running* (neutral), future entries say *Not on this server yet*, and a build without
+  an entry explains that in the version row. Append release entries at the top of
   `frontend/src/lib/changelog.ts` when tagging. The release notes themselves are built by
   the publish workflow from the `feat`/`fix`/`sec`/`perf` commits since the previous tag,
   scoped (`feat(rack): …`) or not.
@@ -999,10 +1132,12 @@ sidebar's: inline SVG paths, no icon font, nothing fetched.
 
 Every page but the login one shares the same voices: a *Skip to content* link first in the
 tab order; a page's error as a plain sentence at the top of the content pane, kept until
-dismissed; a short confirmation at the bottom after each save, gone after 5 s; and, before
-anything is deleted, unplugged or overridden, one modal naming it and what follows (Cancel
-focused, Escape cancels). A list shows *Loading…* until its data arrives, never a false
-"none yet". Controls a role cannot use (Move, Delete, New milestone-event) are left out
+dismissed; a confirmation after each save (above the queue on Requests, normally at the
+bottom elsewhere). It lasts 5 seconds, or 15 with Undo, restarting after hover or focus.
+Before anything is deleted, unplugged or overridden, one modal names it and what follows (Cancel
+focused, Escape cancels). Sections announce loading once below their headings and controls.
+A single inline error names failed resources and offers Retry. The object page loads
+the item first and uses placeholders while its cards fill in. Controls a role cannot use (Move, Delete, New milestone-event) are left out
 rather than refused after the click; the server still decides every write.
 
 ## 14. Technology Stack
@@ -1042,7 +1177,8 @@ A **building-template** is a named, reusable building layout. Two entry points:
   banner saying what was created from which template and that its racks are `internal`,
   until dismissed.
 - **Save as template** (building editor): name the building's current layout (its walls
-  as saved) and store it as a new template. Template names are unique and trimmed, with a limit of 80 characters.
+  as saved) and store it as a new template. The confirmation links its name to the
+  gallery entry. Writers can open the form at `/building/?id=ID&saveTemplate=1`. Template names are unique and trimmed, with a limit of 80 characters.
 
 **What a template captures**, in the coordinate frames of §6 (walls and room corners on the
 plan, everything in a room relative to the room's origin): the walls, the floors with their
@@ -1065,8 +1201,15 @@ Template validation preserves all layout coordinates, including the original wal
 
 Templates can be listed and exported by any signed-in role. Creating, editing and deleting
 them takes a `tech` or `admin`. Deleting a template leaves the buildings made from it in place.
-The Templates gallery shows plans of all floors, counts of their contents, expandable rack
-details, and inline Rename. Duplicate, Export and Delete are icon actions. Only admins can
+The Templates gallery says what a template keeps and leaves out, and shows each template as
+a short card: a strip of small plans, one per floor with what that floor holds, the counts
+of its contents, the full plans and the rack details each behind a disclosure. Use, Rename,
+Duplicate, Export and Delete sit together as named actions at the foot of the card. Rename
+is inline, closes on Escape and suggests a free name when the one typed is taken; a name
+field says when it has reached 80 characters. Delete offers Undo, which saves the same
+layout again under the same name as a new template. A new template, imported directly
+included, is shown and focused whatever the search was. Import waits for the list to load.
+Writers pick a building there to open its Save as template. Only admins can
 Use a template to create a building. Cancelling Use returns to the gallery. Templates move
 between installs as files:
 

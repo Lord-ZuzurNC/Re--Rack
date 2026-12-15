@@ -40,6 +40,21 @@ describe('autoDismiss', () => {
 		vi.advanceTimersByTime(1000);
 		expect(msg).toBe('');
 	});
+	it('suspends dismissal while interacting and resumes with the current delay', () => {
+		stop();
+		let paused = $state(false);
+		stop = $effect.root(() => autoDismiss(() => msg, () => (msg = ''), () => paused ? null : 15000));
+		set('undo');
+		vi.advanceTimersByTime(14999);
+		expect(msg).toBe('undo');
+		paused = true;
+		flushSync();
+		expect(vi.getTimerCount()).toBe(0);
+		paused = false;
+		flushSync();
+		vi.advanceTimersByTime(15000);
+		expect(msg).toBe('');
+	});
 	it('takes another delay', () => {
 		stop();
 		stop = $effect.root(() => autoDismiss(() => msg, () => (msg = ''), 100));

@@ -1,4 +1,5 @@
 import type { Membership } from './roles';
+import { plural } from './text';
 
 // The Settings page's alert preferences (SPEC §11, §13): one checkbox per channel, the
 // API storing opt-outs.
@@ -73,6 +74,34 @@ export interface PendingAccount {
 export const pendingAccountLine = (expires: string): string =>
 	`Awaiting code, until ${new Date(expires).toISOString().slice(11, 16)} UTC`;
 
+/** The People list's status filter: an invitation is a person not yet there. */
+export const PEOPLE_STATUSES = [
+	{ id: 'all', label: 'Everyone' },
+	{ id: 'active', label: 'Active' },
+	{ id: 'deactivated', label: 'Deactivated' },
+	{ id: 'pending', label: 'Pending invitation' }
+] as const;
+export type PeopleStatus = (typeof PEOPLE_STATUSES)[number]['id'];
+
+/** Whether `status` keeps an account, or with null an invitation. */
+export const inStatus = (status: PeopleStatus, account: { deactivated: boolean } | null): boolean =>
+	status === 'all' || status === (account === null ? 'pending' : account.deactivated ? 'deactivated' : 'active');
+
+/** "50 people", or "12 of 50 people" while a filter narrows them. */
+export const peopleCount = (shown: number, total: number): string =>
+	shown === total ? plural(total, 'person', 'people') : `${shown} of ${plural(total, 'person', 'people')}`;
+
+/**
+ * What to ask before a global role change that gives or takes admin, naming the person and
+ * what the roles hold; null for a change between viewer and tech, which applies at once.
+ */
+export function roleQuestion(person: string, from: Account['global_role'], to: Account['global_role']): { title: string; body: string; action: string } | null {
+	if (from !== 'admin' && to !== 'admin') return null;
+	return to === 'admin'
+		? { title: `Make ${person} an admin?`, body: `${person} changes from ${from} to admin.\nAn admin: ${GLOBAL_ROLE_HELP.admin}`, action: 'Make admin' }
+		: { title: `Remove admin from ${person}?`, body: `${person} changes from admin to ${to} and no longer manages accounts.\nA ${to}: ${GLOBAL_ROLE_HELP[to]}`, action: `Change to ${to}` };
+}
+
 export function peopleRows<T extends { email: string; display_name?: string }>(
 	people: T[], search: string, descending: boolean, project: number | null,
 	belongs: (person: T, projectId: number) => boolean
@@ -83,7 +112,8 @@ export function peopleRows<T extends { email: string; display_name?: string }>(
 		(project === null || belongs(person, project)) &&
 		(name(person).toLowerCase().includes(term) || person.email.toLowerCase().includes(term))
 	);
-	rows.sort((a, b) => name(a).localeCompare(name(b)));
+	// "User 2" before "User 10", and case never decides the order.
+	rows.sort((a, b) => name(a).localeCompare(name(b), undefined, { numeric: true, sensitivity: 'base' }));
 	return descending ? rows.reverse() : rows;
 }
 

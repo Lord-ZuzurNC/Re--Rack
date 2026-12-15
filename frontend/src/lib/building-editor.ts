@@ -24,3 +24,24 @@ export function cornerName(point: Point, points: readonly Point[], index: number
 	const center = points.reduce((c, p) => ({ x: c.x + p.x / points.length, y: c.y + p.y / points.length }), { x: 0, y: 0 });
 	return `${point.y <= center.y ? 'Upper' : 'Lower'} ${point.x <= center.x ? 'left' : 'right'} · Corner ${index + 1}`;
 }
+
+export function occupants<T extends { parent_type: string | null; parent_id: number | null }>(racks: readonly T[]): Map<number, T> {
+	const result = new Map<number, T>();
+	for (const rack of racks) {
+		if (rack.parent_type === 'rack-space' && rack.parent_id !== null) result.set(rack.parent_id, rack);
+	}
+	return result;
+}
+
+export function numberIssue(value: number, minimum: string): string {
+	if (!Number.isFinite(value)) return 'Enter a number.';
+	return minimum && value < Number(minimum) ? `Enter at least ${minimum} mm.` : '';
+}
+
+export type Attempt = { key: string; values: Record<string, string> };
+
+export function fieldFeedback(attempt: Attempt, error: string) {
+	return error
+		? { pending: attempt, saved: '', dirty: true }
+		: { pending: undefined, saved: attempt.key, dirty: false };
+}

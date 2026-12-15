@@ -245,6 +245,8 @@ anything you would type, search for or read off a label on the rack.
 
 ### Hierarchy
 - **Headline** (700, 1.6rem, 1.25, -0.02em): the page title, one per page.
+  The building editor uses 1.15rem for the title in its compact control ribbon to
+  preserve room for the plan and keep the tools reachable on phones.
 - **Title** (650, 1.05rem, 1.25): card and section headings.
 - **Subtitle** (600, 0.95rem, 1.25): sub-sections inside a card.
 - **Body** (400, 14px, 1.5): everything else. Headings use `text-wrap: balance`, paragraphs
@@ -277,7 +279,9 @@ bottom. Card grids use `repeat(auto-fit, minmax(22rem, 1fr))`. Wide tables scrol
 shadow, the card is its box. A page's error callout (`Callout.svelte`) is pinned to the top
 center of the content pane, so a refusal is seen wherever the page is scrolled to, and stays
 until dismissed. A save's confirmation (`say`, `notice.svelte.ts`) is an inverted line at the
-bottom center that clears after 5 seconds. Anything destructive asks first in one modal
+bottom center that clears after 5 seconds. The building editor keeps field refusals
+inline, pins general errors above the lower edge of the usable plan and shows confirmations
+in the plan status strip so the ribbon remains accessible. Anything destructive asks first in one modal
 (`ask`, `Confirm.svelte`) naming the item and what follows, Cancel focused.
 
 ## Elevation & Depth
@@ -300,7 +304,9 @@ picks one of them by how high it floats, never a new value.
 **The Breathing Exception.** The one glow in the system is the milestone pulse: an element
 that belongs to a project in a milestone window today pulses in that project's color (2.4s,
 ease-in-out). Rows pulse a background tint instead of a glow: 25% at most (15% over a hovered row), their links underlined in the text color, so text keeps 4.5:1 through the pulse. Under reduced motion it holds
-at its peak.
+at its peak. Calendar events use this same project rule. Today has an independent
+date marker. Weekly bars use fixed-height lanes, with reservations first and
+milestones before pending requests. Below 45rem the agenda replaces the grid.
 
 ## Shapes
 
@@ -334,6 +340,8 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Background:** base surface on the mantle page, 1px quiet border.
 - **Shadow Strategy:** the card shadow.
 - **Internal Padding:** 1.5rem; a first heading has no top margin.
+- **Login:** the one card on its page, set 15vh from the top; under 30rem it drops its frame
+  (border, fill, shadow, padding) and the page is the card.
 
 ### Inputs / Fields
 - **Style:** 2.25rem tall, base surface, 1px strong border, 6px radius, rest shadow.
@@ -348,16 +356,27 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Collapsed:** an icon rail. Labels slide behind their icons over 250ms; headings fold to
   nothing but are still read out. Under reduced motion it snaps.
 - **Tabs:** a raised track holding links or buttons; the current one (`aria-current`) is a
-  base-surface chip with a border and the rest shadow.
+  base-surface chip with a border and the rest shadow. Current page, current true and
+  pressed true share that treatment. Expanded Move uses an accent border and soft fill.
+- **Targets:** standalone links and controls are at least 24px square, 44px on coarse
+  pointers. Prose links stay inline and wrap with their sentence.
 
 ### Callouts
 - **Error** (`p[role=alert]`): danger-soft panel, danger-line border, danger text, 10px radius.
 - **Status** (`p[role=status]`): the same panel in Mauve.
-- **Inline status** (`span[role=status]`): warning-colored text at 0.9em.
+- **Inline status** (`span[role=status]`): muted at 0.9em. Reserve warning text for actual warnings and unsaved changes.
+- **In-page danger banner** (a permanent merge, schedules whose last run failed): the error panel's tokens (danger-soft, danger-line, danger text) on a block that is not an alert, so it is not read out on load. One line says what is at stake; links sit apart, one per line.
+- **Confirmation wording**: the modal's second button says what staying means when "Cancel" would be ambiguous ("Keep editing" on Discard changes?). A single link in a confirmation carries no bullet.
+- **Holds strip and tinted tiles** (an object's holds, Home's action tiles): a 1px border in the tone's line colour over its soft tint. No thicker border and no side stripe; a project is identified by its swatch.
 
 ### Tables
 Separate borders in a 10px rounded frame on the base surface with the rest shadow. Header
 cells are raised overlines; rows are divided by quiet borders; the last row has none.
+A sort header is a borderless button in the overline's own type with an arrow (▲ ▼, ↕ idle
+and muted); the sorted column's turns Mauve. An inline editor opens as a full-width row
+beneath its source row, both on the raised surface. A group heading row (invitations, then
+people) is a full-width header cell on the raised surface. A card's schedules or other
+repeated blocks are rows of one list divided by a quiet border, never a card in a card.
 
 ### Dialogs
 Creation modals are a `<dialog>` opened with `showModal()`, one form inside, 34rem wide at
@@ -367,10 +386,23 @@ actions and the primary button for other decisions.
 ### Rack Face (signature)
 A 9em-wide column on white paper with a light grey line every U (12px a U), in a 2px
 `rack-frame` border. Each item fills its U range in its project's color (or unowned grey)
-with the fixed ink color, a 1px 35% black edge, and its name centered in bold, scaled from 9px
-at 1U to 22px at 4U and above. Items not in the current filter fade to 30%. 0U items sit
-below the face as inline chips. The face looks the same in every theme and in the PDF and SVG
+with the fixed ink color, a 1px 35% black edge, and its name centered in bold, scaled from 11px
+at 1U to 22px at 4U and above. Ghosts also use 11px. Out-of-scope items use paper hatching
+with legible names. Pending positions use a dashed fixed Mauve `--paper-pending` stroke
+and `--paper-pending-fill` in every flavour. The SVG and PDF key uses the same stroke.
+A solid 2px `--plan-selection` outline keeps the picked position distinct and leaves claim
+numbers legible. On an object's page the subject wears a fixed 2px `--paper-frame` ring
+outside its box, never its own ink, so it shows on dark project colours. Milestone rings are static. A phone shows one rail at a time. Keep U geometry to scale. Full names are available on
+hover and focus. A separate list provides distinct targets for dense rows. 0U items
+sit below the face as full-sized chips. The face looks the same in every theme and in the PDF and SVG
 exports.
+
+### Floor plan
+
+Use 12px screen type for rack figures, dropping the name when space is tight. Keep
+matches in full paper ink and mute names on hatched racks. Selection uses a dashed
+`--plan-view-selection` stroke over `--paper`. The preview keeps a sticky heading and
+actions, with a milestone badge in place of item rings.
 
 ## Do's and Don'ts
 

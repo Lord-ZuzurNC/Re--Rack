@@ -7,6 +7,69 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.25b',
+		date: '2026-12-15',
+		summary: 'Every screen reworked after the third critique: safer moves and deletes with Undo, rack faces and plans that show claims clearly, conflicting requests decided as one choice, and phones handled throughout.',
+		changes: {
+			new: [
+				'Before moving or deleting a rack or an object, one block lists what it touches: reservations, requests, milestones and power. Deleting something others depend on asks you to confirm you checked with them first.',
+				'If those checks could not load, the warning says so and offers Retry.',
+				'The device list can tag or reserve several selected items at once, and shows which ones it will skip and why.',
+				'Rack view and the rack page share one key with paper samples for claims, reservations and milestones.',
+				'Phones get stacked device-list rows, a face switch on racks and a sticky action bar.',
+				'Phones get compact rack rows that open the same sheet as a tap on the plan.',
+				'Rack-spaces show their rack name or Free, with the full name on hover.',
+				'Undo and redo say what they undid, and How to lists the keyboard shortcuts.',
+				'Two requests for the same space show as one card: approving one rejects the other in the same step.',
+				'Phones get a calendar agenda of the days with events, and any day can start a milestone.',
+				'Deleting a notification, plugging or unplugging a cable and closing a project can be undone.',
+				'Projects keep their search, sort and Show closed in the address, and sort by upcoming milestones.',
+				'Tags: Remove from N items drops a free tag everywhere after a preview; renames check names as you type.',
+				'Templates: Save from a building, per-floor previews, and Undo after Delete.'
+			],
+			changed: [
+				'The sidebar lists your first five buildings, then All buildings…; Settings, About and Log out stay visible at the bottom.',
+				'Each part of a page loads on its own: a failure shows under its heading with Retry, and the rest of the page still works.',
+				'Undo stays on screen for 15 seconds and waits while you point at it or focus it.',
+				'Rack faces use 11px names with the full name on hover or focus, and an item list for crowded racks.',
+				'Free space now separates physically free U, U asked for by pending requests and the largest unclaimed run.',
+				'Exports keep the Name column and headers even when empty, and sort blanks last.',
+				'The floor plan opens on rooms and racks instead of distant walls, and zoom keeps the selected rack in view.',
+				'Rack labels stay readable at any zoom, and the selected rack has a clear dashed outline.',
+				'Rack previews open at the highest used U or the largest free run.',
+				'Floors with nothing drawn say so, and notes read Rack-space 3, 2 reservations, largest 12U.',
+				'Deleting a rack-space that holds a rack points to the rack instead of asking first.',
+				'Refused values stay in the field with the reason beside it, and Saved appears after a change.',
+				'Menus close on Escape or a press outside; Undo, Redo and Fit stay pinned on phones; landscape phones get a side sheet.',
+				'Cancelling a confirmation stops a batch decision and keeps the undecided ticks.',
+				'Approve selected is disabled when two ticked requests conflict; Reject selected stays available.',
+				'Milestones keep one lane per week, before pending requests, with counted overflow.',
+				'Only a project in a milestone window today is highlighted; Today keeps its own mark.',
+				'Home Today shows what not to move and when freezes start and end.',
+				'The object page groups Move targets by building and room, and shows sockets from the same room first.',
+				'A placed item can change depth in place when the space allows it.',
+				'On phones, Home lists buildings as compact cards with a sort menu.',
+				'Settings: a global role applies as soon as it is picked, with Undo; giving or taking admin asks first. Invitations come first and people sort naturally.',
+				'Reports remember your scope, name each schedule distinctly, and since-previous runs keep their exact window.',
+				'Leaving a form with changes asks Discard or Keep editing.',
+				'Login names the page you will return to, says whether the token comes by mail or in the server log, and accepts the whole link pasted as a token.',
+				'A failed or used link offers a new one in one click when your email is known.',
+				'About lists one fold per release, with New to you and Running marks, a Since filter and a link to each release.'
+			],
+			fixed: [
+				'Missing spaces between words and counts on several pages.',
+				'Active tabs and toggles look active; plain status lines no longer look like warnings.',
+				'Hidden ticked rows no longer change what an export contains without saying so.',
+				'A negative or invalid power filter is ignored instead of hiding everything.',
+				'Labels stay readable over shapes and the origin label no longer covers dimensions.',
+				'Single-day windows show one date, and empty projects no longer appear as frozen.',
+				'A broken object link says what is wrong instead of an empty page.',
+				'Tag actions no longer hide behind a sideways scroll, and empty-table messages line up on phones.',
+				'Opening About on an older build no longer lowers what you have seen.'
+			]
+		}
+	},
+	{
 		version: '0.9.24b',
 		date: '2026-12-15',
 		summary: 'Four serious bugs fixed: template walls, report schedules, phone taps on a rack and the Floors menu on phones.',

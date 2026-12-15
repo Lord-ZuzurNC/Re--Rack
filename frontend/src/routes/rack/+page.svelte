@@ -12,14 +12,15 @@
 	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, nearestSlot, newMountForm, PATHS, placeFields, railsOf, slotBlocker, type Item, type Kind, type MountForm, type Placed, type Rail, type RackSlot } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
 	import { COLORS, freeRuns, KIND_LABELS, locate, objectHref, placeHref, type Obj, type ObjKind, type Place, type Places } from '#lib/scope';
+	import RackKey from '#lib/RackKey.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import { formatDate } from '#lib/dates';
 	import CreateObject from '#lib/CreateObject.svelte';
-	import { formatURange, pendingAt, pendingWarning } from '#lib/rack-planning';
+	import { formatURange, mountSlot, pendingAt, pendingWarning } from '#lib/rack-planning';
 	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import { rackPower, type Cable } from '#lib/power';
+	import { racksInRoom, rackPower, type Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
 	import { pendingSlots, requestWindow, slotOf, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, named, plural } from '#lib/text';
@@ -27,7 +28,7 @@
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
-	import { moveStakes } from '#lib/move';
+	import { moveStakes, objectHolds, unknownStakes } from '#lib/move';
 
 	interface Entity {
 		id: number;
@@ -80,38 +81,47 @@
 	const pending = $derived(pendingSlots(requests, id));
 	let gap = $state<RackSlot | null>(null);
 	let gapRail = $state<Rail>('front');
-	let gapControls = $state<HTMLDivElement>();
+	let drawing = $state<HTMLDivElement>();
+	let anchor = $state<{ top: number; above: boolean } | null>(null);
+	let moveFace = $state<Rail>('front');
 	const runs = $derived(freeRuns(rack?.height ?? 0, contents, pending, gapRail));
 	const pickedRun = $derived(gap && runs.find((run) => gap!.u >= run.from && gap!.u < run.from + run.size));
-	const positions = $derived(pickedRun ? Array.from({ length: pickedRun.size * 2 }, (_, i) => pickedRun.from + i / 2) : []);
-	const pendingIds = $derived(gap ? pendingAt(pending, gap.u, gap.rail) : []);
+	const pickedSize = $derived(gap && rack && fitsSlot({ u: gap.u, size: 1, rails: [gap.rail] }, rack.height, contents) ? 1 : 0.5);
+	const pendingIds = $derived(gap ? pendingAt(pending, gap.u, gap.rail, pickedSize) : []);
 	const pendingRequests = $derived(requests.filter((r) => r.status === 'pending' && r.type === 'rack-position' && r.rack_id === id));
 	const reserveSlot = $derived(rack && slotReserveHref('rack', rack, fileable, gap ?? undefined));
-	const mountAllowed = $derived(rack && !requestLoad.loading && !requestLoad.error && may(rack.project_id) && (!pendingIds.length || me?.global_role === 'admin'));
+	const mountAllowed = $derived(rack && !contentsUnavailable && !requestLoad.loading && !requestLoad.error && may(rack.project_id) && (!pendingIds.length || me?.global_role === 'admin'));
 	function pickGap(u: number, rail: Rail) {
+		anchor = null;
 		gapRail = rail;
 		gap = rack && fitsSlot({ u, size: 0.5, rails: [rail] }, rack.height, contents) ? { u, rail } : null;
 	}
-	async function pickFace(u: number, rail: Rail) {
-		if (selected && moveRack?.id === id) {
-			pickMoveSlot(u, rail);
-			moveForm?.scrollIntoView({ block: 'nearest' });
-			return;
-		}
+	function pickFace(u: number, rail: Rail, row?: DOMRect) {
 		pickGap(u, rail);
-		await tick();
-		if (matchMedia('(pointer: coarse), (max-width: 45rem)').matches) gapControls?.scrollIntoView({ block: 'nearest' });
+		if (row && drawing) {
+			const above = row.bottom + 160 > window.innerHeight;
+			anchor = { top: (above ? row.top : row.bottom) - drawing.getBoundingClientRect().top, above };
+		}
 	}
 	async function reserve(e: MouseEvent) {
 		if (!pendingIds.length || !reserveSlot) return;
 		e.preventDefault();
 		const href = reserveSlot;
-		if (await ask(pendingWarning(pendingIds), 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'Continue to reserve', 'default')) await goto(href);
+		if (await ask(pendingWarning(pendingIds), `Your request and ${pendingIds.join(', ')} will stay pending. The approver will choose which to approve.`, 'Continue to reserve', 'default')) await goto(href);
 	}
 	function checkPlacement(kind: Kind, mount: MountForm) {
-		const rails: Rail[] = kind === 'power-supply' ? (mount.mountMode === '0u' ? [] : ['rear']) :
-			mount.depth === 'full' ? ['front', 'rear'] : [mount.rail as Rail];
-		const ids = new Set(rails.flatMap((rail) => pendingAt(pending, mount.uPosition, rail, mount.size)));
+		const slot = mountSlot(kind, mount);
+		if (!rack || !slot) return { message: '', blocked: false };
+		if (twoPosts && slot.rails.includes('rear')) return { message: 'This rack has no rear rail.', blocked: true };
+		if (!fitsSlot(slot, rack.height, contents)) {
+			const occupant = slotBlocker(slot, contents);
+			return {
+				message: occupant ? `This position overlaps ${occupant.item.name}.` : 'This position is outside the rack.',
+				blocked: true,
+				suggestedU: nearestSlot(slot, rack.height, contents)
+			};
+		}
+		const ids = new Set(slot.rails.flatMap((rail) => pendingAt(pending, slot.u, rail, slot.size)));
 		return {
 			message: ids.size ? `${pendingWarning([...ids])}. Mounting here may block approval.` : '',
 			blocked: ids.size > 0 && me?.global_role !== 'admin'
@@ -121,8 +131,12 @@
 	async function created(kind: ObjKind, item: { id: number }) {
 		await Promise.allSettled([serverLoad.run(), equipmentLoad.run(), supplyLoad.run()]);
 		gap = null;
+		const mounted = contents.find((p) => p.kind === kind && p.item.id === item.id);
+		if (mounted) gapRail = railsOf(mounted)[0] ?? 'front';
 		await tick();
-		document.getElementById(`contents-${kind}-${item.id}`)?.focus();
+		const target = drawing?.querySelector<HTMLElement>(`[data-key="${kind}:${item.id}"]`) ?? document.getElementById(`contents-${kind}-${item.id}`);
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: 'center' });
 	}
 	const reservedTo = (p: Placed) => (p.item as unknown as { reservation_to?: string | null }).reservation_to;
 
@@ -203,7 +217,7 @@
 	function pickMoveTarget(target: string) {
 		moveTo = target;
 		gapError = itemMoveError = '';
-		if (moveRack?.shape === '2-posts') mv.rail = 'front';
+		if (moveRack?.shape === '2-posts') mv.rail = moveFace = 'front';
 	}
 	const freeRackSpaces = $derived(rackSpaces.filter((s) => !racks.some((r) => r.parent_type === 'rack-space' && r.parent_id === s.id)));
 
@@ -218,7 +232,15 @@
 	}
 
 	const all = <T,>(path: string) => api<T[]>('GET', path);
-	const rackLoad = task(() => api<Rack>('GET', `racks/${id}`), (value) => { rack = value; });
+	let missing = $state(false);
+	const rackLoad = task(async () => {
+		try {
+			return await api<Rack>('GET', `racks/${id}`);
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 404) return null;
+			throw err;
+		}
+	}, (value) => { rack = value; missing = value === null; });
 	const racksLoad = task(() => all<Rack>('racks'), (value) => { racks = value; });
 	let servers = $state<Item[]>([]);
 	let equipment = $state<Item[]>([]);
@@ -260,6 +282,7 @@
 		moveTo = `rack:${id}`;
 		gapError = itemMoveError = '';
 		mv = mountFormOf(p);
+		moveFace = railsOf(p)[0] ?? 'front';
 		await tick();
 		moveForm?.scrollIntoView({ block: 'start' });
 	}
@@ -291,9 +314,27 @@
 		}, (msg) => (itemMoveError = msg));
 	}
 
-	function moveRackTo(e: SubmitEvent) {
+	function rackStakes() {
+		const lines = unknownStakes(!!requestLoad.error, !!eventLoad.error, false);
+		if (requestLoad.loading || eventLoad.loading) lines.push('Holds are still loading.');
+		for (const { kind, item } of [{ kind: 'rack', item: rack! }, ...contents]) {
+			if (kind !== 'rack') lines.push(item.name);
+			for (const hold of objectHolds(kind, item, requests, events, today, vmHosts((item as Owned).tags ?? [], projects))) {
+				lines.push(`${item.name} · ${hold.label} · ${hold.window}`);
+			}
+		}
+		for (const req of pendingRequests) lines.push(`Pending: request #${req.id} · ${req.item?.name ?? slotOf(req)} · ${requestWindow(req)}`);
+		return lines.join('\n');
+	}
+
+	const contentsUnavailable = $derived([serverLoad, equipmentLoad, supplyLoad].some((task) => task.loading || task.error));
+
+	async function moveRackTo(e: SubmitEvent) {
 		e.preventDefault();
+		if (!rack || contentsUnavailable) return;
 		const [parent_type, pid] = rackTo.split(':');
+		const target = (parent_type === 'rack-space' ? rackSpaces : stockAreas).find((place) => place.id === Number(pid));
+		if (!target || !(await ask(`Move ${named('Rack', rack.name)} to ${target.name}?`, [contents.length ? 'All mounted items move with the rack.' : '', rackStakes()].filter(Boolean).join('\n'), 'Move rack', 'default'))) return;
 		run(async () => {
 			rack = await saveMove<Rack>(`racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
 			[rackTo, open] = ['', null];
@@ -309,8 +350,13 @@
 		deleteTo = defaultStockArea(stockAreas, roomId);
 	}
 
-	function deleteRack(e: SubmitEvent) {
+	async function deleteRack(e: SubmitEvent) {
 		e.preventDefault();
+		if (!rack || contentsUnavailable) return;
+		const effect = !contents.length ? 'The empty rack will be deleted.' : deleteMode === 'cascade'
+			? 'All mounted items and their power connections will be deleted.'
+			: `All mounted items will move to stock in ${stockAreas.find((area) => area.id === deleteTo)?.name}.`;
+		if (!(await ask(`Delete ${named('Rack', rack.name)}?`, `${effect} This cannot be undone.\n${rackStakes()}`))) return;
 		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
@@ -345,22 +391,22 @@
 	{#if rack}
 		<PageHead {open} may={may(rack.project_id)} onmove={() => { rackMoveError = ''; open = open === 'move' ? null : 'move'; }} ondelete={startDelete}>
 			<h1 class="mono">{rack.name}</h1>
-			<p class="muted"><span class="badge" data-kind>Rack</span> <span class="tabular">{rack.height}U</span>, {rack.shape} in {#if whereHref}<a href={whereHref} data-where>{where}</a>{:else}{where}{/if}.</p>
+			<p class="muted"><span class="badge" data-kind>Rack</span> <span class="tabular">{rack.height}U</span>, {rack.shape.replace('posts', 'post')} in {#if whereHref}<a href={whereHref} data-where>{where}</a>{:else}{where}{/if}.</p>
 		</PageHead>
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={moveRackTo} aria-label="Move the rack">
 				<h2>Move the rack</h2>
 				<select required aria-label="Move the rack to" bind:value={rackTo} onchange={() => (rackMoveError = '')}>
 					<option value="" disabled>pick a target</option>
-					<optgroup label="Empty rack-spaces">
+					{#if freeRackSpaces.length}<optgroup label="Empty rack-spaces">
 						{#each freeRackSpaces as s (s.id)}<option value="rack-space:{s.id}">{named('rack-space', s.name)}</option>{/each}
-					</optgroup>
+					</optgroup>{/if}
 					<optgroup label="Stock areas">
 						{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">{named('stock-area', s.name)}</option>{/each}
 					</optgroup>
 				</select>
 				{#if rackMoveError}<p class="move-refusal" role="alert">{rackMoveError}</p>{/if}
-				<button>Move rack</button>
+				<button disabled={contentsUnavailable}>Move rack</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{:else if open === 'delete'}
@@ -375,19 +421,26 @@
 					</select>
 					<label><input type="radio" bind:group={deleteMode} value="cascade" /> Delete everything</label>
 				{/if}
-				<button class="danger">Confirm delete</button>
+				<button class="danger" disabled={contentsUnavailable}>Confirm delete</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{/if}
 		{#snippet owned(path: string, item: unknown, inherited?: number | null)}
 			<Ownership editable={may((item as Owned).project_id)} {path} item={item as Owned} {projects} {inherited} {run} reload={load} />
 		{/snippet}
-		<div>{@render owned('racks', rack)}</div>
+		<div class="ownership">{@render owned('racks', rack)}</div>
 
+		{#snippet faceSwitch(face: Rail, change: (rail: Rail) => void)}
+			<div class="face-switch row" role="group" aria-label="Show face">
+				<button type="button" aria-pressed={face === 'front'} onclick={() => change('front')}>Front</button>
+				<button type="button" aria-pressed={face === 'rear'} onclick={() => change('rear')}>Rear</button>
+			</div>
+		{/snippet}
 		{#snippet moveEditor(selected: Placed)}
 			<!-- Keyed: Move on another item opens it anew, focus in its first field. -->
 			{#key moving}
 			<Panel onclose={() => (moving = null)}><form bind:this={moveForm} class="card" onsubmit={moveItem} oninput={() => (gapError = itemMoveError = '')} aria-label="Move item">
+				<div class="move-fields">
 				<h3>Move <span class="mono">{selected.item.name}</span></h3>
 				<label>
 					To
@@ -395,7 +448,7 @@
 						<option value="" disabled>pick a target</option>
 						<optgroup label="Racks">
 							<option value="rack:{id}">This rack ({rack.name})</option>
-							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">{named('rack', r.name)} ({r.height}U, {r.shape})</option>{/each}
+							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">{named('rack', r.name)} ({r.height}U, {r.shape.replace('posts', 'post')})</option>{/each}
 						</optgroup>
 						<optgroup label="Stock areas">
 							{#each stockAreas as s (s.id)}<option value="stock-area:{s.id}">{named('stock-area', s.name)}</option>{/each}
@@ -414,7 +467,7 @@
 						{#if gapError}{gapError}
 						{:else if missingRail}
 							{named('Rack', moveRack?.name ?? '')} has no rear rail.
-							{selected.kind === 'power-supply' ? 'Choose a 0U mount or a 4-posts rack.' : 'Choose a 4-posts rack.'}
+							{selected.kind === 'power-supply' ? 'Choose a 0U mount or a 4-post rack.' : 'Choose a 4-post rack.'}
 						{:else if blocker}This position overlaps <a class="mono" href={objectHref(blocker)}>{blocker.item.name}</a>.
 						{:else}This position is outside {named('rack', moveRack?.name ?? '')}.
 						{/if}
@@ -426,13 +479,15 @@
 				{/if}
 				<button bind:this={moveSubmit} disabled={!moveTo || blocked}>Move</button>
 				<button type="button" onclick={() => (moving = null)}>Cancel</button>
-				{#if moveRack && moveRack.id !== id}
+				</div>
+				{#if moveRack}
 					<div class="move-preview" data-move-preview>
-						<p class="hint">Click a free U on the destination rack, or enter the position above.</p>
+						<p class="hint">Pick a free U on the destination rack or enter the position.</p>
+						{#if moveRack.shape !== '2-posts'}{@render faceSwitch(moveFace, (rail) => (moveFace = rail))}{/if}
 						<RackFaces rack={moveRack as unknown as Obj} contents={atDestination} {projects} ongap={pickMoveSlot} level={0}
-							proposed={proposedMove ? [{ ...proposedMove, label: selected.item.name }] : []} />
+							compact phoneFace={moveFace} proposed={[...pendingSlots(requests, moveRack.id), ...(proposedMove ? [{ ...proposedMove, label: 'Move' }] : [])]} />
 					</div>
-				{:else if moveRack}<p class="hint">Pick a position on the main rack faces or enter it above.</p>{/if}
+				{/if}
 			</form></Panel>
 			{/key}
 		{/snippet}
@@ -472,7 +527,7 @@
 							</div>
 							<div class="details">
 								<details><summary>Project and tags</summary>{@render owned(PATHS[p.kind], p.item, rack!.project_id)}</details>
-								<Cables brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} objects={fedObjects} {run} reload={load} />
+								<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} nearRacks={racksInRoom(racks, rackSpaces, roomId)} objects={fedObjects} {run} reload={load} />
 							</div>
 							{#if moving === key(p)}{@render moveEditor(p)}{/if}
 						</li>
@@ -485,20 +540,44 @@
 		{/snippet}
 		<section class="card" aria-labelledby="rack-faces">
 			<h2 id="rack-faces">Rack faces</h2>
-			<div class="faces">
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-				<div class="rack-figure" role="region" aria-label="Rack faces" tabindex="0">
-				<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on}
-					proposed={[...pending, ...(selected && moveRack?.id === id && proposedMove ? [{ ...proposedMove, label: 'Move' }] : []),
-						...(gap && (!selected || moveRack?.id !== id) ? [{ u: gap.u, size: fitsSlot({ u: gap.u, size: 1, rails: [gap.rail] }, rack.height, contents) ? 1 : 0.5, rails: [gap.rail], label: 'Picked' }] : [])]}
-					ongap={pickFace} level={0} currentRack railSummary />
+			{#snippet actions()}
+				<div class="row selection" data-gap class:claimed={pendingIds.length > 0}>
+					{#if gap}
+						<span role="status"><strong>U{gap.u} · {gap.rail}</strong>{#if pendingIds.length} · Claimed by pending {pendingIds.join(', ')}{/if}</span>
+						{#if mountAllowed}
+							<CreateObject kinds={['server', 'equipment', 'power-supply']} label="rackable object" trigger="Mount"
+								racks={[rack as unknown as Obj]} places={creationPlaces} {projects} preset={{ where: `rack:${id}`, ...gap }} {checkPlacement} oncreated={created} />
+						{:else if !may(rack.project_id) && !reserveSlot}
+							<span>You can view this rack only. Ask a project lead to mount or reserve here.</span>
+						{:else if pendingIds.length && me?.global_role !== 'admin'}
+							<span>Only an admin can mount here.</span>
+						{/if}
+					{/if}
+					{#if reserveSlot}<a class="button" href={reserveSlot} onclick={reserve}>{gap ? 'Reserve' : 'Reserve a slot'}</a>{/if}
+					{#if gap}<button type="button" aria-label="Clear picked position" onclick={() => (gap = null)}>×</button>{/if}
 				</div>
-				<div class="aside" bind:this={gapControls}>
-					<h2>Free space</h2>
-					<p class="hint">Pick a position on a face or choose a free run below.</p>
+			{/snippet}
+			<div class="faces">
+				<div class="drawing" bind:this={drawing}>
+					{#if !twoPosts}{@render faceSwitch(gapRail, (rail) => pickGap(gap?.u ?? 0, rail))}{/if}
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
+					<div class="rack-figure" role="region" aria-label="Rack faces" tabindex="0">
+						<RackFaces rack={rack as unknown as Obj} {contents} {projects} milestones={live} breathing={on} phoneFace={gapRail}
+							proposed={[...pending, ...(gap ? [{ u: gap.u, size: pickedSize, rails: [gap.rail], label: 'Picked' }] : [])]}
+							ongap={pickFace} level={0} currentRack railSummary />
+					</div>
+					{#if gap && anchor}
+						<div class="pick" class:above={anchor.above} class:rear={gap.rail === 'rear'} style:--picked-top={anchor.top + 'px'}>
+							{@render actions()}
+						</div>
+					{/if}
+				</div>
+				<div class="aside">
+					<h3>Free space</h3>
+					<p class="hint">Pick a position on a face or choose a run free on the {gapRail} rail.</p>
 					<div class="row">
 						<label>Rail
-							<select value={gapRail} onchange={(e) => pickGap(0, e.currentTarget.value as Rail)}>
+							<select value={gapRail} onchange={(e) => pickGap(gap?.u ?? 0, e.currentTarget.value as Rail)}>
 								<option value="front">Front</option>
 								{#if !twoPosts}<option value="rear">Rear</option>{/if}
 							</select>
@@ -511,53 +590,48 @@
 						</label>
 						{#if pickedRun}
 							<label>Position
-								<select value={gap?.u} onchange={(e) => pickGap(Number(e.currentTarget.value), gapRail)}>
-									{#each positions as u (u)}
-										{@const claims = pendingAt(pending, u, gapRail)}
-										<option value={u}>U{u}{claims.length ? ` (pending ${claims.join(', ')})` : ''}</option>
-									{/each}
-								</select>
+								<input type="number" step="0.5" required min={pickedRun.from} max={pickedRun.from + pickedRun.size - 0.5}
+									value={gap?.u} onchange={(e) => {
+										const input = e.currentTarget;
+										if (input.validity.valid) pickGap(input.valueAsNumber, gapRail);
+										else input.value = String(gap?.u);
+									}} />
 							</label>
 						{/if}
 					</div>
-					<p role="status">{#if gap}<span class="mono">U{gap.u}</span> on the {gap.rail} rail{pendingIds.length ? ` is claimed by pending ${pendingIds.join(', ')}.` : ' is free.'}{/if}</p>
-					<div class="row" data-gap>
-						{#if gap && mountAllowed}
-							{#if pendingIds.length}<p class="hint">Mounting here may block pending {pendingIds.join(', ')}.</p>{/if}
-							<CreateObject kinds={['server', 'equipment', 'power-supply']} label="rackable object" trigger="Mount here"
-								racks={[rack as unknown as Obj]} places={creationPlaces} {projects} preset={{ where: `rack:${id}`, ...gap }} {checkPlacement} oncreated={created} />
-						{/if}
-						{#if reserveSlot}<a class="button" href={reserveSlot} onclick={reserve}>Reserve a slot</a>{/if}
-					</div>
+					{#if !gap || !anchor}{@render actions()}{/if}
 					{#if pendingRequests.length}
 						<h3>Pending requests</h3>
 						<ul data-pending>
 							{#each pendingRequests as request (request.id)}
 								{@const proposal = pending.find((p) => p.label.startsWith(`#${request.id} `))}
 								{@const taken = proposal && slotBlocker({ ...proposal, rails: proposal.rails as Rail[] }, contents)}
-								<li><a href="/requests/?for_rack={id}&request={request.id}">#{request.id} {request.item?.name}</a> · {slotOf(request)} · {request.requester} · {requestWindow(request)}{#if taken} · taken by <a class="mono" href={objectHref(taken)}>{taken.item.name}</a>{/if}</li>
+								<li><a href="/requests/?for_rack={id}&request={request.id}">#{request.id} {request.item?.name}</a> · {slotOf(request)} · {request.requester.includes('@') ? request.requester.split('@')[0] : request.requester} · {request.reservation_from || request.reservation_to ? requestWindow(request) : 'open-ended'}{#if taken}{' · '}taken by <a class="mono" href={objectHref(taken)}>{taken.item.name}</a>{/if}</li>
 							{/each}
 						</ul>
 						<a href="/requests/?for_rack={id}">Requests for this rack</a>
 					{/if}
-					<h2>Power</h2>
+					<section class="power">
+					<h3>Power</h3>
 					{#if feeders.length}
 						<p data-rack-power class:overload={power.over.length}>
-							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{#if feeders.some((p) => p.maximum_watts == null)} · some maximum draws are unspecified{/if}
-							across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>.
-							{#if feeders.some((p) => !cables.some((c) => c.consumer_kind === 'power-supply' && c.consumer_id === p.id))} Some power supplies are unplugged.{/if}
+							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{' '}across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>{#if feeders.some((p) => p.maximum_watts == null)}{' '}(maximum draw not declared{feeders.length > 1 ? ' for all supplies' : ''}){/if}.
+							{#each feeders.filter((p) => !cables.some((c) => c.consumer_kind === 'power-supply' && c.consumer_id === p.id)) as feeder (feeder.id)}
+								{' '}{feeder.name} is not plugged in.
+							{/each}
 							{#if power.over.length}<strong data-power-alert>Overloaded: <span class="mono">{power.over.join(', ')}</span>.</strong>{/if}
 						</p>
 					{:else}<p>No power supplies in this rack.</p>{/if}
+					</section>
 					<p><a href="/rack-view/?name={encodeURIComponent(rack.name)}" data-rack-view>Show in Rack view</a></p>
 				</div>
 			</div>
-			<p class="hint">Dashed grey items sit on the opposite rail. Dashed mauve outlines mark pending requests or the picked position. Full-depth items have one card under Front.</p>
+			<RackKey />
 		</section>
 
 		<section class="card">
 		<h2>Contents</h2>
-		<div class="slots">
+		<div class="slots" class:editing={!!moving}>
 			{@render slots('Front', cols.front)}
 			{#if !twoPosts && cols.rear.length}{@render slots('Rear', cols.rear, true)}{/if}
 			{#if cols.off.length}{@render slots('On the frame (0U)', cols.off)}{/if}
@@ -565,6 +639,9 @@
 		</section>
 
 
+	{:else if missing}
+		<h1>Rack not found</h1>
+		<p>This rack no longer exists or the link is incorrect. <a href="/device-list/?kind=rack">Back to Racks</a></p>
 	{:else}
 		<h1>Rack</h1>
 	{/if}
@@ -577,10 +654,51 @@
 		flex-basis: 100%;
 		margin: 0;
 	}
-	.move-preview {
-		flex-basis: 100%;
+	.ownership { margin-bottom: var(--space-4); }
+	.slots.editing { grid-template-columns: minmax(0, 1fr); }
+	.move-fields {
+		flex: 1 1 15rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--space-3);
+		align-self: flex-start;
 		min-width: 0;
-		overflow-x: auto;
+	}
+	.move-fields h3, .move-fields p { flex-basis: 100%; margin: 0; }
+	.move-fields :global(label), .move-fields :global(select) { max-width: 100%; }
+	.move-preview {
+		max-width: 100%;
+		min-width: 0;
+		max-height: 60vh;
+		overflow: auto;
+	}
+	.face-switch { display: none; }
+	.drawing { position: relative; max-width: 100%; }
+	.drawing :global([data-key]:focus) { outline: 2px solid var(--focus-on-paper); outline-offset: -2px; }
+	.pick {
+		position: absolute;
+		top: var(--picked-top);
+		left: 0;
+		z-index: 3;
+		width: min(22rem, 100%);
+		background: var(--surface);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius);
+		box-shadow: var(--shadow-sm);
+	}
+	.pick.above { transform: translateY(-100%); }
+	.pick.rear { left: auto; right: 0; }
+	.selection { gap: var(--space-2); padding: var(--space-2); }
+	.selection.claimed { background: var(--warning-soft); color: var(--warning-text); }
+	.power { border-top: 1px solid var(--border); margin-top: var(--space-4); }
+	@media (max-width: 45rem) {
+		.face-switch { display: flex; position: sticky; top: var(--bar-h, 0px); z-index: 2; background: var(--surface); }
+		.move-preview .face-switch { top: 0; }
+		.drawing { width: 100%; }
+		.pick, .pick.above { position: sticky; top: auto; bottom: 0; transform: none; }
+		.move-preview { width: 100%; max-height: 45vh; }
+		.entry, .slot, form.card { padding: var(--space-2); }
 	}
 
 	.card > h2,

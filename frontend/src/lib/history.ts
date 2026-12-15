@@ -52,3 +52,10 @@ export function lifecycle(path: string, operation: 'create' | 'delete', label: s
 
 export const restores = (step: Step, way: 'undo' | 'redo') =>
 	way === 'undo' ? step.operation === 'delete' : step.operation === 'create';
+
+export function editLabel(before: Body, after: Body): string {
+	if (before.name !== after.name) return 'rename ' + before.name;
+	if (before.orientation !== after.orientation) return `rotate ${before.name} to ${after.orientation}°`;
+	if (before.type !== after.type) return 'change type of ' + before.name;
+	return (after.corners ? 'reshape ' : 'move ') + before.name;
+}

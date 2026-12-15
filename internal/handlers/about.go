@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -11,6 +13,28 @@ import (
 )
 
 var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+[a-z]*$|^0\.0\.0-dev$`)
+
+// newerVersion reports whether release a is after b by major, minor and patch, the stage
+// suffix ignored (as the About page compares them); every release is after an empty b.
+func newerVersion(a, b string) bool {
+	if b == "" {
+		return true
+	}
+	x, y := strings.SplitN(a, ".", 3), strings.SplitN(b, ".", 3)
+	if len(y) < 3 { // not a release: replace it
+		return true
+	}
+	for i := range 3 {
+		m, _ := strconv.Atoi(strings.TrimRightFunc(x[i], notDigit))
+		n, _ := strconv.Atoi(strings.TrimRightFunc(y[i], notDigit))
+		if m != n {
+			return m > n
+		}
+	}
+	return false
+}
+
+func notDigit(r rune) bool { return r < '0' || r > '9' }
 
 func aboutRoutes(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("PUT /api/v1/me/last-seen-version", serve(func(r *http.Request) (int, any, error) {
@@ -23,7 +47,16 @@ func aboutRoutes(mux *http.ServeMux, db *gorm.DB) {
 		if len(in.Version) > 64 || !releaseVersion.MatchString(in.Version) {
 			return 0, nil, fmt.Errorf("%w: invalid release version", errBadRequest)
 		}
-		return http.StatusNoContent, nil, db.WithContext(r.Context()).Exec(
+		// Only ever forward: opening About on an older build keeps the newer version seen.
+		var seen string
+		tx := db.WithContext(r.Context())
+		if err := tx.Raw("SELECT last_seen_version FROM accounts WHERE id = ?", account(r).ID).Scan(&seen).Error; err != nil {
+			return 0, nil, err
+		}
+		if !newerVersion(in.Version, seen) {
+			return http.StatusNoContent, nil, nil
+		}
+		return http.StatusNoContent, nil, tx.Exec(
 			"UPDATE accounts SET last_seen_version = ? WHERE id = ?", in.Version, account(r).ID,
 		).Error
 	}))

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Selection from './Selection.svelte';
+	import { say } from '#lib/notice.svelte';
 	import { getContext } from 'svelte';
 	import { canWriteTemplates, type Me } from '#lib/roles';
 
@@ -19,7 +21,7 @@
 	import { chips, columnsFor, exportQuery, keyOf, locate, matches, ofKinds, readFilter, readSort, rowOf, sortRows, toCsv, withFilter, withSort, type Column, type Row } from '#lib/scope';
 	import { breathes } from '#lib/milestones';
 	import { plural } from '#lib/text';
-	import { exportColumns, inDeviceList, selectRows } from '#lib/device-export';
+	import { exportColumns, inDeviceList, selectRows, selectionRange } from '#lib/device-export';
 	import { formatDate } from '#lib/dates';
 
 
@@ -30,7 +32,7 @@
 		position: 'Position',
 		size: 'Size',
 		free: 'Free U',
-		rackSpace: 'Rack-space',
+		rackSpace: 'Rack space',
 		location: 'Location',
 		room: 'Room',
 		building: 'Building',
@@ -74,10 +76,35 @@
 		if (!WHAT.has(kind)) q.delete('kind');
 		q.delete('power_alert');
 		q.delete('building');
+		q.delete('milestone');
 		return q.size ? `?${q}` : './';
 	});
 	const ticked = new SvelteSet<string>(); // row keys; read against the rows shown, so a filtered-out row is not exported
 	let exportError = $state('');
+	let pdfBusy = $state(false);
+	let anchor = '';
+	let activated = $state(false);
+	let table = $state<HTMLTableElement>();
+	// Horizontal overflow creates a scroll container, so sticky top alone cannot follow the page.
+	function pinHeader() {
+		if (!table?.tHead) return;
+		const rect = table.getBoundingClientRect();
+		const offset = Math.max(0, Math.min(-rect.top, rect.height - table.tHead.offsetHeight));
+		table.tHead.style.transform = `translateY(${offset}px)`;
+	}
+	function toggle(rows: Row[], key: string, checked: boolean, range: boolean) {
+		for (const row of selectionRange(rows, range ? anchor : key, key)) {
+			if (checked) ticked.add(row.key);
+			else ticked.delete(row.key);
+		}
+		anchor = key;
+		activated = true;
+	}
+	function toggleAll(rows: Row[], checked: boolean) {
+		anchor = '';
+		activated = true;
+		for (const row of rows) checked ? ticked.add(row.key) : ticked.delete(row.key);
+	}
 	const filename = (format: string) => `rerack-${(kindTitle(kind) || 'device-list').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${new Date().toISOString().slice(0, 10)}.${format}`;
 	function download(blob: Blob, format: string) {
 		const a = document.createElement('a');
@@ -89,8 +116,9 @@
 	function exportCsv(rows: Row[], cols: Column[]) {
 		download(new Blob(['\ufeff', toCsv(rows, cols, TITLES)], { type: 'text/csv;charset=utf-8' }), 'csv');
 	}
-	async function exportPdf(rows: Row[], picked: number | boolean, filter: ReturnType<typeof readFilter>) {
+	async function exportPdf(rows: Row[], picked: boolean, filter: ReturnType<typeof readFilter>) {
 		exportError = '';
+		pdfBusy = true;
 		try {
 			const q = exportQuery(page.url.searchParams, filter, 'pdf', { sort: sorted.col, desc: sorted.desc ? '1' : '0', ...(kind && { kind }) });
 			if (picked) {
@@ -99,34 +127,37 @@
 			const res = await fetch(`/api/v1/views/device-list/export?${q}`);
 			if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Export failed (${res.status}).`);
 			download(await res.blob(), 'pdf');
+			say('PDF download started.');
 		} catch (error) {
 			exportError = error instanceof Error ? error.message : String(error);
+		} finally {
+			pdfBusy = false;
 		}
 	}
 
 </script>
 
+<svelte:window onscroll={pinHeader} onresize={pinHeader} />
+
 <Views view="device-list" title={kindTitle(kind)} {kinds} formats={[]} bind:error={exportError}>
-	{#snippet children({ entries, projects, places, index, scope, breathing, filter, milestones, milestoneFilter, today })}
+	{#snippet children({ entries, updateItem, projects, places, index, scope, breathing, filter, milestones, milestoneFilter, today })}
 		{@const candidates = ofKinds(entries, kinds)}
 		{@const visible = candidates.filter((e) => (!milestoneFilter || e.item.project_id === milestoneFilter.project_id) && inDeviceList(e, scope, !kinds.length && !!filter.name)
 			&& (!powerAlert || (e.kind === 'power-supply' && e.item.power_alert))
 			&& (!building || (e.item.parent_type === 'rack-space' && locate(e, entries, places, index).building?.id === building)))}
 		{@const asRow = (e: typeof entries[number]) => rowOf(e, locate(e, entries, places, index), projects, index)}
 		{@const rows = sortRows(visible.map(asRow), sorted.col, sorted.desc)}
-		{@const shown = exportColumns(columns, candidates.map(asRow))}
+		{@const shown = exportColumns(columns, rows.length ? candidates.map(asRow) : [])}
 		{@const selected = selectRows(rows, ticked)}
 		{@const fields = exportColumns(columns, selected.rows)}
 		{@const breathingRows = new Set(visible.filter((e) => breathes(e, breathing)).map(keyOf))}
 		{@const projectsByRow = new Map(visible.map((e) => [keyOf(e), e.item.project_id]))}
 		{@const nearest = candidates.reduce((best, e) => e.kind === 'rack' && matches(e, { ...filter, freeU: null }, { projects, free: scope.free, today })
 			? Math.max(best, scope.free.get(e.item.id) ?? 0) : best, -1)}
-		{#if powerAlert || building}
-			<p>{powerAlert ? 'Power alerts' : 'Placed racks in ' + (places.building?.find((place) => place.id === building)?.name ?? `building #${building}`)} · <a href={cleared}>Clear filters</a></p>
-		{/if}
-		{#if milestoneFilter}
-			<p>Milestone <strong>{milestoneFilter.name}</strong> · {formatDate(milestoneFilter.from)} – {formatDate(milestoneFilter.to)}</p>
-		{/if}
+		{@const live = milestones.filter(event => [...projectsByRow.values()].includes(event.project_id))}
+		{#each live as event (event.id)}
+			<p class="hint">◆ {projects.find(project => project.id === event.project_id)?.tag} · {event.name} · until {formatDate(event.to)}</p>
+		{/each}
 		{#if canCreate && (kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable)}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
 			<p>
@@ -139,17 +170,43 @@
 				{/if}
 			</p>
 		{/if}
+		{#if selected.hidden}
+			<div class="row hidden-ticks" role="status">
+				{plural(selected.hidden, 'ticked row')} hidden —
+				<a href="/device-list/">Show them</a>
+				<button onclick={() => { ticked.clear(); anchor = ''; }}>Clear selection</button>
+			</div>
+		{/if}
+		{@const count = selected.rows.length + (selected.picked.length ? ' selected' : ' visible')}
 		<div class="row results">
-			<span class="tabular muted" role="status" data-rows title="Visible objects matching the current filters">{selected.picked.length ? `${selected.picked.length} of ${plural(rows.length, 'row')} selected` : plural(rows.length, 'row')}{selected.hidden ? ` · +${selected.hidden} selected hidden by filters` : ''}</span>
-			{#if ticked.size}<button type="button" class="small clear-selection" onclick={() => ticked.clear()}>Clear selection</button>{/if}
+			<span class="tabular muted" role="status" data-rows>{selected.picked.length ? selected.picked.length + ' of ' + plural(rows.length, 'row') + ' selected' : plural(rows.length, 'row')}</span>
+			{#if ticked.size && !selected.hidden}<button type="button" class="small" onclick={() => { ticked.clear(); anchor = ''; }}>Clear selection</button>{/if}
 			<div class="row exports" role="group" aria-label={selected.picked.length ? 'Export selected rows' : 'Export all visible rows'}>
-				<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(selected.rows, fields)}>CSV</button>
-				<button type="button" data-export="pdf" disabled={!rows.length} onclick={() => exportPdf(selected.rows, selected.picked.length || !!milestoneFilter || powerAlert || !!building, filter)}>PDF</button>
+				<button type="button" data-export="csv" disabled={!rows.length} onclick={() => exportCsv(selected.rows, fields)}>Export CSV ({count})</button>
+				<button type="button" data-export="pdf" disabled={!rows.length || pdfBusy} aria-busy={pdfBusy} onclick={() => exportPdf(selected.rows, !!selected.picked.length || !!milestoneFilter || powerAlert || !!building, filter)}>{pdfBusy ? 'PDF…' : 'Export PDF (' + count + ')'}</button>
 			</div>
 			{#if !rows.length}<span class="hint">Nothing to export</span>{/if}
 		</div>
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
-		<div class="table-wrap" role="region" aria-label="Device inventory" tabindex="0"><table class="inventory">
+		{#if activated && canCreate && account()}
+			<Selection me={account()!} {projects} {today} selected={selected.picked.map(row => index.byKey.get(row.key)!)}
+				done={(key, saved) => { if (saved) updateItem(key, saved); ticked.delete(key); }} />
+		{/if}
+		<p class="hint">
+			{#if shown.includes('free')}Free U is the largest contiguous free run. {/if}
+			{#if shown.includes('rackSpace')}Rack space is the marked floor position holding the rack. {/if}
+			Shift-click to select a range.
+		</p>
+		<div class="row mobile-controls">
+			<label><input type="checkbox" disabled={!rows.length} checked={rows.length > 0 && selected.picked.length === rows.length}
+				indeterminate={selected.picked.length > 0 && selected.picked.length < rows.length}
+				onchange={e => toggleAll(rows, e.currentTarget.checked)} />Select all visible</label>
+			<label>Sort by <select value={sorted.col} onchange={e => sort(e.currentTarget.value as Column)}>
+				{#each shown as c}<option value={c}>{TITLES[c]}</option>{/each}
+			</select></label>
+			<button onclick={() => sort(sorted.col)}>{sorted.desc ? 'Reset sort' : 'Sort descending'}</button>
+		</div>
+		<a class="skip-rows" href="#device-rows">Skip to rows</a>
+		<div class="table-wrap" role="region" aria-label="Device inventory"><table class="inventory stack" bind:this={table}>
 			<thead>
 				<tr>
 					<th class="pick">
@@ -159,7 +216,7 @@
 							disabled={!rows.length}
 							checked={rows.length > 0 && selected.picked.length === rows.length}
 							indeterminate={selected.picked.length > 0 && selected.picked.length < rows.length}
-							onchange={(e) => rows.forEach((r) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key)))}
+							onchange={(e) => toggleAll(rows, e.currentTarget.checked)}
 						/>
 					</th>
 					{#each shown as c (c)}
@@ -170,18 +227,18 @@
 					{/each}
 				</tr>
 			</thead>
-			<tbody>
+			<tbody id="device-rows" tabindex="-1">
 				{#each rows as r (r.key)}
-					<tr data-row={r.key} class="tint" class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}">
-						<td class="pick"><input type="checkbox" aria-label="Select {r.name}" checked={ticked.has(r.key)} onchange={(e) => (e.currentTarget.checked ? ticked.add(r.key) : ticked.delete(r.key))} /></td>
-						<th class="identifier" scope="row">{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#each milestones.filter((event) => event.project_id === projectsByRow.get(r.key)) as event (event.id)}<span class="badge milestone"><span class="swatch" style:background={r.color}></span> <span class="mono">{projects.find((project) => project.id === event.project_id)?.tag}</span> · {event.name} · until {formatDate(event.to)}</span>{/each}</th>
-						{#each shown.slice(1) as c (c)}<td class:tabular={NUMERIC.has(c) || c === 'reservation'} class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
+					<tr data-row={r.key} class="tint" class:checked={ticked.has(r.key)} class:breathing={breathingRows.has(r.key)} data-breathing={breathingRows.has(r.key)} style="--breathe: {r.color}">
+						<td class="pick"><input type="checkbox" aria-label="Select {r.name}" checked={ticked.has(r.key)} onclick={(e) => toggle(rows, r.key, e.currentTarget.checked, e.shiftKey)} /></td>
+						<th class="identifier" scope="row">{#if r.href}<a href={r.href} class="mono name" title={r.name}>{r.name}</a>{:else}<span class="mono name" title={r.name}>{r.name}</span>{/if}{#if breathingRows.has(r.key)}<span aria-label="Active milestone" role="img"> ◆</span>{/if}</th>
+						{#each shown.slice(1) as c (c)}<td data-label={TITLES[c]} class:tabular={NUMERIC.has(c) || c === 'reservation'} class:num={NUMERIC.has(c)} class:mono={IDS.has(c)} class:id={IDS.has(c)}>{#if c === 'project'}<span class="swatch" style="background: {r.color}"></span>{/if}{r[c]}</td>{/each}
 					</tr>
 				{:else}
 					{@const what = WHAT.get(kind) ?? 'objects'}
 					<tr><td colspan={shown.length + 1} data-empty>
-						{#if chips(filter, projects).length || powerAlert || building || (kind && !WHAT.has(kind))}
-							No {what} with these filters. {#if filter.freeU !== null && nearest >= 0}Largest run with the other filters: <strong>{nearest}U</strong>. {/if}<a href={cleared} data-sveltekit-reset="false">Clear filters</a>
+						{#if chips(filter, projects).length || milestoneFilter || powerAlert || building || (kind && !WHAT.has(kind))}
+							No {what} with these filters.{#if filter.freeU !== null && nearest >= 0}{' '}Largest run with the other filters: <strong>{nearest}U</strong>.{/if}{' '}<a href={cleared} data-sveltekit-reset="false">Clear filters</a>
 						{:else}
 							No {what} yet.
 						{/if}
@@ -195,7 +252,7 @@
 <style>
 	th button {
 		font: inherit;
-		text-transform: inherit;
+		text-transform: none;
 		letter-spacing: inherit;
 		color: inherit;
 		background: none;
@@ -221,10 +278,9 @@
 		color: var(--muted);
 	}
 
-	/* The header stays in view down a long list: the wrap scrolls, and is the box instead of the table. */
+
 	.table-wrap {
-		max-height: calc(100dvh - var(--bar-h, 0px) - 12rem);
-		overflow: auto;
+		overflow-x: auto;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		box-shadow: var(--shadow-sm);
@@ -235,11 +291,8 @@
 		box-shadow: none;
 		overflow: visible;
 	}
-	thead th {
-		position: sticky;
-		top: 0;
-		z-index: 1;
-	}
+	thead { position: relative; z-index: 2; }
+	.identifier { position: sticky; left: 0; z-index: 1; }
 	.pick {
 		width: 1px; /* as narrow as its checkbox */
 	}
@@ -249,32 +302,48 @@
 	/* A name: one line, cut short past 24rem, whole in its title. */
 	.name {
 		display: inline-block;
-		max-width: 24rem;
+		max-width: min(24rem, 26vw);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		vertical-align: bottom;
 	}
-	/* Keep underlined links in text ink over the raised hover surface and milestone tint. */
-	td a {
+	.inventory tbody tr th.identifier a.name {
 		color: var(--text);
 		text-decoration: underline;
 	}
-	tr:not(.breathing):not(:hover) th[scope="row"] a:focus-visible {
-		color: var(--accent-text);
-	}
+	.hidden-ticks { color: var(--warning-text); }
 	.results { margin-block: var(--space-3); }
-	.exports { flex-wrap: nowrap; }
 	thead th, td, th[scope="row"] { padding-inline: var(--space-2); }
 	td { white-space: nowrap; }
+	tbody tr { --tint-base: var(--surface); }
 	tbody tr:hover { --tint-base: var(--surface-2); }
-	tbody tr:hover .identifier { background: var(--surface-2); }
-	.milestone { display: block; width: fit-content; margin-top: var(--space-1); }
+	tbody tr.checked { --tint-base: var(--accent-soft); }
+	tbody th.identifier { background: inherit; }
+	.skip-rows:not(:focus) { position: absolute; clip-path: inset(50%); }
+	.mobile-controls { display: none; }
+	input[type="checkbox"] {
+		appearance: none;
+		display: inline-grid;
+		place-content: center;
+		border: 1px solid var(--muted);
+		border-radius: var(--radius-sm);
+		background: var(--surface);
+		color: var(--accent-text);
+		padding: 0;
+		cursor: pointer;
+	}
+	input[type="checkbox"]:checked::before { content: '✓'; font-weight: bold; }
+	input[type="checkbox"]:indeterminate::before { content: '−'; }
 	@media (max-width: 45rem) {
-		.results { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-		.results .exports { grid-column: 2; grid-row: 1; }
-		.clear-selection { justify-self: start; }
-		thead .identifier { background: var(--surface-2); z-index: 2; }
-		.name { max-width: 10rem; }
+		.mobile-controls { display: flex; }
+		.table-wrap { overflow: visible; }
+		.inventory.stack thead { display: none; }
+		.inventory.stack tbody th.identifier { position: static; background: inherit; padding-inline-start: 4rem; }
+		.inventory.stack tbody tr { position: relative; }
+		.inventory.stack tbody td.pick { position: absolute; top: var(--space-1); left: var(--space-1); padding: 0; }
+		/* The page's cell padding would otherwise cover the shared label gutter. */
+		.inventory.stack tbody td:not(.pick) { padding-inline-start: max(6rem, 38%); }
+		.name { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 	}
 </style>

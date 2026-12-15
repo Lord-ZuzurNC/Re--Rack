@@ -2,14 +2,16 @@
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, EMAIL_KEY, login, nextDestination, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
-	import { restoreFocus } from '#lib/focus';
-	import { explain, invalidText, retryDelay } from '#lib/login';
+	import { askLabel, explain, invalidText, noun, placeName, retryDelay, tokenFrom, type Mode } from '#lib/login';
 	import { plural } from '#lib/text';
 	import { BOTTOM, current, navGroups } from '#lib/nav';
 	import Load from '#lib/Load.svelte';
 	import { loadTask } from '#lib/load.svelte';
 	import Logo from '#lib/Logo.svelte';
 
+	// The token step survives a reload in this tab, so a token in hand can still be pasted.
+	const STEP_KEY = 'rerack.login-step';
+	const resumeToken = sessionStorage.getItem(STEP_KEY) === 'token';
 	const savedEmail = localStorage.getItem(EMAIL_KEY) ?? '';
 	let email = $state(savedEmail);
 	let remembered = $state(Boolean(savedEmail));
@@ -18,7 +20,7 @@
 	let busy = $state(false);
 	let error = $state('');
 	let notice = $state('');
-	let mode = $state<'mail' | 'log'>();
+	let mode = $state<Mode>();
 	let logOnly = $derived(mode === 'log');
 	let emailInput = $state<HTMLInputElement>();
 	let tokenInput = $state<HTMLInputElement>();
@@ -28,15 +30,16 @@
 	const destinations = [...navGroups([]), ...BOTTOM];
 	const destinationName = $derived.by(() => {
 		const url = new URL(destination, location.origin);
-		if (url.pathname === '/about/') return 'About Re::Rack';
 		const match = current(url, destinations);
 		const label = destinations.flatMap((group) => group.items).find((item) => item.href === match)?.label;
-		return match.split('?')[0] === url.pathname ? label ?? url.pathname : url.pathname;
+		return (match.split('?')[0] === url.pathname && label) || placeName(url.pathname);
 	});
 	let time = $state(Date.now());
 	let waits = $state<Record<string, number>>({});
-	const normalizedEmail = $derived(email.trim().toLowerCase());
+	const address = $derived(email.trim());
+	const normalizedEmail = $derived(address.toLowerCase());
 	const seconds = $derived(Math.max(0, Math.ceil(((waits[normalizedEmail] ?? 0) - time) / 1000)));
+	const waitText = $derived(`Wait ${plural(seconds, 'second')} before asking for another ${noun(mode)}.`);
 
 	const edited = () => { error = notice = ''; };
 	const showExpiry = () => {
@@ -47,6 +50,13 @@
 		({ mail }) => { mode = mail ? 'mail' : 'log'; },
 		() => {}
 	);
+	$effect(() => {
+		if (!seconds && notice.startsWith('Wait ')) notice = '';
+	});
+	$effect(() => {
+		if (step === 'token') sessionStorage.setItem(STEP_KEY, step);
+		else if (step === 'email') sessionStorage.removeItem(STEP_KEY);
+	});
 	onMount(() => {
 		showExpiry();
 		const params = new URLSearchParams(location.search);
@@ -71,7 +81,8 @@
 			step = 'checking-link';
 			void signIn(fromLink);
 		} else {
-			emailInput?.focus();
+			if (resumeToken) void haveToken();
+			else emailInput?.focus();
 			void checkSession();
 		}
 		document.addEventListener('visibilitychange', checkSession);
@@ -83,21 +94,25 @@
 		};
 	});
 
-	function wait(address: string, duration: number) {
+	function wait(key: string, duration: number) {
 		time = Date.now();
-		waits[address] = time + duration * 1000;
+		waits[key] = time + duration * 1000;
 	}
 
 	async function send(e?: SubmitEvent) {
 		e?.preventDefault();
-		if (busy || seconds || !mode) return;
+		if (busy) return;
+		// The wait keeps the button reachable (aria-disabled): pressing it says why nothing is sent.
+		if (seconds) {
+			notice = waitText;
+			return;
+		}
 		const requesting = step === 'email';
 		if (requesting && !emailInput?.validity.valid) {
 			error = invalidText('email', logOnly);
 			emailInput?.focus();
 			return;
 		}
-		const address = email.trim();
 		const key = normalizedEmail;
 		busy = true;
 		edited();
@@ -125,19 +140,27 @@
 		busy = true;
 		edited();
 		try {
-			await login(fromLink ?? token.trim());
+			await login(fromLink ?? tokenFrom(token));
+			sessionStorage.removeItem(STEP_KEY);
 			const next = takeNext(nextPath);
 			if (document.startViewTransition) await document.startViewTransition(() => goto(next)).updateCallbackDone;
 			else await goto(next);
 		} catch (err) {
-			error = explain(err);
 			if (fromLink) {
+				// A link opened twice, the first time already logged in: carry on where it led.
+				const signedIn = await api('GET', 'me').then(() => true, () => false);
+				if (signedIn) {
+					await goto(takeNext(nextPath), { replace: true });
+					return;
+				}
+				error = explain(err, true);
 				token = '';
 				step = 'failed-link';
 				await tick();
 				retryAction?.focus();
-			} else if (err instanceof ApiError && err.status === 401) {
-				tokenInput?.focus();
+			} else {
+				error = explain(err);
+				if (err instanceof ApiError && err.status === 401) tokenInput?.focus();
 			}
 		} finally {
 			busy = false;
@@ -155,6 +178,13 @@
 		void signIn();
 	}
 
+	async function haveToken() {
+		step = 'token';
+		edited();
+		await tick();
+		tokenInput?.focus();
+	}
+
 	async function otherAddress(clear = false) {
 		if (clear) {
 			localStorage.removeItem(EMAIL_KEY);
@@ -165,11 +195,17 @@
 		token = '';
 		edited();
 		await tick();
-		restoreFocus(emailInput, null);
+		// Selected, the address is replaced by typing over it.
+		emailInput?.focus();
+		emailInput?.select();
 	}
 </script>
 
 <svelte:head><title>Log in - Re::Rack</title></svelte:head>
+
+{#snippet waiting()}
+	{#if seconds > 0}<p id="login-wait" class="hint" role="timer">{waitText}</p>{/if}
+{/snippet}
 
 <main class="login">
 	<div class="card">
@@ -179,38 +215,55 @@
 			<span class="tagline">Plan. Reserve. Deploy.</span>
 		</div>
 		<p role="status">{notice}</p>
-		{#if destination !== '/'}
-			<p class="hint">Log in to open {destinationName}. You'll come back after logging in.</p>
-		{/if}
 		{#if step === 'email'}
-			<h1>{logOnly ? 'Get your login token' : 'Log in with your work email'}</h1>
-			<p class="hint" role="status">{#if logOnly}Mail isn't configured. Your login token will be in the server log.{/if}</p>
+			<h1>Log in with your work email</h1>
+			{#if destination !== '/' || logOnly}
+				<p class="hint">
+					{#if destination !== '/'}Log in to open {destinationName}: you'll come back to it.{/if}
+					{#if logOnly}Mail isn't configured: your login token goes to the server log.{/if}
+				</p>
+			{/if}
 			<form novalidate onsubmit={send}>
 				<label>Email
 					<input id="email" type="email" name="email" autocomplete="email" required readonly={busy} aria-invalid={error ? 'true' : undefined} aria-describedby="login-error" bind:this={emailInput} bind:value={email} oninput={edited} />
 				</label>
 				<p id="login-error" role="alert">{error}</p>
-				{#if mode}
-					<button class="primary" aria-disabled={busy} disabled={seconds > 0}>{busy ? 'Sending…' : logOnly ? 'Get a login token' : 'Email me a login link'}</button>
-				{/if}
-				<Load task={delivery} label="Login delivery" />
+				<button class="primary" aria-disabled={busy || seconds > 0} aria-describedby={seconds > 0 ? 'login-wait' : undefined}>{busy ? 'Sending…' : askLabel(mode)}</button>
+				{@render waiting()}
+				<Load task={delivery} label="How login links arrive" />
 			</form>
-			{#if remembered}<button type="button" class="link" disabled={busy} onclick={() => otherAddress(true)}>Not you? Clear</button>{/if}
+			<div class="recovery">
+				<button type="button" class="link" disabled={busy} onclick={haveToken}>I have a login token</button>
+				{#if remembered}<button type="button" class="link" disabled={busy} onclick={() => otherAddress(true)}>Not you? Clear</button>{/if}
+			</div>
 			<p class="hint">{#if mode}{logOnly ? 'Each login uses a token that works once.' : 'No password: each login uses a link that works once.'}{' '}{/if}No account yet? Ask a Re::Rack admin.</p>
 		{:else if step === 'checking-link'}
 			<h1>Logging in with your link</h1>
 		{:else if step === 'failed-link'}
 			<h1>This link did not work</h1>
 			<p role="alert">{error}</p>
-			<button type="button" class="primary" bind:this={retryAction} onclick={() => otherAddress()}>{logOnly ? 'Get a login token' : 'Send a new link'}</button>
+			{#if remembered}
+				<button type="button" class="primary" bind:this={retryAction} aria-disabled={busy || seconds > 0} aria-describedby={seconds > 0 ? 'login-wait' : undefined} onclick={() => send()}>{busy ? 'Sending…' : askLabel(mode, true)}</button>
+				{@render waiting()}
+				<button type="button" class="link" disabled={busy} onclick={() => otherAddress()}>Change address</button>
+			{:else}
+				<button type="button" class="primary" bind:this={retryAction} onclick={() => otherAddress()}>Enter your email again</button>
+			{/if}
 		{:else}
 			<h1>{logOnly ? 'Get your login token' : 'Check your email'}</h1>
 			<p id="token-hint" class="hint">
-				{#if logOnly}
-					Mail isn't configured. Ask a Re::Rack admin for the login token from the server log. It works once, for 15 minutes.
+				{#if address}
+					If <strong class="mono address">{#each address.split(/(?<=[@.])/) as part, i (i)}{part}<wbr />{/each}</strong>
+					has an account,
+					{#if logOnly}
+						its login token is in the server log: <code>docker compose logs re-rack</code> on the server, or ask a Re::Rack admin.
+					{:else}
+						a login link is on its way. Open it on this device, or paste the link or the token it holds below.
+					{/if}
 				{:else}
-					If <strong class="mono">{email}</strong> has an account, a login link is on its way. Open it on this device, or paste the token it holds below. It works once, for 15 minutes.
+					Paste the login token {logOnly ? 'from the server log' : 'from your login mail, or its whole link'}.
 				{/if}
+				It works once, for 15 minutes.
 			</p>
 			<form novalidate onsubmit={verify}>
 				<label>Login token
@@ -219,16 +272,18 @@
 				<p id="login-error" role="alert">{error}</p>
 				<button class="primary" aria-disabled={busy}>{busy ? 'Working…' : 'Log in'}</button>
 			</form>
-			{#if !logOnly}<p class="hint">Check your spam folder if the link hasn't arrived.</p>{/if}
+			{#if !logOnly && address}<p class="hint">Check your spam folder if the link hasn't arrived.</p>{/if}
 			<div class="recovery">
-				<button type="button" class="link" disabled={busy || seconds > 0} onclick={() => send()}>{logOnly ? 'Ask for a new token' : 'Send a new link'}</button>
-				<button type="button" class="link" disabled={busy} onclick={() => otherAddress()}>Use another address</button>
+				{#if address}
+					<button type="button" class="link" disabled={busy} aria-disabled={seconds > 0} aria-describedby={seconds > 0 ? 'login-wait' : undefined} onclick={() => send()}>{askLabel(mode, true)}</button>
+					{@render waiting()}
+					<button type="button" class="link" disabled={busy} onclick={() => otherAddress()}>Change address</button>
+				{:else}
+					<button type="button" class="link" disabled={busy} onclick={() => otherAddress()}>Enter your email</button>
+				{/if}
 			</div>
 		{/if}
-		<p role="status" class="sr-only">{#if seconds > 0 && (step === 'email' || step === 'token')}Please wait before asking for another {logOnly ? 'token' : 'link'}.{/if}</p>
-		{#if seconds > 0 && (step === 'email' || step === 'token')}
-			<p class="hint" role="timer">Wait {plural(seconds, 'second')} before asking for another {logOnly ? 'token' : 'link'}.</p>
-		{/if}
+		<p role="status" class="sr-only">{#if seconds > 0 && step !== 'checking-link'}Please wait before asking for another {noun(mode)}.{/if}</p>
 	</div>
 </main>
 
@@ -239,11 +294,24 @@
 		min-height: 100vh;
 		max-width: none;
 		padding: var(--space-5);
+		padding-top: max(var(--space-5), 15vh); /* a little above centre, steady as the steps change height */
 	}
 	.card {
 		width: min(100%, 26rem);
 		padding: var(--space-6);
 		box-shadow: var(--shadow);
+	}
+	/* On a phone the page is the card: no frame around the only thing on it. */
+	@media (max-width: 30rem) {
+		.login {
+			padding-top: var(--space-6);
+		}
+		.card {
+			padding: 0;
+			border: 0;
+			background: none;
+			box-shadow: none;
+		}
 	}
 	/* The symbol, the wordmark (only its :: in the accent), the signature: centered. */
 	.brand {
@@ -293,6 +361,10 @@
 	[role='status'] {
 		margin: 0 0 var(--space-4);
 	}
+	/* A failed link's reason, then its way out, a breath apart. */
+	.card > [role='alert'] {
+		margin-bottom: var(--space-4);
+	}
 	/* Waiting for their first message, the live regions take no room but stay rendered:
 	   one that display:none hid would be new to a screen reader when it first speaks. */
 	[role='status']:empty,
@@ -312,12 +384,15 @@
 	}
 	.hint {
 		margin: var(--space-3) 0 0;
-		color: var(--text);
 		font-size: inherit;
 		text-wrap: pretty;
 	}
+	h1 + .hint {
+		margin: 0 0 var(--space-3);
+	}
 	/* A button that reads as a link: it changes this page, it opens no other. */
 	button.link {
+		box-shadow: none;
 		display: inline;
 		padding: 0;
 		border: 0;
@@ -332,8 +407,10 @@
 		color: var(--muted);
 		cursor: default;
 	}
-	.hint strong {
-		overflow-wrap: anywhere;
+	/* The address on its own line, broken after an @ or a dot before mid-word. */
+	.address {
+		display: block;
+		overflow-wrap: break-word;
 	}
 	.recovery {
 		display: flex;

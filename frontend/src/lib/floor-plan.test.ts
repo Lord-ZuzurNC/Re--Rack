@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { floorFigures, floorSpaceRows } from './floor-plan';
+import { previewUnit, spaceLabel, floorFigures, floorSpaceRows } from './floor-plan';
 import type { RackSpace } from './plan';
 import { indexInventory, type Entry, type Scope } from './scope';
 
@@ -25,4 +25,25 @@ describe('floor rack-spaces', () => {
 		expect(floorFigures([])).toBe('0 racks · 0U free');
 		expect(floorFigures([{ rack: null, freeU: 0 }, { rack: null, freeU: 0 }] as never)).toBe('0 racks · 0U free · 2 empty spaces');
 	});
+});
+
+it('targets the highest occupied unit, including a rack occupied only at U1', () => {
+	expect(previewUnit([item], 20)).toBe(1);
+	expect(previewUnit([item, { ...item, item: { ...item.item, u_position: 17 } }], 20)).toBe(17);
+	expect(previewUnit([first, item], 20)).toBe(1);
+	expect(previewUnit([{ item: { u_position: 3.5 } }], 20)).toBe(4);
+	expect(previewUnit([first], 20)).toBe(20);
+	expect(previewUnit([], 7)).toBe(7);
+});
+
+it('expands only numbered RS labels', () => {
+	expect(spaceLabel('RS 1')).toBe('Rack-space 1');
+	expect(spaceLabel('RS12')).toBe('Rack-space 12');
+	expect(spaceLabel('A RS 1')).toBe('A RS 1');
+	expect(spaceLabel('RS 1a')).toBe('RS 1a');
+	expect(spaceLabel('RS  1')).toBe('RS  1');
+	expect(spaceLabel('RS 0')).toBe('Rack-space 0');
+	expect(spaceLabel('RS 9')).toBe('Rack-space 9');
+	expect(spaceLabel('RS A')).toBe('RS A');
+	expect(spaceLabel('RS')).toBe('RS');
 });

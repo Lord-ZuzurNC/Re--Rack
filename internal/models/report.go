@@ -37,6 +37,9 @@ type Report struct {
 	LastAlerts int        `gorm:"not null;default:0" json:"last_alerts"`
 	AlertsFrom *time.Time `json:"alerts_from"`
 	AlertsTo   *time.Time `json:"alerts_to"`
+	// SincePrevious marks a window that ran from the schedule's previous run
+	// (AlertsFrom, to the second) rather than between two fixed days.
+	SincePrevious bool `gorm:"not null;default:false" json:"since_previous"`
 	// CanDelete is read-only: whether the account reading it may delete it.
 	CanDelete bool `gorm:"-" json:"can_delete"`
 }

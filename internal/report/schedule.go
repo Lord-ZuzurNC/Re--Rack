@@ -115,7 +115,12 @@ func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time
 		return "", "", fmt.Errorf("schedule %d: %w", s.ID, err)
 	}
 	rep := models.Report{Type: models.ReportScheduled, ProjectID: s.ProjectID, ScheduleID: &s.ID, CreatedBy: s.CreatedBy, CreatedAt: now, PDF: b, LastAlerts: w.Last}
-	if w.Last == 0 {
+	switch {
+	case s.SincePrevious:
+		// The previous run's moment is the window: two days would hide it.
+		from, to := w.From.UTC(), w.To.UTC()
+		rep.AlertsFrom, rep.AlertsTo, rep.SincePrevious = &from, &to, true
+	case w.Last == 0:
 		from, to := w.From.UTC().Truncate(day), w.To.UTC().Truncate(day)
 		rep.AlertsFrom, rep.AlertsTo = &from, &to
 	}
