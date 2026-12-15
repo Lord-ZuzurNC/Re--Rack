@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Load from '#lib/Load.svelte';
 	import { loadSection, loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
@@ -224,7 +224,7 @@
 				...(editing === 'details' ? { name: ed.name, ...mount } : powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit))
 			});
 			await load();
-			editing = null;
+			await stopEdit();
 			say(`${item!.name} saved.`);
 		});
 	}
@@ -279,7 +279,13 @@
 		if (item) resetEditor(item);
 		editing = card;
 	}
-	const stopEdit = () => (editing = null);
+	// The Edit button is re-created when the form closes, so Panel cannot give focus back to it.
+	const stopEdit = async () => {
+		const card = editing;
+		editing = null;
+		await tick();
+		document.querySelector<HTMLElement>(`[data-edit="${card}"]`)?.focus();
+	};
 
 	const copyName = () => run(async () => {
 		await navigator.clipboard.writeText(item!.name);
@@ -399,7 +405,7 @@
 		<div class="grid">
 			<div class="card-stack">
 			<section class="card" aria-label="Details">
-				<div class="card-head"><h2>Details</h2>{#if editable && editing !== 'details'}<button type="button" class="small" data-edit onclick={() => startEdit('details')}>Edit</button>{/if}</div>
+				<div class="card-head"><h2>Details</h2>{#if editable && editing !== 'details'}<button type="button" class="small" data-edit="details" onclick={() => startEdit('details')}>Edit</button>{/if}</div>
 				{#if editing === 'details'}
 					<Panel onclose={stopEdit}><form onsubmit={save} novalidate aria-label="Edit details">
 						<label>Name <input id="object-name" class="mono" aria-invalid={invalidEdit === 'object-name'} aria-describedby={invalidEdit === 'object-name' ? 'object-name-error' : undefined} required bind:value={ed.name} />{#if invalidEdit === 'object-name'}<span class="field-error" id="object-name-error">Enter a name.</span>{/if}</label>
@@ -440,7 +446,7 @@
 			{/if}
 
 			<section class="card" id="power" aria-label="Power">
-				<div class="card-head"><h2>Power</h2>{#if editable && editing !== 'power'}<button type="button" class="small" onclick={() => startEdit('power')}>Edit</button>{/if}</div>
+				<div class="card-head"><h2>Power</h2>{#if editable && editing !== 'power'}<button type="button" class="small" data-edit="power" onclick={() => startEdit('power')}>Edit</button>{/if}</div>
 				{#if editing === 'power'}
 					<Panel onclose={stopEdit}><form onsubmit={save} aria-label="Edit power">
 						<label>Power input <select bind:value={ed.powerMode}><option value="single">Single (1 cable)</option><option value="redundant">Redundant (1–2 cables)</option></select></label>

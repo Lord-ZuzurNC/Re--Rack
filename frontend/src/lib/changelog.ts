@@ -7,6 +7,17 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.26b',
+		date: '2026-12-15',
+		summary: 'Focus returns to Edit after editing an item, and logging out always says so.',
+		changes: {
+			fixed: [
+				'On an item page, Cancel or Save on Details or Power puts focus back on its Edit button.',
+				'After you open your login link in another tab, logging out of the first tab shows the email step and says you are logged out, instead of asking for a token again.'
+			]
+		}
+	},
+	{
 		version: '0.9.25b',
 		date: '2026-12-15',
 		summary: 'Every screen reworked after the third critique: safer moves and deletes with Undo, rack faces and plans that show claims clearly, conflicting requests decided as one choice, and phones handled throughout.',
