@@ -70,7 +70,10 @@
 			if (document.hidden || busy) return;
 			try {
 				await api('GET', 'me');
-				if (mounted && !busy) await goto(takeNext(nextPath), { replace: true });
+				if (!mounted || busy) return;
+				// Signed in from another tab: this tab's pending token step is over too.
+				sessionStorage.removeItem(STEP_KEY);
+				await goto(takeNext(nextPath), { replace: true });
 			} catch {
 				if (mounted) showExpiry();
 			}
