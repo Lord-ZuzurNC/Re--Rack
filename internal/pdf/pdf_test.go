@@ -386,3 +386,11 @@ func TestFrame(t *testing.T) {
 		t.Errorf("metadata title: %s", info)
 	}
 }
+
+func TestInkHex(t *testing.T) {
+	for ink, want := range map[string]uint32{"#fff": 0xffffff, "#000": 0, "#555": 0x555555} {
+		if got := inkHex(ink); got != want {
+			t.Errorf("inkHex(%q) = %06x, want %06x", ink, got, want)
+		}
+	}
+}

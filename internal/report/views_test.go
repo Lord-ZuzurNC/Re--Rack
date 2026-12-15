@@ -346,7 +346,7 @@ func TestRackViewClaims(t *testing.T) {
 	doc, svg := export(t, w.db, RackView, ViewQuery{Filter: render.Filter{Project: w.a.ID}})
 	for _, drawing := range []render.Drawing{doc.Views[0].Drawings[0], svg} {
 		body := string(render.Standalone(drawing))
-		for _, expected := range []string{"#8839ef", "#42, #43", "11 U free", "1.5U asked for", "9U largest unclaimed", "Pending request"} {
+		for _, expected := range []string{"#8839ef", "#eee3fd", "#42, #43", "11 U free", "1.5U asked for", "9U largest unclaimed", "Pending request"} {
 			if !strings.Contains(body, expected) {
 				t.Errorf("missing %q in %v", expected, labels(drawing))
 			}

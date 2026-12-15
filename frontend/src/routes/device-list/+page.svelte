@@ -317,7 +317,7 @@
 	thead th, td, th[scope="row"] { padding-inline: var(--space-2); }
 	td { white-space: nowrap; }
 	tbody tr { --tint-base: var(--surface); }
-	tbody tr:hover { --tint-base: var(--surface-2); }
+	tbody tr:hover { --tint-base: var(--surface-2); --tint-cap: 15%; }
 	tbody tr.checked { --tint-base: var(--accent-soft); }
 	tbody th.identifier { background: inherit; }
 	.skip-rows:not(:focus) { position: absolute; clip-path: inset(50%); }
