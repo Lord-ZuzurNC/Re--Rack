@@ -72,7 +72,13 @@
 
 	const templateLoad = task(() => api<BuildingTemplate[]>('GET', 'building-templates'), (value) => { templates = value; loaded = true; });
 	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
-	onMount(() => { void Promise.allSettled([templateLoad.run(), accountLoad.run()]); });
+	onMount(() => {
+		void accountLoad.run();
+		void templateLoad.run().then(async () => {
+			await tick();
+			if (/^#template-\d+$/.test(location.hash)) document.getElementById(location.hash.slice(1))?.focus();
+		});
+	});
 
 	async function deleteTemplate(t: BuildingTemplate, button: HTMLButtonElement) {
 		if (busy) return;

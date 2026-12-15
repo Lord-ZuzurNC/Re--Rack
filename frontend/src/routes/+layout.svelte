@@ -263,7 +263,7 @@
 			<Callout bind:text={error} />
 			<div class="toast" role="status"
 				class:queue-toast={page.route.id === '/requests'}
-				class:editor-toast={page.route.id === '/building'}
+				class:editor-toast={page.route.id === '/building' && !notice.undo}
 				onpointerenter={() => hovering = true} onpointerleave={() => hovering = false}
 				onfocusin={() => focused = true} onfocusout={() => focused = false}>
 				{#if notice.text}
@@ -282,12 +282,8 @@
 
 <style>
 	.queue-toast { position: static; }
-	.editor-toast {
-		top: calc(var(--bar-h, 0px) + var(--space-2));
-		bottom: auto;
-		justify-content: end;
-		padding-inline: var(--space-3);
-	}
+	/* The editor renders the shared notice in the plan's status strip. */
+	.editor-toast { display: none; }
 	.shell {
 		display: flex;
 		align-items: flex-start;

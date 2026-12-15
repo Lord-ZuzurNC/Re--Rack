@@ -146,6 +146,7 @@
 	const displayedWalls = $derived(wallDrag && onwallcorner ? walls.map((p, i) =>
 		i === wallDrag!.index || (i === walls.length - 1 && wallDrag!.index === 0 && isClosed(walls)) ? wallDrag!.point : p
 	) : walls);
+	let rackHover = $state<RackSpace | null>(null);
 	let shapeHover = $state<{ item: { id: number; name: string }; key: string } | null>(null);
 	const DOT = $derived(1.2 / scale); // grid dot radius
 	// A dragged rack-space or power-socket is placed by its handlers alone (staticConfig):
@@ -336,6 +337,7 @@
 		hover = turning = null;
 		wallDrag = null;
 		shapeHover = null;
+		rackHover = null;
 		pointers.clear();
 		cancelling = true;
 		for (const [node, at] of dragOrigins) node.position(at);
@@ -543,7 +545,15 @@
 			<!-- The ring is where a click closes the loop, in mm, so it matches at any zoom. -->
 			{#if closable}<Circle {...walls[0]} radius={CLOSE_RADIUS_MM} stroke={ink.text} strokeWidth={3} dash={[8, 4]} strokeScaleEnabled={false} />{/if}
 		</Layer>
-		<!-- A name in neutral ink, never dimmed; over a shape's tint, a paper halo keeps it apart from what it crosses. -->
+		<!-- Keep editor names at screen size, including when a footprint is narrower than its name. -->
+		<!-- max (mm) keeps side-by-side rack names apart; hover shows the whole name. -->
+		{#snippet plate(text: string, x: number, y: number, centered = false, max = Infinity)}
+			{@const w = Math.min(width / scale, (10 + text.length * 7.5) / scale, max)}
+			{@const left = centered ? x - w / 2 : x}
+			<Rect x={left} {y} width={w} height={18 / scale} cornerRadius={3 / scale} fill={ink.paper} listening={false} />
+			<Text x={left} y={y + 3 / scale} width={w} align="center" text={text} fontFamily={ink.mono} fontSize={12 / scale}
+				fill={ink.text} wrap="none" ellipsis listening={false} />
+		{/snippet}
 		{#snippet nameplate(name: string, x: number, y: number, w: number, h: number, mono = false, fill = ink.text)}
 			<Text
 				{x} {y} text={name} width={w} height={h}
@@ -644,7 +654,9 @@
 							{...hov('move')}
 						/>
 						{#if selected === `${kind}:${item.id}`}{@render outline(points)}{/if}
-						{#if b.maxX - b.minX > 2 * pad && b.maxY - b.minY > 2 * pad}
+						{#if !viewOnly}
+							{@render plate(item.name, b.minX + pad, b.minY + pad)}
+						{:else if b.maxX - b.minX > 2 * pad && b.maxY - b.minY > 2 * pad}
 							<Group listening={false} clipFunc={(ctx) => {
 								ctx.beginPath();
 								ctx.moveTo(corners[0].x, corners[0].y);
@@ -684,10 +696,12 @@
 							}}
 							onmouseenter={(e) => {
 								hover = 'move';
+								if (!viewOnly) rackHover = r;
 								onrackhover?.(r, e);
 							}}
 							onmouseleave={(e) => {
 								hover = null;
+								rackHover = null;
 								onrackhover?.(null, e);
 							}}
 						>
@@ -729,7 +743,9 @@
 									<Circle x={210} y={370} radius={4 / scale} fill={diagram.paperInk} stroke={diagram.paper} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
 								{/if}
 							{:else}
-								{@render nameplate(r.name + (notes.has(r.id) ? `\n${notes.get(r.id)}` : ''), -250, -420, 500, 840, true, diagram.paperInk)}
+								<Group rotation={-(turning?.id === r.id ? turning.angle : r.orientation)} listening={false}>
+									{@render plate(rackNames.get(r.id) ?? r.name, 0, -9 / scale, true, 500)}
+								</Group>
 							{/if}
 						</Group>
 						{#if editable && onrackrotate && selected === `rack-space:${r.id}`}
@@ -813,8 +829,14 @@
 				<Circle x={0} y={0} radius={8 / scale} fill={ink.paper} stroke={ink.text} strokeWidth={2} strokeScaleEnabled={false} listening={false} />
 				<Line points={[-6 / scale, 0, 6 / scale, 0]} stroke={ink.text} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
 				<Line points={[0, -6 / scale, 0, 6 / scale]} stroke={ink.text} strokeWidth={1} strokeScaleEnabled={false} listening={false} />
-				<Text x={10 / scale} y={5 / scale} text="Origin (0, 0)" fontFamily={ink.mono} fontSize={11 / scale} fill={ink.text}
-					stroke={ink.paper} strokeWidth={4} strokeScaleEnabled={false} fillAfterStrokeEnabled listening={false} />
+				{#if view.x0 <= 0 && view.x1 >= 0 && view.y0 <= 0 && view.y1 >= 0}
+					{@const bounds = displayedWalls.length ? extent(displayedWalls) : null}
+					{@const left = bounds && -bounds.minX > bounds.maxX}
+					{@const above = bounds && -bounds.minY > bounds.maxY}
+					{@const x = Math.max(view.x0, Math.min(view.x1 - 108 / scale, (left ? -132 : 24) / scale))}
+					{@const y = Math.max(view.y0, Math.min(view.y1 - 18 / scale, (above ? -40 : 22) / scale))}
+					{@render plate('Origin (0, 0)', x, y)}
+				{/if}
 				{#each socketGhosts as point, i (i)}
 					<Circle {...point} radius={HANDLE} fill={ink.paper} stroke={ink.text} strokeWidth={2}
 						strokeScaleEnabled={false} dash={[3, 3]} listening={false} />
@@ -875,7 +897,10 @@
 					</Group>
 				{/each}
 			{/if}
-			{#if shapeHover && !viewOnly}
+			{#if rackHover && !viewOnly}
+				{@const point = stage?.node.getRelativePointerPosition()}
+				{#if point}{@render tag(rackHover.name + ' · ' + (rackNames.get(rackHover.id) ?? 'Unknown'), point.x + 8 / scale, point.y)}{/if}
+			{:else if shapeHover && !viewOnly}
 				{@const point = stage?.node.getRelativePointerPosition()}
 				{#if point}{@render tag(shapeHover.item.name, point.x + 8 / scale, point.y)}{/if}
 			{/if}

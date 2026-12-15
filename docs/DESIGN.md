@@ -245,6 +245,8 @@ anything you would type, search for or read off a label on the rack.
 
 ### Hierarchy
 - **Headline** (700, 1.6rem, 1.25, -0.02em): the page title, one per page.
+  The building editor uses 1.15rem for the title in its compact control ribbon to
+  preserve room for the plan and keep the tools reachable on phones.
 - **Title** (650, 1.05rem, 1.25): card and section headings.
 - **Subtitle** (600, 0.95rem, 1.25): sub-sections inside a card.
 - **Body** (400, 14px, 1.5): everything else. Headings use `text-wrap: balance`, paragraphs
@@ -277,7 +279,9 @@ bottom. Card grids use `repeat(auto-fit, minmax(22rem, 1fr))`. Wide tables scrol
 shadow, the card is its box. A page's error callout (`Callout.svelte`) is pinned to the top
 center of the content pane, so a refusal is seen wherever the page is scrolled to, and stays
 until dismissed. A save's confirmation (`say`, `notice.svelte.ts`) is an inverted line at the
-bottom center that clears after 5 seconds. Anything destructive asks first in one modal
+bottom center that clears after 5 seconds. The building editor keeps field refusals
+inline, pins general errors above the lower edge of the usable plan and shows confirmations
+in the plan status strip so the ribbon remains accessible. Anything destructive asks first in one modal
 (`ask`, `Confirm.svelte`) naming the item and what follows, Cancel focused.
 
 ## Elevation & Depth

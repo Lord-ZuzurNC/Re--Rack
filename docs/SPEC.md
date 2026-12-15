@@ -340,19 +340,22 @@ requests, milestones and hosted VMs (§§7, 10). These checks leave server permi
   convex hull. The server independently guards wall saves and minimum rack-space
   centre distances.
 - **Editor layout**: the ribbon holds building actions, floor navigation, history, zoom,
-  and the tool picker with its options. Floor actions include Rename and Delete.
+  and the tool picker with a fixed-height options row. Escape and outside presses
+  close menus. Floor actions include Rename and Delete.
   Buildings with walls and an existing floor open in Move / deform. Creating a floor
   switches to Add room and shows the next step. Default numbered names fill the first
   free number in the current building. A mouse or keyboard can open concise gesture
-  help. Phones get icon tools with accessible names, 44 px targets on coarse pointers,
+  help and a Keys reference from How to. Rack-spaces show the rack name or Free.
+  The thick edge marks the front and uses the rack project's colour. Phones get icon tools with accessible names, 44 px targets on coarse pointers,
   and a canvas at least 55% of the viewport height. History stays outside overflow.
   Measurements and clash labels use solid chips, and editor notices appear above the plan.
-- **Details**: opens beside the canvas on wide screens and in a bottom sheet on phones.
-  The reserved desktop column keeps selection from reflowing the plan. The Select list
+- **Details**: opens beside the canvas on wide screens. Closing it returns the space to
+  the plan. Phones use a bottom sheet in portrait and a side sheet in landscape.
+  Undo, Redo and Fit stay in the sheet header. The Select list
   holds the floor's rooms, tables, stock-areas, rack-spaces and power sockets. X and Y in
   millimetres describe the centre of a rack-space or socket or a polygon's top-left.
-  The fields identify their coordinate frame and show an inline refusal if an edit
-  fails. Shape handles appear for the selected or hovered shape. Selected handles sit
+  The fields identify their coordinate frame, retain refused input with a nearby
+  error and acknowledge saved values. Wall edits stay drafts until Save walls. Shape handles appear for the selected or hovered shape. Selected handles sit
   above the rest of the plan. The first corner is selected initially. Extra vertices
   can be removed while keeping at least four corners and the room origin. Rack-space
   Angle and Rotate controls appear together. The socket type is editable.
@@ -363,7 +366,8 @@ requests, milestones and hosted VMs (§§7, 10). These checks leave server permi
   that removed connected cables, requests or alerts is refused with a reason. A creator
   can undo creation of a spatial container during their authenticated session.
   Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes, with Command equivalents.
-  Escape cancels a drawing or clears the selection. Delete opens confirmation when
+  Successful undo and redo name the edit. In-app navigation asks before discarding
+  unsaved changes. With menus closed, Escape cancels a drawing or clears the selection. Delete opens confirmation when
   allowed. On the focused plan, V, W, R, T, S, K and P pick tools. Arrows move the selected
   object or drawing cursor by 100 mm. Ctrl or Alt with an arrow moves it by 1 m.
   Position accepts typed X and Y and an optional wall-segment length. Enter places a
@@ -400,7 +404,9 @@ requests, milestones and hosted VMs (§§7, 10). These checks leave server permi
 - **Supported moves**: rack → another rack-space; server/equipment/power-supply → a different
   slot in the same rack or another rack; power-supply → another power-socket; any item → stock-area.
   An item move into a rack shows the destination faces and lets the user pick a free slot.
-- **Cascading deletion**: deleting a non-empty container offers to move its contents to a
+- **Occupied rack-spaces**: the editor blocks deletion before confirmation and links
+  to the rack so it can be moved first. The server still checks for a stale plan.
+- **Cascading deletion**: deleting a non-empty rack offers to move its contents to a
   `stock-area` (default behavior) or delete everything. Before a rack move or deletion,
   a confirmation names the affected items, live and upcoming milestones and pending
   requests. Moving the rack keeps its contents mounted. Moving the contents to stock
@@ -1066,7 +1072,8 @@ A **building-template** is a named, reusable building layout. Two entry points:
   banner saying what was created from which template and that its racks are `internal`,
   until dismissed.
 - **Save as template** (building editor): name the building's current layout (its walls
-  as saved) and store it as a new template. Template names are unique and trimmed, with a limit of 80 characters.
+  as saved) and store it as a new template. The confirmation links its name to the
+  gallery entry. Writers can open the form at `/building/?id=ID&saveTemplate=1`. Template names are unique and trimmed, with a limit of 80 characters.
 
 **What a template captures**, in the coordinate frames of §6 (walls and room corners on the
 plan, everything in a room relative to the room's origin): the walls, the floors with their

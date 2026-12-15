@@ -39,11 +39,11 @@
 	import { OBJ_PATHS, objectHref, rackColors, type ObjKind } from '#lib/scope';
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
-	import { ask, asking, say } from '#lib/notice.svelte';
-	import { bodyOf, lifecycle, record, redo, restores, undo, type Body, type History, type Step } from '#lib/history';
+	import { ask, asking, notice, say } from '#lib/notice.svelte';
+	import { editLabel, bodyOf, lifecycle, record, redo, restores, undo, type Body, type History, type Step } from '#lib/history';
 
 	import { clampPolygon, clampPolygonPoint, clampShape, containsPoint, containsPolygon, wallOutline } from '#lib/geometry/polygon';
-	import { cornerName, nextName, resizeWallSide, segmentLength, translateOrigin } from '#lib/building-editor';
+	import { type Attempt, fieldFeedback, numberIssue, occupants, cornerName, nextName, resizeWallSide, segmentLength, translateOrigin } from '#lib/building-editor';
 
 	interface Entity {
 		id: number;
@@ -91,6 +91,7 @@
 	let rackSpaces = $state<RackSpace[]>([]);
 	let sockets = $state<Socket[]>([]);
 	let racks = $state<Rack[]>([]);
+	let racksReady = $state(false);
 	let projects = $state<Project[]>([]);
 	let supplies = $state<Supply[]>([]); // for a template's 0U power-supplies
 	let cables = $state<Cable[]>([]); // for the powered-rack line to its socket
@@ -147,6 +148,13 @@
 	let error = $state('');
 	let deleteIssue = $state<{ title: string; blockers: ContainerBlocker[] } | null>(null);
 	let templateName = $state('');
+	let savedTemplate = $state<BuildingTemplate>();
+	let templateInput = $state<HTMLInputElement>();
+	$effect(() => {
+		if (!page.url.searchParams.has('saveTemplate') || !templateInput || !buildingActions) return;
+		buildingActions.open = true;
+		templateInput.focus();
+	});
 	let templateWriter = $state(false);
 	let landed = $state(''); // reached from home's New building on a template (?from=): what it created, until dismissed
 	let admin = $state(false); // only an admin deletes a container (SPEC §5)
@@ -158,9 +166,16 @@
 	const ZOOM_STEP = 1.25; // per click of a zoom button
 	const pct = $derived(`${Math.round((zoom / SCALE) * 100)}%`);
 	let details = $state(false); // the details panel is open
-	// On a phone the details are a bottom sheet: bring the plan up under the bar so the sheet covers the ribbon, not the plan.
+	// Bring the plan up under the app bar while keeping the ribbon reachable on close.
+	let ribbon = $state<HTMLElement>();
+	function closeSheet() {
+		details = false;
+		ribbon?.scrollIntoView({ block: 'start' });
+	}
 	$effect(() => {
-		if (details && editorFrame && matchMedia('(max-width: 720px), (max-height: 30rem)').matches) editorFrame.scrollIntoView({ block: 'start' });
+		if (details && compact && editorFrame) {
+			editorFrame.scrollIntoView({ block: 'start' });
+		}
 	});
 	let howTo = $state(false);
 
@@ -215,10 +230,20 @@
 	let dirtyTags = $state<string[]>([]);
 	const unsaved = $derived(wallsDirty || fieldDirty || !!dirtyTags.length || !!floorName.trim() || !!templateName.trim() ||
 		!!lineStart || !!rectStart || !!measure || writing || placing);
+	let leaving = false;
 	beforeNavigate((navigation) => {
-		if (!unsaved) return;
+		if (leaving || !unsaved) return;
 		if (navigation.to?.route.id === '/building' && [routeId, id].some((value) => navigation.to?.url.searchParams.get('id') === String(value))) return;
-		if (navigation.willUnload || !window.confirm('Leave the building editor and discard unsaved changes?')) navigation.cancel();
+		if (navigation.willUnload || !navigation.to) return;
+		navigation.cancel();
+		const destination = navigation.to.url;
+		if (asking.q) return;
+		void ask('Leave the building editor?', 'Unsaved changes will be discarded.', 'Leave').then(async (yes) => {
+			if (!yes) return;
+			leaving = true;
+			try { await goto(destination); }
+			finally { leaving = false; }
+		});
 	});
 	function guardUnload(e: BeforeUnloadEvent) {
 		if (!unsaved) return;
@@ -227,14 +252,17 @@
 	}
 	const rack = $derived(rackSpaces.find((r) => r.id === selectedRack));
 	const socket = $derived(sockets.find((s) => s.id === selectedSocket));
-	const rackIn = $derived(rack && racks.find((r) => r.parent_type === 'rack-space' && r.parent_id === rack.id));
+	const occupied = $derived(occupants(racks));
+	const rackIn = $derived(rack && occupied.get(rack.id));
+	const rackNames = $derived(new Map(rackSpaces.map(space => [
+		space.id, racksReady ? occupied.get(space.id)?.name ?? 'Free' : 'Unknown'
+	] as const)));
 	const shape = $derived(selectedShape &&
 		({ rooms, tables, 'stock-areas': stockAreas })[selectedShape.path].find((x) => x.id === selectedShape!.id));
 	// Selecting a shape opens the details, and deselecting folds them.
 	function select(s: { rack?: number; socket?: number; shape?: typeof selectedShape } = {}) {
 		[selectedRack, selectedSocket, selectedShape, cornerPick] = [s.rack ?? null, s.socket ?? null, s.shape ?? null, 0];
-		refusedField = '';
-		invalidNumber = '';
+		clearFeedback();
 		fieldDirty = false;
 		details = selectedRack !== null || selectedSocket !== null || selectedShape !== null;
 	}
@@ -259,7 +287,7 @@
 				.filter((a) => (a.parent_type === 'floor' ? a.parent_id === floorId : roomName(a.parent_id)))
 				.map((a) => ({ id: a.id, name: `${a.name} (${a.parent_type === 'floor' ? 'on the floor' : roomName(a.parent_id)})` }))
 		},
-		{ label: 'Rack-spaces', kind: 'rack-space', items: rackSpaces.filter((r) => roomName(r.room_id)).map((r) => ({ id: r.id, name: `${r.name} (${roomName(r.room_id)})` })) },
+		{ label: 'Rack-spaces', kind: 'rack-space', items: rackSpaces.filter((r) => roomName(r.room_id)).map((r) => ({ id: r.id, name: `${r.name} · ${rackNames.get(r.id)} (${roomName(r.room_id)})` })) },
 		{ label: 'Power-sockets', kind: 'power-socket', items: sockets.filter((x) => roomName(x.room_id)).map((x) => ({ id: x.id, name: `${x.name} (${roomName(x.room_id)})` })) }
 	]);
 	const selectedPoint = $derived.by(() => {
@@ -311,6 +339,7 @@
 
 	// The tag editor and blocker lookup both reload full entities, including their geometry.
 	async function withEditorLock(fn: () => Promise<void>) {
+		clearFeedback();
 		if (writing || placing || dragStart || measure) {
 			say('Finish the current edit first.');
 			return;
@@ -350,7 +379,7 @@
 			task('Stock areas', () => all<StockArea>('stock-areas'), (value) => { stockAreas = value; }),
 			task('Rack spaces', () => all<RackSpace>('rack-spaces'), (value) => { rackSpaces = value; }),
 			task('Power sockets', () => all<Socket>('power-sockets'), (value) => { sockets = value; }),
-			task('Racks', () => all<Rack>('racks'), (value) => { racks = value; }),
+			task('Racks', () => all<Rack>('racks'), (value) => { racks = value; racksReady = true; }),
 			task('Projects', () => all<Project>('projects'), (value) => { projects = value; }),
 			task('Power supplies', () => all<Supply>('power-supplies'), (value) => { supplies = value; }),
 			task('Power cables', () => all<Cable>('power-cables'), (value) => { cables = value; }),
@@ -391,6 +420,10 @@
 			restoredIds.clear();
 			creationTokens.clear();
 			templateWriter = false;
+			racksReady = false;
+			racks = [];
+			savedTemplate = undefined;
+			clearFeedback();
 			deleteIssue = null;
 			const from = Number(page.url.searchParams.get('from'));
 			run(async () => {
@@ -453,9 +486,13 @@
 	}
 	function save(path: string, item: Entity, note = '') {
 		const before = bodies.get(`${path}/${item.id}`);
+		const field = applyingField;
+		if (!field) clearFeedback();
 		void writeShape(path, item, bodyOf(item), (after) => {
-			if (before) history = record(history, { path, id: item.id, before, after, label: "edit " + item.name });
+			if (before) history = record(history, { path, id: item.id, before, after, label: editLabel(before, after) });
 			if (note) say(note);
+		}).then(() => {
+			if (field && field === pendingField) finishField(field);
 		});
 	}
 	const create = async <T,>(path: string, body: object, log = true) => {
@@ -523,6 +560,7 @@
 			}
 			if (epoch !== buildingEpoch) return;
 			history = next;
+			if (step.path === 'building-templates') savedTemplate = undefined;
 			select();
 			if (step.path === 'buildings' && !restoring) {
 				showDeletedBuilding(String(entries[0].body.name));
@@ -538,26 +576,32 @@
 	function travel(way: 'undo' | 'redo') {
 		if (writing || placing || dragStart || measure || lineStart || rectStart) return;
 		fieldDirty = false;
+		clearFeedback();
 		const { step, history: next } = (way === 'undo' ? undo : redo)(history);
-		if (step?.operation === 'draft') {
-			walls = (way === 'undo' ? step.before.walls : step.after.walls) as Point[];
+		if (!step) return;
+		const completed = () => {
 			history = next;
+			say((way === 'undo' ? 'Undid: ' : 'Redid: ') + step.label + '.');
+		};
+		if (step.operation === 'draft') {
+			walls = (way === 'undo' ? step.before.walls : step.after.walls) as Point[];
+			completed();
 			return;
 		}
-		if (step?.entries) return replayLifecycle(step, way, next);
-		if (step?.operation === 'tags') {
+		if (step.entries) return replayLifecycle(step, way, next);
+		if (step.operation === 'tags') {
 			void withEditorLock(async () => {
 				const epoch = buildingEpoch;
 				const key = step.path + '/' + replayId(step.path, step.id);
 				const live = await api<Entity>('GET', key);
 				await api('PUT', key, { ...live, ...(way === 'undo' ? step.before : step.after) });
 				if (epoch !== buildingEpoch) return;
-				history = next;
+				completed();
 				await load();
 			});
 			return;
 		}
-		if (step?.path === 'buildings') {
+		if (step.path === 'buildings') {
 			void withEditorLock(async () => {
 				const to = way === 'undo' ? step.before : step.after;
 				if (step.operation === 'origin') {
@@ -565,16 +609,15 @@
 					const source = way === 'undo' ? step.after : step.before;
 					if (!(await shiftOrigin(from, to.point as Point, source.draft as Point[] | undefined))) return;
 				} else if (!(await persistWalls(to.walls as Point[]))) return;
-				history = next;
+				completed();
 			});
 			return;
 		}
-		const item = step && listOf(step.path)?.find((x) => x.id === replayId(step.path, step.id));
-		if (!step) return;
+		const item = listOf(step.path)?.find((x) => x.id === replayId(step.path, step.id));
 		if (!item) return void (error = 'That object is no longer available.');
 		const to = replayBody(way === 'undo' ? step.before : step.after);
 		if (step.path === 'floors') {
-			void writeShape(step.path, item, to, () => { history = next; });
+			void writeShape(step.path, item, to, completed);
 			return;
 		}
 		const proposed = { ...item, ...to };
@@ -597,12 +640,12 @@
 			if (hit) return void (error = hit);
 		}
 		void writeShape(step.path, item, to, () => {
-			history = next;
+			completed();
 			cornerPick = 0;
-			say(`${way === 'undo' ? 'Undid' : 'Redid'} the change to ${item.name}.`);
 		});
 	}
 	function editWalls(next: readonly Point[]) {
+		if (!applyingField) clearFeedback();
 		if (writing) return;
 		history = record(history, { path: 'buildings', id, operation: 'draft', label: 'edit wall draft', before: { walls }, after: { walls: next } });
 		walls = next;
@@ -676,11 +719,23 @@
 	};
 
 	const selectFloor = (f: number) => {
+		closeMenus();
 		return goto(`?id=${id}&floor=${f}`, { reset: false });
 	};
 
 	// Deletes a container, then `after` drops it from the page.
 	async function remove(path: string, kind: string, item: Entity, after: () => void) {
+		if (path === 'rack-spaces' && !racksReady) {
+			clearFeedback();
+			error = 'Rack occupancy is unavailable. Load racks before deleting a rack-space.';
+			return;
+		}
+		if (path === 'rack-spaces' && occupied.has(item.id)) {
+			pick('rack-space:' + item.id);
+			await tick();
+			document.getElementById('occupied-rack')?.focus();
+			return;
+		}
 		const title = kind + ' ' + item.name;
 		const epoch = buildingEpoch;
 		let removed = false;
@@ -842,6 +897,11 @@
 		return note;
 	}
 
+	function closeMenus(except?: EventTarget | null) {
+		for (const menu of document.querySelectorAll<HTMLDetailsElement>('.ribbon details[open]')) {
+			if (!(except instanceof Node && menu.contains(except))) menu.open = false;
+		}
+	}
 	function closeDisclosure(disclosure: HTMLDetailsElement | undefined) {
 		if (!disclosure) return;
 		disclosure.open = false;
@@ -854,11 +914,11 @@
 		const layout = captureLayout(building?.walls ?? [], floors, rooms, tables, stockAreas, rackSpaces, racks, supplies);
 		withEditorLock(async () => {
 			const epoch = buildingEpoch;
-			await create('building-templates', { name: templateName.trim(), layout });
+			const saved = await create<BuildingTemplate>('building-templates', { name: templateName.trim(), layout });
 			if (epoch !== buildingEpoch) return;
 			templateName = '';
 			closeDisclosure(buildingActions);
-			say('Template saved.');
+			savedTemplate = saved;
 		});
 	};
 
@@ -893,7 +953,7 @@
 	}
 	function clickAt(raw: Point) {
 		if (mode === 'walls') {
-			// A closed loop ends drawing: Undo point reopens it.
+			// A closed loop ends drawing: Remove last point reopens it.
 			if (!wallsClosed) editWalls(closesLoop(walls, raw) ? [...walls, walls[0]] : addPoint(walls, walls.length ? raw : { x: 0, y: 0 }));
 			return;
 		}
@@ -1203,6 +1263,7 @@
 	// A rack-space at a typed or rotated place: snapped, kept in its room, refused if it clashes.
 	function placeRack(r: RackSpace, at: { x: number | null; y: number | null }, angle: number, moving = true) {
 		if (writing || placing || dragStart || measure) return;
+		if (!applyingField) clearFeedback();
 		const orientation = normalizeAngleDeg(angle);
 		const point = at.x !== null && at.y !== null ? { x: at.x, y: at.y } : null;
 		const wanted = point && moving ? snapToGrid(point) : point;
@@ -1247,10 +1308,10 @@
 		const data = new FormData(e.currentTarget);
 		const x = data.get('corner-x');
 		const y = data.get('corner-y');
-		fieldDirty = false;
-		error = '';
-		refusedField = 'corner';
-		if (x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) save({ x: Number(x), y: Number(y) });
+		applyField('corner', { 'corner-x': String(x), 'corner-y': String(y) }, () => {
+			if (x && y && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) save({ x: Number(x), y: Number(y) });
+			else error = 'Enter both coordinates.';
+		});
 	};
 	function editCorner(t: Target, i: number, at: Point) {
 		const { corners } = t.item as Shaped;
@@ -1322,30 +1383,54 @@
 		t.item.name = name;
 		save(t.path, t.item);
 	}
-	// A typed number, applied, then the field shows what was kept (snapped, clamped or refused).
-	let invalidNumber = $state('');
-	let refusedField = $state('');
-	const typed = (fn: (n: number) => void, shown: () => number | null, field = '') => (e: Event & { currentTarget: HTMLInputElement }) => {
-		const n = e.currentTarget.valueAsNumber;
+	// Keep the attempted text through optimistic updates and server rollbacks.
+	let pendingField = $state.raw<Attempt>();
+	let applyingField: Attempt | undefined;
+	let savedField = $state('');
+	const refusedField = $derived(pendingField?.key ?? '');
+	const shown = (key: string, value: number | string | null) => pendingField?.values[key] ?? value;
+	function clearFeedback() {
+		if (untrack(() => pendingField)) fieldDirty = false;
+		pendingField = undefined;
+		savedField = error = '';
+		if (!untrack(() => notice.undo)) notice.text = '';
+		obstacle = null;
+	}
+	function finishField(field: Attempt) {
+		const result = fieldFeedback(field, error);
+		pendingField = result.pending;
+		savedField = result.saved;
+		fieldDirty = result.dirty;
+	}
+	function applyField(key: string, values: Attempt['values'], apply: () => void) {
+		clearFeedback();
 		fieldDirty = false;
-		if (field && (!Number.isFinite(n) || n < 100)) {
-			invalidNumber = field;
-			e.currentTarget.focus();
-			return;
+		const field = { key, values };
+		pendingField = applyingField = field;
+		try {
+			if (writing || placing || dragStart || measure) error = 'Finish the current edit first.';
+			else apply();
+		} finally {
+			applyingField = undefined;
 		}
-		invalidNumber = '';
-		refusedField = '';
-		if (Number.isFinite(n)) {
-			error = '';
-			fn(n);
-			refusedField = e.currentTarget.dataset.field ?? '';
-		}
-		e.currentTarget.value = String(shown() ?? '');
+		if (error || !writing) finishField(field);
+	}
+	const typed = (fn: (n: number) => void) => (e: Event & { currentTarget: HTMLInputElement }) => {
+		const input = e.currentTarget;
+		const key = input.dataset.field!;
+		const n = input.valueAsNumber;
+		applyField(key, { [key]: input.value }, () => {
+			error = numberIssue(n, input.min);
+			if (!error) fn(n);
+		});
 	};
+	const invalid = (key: string) => refusedField === key && !!error;
+	const description = (key: string) => invalid(key) ? 'refusal-' + key : undefined;
 
 	// Tool letters and F are active on the focused plan. Other editor shortcuts
 	// also work from the ribbon and details, outside fields and dialogs.
 	function resetDraw() {
+		clearFeedback();
 		fieldDirty = false;
 		[lineStart, rectStart, cursor, kbd] = [null, null, null, null];
 		keyboardDraw = false;
@@ -1358,6 +1443,15 @@
 		if (!keyboardDraw) resetDraw();
 	}
 	function onWindowKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && !asking.q) {
+			const menu = document.querySelector<HTMLDetailsElement>('.ribbon details[open]');
+			if (menu) {
+				e.preventDefault();
+				closeMenus();
+				menu.querySelector('summary')?.focus();
+				return;
+			}
+		}
 		if (asking.q || (e.target as Element).closest?.('input:not([type="radio"]), select, textarea, dialog')) return;
 		const k = editorKey(e);
 		if (!k || e.defaultPrevented || e.isComposing || dragStart || measure) return;
@@ -1449,7 +1543,7 @@
 </script>
 
 <!-- A socket line or a shape released off the plan (over a panel, outside the window) is dropped. -->
-<svelte:window onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={cancelDrag} onkeydown={onWindowKey} onbeforeunload={guardUnload} />
+<svelte:window onpointerdowncapture={(e) => closeMenus(e.target)} onclickcapture={(e) => closeMenus(e.target)} onpointerup={() => { if (!keyboardDraw) lineStart = rectStart = null; }} onpointercancel={cancelDrag} onkeydown={onWindowKey} onbeforeunload={guardUnload} />
 
 <svelte:head><title>{building?.name ?? 'Building'} - Re::Rack</title></svelte:head>
 
@@ -1458,21 +1552,28 @@
 	{#snippet del(path: string, kind: string, item: Entity, after: () => void)}
 		{#if admin}<button type="button" class="danger small" onclick={() => remove(path, kind, item, after)}>Delete {kind}</button>{/if}
 	{/snippet}
+	{#snippet feedback(key: string)}
+		{#if invalid(key)}
+			<span class="field-error" role="alert" id={'refusal-' + key}>{error}</span>
+		{:else if savedField === key}
+			<span class="hint" role="status">{mode === 'walls' ? 'Draft updated' : '✓ Saved'}</span>
+		{/if}
+	{/snippet}
 	{#snippet cornerCoordinates(p: Point)}
-		<label>Corner X (mm) <input name="corner-x" type="number" step="any" required value={p.x} oninput={() => (fieldDirty = true)}
-			aria-describedby={refusedField === 'corner' && error ? 'corner-refusal' : undefined} /></label>
-		<label>Corner Y (mm) <input name="corner-y" type="number" step="any" required value={p.y} oninput={() => (fieldDirty = true)}
-			aria-describedby={refusedField === 'corner' && error ? 'corner-refusal' : undefined} /></label>
+		<label>Corner X (mm) <input name="corner-x" type="number" step="any" required value={shown('corner-x', p.x)} oninput={() => (fieldDirty = true)}
+			aria-invalid={invalid('corner')} aria-describedby={description('corner')} /></label>
+		<label>Corner Y (mm) <input name="corner-y" type="number" step="any" required value={shown('corner-y', p.y)} oninput={() => (fieldDirty = true)}
+			aria-invalid={invalid('corner')} aria-describedby={description('corner')} /></label>
 		<button class="end" type="submit" disabled={writing || placing}>Move corner</button>
-		{#if refusedField === 'corner' && error}<p class="field-error" id="corner-refusal">{error}</p>{/if}
+		{@render feedback('corner')}
 	{/snippet}
 	{#snippet owned(path: string, item: unknown)}
-		<Ownership {path} item={item as Owned} {projects} run={withEditorLock} reload={load} onDirty={(dirty) => {
+		<Ownership editName={(item as Entity).name} {path} item={item as Owned} {projects} run={withEditorLock} reload={load} onDirty={(dirty) => {
 			const key = path + '/' + (item as Owned).id;
 			if (dirty && !dirtyTags.includes(key)) dirtyTags = [...dirtyTags, key];
 			else if (!dirty && dirtyTags.includes(key)) dirtyTags = dirtyTags.filter((entry) => entry !== key);
 		}} onSaved={(before, after) => {
-			history = record(history, { path, id: after.id, operation: 'tags', label: 'edit tags',
+			history = record(history, { path, id: after.id, operation: 'tags', label: 'edit tags on ' + (item as Entity).name,
 				before: { tags: before.tags }, after: { tags: after.tags } });
 		}} />
 	{/snippet}
@@ -1495,7 +1596,7 @@
 				</details>{/if}
 				{#each floors.filter((f) => f.id === floorId) as f (f.id)}
 					<details class="floor-action" bind:this={floorMenu}>
-						<summary aria-label={'Actions for ' + f.name}>…</summary>
+						<summary aria-label={'Actions for ' + f.name}>Floor actions</summary>
 						<form class="add-floor" onsubmit={(e) => {
 							e.preventDefault();
 							const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
@@ -1515,24 +1616,24 @@
 			</nav>
 	{/snippet}
 
-	<header class="ribbon card">
+	<header class="ribbon card" bind:this={ribbon}>
 		<!-- Two bands: the building (name, tags, template) over the toolbar (floors and zoom,
 		     then the tools on their own row), each a group of controls of one height. -->
 		<div class="bar title">
 			<Back />
 			<h1>{building?.name ?? (deletedBuilding || 'Building')}</h1>
 			{#if unsaved}<span class="badge accent" role="status">Unsaved</span>{/if}
-			{#if compact && (pickable.some((g) => g.items.length) || (mode === 'walls' && walls.length))}
+			{#if pickable.some((g) => g.items.length) || (mode === 'walls' && walls.length)}
 				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>Details</button>
 			{/if}
 			{#if building}
 				<details class="building-actions" bind:this={buildingActions}>
-					<summary aria-label="Building actions" title="Building actions">{compact ? '…' : 'Building actions'}</summary>
+					<summary aria-label="Building actions" title="Building actions">{compact ? 'Actions' : 'Building actions'}</summary>
 					<div class="bar">
 						<section>{@render owned('buildings', building)}</section>
 						{#if templateWriter}
 							<form onsubmit={saveTemplate} aria-label="Save as template" class="template">
-								<label>Template name <input required maxlength={TEMPLATE_NAME_MAX} bind:value={templateName} /></label>
+								<label>Template name <input required maxlength={TEMPLATE_NAME_MAX} bind:this={templateInput} bind:value={templateName} /></label>
 								<button disabled={writing || placing}><Icon name="template" size={16} /> Save as template</button>
 							</form>
 						{/if}
@@ -1541,6 +1642,12 @@
 				</details>
 			{/if}
 		</div>
+		{#if savedTemplate}
+			<p class="landed" role="status">
+				<span>Template <a href="/templates/#template-{savedTemplate.id}">{savedTemplate.name}</a> saved.</span>
+				<button type="button" class="small" onclick={() => savedTemplate = undefined}>Dismiss</button>
+			</p>
+		{/if}
 		{#if landed}
 			<p class="landed" role="status" data-landed>
 				<span>{landed} Its racks are <code>internal</code> until handed to a project, on each rack's page.</span>
@@ -1593,7 +1700,7 @@
 				<button title="Fit the whole plan in the window (F)" aria-keyshortcuts="F" onclick={() => plan?.fit()}>Fit</button>
 			</div>
 			</div>
-			<div class="bar">
+			<div class="bar tools-row">
 			<fieldset class="tools" aria-describedby={building && !floors.length ? 'first-steps' : undefined}>
 				<legend>Tool</legend>
 				{#each Object.entries(MODES) as [m, label] (m)}
@@ -1601,10 +1708,14 @@
 					<label title="{label} ({TOOL_KEY[m as Mode]}){off ? ': add a floor first' : ''}"><input type="radio" name="tool" bind:group={mode} value={m} disabled={off} aria-keyshortcuts={TOOL_KEY[m as Mode]} onchange={resetDraw} /><Icon name={TOOL_ICONS[m as Mode]} size={24} /><span class="name">{label}</span></label>
 				{/each}
 			</fieldset>
-			{#if !floors.length}<span class="hint tool-note">Add a floor to enable the other tools.</span>{/if}
+			<button type="button" class="small how-to" aria-expanded={howTo} onclick={() => (howTo = !howTo)}>How to</button>
+			</div>
+			<div class="bar options">
 			{#if mode === 'walls'}
-				<button onclick={() => editWalls(walls.slice(0, -1))} disabled={writing || !walls.length}>Undo point</button>
-				<button onclick={() => editWalls([])} disabled={writing || !walls.length}>Clear</button>
+				<div class="tabs" role="group" aria-label="Wall draft">
+					<button onclick={() => editWalls(walls.slice(0, -1))} disabled={writing || !walls.length}>Remove last point</button>
+					<button onclick={() => editWalls([])} disabled={writing || !walls.length}>Clear</button>
+				</div>
 				<button class="primary" onclick={saveWalls} aria-describedby={wallRoomIssue ? 'wall-room-issue' : undefined} disabled={writing || !wallsDirty || !!wallRoomIssue || (walls.length > 0 && wallIssues.length > 0)}>Save walls</button>
 			{:else if mode === 'sockets'}
 				<label>Sockets <input type="number" min="1" step="1" bind:value={socketCount}
@@ -1649,6 +1760,7 @@
 			{stockAreas}
 			{rackSpaces}
 			{sockets}
+			{rackNames}
 			rackColors={rackColors(racks, projects)}
 			powerLinks={powerLinks(racks, supplies, cables)}
 			editable={mode === 'edit' && !writing && !placing}
@@ -1666,6 +1778,7 @@
 			onstageclick={onStageClick}
 			onstagedown={(e) => {
 				if (writing || placing) return;
+				clearFeedback();
 				if (kbd) resetDraw();
 				onLineDown(e);
 				onRectDown(e);
@@ -1699,84 +1812,98 @@
 		/>
 			{/await}
 		{/if}
-	</div>
 
-	{#snippet howToButton(always = false)}
-		<button type="button" class="small how-to" class:always aria-expanded={howTo} onclick={() => (howTo = !howTo)}>{howTo ? 'Hide help' : 'How to'}</button>
-	{/snippet}
-	{#snippet byKeys()}On the focused plan, arrow keys move a cursor and Enter presses there; Shift+arrows pan.{/snippet}
-	<div class="status" class:how-to-open={howTo}>
-		{#if deletedBuilding}<p class="hintbar" role="status">{deletedBuilding} was deleted. Use Undo to restore this building.</p>{/if}
-		{#if floorId && !floorRooms.length}
-			<p class="hintbar">{mode === 'room' ? 'Next: draw a room. ' : ''}No rooms on {floors.find((floor) => floor.id === floorId)?.name}. Draw one with Add room (R).</p>
-		{/if}
-		{#if wallRoomIssue}
-			<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
-		{/if}
-		{#if sharedSockets.length}
-			<p class="warn" data-shared-sockets>
-				Shared power-sockets (2+ cables on it, from objects or power-supplies; a warning, nothing blocked): {sharedSockets.map((s) => s.name).join(', ')}.
-			</p>
-		{/if}
+		{#snippet byKeys()}On the focused plan, arrow keys move a cursor and Enter presses there; Shift+arrows pan.{/snippet}
+		<div class="status" class:how-to-open={howTo}>
+			{#if notice.text && !notice.undo}<p class="hintbar" role="status">{notice.text}</p>{/if}
+			{#if howTo}
+				<div class="hintbar">
+					<strong>Keys</strong>
+					<span>Focus the plan. {Object.entries(MODES).map(([m, label]) => TOOL_KEY[m as Mode] + ' ' + label).join(' · ')}.
+					F fits, +/− zoom, 0 resets zoom. Escape cancels or deselects. Delete removes a selection.
+					Ctrl/⌘+Z undoes, Ctrl/⌘+Shift+Z redoes.</span>
+				</div>
+			{/if}
+			{#if pickable.some(group => group.kind === 'rack-space' && group.items.length)}
+				<span class="legend hint">Thick edge = front · Colour = rack project · Free = empty</span>
+			{/if}
+			{#if deletedBuilding}<p class="hintbar" role="status">{deletedBuilding} was deleted. Use Undo to restore this building.</p>{/if}
+			{#if floorId && !floorRooms.length}
+				<p class="hintbar">{mode === 'room' ? 'Next: draw a room. ' : ''}No rooms on {floors.find((floor) => floor.id === floorId)?.name}. Draw one with Add room (R).</p>
+			{/if}
+			{#if wallRoomIssue}
+				<p class="warn" id="wall-room-issue" role="status">{wallRoomIssue}</p>
+			{/if}
+			{#if sharedSockets.length}
+				<p class="warn" data-shared-sockets>
+					Shared sockets: {sharedSockets.map((s) => s.name).join(', ')}. More than one cable each. Nothing is blocked.
+				</p>
+			{/if}
 
-		{#if building && !floors.length}
-			<ol class="steps" id="first-steps" data-first-steps>
-				<li>{building.walls?.length ? 'Walls saved.' : 'Draw the walls, then Save walls.'}</li>
-				<li>Add a floor: open Add floor (+) in the bar above and enter its name.</li>
-				<li>Add its rooms, then what goes in them. The other tools open with the first floor.</li>
-			</ol>
-		{/if}
-		{#if mode === 'walls'}
-			<p class="hintbar">
-				{@render howToButton()}
-				<span class="say">
-				{#if building?.walls?.length && !wallsDirty}
-					Walls saved. Drag or type a corner to edit.
-				{:else if wallsClosed}
-					Loop closed. Save the walls, or Undo point to keep drawing.
-				{:else if walls.length >= 3}
-					{Click} to add grid points; {click} the ringed first point to close the loop.
-				{:else}
-					{Click} to add grid points.
-				{/if}
-				{#if !touch}{@render byKeys()}{/if}
-				</span>
-				{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
-			</p>
-		{:else if mode === 'edit'}
-			<div class="hintbar">
-				{@render howToButton(true)}
+			{#if building && !floors.length}
+				<ol class="steps" id="first-steps" data-first-steps>
+					<li>{building.walls?.length ? 'Walls saved.' : 'Draw the walls, then Save walls.'}</li>
+					<li>Add a floor: open Add floor (+) in the bar above and enter its name.</li>
+					<li>Add its rooms, then what goes in them. The other tools open with the first floor.</li>
+				</ol>
+			{/if}
+			{#if mode === 'walls' && (howTo || (walls.length && wallIssues.length))}
+				<p class="hintbar">
+					<span class="say">
+					{#if building?.walls?.length && !wallsDirty}
+						Walls saved. Drag or type a corner to edit.
+					{:else if wallsClosed}
+						Loop closed. Save the walls, or remove the last point to keep drawing.
+					{:else if walls.length >= 3}
+						{Click} to add grid points; {click} the ringed first point to close the loop.
+					{:else}
+						{Click} to add grid points.
+					{/if}
+					{#if !touch}{@render byKeys()}{/if}
+					</span>
+					{#if walls.length && wallIssues.length}<span>{wallIssues.join(', ')}</span>{/if}
+				</p>
+			{:else if mode === 'edit'}
 				{#if howTo}
-					<ul class="say">
-						<li>{Click} a shape to open Details. Drag its body to move it or a handle to reshape it.</li>
-						{#if touch}<li>Drag empty space to pan. Pinch to zoom.</li>
-						{:else}<li>Ctrl+drag keeps the ratio. Shift+drag moves a side.</li>
-						<li>Arrows nudge 100 mm. Ctrl or Alt with arrows nudges 1 m. Shift+arrows pans.</li>{/if}
-					</ul>
+					<div class="hintbar">
+						<ul class="say">
+							<li>{Click} a shape to open Details. Drag its body to move it or a handle to reshape it.</li>
+							{#if touch}<li>Drag empty space to pan. Pinch to zoom.</li>
+							{:else}<li>Ctrl+drag keeps the ratio. Shift+drag moves a side.</li>
+							<li>Arrows nudge 100 mm. Ctrl or Alt with arrows nudges 1 m. Shift+arrows pans.</li>{/if}
+						</ul>
+					</div>
 				{/if}
-			</div>
-		{:else}
-			<p class="hintbar">
-				{@render howToButton()}
-				<span class="say">
-				{#if mode === 'room'}Press at one corner of the room, drag to the opposite corner and release. A {click} places a 3 × 2 m room.{/if}
-				{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A {click} places a 1.6 × 0.8 m table.{/if}
-				{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A {click} places a 2 × 1 m one.{/if}
-				{#if mode === 'rack-space'}{Click} inside a room to place it there.{/if}
-				{#if !touch}{@render byKeys()}{/if}
-				</span>
-				{#if mode === 'sockets'}
-					<span class="say">{lineStart ? `Release at the end of the line, in ${lineStart.room.name}.` : 'Press inside a room at the start of the line, drag to its end and release.'}</span>
-				{/if}
-			</p>
-		{/if}
+			{:else if howTo}
+				<p class="hintbar">
+					<span class="say">
+					{#if mode === 'room'}Press at one corner of the room, drag to the opposite corner and release. A {click} places a 3 × 2 m room.{/if}
+					{#if mode === 'table'}Inside a room, press at one corner of the table, drag to the opposite corner and release. A {click} places a 1.6 × 0.8 m table.{/if}
+					{#if mode === 'stock-area'}Press at one corner of the stock area, inside a room to put it in that room or outside every room to put it on the floor, drag to the opposite corner and release. A {click} places a 2 × 1 m one.{/if}
+					{#if mode === 'rack-space'}{Click} inside a room to place it there.{/if}
+					{#if !touch}{@render byKeys()}{/if}
+					</span>
+					{#if mode === 'sockets'}
+						<span class="say">{lineStart ? `Release at the end of the line, in ${lineStart.room.name}.` : 'Press inside a room at the start of the line, drag to its end and release.'}</span>
+					{/if}
+				</p>
+			{/if}
+
+		</div>
 
 	</div>
-
 	<div class="sr-only" aria-live="polite" aria-atomic="true">{details && target ? `Selected ${target.kind} ${target.item.name}.` : ''}</div>
 	<div class="sr-only" aria-live="polite" aria-atomic="true" data-kbd>{kbd ? `Cursor at ${kbd.x}, ${kbd.y} mm${roomUnder(kbd) ? `, in ${roomUnder(kbd)!.name}` : ''}. ${drawn?.text ?? ''}` : ''}</div>
 	{#if pickable.some((g) => g.items.length) || (mode === 'walls' && walls.length)}
 		<aside class="details card" class:open={details} aria-label="Details">
+			{#if compact && details}
+				<div class="bar sheet-controls">
+					<button title={'Undo: ' + (history.past.at(-1)?.label ?? 'No changes')} disabled={writing || placing || !history.past.length} onclick={() => command('undo')}>Undo</button>
+					<button title={'Redo: ' + (history.future.at(-1)?.label ?? 'No changes')} disabled={writing || placing || !history.future.length} onclick={() => command('redo')}>Redo</button>
+					<button onclick={() => plan?.fit()}>Fit</button>
+					<button onclick={closeSheet}>Close</button>
+				</div>
+			{/if}
 			<div class="bar">
 				<!-- One heading, the name; its kind a line above it. -->
 				<h2>
@@ -1786,39 +1913,38 @@
 						<span class="kind">{target.kind}</span>
 						<span class:mono={target.kind === 'rack-space'}>{target.item.name}</span>
 					{:else}
-						Nothing selected{currentRoom ? ' · ' + currentRoom.name : ''}
+						Nothing selected{#if currentRoom} <span class="hint">in {currentRoom.name}</span>{/if}
 					{/if}
 				</h2>
-				<button type="button" class="small" aria-expanded={details} aria-controls="details" onclick={() => (details = !details)}>
-					{details ? 'Hide details' : 'Show details'}
-				</button>
+				{#if !compact}<button type="button" class="small" onclick={() => details = false}>Hide details</button>{/if}
 			</div>
-			<div id="details" class="body" hidden={!details}>
+			<div id="details" class="body" hidden={!details} oninputcapture={() => { savedField = ''; }}>
 				{#if mode === 'walls' && wallPoints.length}
 					{@const p = wallPoints[wallIndex]}
 					<section>
 						<form class="fields" aria-label="Wall corners" onsubmit={cornerSubmit(editWallCorner)}>
 							<label class="wide">Wall corner
-								<select value={wallIndex} onchange={(e) => { fieldDirty = false; wallPick = Number(e.currentTarget.value); }}>
+								<select value={wallIndex} onchange={(e) => { clearFeedback(); fieldDirty = false; wallPick = Number(e.currentTarget.value); }}>
 									{#each wallPoints as point, i (i)}<option value={i}>{cornerName(point, wallPoints, i)}</option>{/each}
 								</select>
 							</label>
 							{#key wallIndex}{@render cornerCoordinates(p)}{/key}
-							<button type="button" class="wide" disabled={writing || placing || (!p.x && !p.y)} onclick={setOrigin}>Set origin at this corner</button>
 							<button type="button" class="end" disabled={writing} onclick={() => addWallCorner(wallIndex)}>Add corner after</button>
 							<button type="button" class="end" disabled={writing || wallPoints.length <= (wallsClosed ? 3 : 2)}
 								onclick={() => changeWallPoints(wallPoints.filter((_, i) => i !== wallIndex), wallIndex)}>Remove corner</button>
 						</form>
+						<div class="origin">
+							<strong>Building origin</strong>
+							<p>Shifts coordinates on every floor so this corner becomes (0, 0). The layout stays in place.</p>
+							<button type="button" class="wide" disabled={writing || placing || (!p.x && !p.y)} onclick={setOrigin}>Set origin at this corner</button>
+						</div>
 						<div class="fields">
 							{#each walls.slice(0, -1) as from, i (i)}
 								<label class="wide">Side {i + 1} length (mm)
-									<input type="number" min="100" step="any" class="tabular" value={Number(segmentLength(from, walls[i + 1]).toFixed(2))} oninput={() => (fieldDirty = true)}
-										data-field={'wall-' + i}
-										aria-invalid={invalidNumber === 'wall-' + i}
-										aria-describedby={invalidNumber === 'wall-' + i ? 'wall-length-error-' + i : refusedField === 'wall-' + i && error ? 'wall-length-refusal-' + i : undefined}
-										onchange={typed((n) => changeWallPoints(resizeWallSide(wallPoints, i, n, wallsClosed), (i + 1) % wallPoints.length), () => Number(segmentLength(walls[i], walls[i + 1]).toFixed(2)), 'wall-' + i)} />
-									{#if invalidNumber === 'wall-' + i}<span class="field-error" id={'wall-length-error-' + i}>Enter at least 100 mm.</span>
-									{:else if refusedField === 'wall-' + i && error}<span class="field-error" id={'wall-length-refusal-' + i}>{error}</span>{/if}
+									<input type="number" min="100" step="any" class="tabular" value={shown('wall-' + i, Number(segmentLength(from, walls[i + 1]).toFixed(2)))} oninput={() => (fieldDirty = true)}
+										data-field={'wall-' + i} aria-invalid={invalid('wall-' + i)} aria-describedby={description('wall-' + i)}
+										onchange={typed((n) => changeWallPoints(resizeWallSide(wallPoints, i, n, wallsClosed), (i + 1) % wallPoints.length))} />
+									{@render feedback('wall-' + i)}
 								</label>
 							{/each}
 						</div>
@@ -1843,17 +1969,23 @@
 						{@const t = target}
 						{#key picked}
 							<label class="wide">Name
-								<input value={t.item.name} required data-name onchange={(e) => {
-									fieldDirty = false;
-									rename(t, e.currentTarget.value);
-									e.currentTarget.value = t.item.name;
+								<input value={shown('name', t.item.name)} required data-name aria-invalid={invalid('name')} aria-describedby={description('name')} onchange={(e) => {
+									const name = e.currentTarget.value;
+									applyField('name', { name }, () => {
+										if (!name.trim()) error = 'Enter a name.';
+										else rename(t, name);
+									});
 								}} />
+								{@render feedback('name')}
 							</label>
 							{#if rack}
 								{@const r = rack}
-								<label>X (mm) <input type="number" step="100" value={r.x} data-x data-field="x" aria-describedby={refusedField === 'x' && error ? 'refused-field' : undefined} onchange={typed((n) => placeRack(r, { x: n, y: r.y }, r.orientation), () => r.x)} /></label>
-								<label>Y (mm) <input type="number" step="100" value={r.y} data-y data-field="y" aria-describedby={refusedField === 'y' && error ? 'refused-field' : undefined} onchange={typed((n) => placeRack(r, { x: r.x, y: n }, r.orientation), () => r.y)} /></label>
-								<label>Angle (&deg;) <input type="number" step="1" value={r.orientation} data-angle data-field="angle" aria-describedby={refusedField === 'angle' && error ? 'refused-field' : undefined} onchange={typed((n) => placeRack(r, r, n, false), () => r.orientation)} /></label>
+								<label>X (mm) <input type="number" step="100" value={shown('x', r.x)} data-x data-field="x" aria-invalid={invalid('x')} aria-describedby={description('x')}
+									onchange={typed((n) => placeRack(r, { x: n, y: r.y }, r.orientation))} />{@render feedback('x')}</label>
+								<label>Y (mm) <input type="number" step="100" value={shown('y', r.y)} data-y data-field="y" aria-invalid={invalid('y')} aria-describedby={description('y')}
+									onchange={typed((n) => placeRack(r, { x: r.x, y: n }, r.orientation))} />{@render feedback('y')}</label>
+								<label>Angle (&deg;) <input type="number" step="1" value={shown('angle', r.orientation)} data-angle data-field="angle" aria-invalid={invalid('angle')} aria-describedby={description('angle')}
+									onchange={typed((n) => placeRack(r, r, n, false))} />{@render feedback('angle')}</label>
 				<div class="wide row">
 					<button type="button" onclick={() => rotate(-15)}>Rotate -15&deg;</button>
 					<button type="button" onclick={() => rotate(15)}>Rotate +15&deg;</button>
@@ -1861,24 +1993,29 @@
 				</div>
 							{:else if socket}
 								{@const ps = socket}
-								<label>X (mm) <input type="number" step="100" value={ps.x} data-x data-field="x" aria-describedby={refusedField === 'x' && error ? 'refused-field' : undefined} onchange={typed((n) => placeSocket(ps, { x: n, y: ps.y ?? 0 }), () => ps.x)} /></label>
-								<label>Y (mm) <input type="number" step="100" value={ps.y} data-y data-field="y" aria-describedby={refusedField === 'y' && error ? 'refused-field' : undefined} onchange={typed((n) => placeSocket(ps, { x: ps.x ?? 0, y: n }), () => ps.y)} /></label>
+								<label>X (mm) <input type="number" step="100" value={shown('x', ps.x)} data-x data-field="x" aria-invalid={invalid('x')} aria-describedby={description('x')}
+									onchange={typed((n) => placeSocket(ps, { x: n, y: ps.y ?? 0 }))} />{@render feedback('x')}</label>
+								<label>Y (mm) <input type="number" step="100" value={shown('y', ps.y)} data-y data-field="y" aria-invalid={invalid('y')} aria-describedby={description('y')}
+									onchange={typed((n) => placeSocket(ps, { x: ps.x ?? 0, y: n }))} />{@render feedback('y')}</label>
 							{:else}
 								{@const c = (t.item as Entity & { corners: Polygon | null }).corners}
 								{#if c}
 									{@const b = extent(c)}
-									<label>X (mm) <input type="number" step="100" value={b.minX} data-x data-field="x" aria-describedby={refusedField === 'x' && error ? 'refused-field' : undefined} onchange={typed((n) => reshape(t, moveTo(c, { x: n, y: b.minY }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minX)} /></label>
-									<label>Y (mm) <input type="number" step="100" value={b.minY} data-y data-field="y" aria-describedby={refusedField === 'y' && error ? 'refused-field' : undefined} onchange={typed((n) => reshape(t, moveTo(c, { x: b.minX, y: n }), true), () => extent((t.item as Entity & { corners: Polygon }).corners).minY)} /></label>
+									<label>X (mm) <input type="number" step="100" value={shown('x', b.minX)} data-x data-field="x" aria-invalid={invalid('x')} aria-describedby={description('x')}
+										onchange={typed((n) => reshape(t, moveTo(c, { x: n, y: b.minY }), true))} />{@render feedback('x')}</label>
+									<label>Y (mm) <input type="number" step="100" value={shown('y', b.minY)} data-y data-field="y" aria-invalid={invalid('y')} aria-describedby={description('y')}
+										onchange={typed((n) => reshape(t, moveTo(c, { x: b.minX, y: n }), true))} />{@render feedback('y')}</label>
 									{#if isRect(c)}
-										<label>Width (mm) <input type="number" step="100" min="100" value={b.maxX - b.minX} data-w data-field="width" aria-invalid={invalidNumber === 'width' || (refusedField === 'width' && !!error)} aria-describedby={invalidNumber === 'width' ? 'plan-width-error' : refusedField === 'width' && error ? 'refused-field' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxX - e.minX; }, 'width')} />{#if invalidNumber === 'width'}<span class="field-error" id="plan-width-error">Enter at least 100 mm.</span>{/if}</label>
-										<label>Depth (mm) <input type="number" step="100" min="100" value={b.maxY - b.minY} data-d data-field="depth" aria-invalid={invalidNumber === 'depth' || (refusedField === 'depth' && !!error)} aria-describedby={invalidNumber === 'depth' ? 'plan-depth-error' : refusedField === 'depth' && error ? 'refused-field' : undefined} onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false), () => { const e = extent((t.item as Entity & { corners: Polygon }).corners); return e.maxY - e.minY; }, 'depth')} />{#if invalidNumber === 'depth'}<span class="field-error" id="plan-depth-error">Enter at least 100 mm.</span>{/if}</label>
+										<label>Width (mm) <input type="number" step="100" min="100" value={shown('width', b.maxX - b.minX)} data-w data-field="width" aria-invalid={invalid('width')} aria-describedby={description('width')}
+											onchange={typed((n) => n > 0 && reshape(t, resized(c, n, b.maxY - b.minY), false))} />{@render feedback('width')}</label>
+										<label>Depth (mm) <input type="number" step="100" min="100" value={shown('depth', b.maxY - b.minY)} data-d data-field="depth" aria-invalid={invalid('depth')} aria-describedby={description('depth')}
+											onchange={typed((n) => n > 0 && reshape(t, resized(c, b.maxX - b.minX, n), false))} />{@render feedback('depth')}</label>
 									{:else}
 										<p class="hint tabular" data-dims>{b.maxX - b.minX} &times; {b.maxY - b.minY} mm overall.</p>
 									{/if}
 								{/if}
 							{/if}
 						{/key}
-						{#if refusedField && error}<p class="field-error wide" id="refused-field">{error}</p>{/if}
 						<p class="hint wide">Coordinates relative to {roomOf(t.item)?.name ?? 'the building origin'}.</p>
 					{/if}
 				</form>
@@ -1890,7 +2027,7 @@
 					<section>
 						<form class="fields" aria-label="Shape corners" onsubmit={cornerSubmit((at) => editCorner(t, i, at))}>
 							<label class="wide">Corner
-								<select class="tabular" value={i} onchange={(e) => { fieldDirty = false; cornerPick = Number(e.currentTarget.value); }} data-corner>
+								<select class="tabular" value={i} onchange={(e) => { clearFeedback(); fieldDirty = false; cornerPick = Number(e.currentTarget.value); }} data-corner>
 									{#each c as p, j (j)}<option value={j}>{cornerName(p, c, j)}</option>{/each}
 								</select>
 							</label>
@@ -1916,8 +2053,10 @@
 				{#if rack}
 				<section>
 				<p>{@render owned('rack-spaces', rack)}</p>
-				{#if rackIn}
-					<p>Holds rack <a class="mono" href="/rack/?id={rackIn.id}">{rackIn.name}</a>.</p>
+				{#if !racksReady}
+					<p class="hint">Rack occupancy unavailable.</p>
+				{:else if rackIn}
+					<p>{rack.name} holds <a id="occupied-rack" class="mono" href="/rack/?id={rackIn.id}">{rackIn.name}</a>. Move it first to delete this rack-space.</p>
 				{:else}
 					<p class="hint">Empty: create a rack from Objects → <a href="/device-list/?kind=rack">Racks</a>, picking this rack-space.</p>
 				{/if}
@@ -1928,7 +2067,7 @@
 				<p>{#if target?.kind !== 'room' || target.item.id !== currentRoom.id}<span>{currentRoom.name}</span> {/if}{@render owned('rooms', currentRoom)}</p>
 				</section>
 				{/if}
-				{#if target && picked && mode !== 'walls'}
+				{#if target && picked && mode !== 'walls' && (!rack || (racksReady && !rackIn))}
 					{@const t = target}
 					<section>{@render del(t.path, t.kind, t.item, () => dropTarget(t))}</section>
 				{/if}
@@ -1936,10 +2075,19 @@
 		</aside>
 	{/if}
 
-	<Callout bind:text={error} />
+	{#if !refusedField}<Callout bind:text={error} />{/if}
 </main>
 
 <style>
+	main > :global(p.callout) {
+		top: auto;
+		bottom: var(--space-3);
+	}
+	@media (orientation: portrait) and (max-width: 720px) {
+		main:has(.details.open) > :global(p.callout) {
+			bottom: calc(min(45dvh, 26rem) + var(--space-2));
+		}
+	}
 	.delete-issue {
 		padding: 0 var(--space-3) var(--space-2);
 	}
@@ -1959,13 +2107,19 @@
 		grid-template:
 			'ribbon ribbon' auto
 			'canvas details' minmax(0, 1fr)
-			'status details' auto
 			/ minmax(0, 1fr) min(24rem, 34vw);
 		gap: var(--space-3);
 		max-width: none;
 		height: calc(100dvh - var(--bar-h, 0px));
 		padding: var(--space-3);
 		overflow: hidden;
+	}
+	main:not(:has(.details.open)) {
+		grid-template-columns: minmax(0, 1fr) 0;
+		column-gap: 0;
+	}
+	.details:not(.open) {
+		display: none;
 	}
 	main > * {
 		position: relative;
@@ -1979,7 +2133,7 @@
 	main > .card {
 		margin: 0;
 		padding: var(--space-3);
-		box-shadow: var(--shadow-lg);
+		box-shadow: var(--shadow);
 	}
 	main form {
 		margin: 0;
@@ -2007,8 +2161,8 @@
 		grid-area: ribbon;
 		display: flex;
 		flex-direction: column;
-		max-height: 50dvh;
-		overflow-y: auto;
+		z-index: 3;
+		overflow: visible;
 		/* Every control in it is one height: a field, a button, a segmented group. */
 		--control: 2.25rem;
 	}
@@ -2041,31 +2195,78 @@
 	.building-actions {
 		margin-left: auto;
 	}
-	.building-actions[open] {
-		flex-basis: 100%;
+	.building-actions > .bar,
+	.draw-position > form,
+	.floor-action > form {
+		position: absolute;
+		z-index: 13;
+		max-height: 42dvh;
+		max-width: 100%;
+		overflow: auto;
+		background: var(--surface);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius);
+		padding: var(--space-2);
+		box-shadow: var(--shadow);
 	}
+	.building-actions > .bar {
+		right: 0;
+	}
+	.floor-action > form {
+		left: var(--space-2);
+		flex-wrap: wrap;
+	}
+	.draw-position > form {
+		left: var(--space-2);
+	}
+	.options {
+		height: max(44px, var(--control));
+		flex-wrap: nowrap;
+	}
+	.options .tabs { flex-wrap: nowrap; }
+	.options > label {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-1);
+	}
+	.options > label select {
+		max-width: 12rem;
+	}
+	.options .field-error {
+		background: var(--surface);
+	}
+	.origin {
+		margin-block: var(--space-3);
+		padding-block: var(--space-3);
+		border-block: 1px solid var(--border);
+	}
+	.origin p { margin-block: var(--space-2); }
 	.building-actions > .bar {
 		margin-top: var(--space-2);
 	}
-	.floor-action {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-	}
-	:is(.floor-action, .floor-picker, .building-actions, .draw-position) > summary {
+	.ribbon summary {
 		display: inline-flex;
 		align-items: center;
-		min-height: 24px;
-		padding-inline: var(--space-1);
-	}
-	.floor-action summary {
-		display: inline-grid;
-		place-items: center;
-		width: var(--control);
-		height: var(--control);
+		justify-content: center;
+		gap: var(--space-1);
+		min-height: max(24px, var(--control));
+		padding-inline: var(--space-2);
+		background: var(--surface);
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
+		box-shadow: var(--shadow-sm);
+		white-space: nowrap;
 	}
+	.ribbon summary::after {
+		content: '';
+		width: 0.4rem;
+		height: 0.4rem;
+		border-right: 2px solid currentColor;
+		border-bottom: 2px solid currentColor;
+		transform: rotate(45deg);
+	}
+	.ribbon details[open] > summary::after { transform: rotate(225deg); }
 	summary {
 		cursor: pointer;
 	}
@@ -2210,16 +2411,29 @@
 	}
 
 	.status {
-		grid-area: status;
-		justify-self: start;
+		position: absolute;
+		inset: 0 auto auto 0;
+		max-height: 45%;
+		overflow: auto;
+		pointer-events: none;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
 		max-width: 60rem;
 	}
+	.status > * {
+		pointer-events: auto;
+	}
+	.legend {
+		align-self: start;
+		background: var(--surface);
+		padding: var(--space-1) var(--space-2);
+		border-radius: var(--radius);
+		pointer-events: none;
+	}
 	.status > p {
 		margin: 0;
-		box-shadow: var(--shadow-lg);
+		box-shadow: var(--shadow);
 	}
 	.hintbar,
 	.warn {
@@ -2301,7 +2515,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.how-to + ul {
+	.hintbar ul {
 		flex-basis: 100%;
 		margin: 0;
 		padding-inline-start: var(--space-5);
@@ -2376,9 +2590,7 @@
 			position: static;
 			order: 1;
 		}
-		.floor-picker .floors,
-		.building-actions > .bar,
-		.draw-position > form {
+		.floor-picker .floors {
 			position: absolute;
 			z-index: 13;
 			background: var(--surface);
@@ -2391,15 +2603,9 @@
 			left: var(--space-1);
 			width: min(21rem, calc(100% - 2 * var(--space-1)));
 		}
-		.building-actions {
-			position: relative;
-		}
-		.building-actions[open] {
-			flex-basis: auto;
-		}
 		.building-actions > .bar {
-			right: 0;
-			width: min(21rem, calc(100vw - 2 * var(--space-3)));
+			right: var(--space-1);
+			width: min(21rem, calc(100% - 2 * var(--space-1)));
 		}
 		.building-actions form {
 			flex-wrap: wrap;
@@ -2407,8 +2613,65 @@
 		.building-actions form label {
 			flex-wrap: wrap;
 		}
-		.details:not(.open) {
-			display: none;
+		.floor-picker .floors {
+			max-height: 50dvh;
+			overflow: auto;
+		}
+		.floor-action[open] {
+			flex-basis: 100%;
+		}
+		.floor-action > form {
+			position: static;
+			display: flex;
+			width: 100%;
+			max-height: none;
+		}
+		.tools-row, .options {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			scrollbar-width: thin;
+		}
+		.tools-row > *, .options > * {
+			flex: none;
+		}
+		.tools-row .tools {
+			flex-wrap: nowrap;
+			max-width: none;
+		}
+		.options {
+			height: 56px;
+		}
+		/* Landscape phones: an idle options row would take a seventh of the height. */
+		@media (max-height: 30rem) {
+			.options:not(:has(*)) { display: none; }
+		}
+		.options .tabs {
+			padding: 0;
+		}
+		.options > label select {
+			max-width: 8rem;
+		}
+		.draw-position > form {
+			position: fixed;
+			top: calc(var(--bar-h, 0px) + var(--space-2));
+			left: var(--space-2);
+			right: var(--space-2);
+			max-height: 65dvh;
+		}
+		.ribbon .tabs > button {
+			padding-inline: var(--space-1);
+		}
+		.title h1 {
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.details .sheet-controls {
+			flex: none;
+		}
+		.sheet-controls button {
+			padding-inline: var(--space-2);
 		}
 		.floors .tabs {
 			flex-wrap: wrap;
@@ -2437,7 +2700,7 @@
 			width: 100%;
 			max-height: none;
 		}
-		.canvas {
+		.ribbon, .canvas {
 			scroll-margin-top: var(--bar-h, 3.25rem);
 		}
 		:global(main:has(.details.open)) {
@@ -2475,18 +2738,45 @@
 			grid-row: 1;
 			padding-inline-end: var(--space-1);
 		}
-		.toolbar > .bar:last-child,
+		.toolbar > .tools-row,
+		.toolbar > .options,
 		.ribbon > .landed,
 		.ribbon > .delete-issue {
 			grid-column: 1 / -1;
 		}
-		.toolbar > .bar:last-child {
-			padding: var(--space-1);
+		.toolbar > .tools-row,
+		.toolbar > .options {
+			padding-inline: var(--space-1);
+			min-width: 0;
+		}
+	}
+	@media (orientation: landscape) and (max-height: 30rem), (orientation: landscape) and (max-width: 720px) {
+		.details.open {
+			inset: var(--bar-h, 0px) 0 0 auto;
+			width: min(22rem, 48vw);
+			max-height: none;
+		}
+		main:has(.details.open) > :global(p.callout) {
+			right: min(22rem, 48vw);
+			max-width: calc(52vw - var(--space-4));
+		}
+		main:has(.details.open) {
+			padding-bottom: var(--space-1);
+		}
+		main:has(.details.open) .canvas {
+			width: calc(100% - min(22rem, 48vw));
+			height: calc(100dvh - var(--bar-h, 0px));
 		}
 	}
 	@media (pointer: coarse) {
 		.ribbon :is(button, summary, select, input:not([type='radio']), .tools label, :global(a.back)),
 		.details :is(button, select, input) {
+			min-width: 44px;
+			min-height: 44px;
+		}
+		.details :global(a) {
+			display: inline-flex;
+			align-items: center;
 			min-width: 44px;
 			min-height: 44px;
 		}

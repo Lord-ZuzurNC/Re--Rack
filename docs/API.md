@@ -213,7 +213,9 @@ no project), anywhere. Other edits only need `tech`.
 - Either choice moves or deletes each item in it, so needs the right to (`403` naming
   the first project in the way).
 
-A rack-space holding a rack is emptied by moving or deleting that rack first. Every other
+A rack-space holding a rack is emptied by moving or deleting that rack first.
+The editor checks known occupancy before confirmation. The server still returns
+`409` with the blocking rack if the plan is stale. Every other
 container (`building`, `floor`, `room`, `table`, `stock-area`, `power-socket`) still
 refuses deletion while it holds anything, and ignores these parameters.
 The `409` response includes `blockers`, an array of direct contents with `kind`,

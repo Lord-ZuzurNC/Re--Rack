@@ -7,6 +7,25 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.28b',
+		date: '2026-12-15',
+		summary: 'The building editor says what each rack-space holds, keeps menus and messages in place and fits phones better.',
+		changes: {
+			new: [
+				'Rack-spaces show their rack name or Free, with the full name on hover.',
+				'Undo and redo say what they undid, and How to lists the keyboard shortcuts.'
+			],
+			changed: [
+				'Deleting a rack-space that holds a rack points to the rack instead of asking first.',
+				'Refused values stay in the field with the reason beside it, and Saved appears after a change.',
+				'Menus close on Escape or a press outside; Undo, Redo and Fit stay pinned on phones; landscape phones get a side sheet.'
+			],
+			fixed: [
+				'Labels stay readable over shapes and the origin label no longer covers dimensions.'
+			]
+		}
+	},
+	{
 		version: '0.9.27b',
 		date: '2026-12-15',
 		summary: 'The floor plan fits what is on a floor, keeps rack labels readable and works better on phones.',

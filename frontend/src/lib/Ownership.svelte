@@ -23,6 +23,7 @@
 		projects,
 		inherited,
 		editable = true,
+		editName,
 		run,
 		reload,
 		onDirty,
@@ -31,6 +32,7 @@
 		projectStakes
 	}: {
 		inlineCard?: boolean;
+		editName?: string;
 		projectStakes?: StakesData;
 		path: string; // API resource, e.g. 'servers'
 		item: Owned;
@@ -99,7 +101,7 @@
 {#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.some((t) => !inlineCard || !t.endsWith('::vm'))}<span data-relations>Hosts for: {#each split.relations.filter((t) => !inlineCard || !t.endsWith('::vm')) as t (t)}<code>{t}</code> {/each}</span>{/if}
 <!-- Stays in place while its form is open: closing gives it the focus back. -->
-{#if editable && !inlineCard}<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : 'Edit tags'}</button>{/if}
+{#if editable && !inlineCard}<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : editName ? `Edit ${editName} tags` : 'Edit tags'}</button>{/if}
 </span>
 {/if}
 {#if editing}

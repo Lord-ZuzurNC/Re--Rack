@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyOf, lifecycle, record, redo, restores, undo, type History, type Step } from './history';
+import { editLabel, bodyOf, lifecycle, record, redo, restores, undo, type History, type Step } from './history';
 
 const step = (n: number): Step => ({ path: 'tables', id: n, before: { x: n }, after: { x: n + 1 } });
 const empty: History = { past: [], future: [] };
@@ -77,4 +77,32 @@ it('recreates a deleted object only when replaying backward and keeps an explana
 
 it('captures an item type for undo and redo', () => {
 	expect(bodyOf({ type: 'rack', name: 'R1' })).toEqual({ type: 'rack', name: 'R1' });
+});
+
+it('names edits using the old name and the accepted angle', () => {
+	const before = { name: 'RS 4', orientation: 0 };
+	expect(editLabel(before, { ...before, name: 'North' })).toBe('rename RS 4');
+	expect(editLabel(before, { ...before, orientation: 45 })).toBe('rotate RS 4 to 45°');
+	expect(editLabel(before, { ...before, x: 100 })).toBe('move RS 4');
+	expect(editLabel({ name: 'P', type: 'A' }, { name: 'P', type: 'B' })).toBe('change type of P');
+	expect(editLabel({ name: 'Room' }, { name: 'Room', corners: [] })).toBe('reshape Room');
+});
+
+it('replays typed rack edits in order and reports the accepted values', () => {
+	const path = 'rack-spaces';
+	const initial = { name: 'RS 4', x: 1200, orientation: 0 };
+	const moved = { ...initial, x: 1500 };
+	const turned = { ...moved, orientation: 45 };
+	const steps = [initial, moved, turned, { ...turned, name: 'North' }];
+	let h = empty;
+	for (const [i, after] of steps.slice(1).entries()) {
+		const before = steps[i];
+		h = record(h, { path, id: 4, before, after, label: editLabel(before, after) });
+	}
+	for (const [i, label] of ['rename RS 4', 'rotate RS 4 to 45°', 'move RS 4'].entries()) {
+		const result = undo(h);
+		expect(result.step).toMatchObject({ label, before: steps[2 - i] });
+		h = result.history;
+	}
+	expect(redo(h).step?.after).toEqual(moved);
 });
