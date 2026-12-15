@@ -7,6 +7,27 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.25b',
+		date: '2026-12-15',
+		summary: 'Shared fixes across the app: a sidebar that always shows About, one warning about what an action touches, and steadier loading.',
+		changes: {
+			new: [
+				'Before moving or deleting a rack or an object, one block lists what it touches: reservations, requests, milestones and power. Deleting something others depend on asks you to confirm you checked with them first.',
+				'If those checks could not load, the warning says so and offers Retry.'
+			],
+			changed: [
+				'The sidebar lists your first five buildings, then All buildings…; Settings, About and Log out stay visible at the bottom.',
+				'Each part of a page loads on its own: a failure shows under its heading with Retry, and the rest of the page still works.',
+				'Undo stays on screen for 15 seconds and waits while you point at it or focus it.',
+				'Rack faces use 11px names with the full name on hover or focus, and an item list for crowded racks.'
+			],
+			fixed: [
+				'Missing spaces between words and counts on several pages.',
+				'Active tabs and toggles look active; plain status lines no longer look like warnings.'
+			]
+		}
+	},
+	{
 		version: '0.9.24b',
 		date: '2026-12-15',
 		summary: 'Four serious bugs fixed: template walls, report schedules, phone taps on a rack and the Floors menu on phones.',

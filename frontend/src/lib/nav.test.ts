@@ -115,3 +115,11 @@ describe('kindTitle', () => {
 		expect(['', 'server', 'ack', 'equipment,power-supply'].map(kindTitle)).toEqual(['', '', '', '']);
 	});
 });
+
+it.each([0, 5, 12])('limits Spaces to five of %i buildings', (length) => {
+	const buildings = Array.from({ length }, (_, id) => ({ id, name: String(id) }));
+	expect(navGroups(buildings)[0].items.slice(1, -1)).toEqual([
+		...buildings.slice(0, 5).map(({ id, name }) => ({ href: `/building/?id=${id}`, label: name, icon: 'building' })),
+		...(length === 12 ? [{ href: '/#buildings', label: 'All buildings…', icon: 'list' }] : [])
+	]);
+});

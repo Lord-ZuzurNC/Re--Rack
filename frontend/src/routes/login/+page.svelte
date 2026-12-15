@@ -318,6 +318,7 @@
 	}
 	/* A button that reads as a link: it changes this page, it opens no other. */
 	button.link {
+		box-shadow: none;
 		display: inline;
 		padding: 0;
 		border: 0;

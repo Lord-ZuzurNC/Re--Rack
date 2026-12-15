@@ -91,11 +91,13 @@
 		await tick();
 		document.querySelector<HTMLElement>('#tag-target')?.focus();
 	}
+	let lastUndo = $state<(() => void) | undefined>();
 	async function undoRename(from: string, to: string) {
 		if (busy) return;
 		busy = true;
 		try {
 			await api('POST', 'tags/rename', { from, to, apply: true });
+			lastUndo = undefined;
 			highlighted = to;
 			say(`Tag rename undone. “${to}” restored.`);
 		} catch (err) {
@@ -121,8 +123,8 @@
 				return;
 			}
 			highlighted = to;
-			say(`“${from}” is now “${to}” on ${plural(result.renamed + result.merged, 'item')}.`,
-				operation === 'rename' ? () => { void undoRename(to, from); } : undefined);
+			lastUndo = operation === 'rename' ? () => { void undoRename(to, from); } : undefined;
+			say(`“${from}” is now “${to}” on ${plural(result.renamed + result.merged, 'item')}.`, lastUndo);
 			reset();
 			await tick();
 			editorTitle?.focus();
@@ -141,10 +143,11 @@
 <svelte:head><title>Tags - Re::Rack</title></svelte:head>
 
 <main>
-	<Load task={tagLoad} label="Tags" />
-	<Load task={projectLoad} label="Project names" />
-	<Load task={accessLoad} label="Tag permissions" />
-	<header class="page-title"><h1>Tags</h1><Bell inline /></header>
+	<header class="page-title">
+		<h1>Tags</h1>
+		{#if admin && lastUndo}<button type="button" class="small" disabled={busy} onclick={lastUndo}>Undo last rename</button>{/if}
+		<Bell inline />
+	</header>
 	<p>Browse the tags used to identify projects and group devices and containers.</p>
 	<details>
 		<summary>How tags match</summary>
@@ -159,6 +162,9 @@
 			</select></label>
 			<p class="count" role="status">{shown.length} of {rows.length} tags</p>
 		</form>
+	{/if}
+	<Load label="Tags" tasks={{ Tags: tagLoad, 'Project names': projectLoad, 'Tag permissions': accessLoad }} />
+	{#if loaded && rows.length}
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to the horizontal scroll region) -->
 		<div class="table-wrap" role="region" aria-labelledby="tag-inventory" tabindex="0">
 			<table class="stack">

@@ -107,7 +107,7 @@
 					{/each}
 				</nav>
 			{:else if building}
-				<p>No floor in {building.name}.{#if canDraw} <a href="/building/?id={building.id}">Add one in the building editor</a>.{/if}</p>
+				<p>No floor in {building.name}.{#if canDraw}{' '}<a href="/building/?id={building.id}">Add one in the building editor</a>.{/if}</p>
 			{/if}
 		</div>
 		{#if building && floor}
@@ -126,7 +126,7 @@
 			{@const planBreathing = breathingPlaces(entries, breathing, (e) => projectColor(e.item.project_id, projects))}
 			<p class="sr-only" role="status">{floor.name} · {floorFigures(rows)}</p>
 			{#if !rooms.length && !stockAreas.length}
-				<p class="card" data-empty>No rooms on {floor.name}.{#if canDraw} <a href={editor}>Draw rooms in the building editor</a>.{/if}</p>
+				<p class="card" data-empty>No rooms on {floor.name}.{#if canDraw}{' '}<a href={editor}>Draw rooms in the building editor</a>.{/if}</p>
 			{:else}
 				<div class="plan-shell" id="floor-plan">
 					<div class="toolbar">
@@ -234,7 +234,7 @@
 											</td>
 											<td data-label="Project">{#if project}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{:else}—{/if}</td>
 											<td data-label="Free U" class="tabular">{rack ? row.freeU : '—'}</td>
-											<td data-label="Scope">{row.scope}{#if planBreathing.has(`rack-space:${space.id}`)} · Milestone today{/if}</td>
+											<td data-label="Scope">{row.scope}{#if planBreathing.has(`rack-space:${space.id}`)}{' · '}Milestone today{/if}</td>
 											<td data-label="Plan">
 												{#if point}
 													<button class="small" aria-label="Show {space.name} on plan" aria-controls="floor-plan"
@@ -273,9 +273,9 @@
 								{@const project = projects.find((p) => p.id === e.item.project_id)}
 								<li>
 									<a href={objectHref(e)} class="mono">{e.item.name}</a> · {KIND_LABELS[e.kind]}
-									{#if project} · <span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{/if}
-									{#if location.holder} · {location.holder.name}{/if}
-									{#if breathes(e, breathing)} · Milestone today{/if}
+									{#if project}{' · '}<span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name}{/if}
+									{#if location.holder}{' · '}{location.holder.name}{/if}
+									{#if breathes(e, breathing)}{' · '}Milestone today{/if}
 								</li>
 							{/each}
 						</ul>

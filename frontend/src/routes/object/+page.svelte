@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Load from '#lib/Load.svelte';
-	import { loadTask } from '#lib/load.svelte';
+	import { loadSection, loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -10,7 +10,8 @@
 	import { returnTo } from '#lib/nav';
 	import { itemReserveHref, slotReserveHref } from '#lib/requests';
 	import { editMountFields, heightU, mountFormOf, neighbours, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
-	import { deleteStakes, moveStakes, objectHolds, projectMilestones } from '#lib/move';
+	import Stakes from '#lib/Stakes.svelte';
+	import { unknownStakes, objectHolds, projectMilestones } from '#lib/move';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { covers, type Milestone } from '#lib/milestones';
 	import { pendingSlots, type Request } from '#lib/requests';
@@ -58,8 +59,8 @@
 	// Move form.
 	let moveTo = $state(''); // "<container kind>:<id>"
 	let mv = $state(newMountForm());
-	let moveChecked = $state(false); // the stakes read: move it anyway
-	
+	let moveConfirmation = $state<Stakes>();
+
 	const editingProject = $derived(projects.find((p) => p.id === item?.project_id));
 	const projectName = $derived(editingProject?.project_name ?? 'Its project');
 	const editable = $derived(!!me && !!item && !editingProject?.closed && canMove(me, memberships, item.project_id));
@@ -71,16 +72,26 @@
 	const holdReady = $derived(!requestLoad.loading && !eventLoad.loading && !projectLoad.loading && !requestLoad.error && !eventLoad.error && !projectLoad.error);
 	const pendingReservation = $derived(requests.find((r) => r.status === 'pending' && r.type === 'item-reservation' && r.item_kind === kind && r.item_id === id));
 	const pendingVM = $derived(requests.find((r) => r.status === 'pending' && r.type === 'vm' && r.server_id === id && kind === 'server'));
-	const leads = $derived(memberships.filter((m) =>
+	const leads = $derived(memberships.filter((m) => m.account_id !== me?.id &&
 		(m.project_id === item?.project_id || hosts.some((p) => p.id === m.project_id))
 		&& (m.role === 'project-manager' || m.role === 'system-engineer')
 	).map((m) => {
 		const person = people.find((p) => p.id === m.account_id);
 		return person?.display_name || person?.email || `Account #${m.account_id}`;
 	}));
-	const projectStakes = $derived(item ? moveStakes(kind, item, requests, milestones.filter((event) => covers(event, today)), projectName, today) : []);
-	const stakes = $derived(item ? moveStakes(kind, item, requests, events, projectName, today, { cables: connected, fed, hosts: hostNames }) : []);
-	const goes = $derived(item ? deleteStakes(kind, item, requests, today, connected, fed, hostNames, events, projectName) : []);
+	const unknown = $derived(unknownStakes(!!requestLoad.error, !!eventLoad.error, !!cableLoad.error));
+	const stakes = $derived.by(() => {
+		const lines = [...unknown];
+		if (requestLoad.loading || eventLoad.loading || projectLoad.loading || cableLoad.loading) lines.push('Holds or power connections are still loading.');
+		if (projectLoad.error) lines.push('VM hosts unknown: projects could not load.');
+		if (hostNames.length) lines.push('Hosts VMs for ' + hostNames.join(', ') + '.');
+		if (!cableLoad.error && !cableLoad.loading) {
+			if (connected) lines.push('Connected power cables: ' + connected + '.');
+			if (fed) lines.push('Items powered by this supply: ' + fed + '.');
+		}
+		const contacts = [...new Set(leads)].join(', ') || 'the project manager or system engineers';
+		return holds.length || lines.length ? { holds, lines, contacts, retry: unknown.length || projectLoad.error ? retryStakes : undefined } : undefined;
+	});
 	let editing = $state<'details' | 'power' | null>(null);
 	let ed = $state({ name: '', mount: newMountForm(), powerMode: 'single', powerValue: null as number | null, powerUnit: 'W' as Unit });
 	let moved = $state<{ previous: Obj; from: string; to: string } | null>(null);
@@ -122,6 +133,7 @@
 	const cableLoad = task(() => api<Cable[]>('GET', 'power-cables'), (value) => { cables = value; });
 	const requestLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
 	const eventLoad = task(() => api<Milestone[]>('GET', 'milestone-events'), (value) => { events = value; });
+	const retryStakes = loadSection({ requestLoad, eventLoad, cableLoad, projectLoad }).run;
 	const peopleLoad = task(() => api<typeof people>('GET', 'people'), (value) => { people = value; });
 	const memberLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
 	const fileableLoad = task(() => api<Project[]>('GET', 'me/projects'), (value) => { fileable = value; });
@@ -164,7 +176,6 @@
 	function setItem(it: Obj) {
 		item = it;
 		moveTo = '';
-		moveChecked = false;
 		resetEditor(it);
 		mv = { ...ed.mount };
 	}
@@ -216,7 +227,7 @@
 
 	function move(e: SubmitEvent) {
 		e.preventDefault();
-		if (!item || moving || (stakes.length && !moveChecked)) return;
+		if (!item || moving || (stakes && !moveConfirmation?.validate())) return;
 		const previous = $state.snapshot(item);
 		const [parent_type, pid] = moveTo.split(':');
 		const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, parent_type === 'rack' ? mv : null);
@@ -237,7 +248,7 @@
 	async function moveBack() {
 		if (!item || !moved || moving) return;
 		const { previous, from } = moved;
-		if (!(await ask(`Move ${item.name} back to ${from}?`, stakes.join('\n'), 'Move back', 'default'))) return;
+		if (!(await ask(`Move ${item.name} back to ${from}?`, '', 'Move back', 'default', { stakes }))) return;
 		await run(async () => {
 			moving = true;
 			try {
@@ -275,8 +286,10 @@
 	async function remove() {
 		if (!item) return;
 		const name = item.name;
-		const links = holds.map(({ href, label }) => ({ href, label }));
-		if (!(await ask(`Delete ${name}?`, [`Deleting ${name} cannot be undone.`, ...goes].join('\n'), 'Delete', 'danger', { links }))) return;
+		const consequences = [`Deleting ${name} cannot be undone.`];
+		if (connected || fed || cableLoad.error || cableLoad.loading) consequences.push('All its power connections will be removed.');
+		if (hostNames.length) consequences.push('It will stop hosting these VMs.');
+		if (!(await ask(`Delete ${name}?`, consequences.join(' '), 'Delete', 'danger', { stakes }))) return;
 		await run(async () => {
 			await api('DELETE', `${OBJ_PATHS[kind]}/${id}`);
 			say(`${name} deleted.`);
@@ -293,18 +306,6 @@
 <svelte:head><title>{item?.name ?? 'Object'} - Re::Rack</title></svelte:head>
 
 <main>
-	{#each placeLoads as { path, task } (path)}<Load {task} label={path} />{/each}
-	{#each peerLoads as { peerKind, task } (peerKind)}<Load {task} label={OBJ_PATHS[peerKind]} />{/each}
-	{#if !missing}<Load task={itemLoad} label="Object" />{/if}
-	<Load task={rackLoad} label="Racks" />
-	<Load task={projectLoad} label="Projects" />
-	<Load task={supplyLoad} label="Power supplies" />
-	<Load task={cableLoad} label="Power cables" />
-	<Load task={requestLoad} label="Requests" />
-	<Load task={eventLoad} label="Milestones" />
-	<Load task={memberLoad} label="Project roles" />
-	<Load task={fileableLoad} label="Available projects" />
-	<Load task={meLoad} label="Object permissions" />
 	{#if item && entry}
 		<PageHead {open} may={editable} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={remove}
 			reserve={!pendingVM && slotReserveHref(kind, item, fileable) ? filingReturn(slotReserveHref(kind, item, fileable)!) : null} reserveLabel="VM hosting reservation">
@@ -319,14 +320,25 @@
 				<button type="button" class="small" onclick={copyName}>Copy name</button>
 			</p>
 		</PageHead>
+		<Load quiet label="Object details" tasks={{
+			Object: itemLoad, Racks: rackLoad, Projects: projectLoad, 'Power supplies': supplyLoad,
+			'Power cables': cableLoad, Requests: requestLoad, Milestones: eventLoad, People: peopleLoad,
+			'Project roles': memberLoad, 'Available projects': fileableLoad, 'Object permissions': meLoad,
+			...Object.fromEntries(placeLoads.map(({ path, task }) => [path.replaceAll('-', ' '), task])),
+			...Object.fromEntries(peerLoads.map(({ peerKind, task }) => [KIND_LABELS[peerKind], task]))
+		}} />
+		{#if requestLoad.loading || eventLoad.loading}
+			<p class="muted" aria-busy="true">Checking holds…</p>
+		{/if}
+		{#each unknown as message}<p class="muted">{message}</p>{/each}
 		{#if holds.length}
 			<ul class="strip" aria-label="Object holds" data-reservation>
-				{#each holds as hold (hold.label)}
+				{#each holds as hold}
 					<li><a href={hold.href}>{hold.label}</a> <span class="tabular">{hold.window}</span></li>
 				{/each}
 				{#if inRack}<li><a href="/rack-view/?name={encodeURIComponent(item.name)}">Rack view</a></li>{/if}
 			</ul>
-		{:else if holdReady}
+		{:else if holdReady && !unknown.length}
 			<p class="muted">Nothing holds this object</p>
 		{/if}
 		{#if near.prev || near.next}
@@ -343,7 +355,7 @@
 				<h2>Move <span class="mono">{item.name}</span></h2>
 				<label>
 					Move to
-					<select required aria-label="Move to" bind:value={moveTo} onchange={() => { mv.uPosition = null as unknown as number; moveChecked = false; }}>
+					<select required aria-label="Move to" bind:value={moveTo} onchange={() => { mv.uPosition = null as unknown as number; }}>
 						<option value="" disabled>pick a target</option>
 						{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
 							<optgroup label={h.replace('-', ' ')}>
@@ -362,13 +374,10 @@
 						{#if pendingMove.length}<p class="hint">Overlaps pending {pendingMove.join(', ')}.</p>{/if}
 					</div>
 				{/if}
-				{#if stakes.length}
-					<div class="stakes" data-move-stakes>
-						<p>Before you move {item.name}:</p>
-						<ul>{#each stakes as line (line)}<li>{line}</li>{/each}</ul>
-						<p class="row">{#each holds as hold (hold.label)}<a href={hold.href}>{hold.label}</a>{/each}</p>
-						<label class="check"><input type="checkbox" required bind:checked={moveChecked} /> I have checked with {leads.length ? [...new Set(leads)].join(', ') : 'the project manager or system engineers'}: move it anyway</label>
-					</div>
+				{#if stakes}
+					{#key JSON.stringify([moveTo, mv, stakes])}
+						<Stakes data={stakes} bind:this={moveConfirmation} />
+					{/key}
 				{/if}
 				<button class="primary" disabled={moving}>Move {item.name}</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
@@ -393,7 +402,11 @@
 			</section>
 
 			<section class="card owner-card" aria-label="Project and tags">
-				<Ownership inlineCard {projectStakes} {editable} path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} />
+				{#if projectLoad.loading || memberLoad.loading}
+					<p class="muted" aria-busy="true">Loading project and tags…</p>
+				{:else}
+					<Ownership inlineCard projectStakes={stakes} {editable} path={OBJ_PATHS[kind]} item={item as Owned} {projects} {run} reload={load} />
+				{/if}
 			</section>
 
 			{#if hosts.length}
@@ -424,34 +437,40 @@
 						</div>
 						<p class="row"><button class="primary">Save</button><button type="button" onclick={stopEdit}>Cancel</button></p>
 					</form></Panel>
+				{:else if cableLoad.loading || supplyLoad.loading || peerLoads.some(({ task }) => task.loading) || placeLoads.some(({ path, task }) => path === PLACE_PATHS['power-socket'] && task.loading)}
+					<p class="muted" aria-busy="true">Loading power connections…</p>
 				{:else}
-					<Cables cardPower {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
+					<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} cardPower {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
 				{/if}
 			</section>
 			</div>
 			<section class="card location" aria-label="Location">
 				<h2>Location</h2>
-				<p data-location>
-					{#if loc.rack}
-						Mounted in <a href={placeHref(loc)}>{named('rack', loc.rack.name)}</a>,
-						{#if item.u_position != null}<span class="mono">U{item.u_position}</span>, {item.rail ? `${item.rail} rail` : kind === 'power-supply' ? 'rear rail' : 'both rails'}{:else}{item.mount_mode === '0u' ? 'on the frame (0U)' : 'not placed'}{/if}{#if loc.room}, {named('room', loc.room.name)}{/if}{#if loc.building}, {loc.building.name}{/if}.
-					{:else if placeHref(loc)}
-						{kind === 'non-rack-equipment' && item.parent_type === 'table' ? 'On' : 'In'}
-						<a href={placeHref(loc)}>{named(item.parent_type, loc.holder?.name ?? '')}</a>{#if loc.room}, {named('room', loc.room.name)}{/if}, {loc.floor?.name}, {loc.building?.name}.
-					{:else}
-						In {named(item.parent_type, loc.holder?.name ?? String(item.parent_id))}.
+				{#if rackLoad.loading || placeLoads.some(({ task }) => task.loading)}
+					<p class="muted" aria-busy="true">Loading location…</p>
+				{:else}
+					<p data-location>
+						{#if loc.rack}
+							Mounted in <a href={placeHref(loc)}>{named('rack', loc.rack.name)}</a>,
+							{#if item.u_position != null}<span class="mono">U{item.u_position}</span>, {item.rail ? `${item.rail} rail` : kind === 'power-supply' ? 'rear rail' : 'both rails'}{:else}{item.mount_mode === '0u' ? 'on the frame (0U)' : 'not placed'}{/if}{#if loc.room}, {named('room', loc.room.name)}{/if}{#if loc.building}, {loc.building.name}{/if}.
+						{:else if placeHref(loc)}
+							{kind === 'non-rack-equipment' && item.parent_type === 'table' ? 'On' : 'In'}
+							<a href={placeHref(loc)}>{named(item.parent_type, loc.holder?.name ?? '')}</a>{#if loc.room}, {named('room', loc.room.name)}{/if}, {loc.floor?.name}, {loc.building?.name}.
+						{:else}
+							In {named(item.parent_type, loc.holder?.name ?? String(item.parent_id))}.
+						{/if}
+					</p>
+					{#if inRack}
+						<!-- Its rack, every other item dimmed: where it sits among them. -->
+						<RackFaces rack={inRack} contents={mounted} {projects} compact currentRack subject={keyOf(entry)} lit={new Set([keyOf(entry)])} milestones={events.filter((ev) => covers(ev, today))} />
 					{/if}
-				</p>
-				{#if inRack}
-					<!-- Its rack, every other item dimmed: where it sits among them. -->
-					<RackFaces rack={inRack} contents={mounted} {projects} compact currentRack subject={keyOf(entry)} lit={new Set([keyOf(entry)])} milestones={events.filter((ev) => covers(ev, today))} />
 				{/if}
 			</section>
 
 		</div>
 	{:else}
 		<h1>Object</h1>
-		{#if missing}<p>Object not found. <a href="/device-list/">Back to the device list</a></p>{/if}
+		{#if missing}<p>Object not found. <a href="/device-list/">Back to the device list</a></p>{:else}<Load task={itemLoad} label="Object" />{/if}
 	{/if}
 
 	<Callout bind:text={error} />
@@ -504,27 +523,6 @@
 	.panel {
 		margin-top: var(--space-3);
 		padding: var(--space-5);
-	}
-	/* Its own row above the buttons: what is at stake is read before choosing. */
-	.stakes {
-		flex-basis: 100%;
-		max-width: 60rem;
-		padding: var(--space-3) var(--space-4);
-		border: 1px solid var(--warning-line);
-		border-radius: var(--radius);
-		background: var(--warning-soft);
-	}
-	.stakes p,
-	.stakes ul {
-		margin: 0 0 var(--space-2);
-	}
-	.stakes ul {
-		padding-left: var(--space-5);
-	}
-	.check {
-		display: flex;
-		gap: var(--space-2);
-		align-items: baseline;
 	}
 	.vm-hosts {
 		list-style: none;

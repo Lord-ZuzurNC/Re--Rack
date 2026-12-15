@@ -182,6 +182,11 @@ position outside the rack; `409` for an overlap with an item on a shared rail (`
 U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is refused
 (`409`) when something it holds would no longer fit.
 
+The rack and object pages check affected inventory, requests, milestone events and
+power cables before changes. Acknowledgment is local to the UI. No confirmation
+field is sent with a move, project change or deletion. Failed reads do not imply
+empty results, and the UI withholds Plug until cable capacity is known.
+
 **Moves** are plain `PUT`s of the item with a new parent (and, into a rack, a new mount).
 A `PUT` that changes an item's parent, mount (`u_position`, `rail`, `mount_mode`) or
 `project_id` is a move: it takes a `system-engineer` or `project-manager` of the project the

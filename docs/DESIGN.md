@@ -348,12 +348,15 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Collapsed:** an icon rail. Labels slide behind their icons over 250ms; headings fold to
   nothing but are still read out. Under reduced motion it snaps.
 - **Tabs:** a raised track holding links or buttons; the current one (`aria-current`) is a
-  base-surface chip with a border and the rest shadow.
+  base-surface chip with a border and the rest shadow. Current page, current true and
+  pressed true share that treatment. Expanded Move uses an accent border and soft fill.
+- **Targets:** standalone links and controls are at least 24px square, 44px on coarse
+  pointers. Prose links stay inline and wrap with their sentence.
 
 ### Callouts
 - **Error** (`p[role=alert]`): danger-soft panel, danger-line border, danger text, 10px radius.
 - **Status** (`p[role=status]`): the same panel in Mauve.
-- **Inline status** (`span[role=status]`): warning-colored text at 0.9em.
+- **Inline status** (`span[role=status]`): muted at 0.9em. Reserve warning text for actual warnings and unsaved changes.
 
 ### Tables
 Separate borders in a 10px rounded frame on the base surface with the rest shadow. Header
@@ -367,9 +370,12 @@ actions and the primary button for other decisions.
 ### Rack Face (signature)
 A 9em-wide column on white paper with a light grey line every U (12px a U), in a 2px
 `rack-frame` border. Each item fills its U range in its project's color (or unowned grey)
-with the fixed ink color, a 1px 35% black edge, and its name centered in bold, scaled from 9px
-at 1U to 22px at 4U and above. Items not in the current filter fade to 30%. 0U items sit
-below the face as inline chips. The face looks the same in every theme and in the PDF and SVG
+with the fixed ink color, a 1px 35% black edge, and its name centered in bold, scaled from 11px
+at 1U to 22px at 4U and above. Ghosts also use 11px. Out-of-scope items use paper hatching
+with legible names. Pending positions use the paper selection tokens `--plan-selection`
+and `--paper-selection-fill`. Keep U geometry to scale. Full names are available on
+hover and focus. A separate list provides distinct targets for dense rows. 0U items
+sit below the face as full-sized chips. The face looks the same in every theme and in the PDF and SVG
 exports.
 
 ## Do's and Don'ts

@@ -1,3 +1,5 @@
+import type { StakesData } from './move';
+
 // The app's two shared voices, mounted once in +layout.svelte: `say` confirms that something
 // was saved (a status line that clears itself), `ask` asks before something is destroyed (a
 // modal naming what goes and what follows, answered true only by its own action button).
@@ -13,7 +15,7 @@ export function say(text: string, undo?: () => void): void {
 
 export type Tone = 'danger' | 'default';
 
-export type AskFields = { blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
+export type AskFields = { stakes?: StakesData; blocked?: boolean; links?: { href: string; label: string }[]; reason?: boolean; choices?: { id: number; label: string }[]; reasonValue?: string; selected?: number[] };
 
 export interface Question {
 	title: string;

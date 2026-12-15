@@ -71,6 +71,9 @@
 	const asked = $derived(freeRuns(height, contents, proposed.filter((p) => p.label.startsWith('#'))).reduce((sum, run) => sum + run.pendingU, 0));
 	const endSoon = $derived(new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10));
 	const cols = $derived(columns(contents));
+	// A full-depth item has two drawings but only one destination in the list.
+	const mounted = $derived(preview ? [] : contents.filter((p) => p.item.u_position != null && subject !== keyOf(p))
+		.sort((a, b) => b.item.u_position! - a.item.u_position!));
 	const all = $derived<Entry[]>([{ kind: 'rack', item: rack }, ...contents]);
 	const lead = $derived(all.find((e) => breathes(e, breathing)));
 	const named = $derived(milestones.filter((m) => all.some((e) => e.item.project_id === m.project_id)));
@@ -125,6 +128,7 @@
 		class:ringed={breathes(e, breathing)}
 		class:subject={subject === keyOf(e)}
 		data-breathing={breathes(e, breathing)}
+		title={e.item.name}
 		data-item={e.item.name}
 		data-in-scope={!lit || lit.has(keyOf(e))}
 		data-color={fill.fill}
@@ -193,7 +197,7 @@
 						onclick={(ev) => gap(ev, face)}>
 						{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
 						{#each ghosts(face) as p (keyOf(p))}
-							<span class="ghost" class:roomy={heightU(p) > 1} data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
+							<span class="ghost" title="{p.item.name} · {railsOf(p)[0]}" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
 						{/each}
 						{#each cols[face] as p (keyOf(p))}
 							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front') && !phone)}
@@ -206,7 +210,7 @@
 								const u = item.item.u_position as number;
 								return u < p.u + p.size && p.u < u + heightU(item);
 							})}
-							<span class="proposed" class:overlaps class:roomy={p.size > 1} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}{#if requestPreview && overlaps} · Occupied{/if}</span></span>
+							<span class="proposed" class:overlaps data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}{#if requestPreview && overlaps} · Occupied{/if}</span></span>
 						{/each}
 					</div>
 				</div>
@@ -222,6 +226,27 @@
 			</div>
 		{/if}
 	</div>
+	{#if mounted.length}
+		<details class="mounted">
+			<summary>Mounted items ({mounted.length})</summary>
+			<ul>
+				{#each mounted as p (keyOf(p))}
+					<li><a href={objectHref(p)}><span class="mono">{p.item.name}</span>
+						<span>U{p.item.u_position} · {railsOf(p).join(' and ')}</span></a></li>
+				{/each}
+			</ul>
+		</details>
+	{/if}
+	{#if openRuns.length}
+		<details class="mounted">
+			<summary>Available positions ({openRuns.length})</summary>
+			<ul>
+				{#each openRuns as { run, rail } (rail + run.from)}
+					<li><button type="button" onclick={() => onrun?.(run.from, rail)}>Pick {formatURange(run)} on the {rail} rail</button></li>
+				{/each}
+			</ul>
+		</details>
+	{/if}
 </figure>
 
 <style>
@@ -310,19 +335,17 @@
 	}
 	/* Every item, whatever its kind: filled with its project's color or the neutral grey
 	   (inline), the name centered in bold; on a rail, sized to the item's drawn height (12px a
-	   U) and to its width, from 10px at 1U up to 22px, on two lines from 2U; a 0U one, 1.5U high,
-	   at 11px. */
+	   U) and to its width, from 11px at 1U up to 22px, on two lines from 2U. */
 	.item {
 		grid-column: 1;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		overflow: hidden;
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 700;
 		line-height: 1;
 		padding: 0 2px;
-		border: 1px solid var(--paper-item-border);
 		text-decoration: none;
 		white-space: nowrap;
 	}
@@ -330,9 +353,6 @@
 		container-type: size;
 	}
 	.face .item span {
-		font-size: clamp(10px, min(45cqh, 11cqw), 22px);
-	}
-	.face .item.roomy span {
 		font-size: clamp(11px, min(45cqh, 11cqw), 22px);
 	}
 	.face .item.tall span {
@@ -345,7 +365,10 @@
 		text-align: center;
 	}
 	.off .item {
-		height: 18px;
+		border: 1px solid var(--paper-item-border);
+		min-height: 24px;
+		min-width: 24px;
+		max-width: 100%;
 		font-size: 11px;
 		padding: 0 var(--space-2);
 	}
@@ -364,11 +387,10 @@
 		align-items: center;
 		justify-content: center;
 		overflow: hidden;
-		margin: 0 1px; /* none above or below: a 1U ghost keeps 10px for its name */
-		border: 1px dashed var(--paper-ghost-stroke);
+		margin: 0 1px;
 		background: var(--paper-ghost-fill);
 		color: var(--paper-ghost-ink);
-		font-size: 10px;
+		font-size: 11px;
 		line-height: 1;
 		white-space: nowrap;
 	}
@@ -390,15 +412,11 @@
 		border: 1px dashed var(--plan-selection);
 		background: var(--paper-selection-fill);
 		color: var(--plan-paper-ink);
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 700;
 		line-height: 1;
 		white-space: nowrap;
 		pointer-events: none;
-	}
-	.ghost.roomy,
-	.proposed.roomy {
-		font-size: 11px;
 	}
 	.proposed span {
 		overflow: hidden;
@@ -419,7 +437,7 @@
 		position: absolute;
 		inset: 40% 0 auto;
 		text-align: center;
-		font-size: 10px;
+		font-size: 11px;
 		color: var(--paper-note-ink);
 	}
 	.item.ringed:not(.roomy) {
@@ -428,7 +446,48 @@
 		outline-offset: 0;
 		z-index: 1;
 	}
-	.item:focus-visible { z-index: 3; }
+	/* Draw the border inside the cell so a 12px row has room for 11px type. */
+	.face .item, .ghost {
+		position: relative;
+	}
+	.face .item::before, .ghost::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 1px solid var(--paper-item-border);
+		pointer-events: none;
+	}
+	.ghost::before { border: 1px dashed var(--paper-ghost-stroke); }
+	.item:focus-visible {
+		position: relative;
+		z-index: 4;
+		overflow: visible;
+	}
+	.item:focus-visible:not([aria-describedby])::after {
+		content: attr(title);
+		position: absolute;
+		bottom: 100%;
+		left: 0;
+		width: 100%;
+		padding: var(--space-1);
+		color: var(--text);
+		background: var(--surface-2);
+		white-space: normal;
+		overflow-wrap: anywhere;
+		pointer-events: none;
+	}
+	.mounted { margin-top: var(--space-2); }
+	.mounted ul { list-style: none; margin: 0; padding: 0; }
+	.mounted a {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-1);
+		min-height: 24px;
+		overflow-wrap: anywhere;
+	}
+	.mounted li + li { border-top: 1px solid var(--border); }
 	.proposed[data-proposed="Picked"] { z-index: 3; }
 	.proposed.overlaps {
 		justify-self: end;
@@ -472,5 +531,6 @@
 	}
 	@media (pointer: coarse) {
 		.coarse-rows { --u-height: 24px; }
+		.mounted a, .off .item { min-height: 44px; min-width: 44px; }
 	}
 </style>

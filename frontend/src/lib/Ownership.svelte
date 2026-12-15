@@ -13,6 +13,8 @@
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 	import TagInput from '#lib/TagInput.svelte';
 	import { say } from './notice.svelte';
+	import type { StakesData } from './move';
+	import Stakes from './Stakes.svelte';
 	import Panel from './Panel.svelte';
 
 	let {
@@ -26,10 +28,10 @@
 		onDirty,
 		onSaved,
 		inlineCard = false,
-		projectStakes = []
+		projectStakes
 	}: {
 		inlineCard?: boolean;
-		projectStakes?: string[];
+		projectStakes?: StakesData;
 		path: string; // API resource, e.g. 'servers'
 		item: Owned;
 		projects: Project[];
@@ -42,13 +44,13 @@
 	} = $props();
 
 	let editing = $state(false);
-	let confirmed = $state(false);
+	let confirmation = $state<Stakes>();
 	let projectId = $state('');
 	let tags = $state<string[]>([]);
 	let globalRole = $state('');
 	const object = $derived(ownsProject(path));
 	const changingProject = $derived((projectId === '' ? null : Number(projectId)) !== (item.project_id ?? null));
-	const needsConfirmation = $derived(inlineCard && changingProject && projectStakes.length > 0);
+	const needsConfirmation = $derived(inlineCard && changingProject && projectStakes);
 	const split = $derived(splitTags(item.tags ?? []));
 	// The field holds the shared tags only; relation tags go back untouched.
 	const sent = $derived([...tags, ...split.relations]);
@@ -66,7 +68,6 @@
 	function edit() {
 		projectId = item.project_id == null ? '' : String(item.project_id);
 		tags = [...split.shared];
-		confirmed = false;
 		editing = true;
 		if (!globalRole)
 			run(async () => {
@@ -76,7 +77,7 @@
 
 	function save(e: SubmitEvent) {
 		e.preventDefault();
-		if (needsConfirmation && !confirmed) return;
+		if (needsConfirmation && !confirmation?.validate()) return;
 		const body = { ...item, tags: sent, ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
 		run(async () => {
 			const before = $state.snapshot(item);
@@ -106,7 +107,7 @@
 		{#if object}
 			<label>
 				Project
-				<select aria-label="Project" bind:value={projectId} onchange={() => (confirmed = false)}>
+				<select aria-label="Project" bind:value={projectId}>
 					<option value="">{inlineCard ? 'No project (requires the internal tag)' : 'none (internal only)'}</option>
 					{#each projects.filter((p) => !p.closed || p.id === item.project_id) as p (p.id)}<option value={String(p.id)}>{p.project_name}{inlineCard ? '' : ` (${p.tag})`}</option>{/each}
 				</select>
@@ -114,21 +115,18 @@
 		{/if}
 		<TagInput bind:tags projectTags={projects.map((p) => p.tag)} allowInternal={object && globalRole === 'admin'} placeholder="network storage" describedby={refusal ? `tag-refusal-${item.id}` : undefined} />
 		{#if needsConfirmation}
-			<div class="hold-check">
-				<ul>{#each projectStakes as line (line)}<li>{line}</li>{/each}</ul>
-				<label class="row"><input type="checkbox" required bind:checked={confirmed} /> Change the project anyway</label>
-			</div>
+			{#key JSON.stringify([projectId, needsConfirmation])}
+				<Stakes data={needsConfirmation} bind:this={confirmation} />
+			{/key}
 		{/if}
 		<button class="primary small" disabled={refusal !== ''}>Save</button>
 		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
-		{#if refusal}<span id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
+		{#if refusal}<span class="warning" id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form></Panel>
 {/if}
 
 <style>
 	.inlineCard { padding: 0; border: 0; background: none; }
-	.hold-check { flex-basis: 100%; }
-	.hold-check ul { padding-inline-start: var(--space-5); }
 
 	.owner-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
 	/* Sits inline in its line, fields side by side. */

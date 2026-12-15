@@ -228,7 +228,7 @@
 			<span class="full">
 				{#if ev.kind === 'reservation'}<span class="sr-only">Reserved · </span>{/if}
 				{ev.label}{#if ev.where}{' '}<span class="where">· {ev.where}</span>{/if}
-				{#if !slot}{' '}<span>· {name(ev.project_id)} · {dates}{#if milestone} · {plural(milestoneItemCount(entries, milestone.project_id), 'item')} held{/if}</span>
+				{#if !slot}{' '}<span>· {name(ev.project_id)} · {dates}{#if milestone}{' · '}{plural(milestoneItemCount(entries, milestone.project_id), 'item')} held{/if}</span>
 				{:else if ev.kind === 'reservation'}<span class="event-dates">{dates}</span>{/if}
 			</span>
 			<span class="code mono" aria-hidden="true">{ev.kind === 'pending' && ev.rackId ? ev.requestIds?.length : code(ev.project_id)}</span>

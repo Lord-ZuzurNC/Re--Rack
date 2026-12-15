@@ -123,3 +123,19 @@ export function objectHolds(kind: string, item: Movable, requests: Request[], ev
 	}
 	return lines;
 }
+
+export interface StakesData {
+	holds: ObjectHold[];
+	lines: string[];
+	contacts: string;
+	retry?: () => void;
+}
+
+/** Missing context must never look like an empty set of holds. */
+export function unknownStakes(requestsFailed: boolean, eventsFailed: boolean, cablesFailed: boolean): string[] {
+	const lines: string[] = [];
+	if (requestsFailed) lines.push('Holds unknown: requests could not load.');
+	if (eventsFailed) lines.push('Holds unknown: events could not load.');
+	if (cablesFailed) lines.push('Power connections unknown: cables could not load.');
+	return lines;
+}

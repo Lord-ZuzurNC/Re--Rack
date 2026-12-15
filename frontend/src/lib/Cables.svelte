@@ -26,6 +26,7 @@
 		objects = [],
 		brief = false,
 		cardPower = false,
+		capacityUnknown = false,
 		editable = true,
 		run,
 		reload
@@ -41,6 +42,7 @@
 		objects?: { kind: string; item: { id: number; name: string; power_usage?: Power | null } }[]; // what a power-supply's Feeds row names
 		brief?: boolean;
 		cardPower?: boolean;
+		capacityUnknown?: boolean;
 		editable?: boolean;
 		run: (fn: () => Promise<void>) => Promise<void>; // the page's error handling
 		reload: () => Promise<void>; // after a plug or an unplug
@@ -125,6 +127,9 @@
 	}
 </script>
 
+{#if capacityUnknown}
+	<p>Power capacity unknown. Load cables before plugging in.</p>
+{:else}
 <dl class="power" data-power>
 	{#if !brief || item.power_mode === 'redundant'}
 		<dt>Input</dt>
@@ -226,6 +231,7 @@
 		{/each}
 	</dd>
 </dl>
+{/if}
 
 <style>
 	/* The same two columns as an object's Details (ItemInfo). */

@@ -24,8 +24,22 @@
 	import '../app.css';
 
 	let { children }: { children: Snippet } = $props();
-	// A save's confirmation (notice.svelte.ts say) reads for 5 s; a repeat starts the 5 s again.
-	autoDismiss(() => notice.n && notice.text, () => (notice.text = ''));
+	let hovering = $state(false);
+	let focused = $state(false);
+	$effect(() => {
+		if (!notice.undo) focused = false;
+		if (!notice.text) hovering = false;
+	});
+	autoDismiss(() => notice.n && notice.text, () => (notice.text = ''),
+		() => hovering || focused ? null : notice.undo ? 15000 : 5000);
+	function undoNotice() {
+		focused = hovering = false;
+		const undo = notice.undo;
+		notice.text = '';
+		notice.undo = undefined;
+		undo?.();
+	}
+
 	const KEY = 'rerack.sidebar';
 	let open = $state(localStorage.getItem(KEY) !== 'collapsed');
 	const nav = $derived(navGroups(sidebar.buildings));
@@ -196,10 +210,10 @@
 			<div class="top">
 				<div class="brand"><span class="logo"><Logo /></span><span class="slide"><span class="mono">Re<span class="sep">::</span>Rack</span></span></div>
 				{#if phone}
-					<button type="button" class="toggle" aria-label="Close menu" title="Close menu" bind:this={closeButton} onclick={closeDrawer}>«</button>
+					<button type="button" class="toggle" aria-label="Close menu" title="Close menu" bind:this={closeButton} onclick={closeDrawer}><Icon name="close" /></button>
 				{:else}
 					<button type="button" class="toggle" aria-expanded={open} aria-controls="sidebar" aria-label={open ? 'Collapse menu' : 'Expand menu'} title={open ? 'Collapse menu' : 'Expand menu'} onclick={toggle}>
-						{open ? '«' : '»'}
+						<Icon name="chevron" />
 					</button>
 				{/if}
 			</div>
@@ -218,7 +232,7 @@
 				{/each}
 			{/snippet}
 			<nav id="sidebar" aria-label="Main">
-				{@render groups(nav)}
+				<div class="scroll">{@render groups(nav)}</div>
 				<div class="foot">
 				{@render groups(BOTTOM)}
 				<button type="button" class="theme" bind:this={themeButton} popovertarget="themes" aria-label="Theme: {flavor[2]}, change" title={open ? undefined : `Theme: ${flavor[2]}`}>
@@ -245,18 +259,29 @@
 				</div>
 			</div>
 		</aside>
-		<div class="content" id="content" tabindex="-1" inert={drawer}><Callout bind:text={error} />{@render children()}</div>
-		<div class="toast" class:editor-toast={page.route.id === '/building'} role="status">{#if notice.text}<p>{notice.text}{#if notice.undo} <button type="button" class="small" onclick={() => {
-				const undo = notice.undo;
-				notice.text = '';
-				notice.undo = undefined;
-				undo?.();
-			}}>Undo</button>{/if}</p>{/if}</div>
+		<div class="content" id="content" tabindex="-1" inert={drawer}>
+			<Callout bind:text={error} />
+			<div class="toast" role="status"
+				class:queue-toast={page.route.id === '/requests'}
+				class:editor-toast={page.route.id === '/building'}
+				onpointerenter={() => hovering = true} onpointerleave={() => hovering = false}
+				onfocusin={() => focused = true} onfocusout={() => focused = false}>
+				{#if notice.text}
+					<p>{notice.text}
+						{#if notice.undo}
+							<button type="button" class="small" onclick={undoNotice}>Undo</button>
+						{/if}
+					</p>
+				{/if}
+			</div>
+			{@render children()}
+		</div>
 	</div>
 	<Confirm />
 {/if}
 
 <style>
+	.queue-toast { position: static; }
 	.editor-toast {
 		top: calc(var(--bar-h, 0px) + var(--space-2));
 		bottom: auto;
@@ -320,7 +345,7 @@
 	/* The toggle is placed, not flowed, so it can glide from the brand's right to under the
 	   symbol; the room it takes collapsed is padding (its height: font, padding, border). */
 	.top {
-		--toggle: calc(0.8em * 1.2 + 0.5rem + 2px);
+		--toggle: 28px;
 		position: relative;
 		display: flex;
 		padding: 0 var(--space-2) var(--space-3);
@@ -356,12 +381,13 @@
 	.sep {
 		color: var(--accent);
 	}
+	.collapsed .toggle :global(svg) { rotate: 180deg; }
 	.toggle {
 		position: absolute;
 		top: 12px; /* the brand line's middle */
 		left: calc(100% - var(--space-2));
 		translate: -100% -50%;
-		padding: 0.25rem 0.5rem;
+		padding: 0.25rem;
 		font-size: 0.8em;
 		color: var(--muted);
 		box-shadow: none;
@@ -376,16 +402,19 @@
 		left: 50%;
 		translate: -50% 0;
 	}
-	nav {
+	nav, .scroll {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
 		min-height: 0;
+	}
+	.scroll {
 		overflow-y: auto;
 	}
 	/* A group's title (its list is named by aria-label, so the page's own h1 is the first
 	   heading). Collapsed, it folds to nothing, its group closing up. */
 	.group {
+		flex: none;
 		height: 1lh;
 		margin: var(--space-4) 0 var(--space-1);
 		padding: 0 var(--space-3);
@@ -476,12 +505,13 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	svg {
+	aside :global(svg) {
 		flex: none;
 		opacity: 0.85;
 	}
 	.theme,
 	.logout {
+		gap: 0;
 		border: none;
 		background: none;
 		box-shadow: none;
@@ -491,7 +521,7 @@
 	}
 	/* Keep the account and Log out visible while the links scroll. */
 	.foot {
-		margin-top: auto;
+		flex: none;
 	}
 	.account {
 		display: flex;
@@ -659,7 +689,10 @@
 	}
 	/* Each link a full thumb's height on a touch screen. */
 	@media (pointer: coarse) {
-		.phone aside :is(a, .theme, .logout),
+		.top { --toggle: 44px; }
+		.collapsed .inner { padding-inline: 2px; }
+		.collapsed :is(a, .theme, .logout) { padding-inline: 13px; }
+		aside :is(a, .theme, .logout),
 		.phonebar :is(.menu, .phonebrand) {
 			min-height: 44px;
 		}

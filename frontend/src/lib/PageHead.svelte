@@ -60,6 +60,12 @@
 		align-items: center;
 		gap: var(--space-1);
 	}
+	[data-move][aria-expanded='true'] {
+		background: var(--accent-soft);
+		border-color: var(--accent-text);
+		color: var(--accent-text);
+		box-shadow: none;
+	}
 	.row button,
 	.button {
 		display: inline-flex;

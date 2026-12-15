@@ -17,7 +17,7 @@
 	import { formatDate, localDay } from '#lib/dates';
 	import type { Milestone } from '#lib/milestones';
 	import type { Project } from '#lib/ownership';
-	import { OBJ_PATHS, contentsOf, freeU, largestRun, projectColor, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import { KIND_LABELS, OBJ_PATHS, contentsOf, freeU, largestRun, projectColor, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
 	import { leadsAny, type Me, type Membership } from '#lib/roles';
 	import { todayCounts, todayMilestones } from '#lib/today';
@@ -161,21 +161,16 @@
 <svelte:head><title>Home - Re::Rack</title></svelte:head>
 
 <main>
-	<Load task={floorsLoad} label="Floors" />
-	<Load task={roomsLoad} label="Rooms" />
-	<Load task={stockLoad} label="Stock areas" />
-	<Load task={spacesLoad} label="Rack spaces" />
-	<Load task={requestsLoad} label="Requests" />
-	<Load task={membershipLoad} label="Project roles" />
-	<Load task={accountLoad} label="Building permissions" />
 	<h1>Home</h1>
 	<Bell popoverId="home-notifications" onunread={(count) => unread = count} />
 	<section class="today" aria-labelledby="today-title">
 		<h2 id="today-title">Today</h2>
 		<p class="muted">Requests, reservations and milestones affecting work today or in the next 7 days.</p>
-		<Load task={milestonesLoad} label="Milestones" />
-		<Load task={projectsLoad} label="Projects" />
-		{#each inventoryLoads as { kind, task } (kind)}<Load {task} label={OBJ_PATHS[kind]} />{/each}
+		<Load label="Today" tasks={{
+			Requests: requestsLoad, 'Project roles': membershipLoad, 'Building permissions': accountLoad,
+			Milestones: milestonesLoad, Projects: projectsLoad,
+			...Object.fromEntries(inventoryLoads.map(({ kind, task }) => [KIND_LABELS[kind], task]))
+		}} />
 		{#snippet tile(n: number, label: string, href: string, key: string, tone = '')}
 			{#if n}
 				<a class="tile card" class:warning={tone === 'warning'} class:accent={tone === 'accent'} {href} data-tile={key}><strong class="tabular">{n}</strong><span>{label}</span></a>
@@ -212,11 +207,20 @@
 	</section>
 	<section class="buildings" aria-labelledby="buildings">
 		<h2 id="buildings">Buildings</h2>
-		<Load task={buildingsLoad} label="Buildings" />
-		{#if admin}<Load task={templatesLoad} label="Building templates" />{/if}
 		{#snippet newBuilding()}
 			<button type="button" class="primary" data-new onclick={() => openNew()}><Icon name="plus" size={16} /> New building</button>
 		{/snippet}
+		{#if loaded && buildings.length && (admin || buildings.length > 8)}
+			<p class="row">
+				{#if admin}{@render newBuilding()}{/if}
+				{#if buildings.length > 8}<label>Filter <input type="search" bind:value={filter} /></label>{/if}
+			</p>
+		{/if}
+
+		<Load label="Buildings" tasks={{
+			Buildings: buildingsLoad, Floors: floorsLoad, Rooms: roomsLoad, 'Stock areas': stockLoad,
+			'Rack spaces': spacesLoad, ...(admin ? { 'Building templates': templatesLoad } : {})
+		}} />
 		{#if loaded}
 		{#if !buildings.length}
 			<!-- The first run: what the app is for, and the one next step this role has. -->
@@ -231,12 +235,6 @@
 				{/if}
 			</div>
 		{:else}
-			{#if admin || buildings.length > 8}
-				<p class="row">
-					{#if admin}{@render newBuilding()}{/if}
-					{#if buildings.length > 8}<label>Filter <input type="search" bind:value={filter} /></label>{/if}
-				</p>
-			{/if}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 			<div class="table-wrap" role="region" aria-label="Building inventory" tabindex="0"><table class="stack">
 				<thead>

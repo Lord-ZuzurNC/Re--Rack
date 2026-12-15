@@ -23,3 +23,20 @@ export function loadTask<T>(request: () => Promise<T>, apply: (data: T) => void,
 	}
 	return { get loading() { return loading; }, get error() { return error; }, run };
 }
+
+export type LoadTask = ReturnType<typeof loadTask>;
+
+/** Keep requests independent, but announce one result and retry only failed resources. */
+export function loadSection(tasks: Record<string, LoadTask>): LoadTask {
+	const entries = Object.entries(tasks);
+	const failures = () => entries.filter(([, task]) => task.error);
+	return {
+		get loading() { return entries.some(([, task]) => task.loading); },
+		get error() {
+			if (this.loading) return '';
+			const names = failures().map(([name]) => name.toLowerCase());
+			return names.length ? `Could not load ${names.join(', ')}.` : '';
+		},
+		async run() { await Promise.all(failures().map(([, task]) => task.run())); }
+	};
+}

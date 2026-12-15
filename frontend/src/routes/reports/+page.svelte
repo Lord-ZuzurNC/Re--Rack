@@ -270,7 +270,7 @@
 			</div>
 		{/if}
 		{#if scheduleFilter !== null}<button type="button" class="small" onclick={() => { scheduleFilter = null; historyPage = 0; reportStatus = ''; }}>Clear runs filter</button>{/if}
-		<Load task={historyLoad} label="Report history" />
+		<Load label="Report history" tasks={{ 'Report history': historyLoad, 'Project names': projectsLoad, 'Report permissions': allowedLoad }} />
 		{#if !historyLoad.error && (!historyLoad.loading || reports.length)}
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 		<div class="table-wrap" role="region" aria-label="Report history" aria-busy={historyLoad.loading} tabindex="0"><table class="stack">
@@ -281,7 +281,7 @@
 					<tr data-report={r.id} class:highlighted={r.id === markedReport}>
 						<td data-label="Created" class="tabular">{formatUTC(r.created_at)} <span class="muted">#{r.id}</span></td>
 						<td data-label="Type"><span class="badge">{r.type === 'scheduled' ? 'Scheduled' : REPORT_TYPES[r.type]}</span></td>
-						<td data-label="Scope" class="scope-name">{#if r.project_id}<span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {/if}{scopeName(r.project_id, projects)}</td>
+						<td data-label="Scope"><span class="scope-name">{#if r.project_id}<span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> {/if}{scopeName(r.project_id, projects)}</span></td>
 						<td data-label="Source">
 							{#if r.type === 'scheduled'}
 								{reportCoverage(r)}
@@ -310,7 +310,7 @@
 		{#if lastPage}
 			<nav class="row pagination" aria-label="Report history pages">
 				<button type="button" class="small" aria-disabled={!pageIndex} onclick={() => { if (pageIndex) historyPage = pageIndex - 1; }}>Previous</button>
-				<span class="tabular" role="status">Page {pageIndex + 1} of {lastPage + 1}</span>
+				<span class="tabular muted" role="status">Page {pageIndex + 1} of {lastPage + 1}</span>
 				<button type="button" class="small" aria-disabled={pageIndex === lastPage} onclick={() => { if (pageIndex < lastPage) historyPage = pageIndex + 1; }}>Next</button>
 			</nav>
 		{/if}
@@ -320,7 +320,7 @@
 		<h2 id="scheduled-title" tabindex="-1">Scheduled</h2>
 		{#if failed.length}
 			<p class="failure" role="status">{failed.length === 1 ? 'One schedule’s last run failed.' : `${failed.length} schedules’ last runs failed.`}
-				{#each failed as s (s.id)} <a href="#schedule-{s.id}">{titled(s)}</a>{/each}
+				{#each failed as s (s.id)} <a class="anchor" href="#schedule-{s.id}">{titled(s)}</a>{/each}
 			</p>
 		{/if}
 		{#if allowed.schedule.length}
@@ -349,11 +349,11 @@
 						<h3 id="schedule-{s.id}" tabindex="-1">
 							{sentence[0]} · <span class="scope-name">{#if s.project_id}<span class="swatch" style="background: {projectColor(s.project_id, projects)}"></span> {/if}{sentence[1]}</span> · {sentence[2]} · <span class="badge" data-run={s.last_run_status}>{sentence[3]}</span>
 						</h3>
-						<p class="hint">{s.paused ? 'Paused' : `Next run ${formatUTC(s.next_run)}`}{#if s.last_run_at} · Last run {formatUTC(s.last_run_at)}{/if}</p>
+						<p class="hint">{s.paused ? 'Paused' : `Next run ${formatUTC(s.next_run)}`}{#if s.last_run_at}{' · '}Last run {formatUTC(s.last_run_at)}{/if}</p>
 						{#if s.last_run_status === 'failed' && s.last_run_detail}<p class="failure">{s.last_run_detail}</p>{/if}
 						{#if s.recipients.length}<p class="hint">{allowed.mail ? 'Mailed to' : 'Would be mailed to'} {s.recipients.join(', ')}</p>{/if}
 						<div class="row">
-							{#if report}<a href={pdfHref(report)} target="_blank" rel="noopener" aria-label="Open report #{report.id} (new tab)">Open report</a>{/if}
+							{#if report}<a class="anchor" href={pdfHref(report)} target="_blank" rel="noopener" aria-label="Open report #{report.id} (new tab)">Open report</a>{/if}
 							<button type="button" class="small" onclick={() => showRuns(s)}>Runs</button>
 						</div>
 					</li>
@@ -362,8 +362,6 @@
 			{#if !schedules.length}<p class="hint">No schedules yet. Schedules generate PDFs automatically and mail them when outgoing mail is available.</p>{/if}
 		{/if}
 	</section>
-	<Load task={projectsLoad} label="Project names" />
-	<Load task={allowedLoad} label="Report permissions" />
 	<dialog bind:this={scheduleDialog} aria-labelledby="schedule-title" onclose={() => restoreFocus(scheduleOpener, document.getElementById('scheduled-title'))} oncancel={(e) => { e.preventDefault(); void cancelSchedule(); }}>
 		<form aria-label={editing ? 'Edit a scheduled report' : 'Schedule a report'} novalidate onsubmit={schedule}>
 			<h2 id="schedule-title">{editing ? `Edit the ${titled(editing)}` : 'Schedule a report'}</h2>
@@ -433,7 +431,7 @@
 		.report-controls { align-items: end; flex-wrap: wrap; }
 	.report-status { min-height: 1.5em; }
 	.report-status:empty { background: none; }
-	.scope-name { white-space: nowrap; }
+	.scope-name { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 	.schedule-list { display: grid; gap: var(--space-3); padding: 0; list-style: none; }
 	.schedule-list li { overflow-wrap: anywhere; }
 	.schedule-actions { flex-wrap: wrap; }

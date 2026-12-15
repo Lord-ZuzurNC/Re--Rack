@@ -1,12 +1,17 @@
 <script lang="ts">
-	let { task, label }: { task: { loading: boolean; error: string; run: () => Promise<void> }; label: string } = $props();
+	import { loadSection, type LoadTask } from './load.svelte';
+
+	let { task, tasks, label, quiet = false }: { label: string; quiet?: boolean } & (
+		{ task: LoadTask; tasks?: never } | { tasks: Record<string, LoadTask>; task?: never }
+	) = $props();
+	const state = $derived(tasks ? loadSection(tasks) : task);
 </script>
 
-{#if task.loading}
-	<p class="muted" role="status">{label}: Loading…</p>
-{:else if task.error}
-	<div class="row">
-		<p role="alert">{label}: {task.error}</p>
-		<button type="button" class="small" onclick={task.run}>Retry <span class="sr-only">{label}</span></button>
+{#if state.loading && !quiet}
+	<div class="load muted" role="status">Loading {label.toLowerCase()}…</div>
+{:else if state.error}
+	<div class="row load">
+		<p role="alert">{tasks ? state.error : `${label}: ${state.error}`}</p>
+		<button type="button" class="small" onclick={state.run}>Retry <span class="sr-only">{label}</span></button>
 	</div>
 {/if}

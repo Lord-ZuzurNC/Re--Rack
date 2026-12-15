@@ -534,7 +534,7 @@
 			<nav class="tabs" aria-label="Request scope">
 				{#each Object.entries(scopes) as [key, label] (key)}
 					{@const tab = key as keyof typeof scopes}
-					<button type="button" aria-pressed={scope === tab} onclick={() => chooseScope(tab)}>
+					<button type="button" aria-current={scope === tab ? 'page' : undefined} onclick={() => chooseScope(tab)}>
 						{label} <span class="tabular muted">({scoped[tab].length})</span>
 					</button>
 				{/each}
@@ -914,12 +914,6 @@
 	}
 	.rack-toggle { justify-self: start; }
 	.bulk { margin-block-end: var(--space-3); }
-	.tabs > [aria-pressed='true'] {
-		background: var(--surface);
-		color: var(--text);
-		border-color: var(--border);
-		box-shadow: var(--shadow-sm);
-	}
 	.filing-dialog { padding: 0; overflow: hidden; }
 	.filing-dialog form {
 		display: grid;

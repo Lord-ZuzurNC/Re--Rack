@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Load from '#lib/Load.svelte';
-	import { loadTask } from '#lib/load.svelte';
+	import { loadSection, loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// Settings separates personal preferences from the admin's People directory.
 	import { getContext, onMount, tick } from 'svelte';
@@ -86,7 +86,12 @@
 	const projectsLoad = task(() => api<Project[]>('GET', 'projects'), (value) => { projects = value; });
 	const accountsLoad = task(() => api<Account[]>('GET', 'accounts'), (value) => { accounts = value; });
 	const pendingLoad = task(() => api<Pending[]>('GET', 'accounts/pending'), (value) => { invitations = value; });
-	const meLoad = task(() => api<Account>('GET', 'me'), (value) => { me = value; prefs = prefsOf(value); displayName = value.display_name; if (admin) void Promise.allSettled([accountsLoad.run(), pendingLoad.run()]); });
+	const roles = { 'Project roles': membershipsLoad, 'Project names': projectsLoad };
+	const peopleSection = loadSection({ Accounts: accountsLoad, 'Pending invitations': pendingLoad, ...roles });
+	const meLoad = task(() => api<Account>('GET', 'me'), (value) => { me = value; prefs = prefsOf(value); displayName = value.display_name; });
+	$effect(() => {
+		if (tab === 'people' && admin) void Promise.allSettled([accountsLoad.run(), pendingLoad.run()]);
+	});
 	const loadAdmin = () => Promise.allSettled([membershipsLoad.run(), projectsLoad.run(), ...(admin ? [accountsLoad.run(), pendingLoad.run()] : [])]);
 	onMount(() => { void Promise.allSettled([meLoad.run(), membershipsLoad.run(), projectsLoad.run()]); });
 
@@ -238,11 +243,8 @@
 {/snippet}
 
 <main>
-	<Load task={meLoad} label="Account settings" />
-	<Load task={membershipsLoad} label="Project roles" />
-	<Load task={projectsLoad} label="Project names" />
-	{#if admin}<Load task={accountsLoad} label="Accounts" />{/if}
 	<h1>Settings</h1>
+	<Load task={meLoad} label="Account settings" />
 	{#if me}
 		{@const tabs = tabsFor(me)}
 		{#if tabs.length > 1}
@@ -257,6 +259,7 @@
 		{#if tab === 'you'}
 			<section class="card" aria-labelledby="prefs-title">
 				<h2 id="prefs-title">Your account</h2>
+				<Load label="Project roles" tasks={roles} />
 				<p>Logged in as <strong>{me.display_name || me.email}</strong>{#if me.display_name}{' '}({me.email}){/if} <span class="badge">{me.global_role}</span></p>
 				<p class="hint">{GLOBAL_ROLE_HELP[me.global_role]}</p>
 				{#if me.global_role !== 'viewer'}
@@ -288,7 +291,6 @@
 					<h2 class="sr-only" id="accounts-title">People</h2>
 					<button type="button" class="primary small" data-new onclick={() => newDialog.showModal()}>New user</button>
 				</div>
-				<Load task={pendingLoad} label="Pending invitations" />
 				<div class="row filters">
 					<label>Find by name or email <input type="search" bind:value={search} /></label>
 					<button class="small phone-sort" type="button" onclick={() => (descending = !descending)}>Account {descending ? '↓' : '↑'}</button>
@@ -298,6 +300,9 @@
 				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table class="stack" aria-labelledby="accounts-title">
 					<thead><tr><th scope="col" aria-sort={descending ? 'descending' : 'ascending'}><button type="button" class="small" onclick={() => (descending = !descending)}>Account {descending ? '↓' : '↑'}</button></th><th scope="col">Global role</th><th scope="col">Project roles</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 					<tbody>
+						{#if peopleSection.loading || peopleSection.error}
+							<tr><td colspan="5"><Load task={peopleSection} label="People" /></td></tr>
+						{/if}
 						{#each shown as a (a.id)}
 							{@const disabledWhy = a.id === me.id ? 'Another admin can change your role.' : a.deactivated ? 'Reactivate this account to change its role.' : ''}
 							<tr data-account={a.email} class:off={a.deactivated}>
@@ -338,7 +343,7 @@
 								</td>
 							</tr>
 						{/each}
-						{#if !shown.length && !pendingShown.length && !accountsLoad.loading && !accountsLoad.error}
+						{#if !shown.length && !pendingShown.length && !peopleSection.loading && !peopleSection.error}
 							<tr><td colspan="5">No people match these filters.</td></tr>
 						{/if}
 					</tbody>

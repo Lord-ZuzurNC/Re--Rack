@@ -15,7 +15,7 @@
 	import Bell from '#lib/Bell.svelte';
 	import ColorPicker from '#lib/ColorPicker.svelte';
 	import TagInput from '#lib/TagInput.svelte';
-	import { COLORS, footprint, inScope, OBJ_PATHS, readFilter, reservationStatus, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
+	import { COLORS, KIND_LABELS, footprint, inScope, OBJ_PATHS, readFilter, reservationStatus, scope, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import { OBJECT_KINDS } from '#lib/nav';
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -319,14 +319,8 @@
 <svelte:head><title>Projects · Re::Rack</title></svelte:head>
 
 <main>
-	<Load task={projectLoad} label="Projects" />
-	<Load task={accountLoad} label="Project permissions" />
-	<Load task={peopleLoad} label="People" />
-	<Load task={teamsLoad} label="Project teams" />
-	{#each inventoryLoads as { kind, task } (kind)}<Load {task} label={OBJ_PATHS[kind]} />{/each}
 	<h1 id="projects-title" tabindex="-1">Projects</h1>
 	<Bell />
-	<Load task={milestonesLoad} label="Milestones" />
 	<div class="row projects">
 		{#if canCreate}<button type="button" class="primary" data-new onclick={() => openForm(null)}><Icon name="plus" size={16} /> New project</button>{/if}
 		{#if linkedId}
@@ -337,7 +331,12 @@
 			<label class="row"><input id="show-closed" type="checkbox" bind:checked={showClosed} /> Show closed</label>
 		{/if}
 	</div>
-	<div class="sr-only" role="status">{loading ? 'Loading projects…' : !loaded || shown.length ? '' : 'No projects to show.'}</div>
+	<Load label="Projects" tasks={{
+		Projects: projectLoad, 'Project permissions': accountLoad, People: peopleLoad,
+		'Project teams': teamsLoad, Milestones: milestonesLoad,
+		...Object.fromEntries(inventoryLoads.map(({ kind, task }) => [KIND_LABELS[kind], task]))
+	}} />
+	{#if loaded && !shown.length}<div class="sr-only" role="status">No projects to show.</div>{/if}
 	<ul class="grid cards" aria-label="Projects" aria-busy={loading}>
 		{#each shown as p (p.id)}
 			{@const f = footprintOf(p.id)}
@@ -465,8 +464,8 @@
 				</div>
 			</li>
 		{:else}
-			<li class="card empty">
-				{#if loaded}
+			{#if loaded}
+				<li class="card empty">
 					{#if linkedId}
 						<h2>Project unavailable</h2>
 					{:else if projects.length || search}
@@ -475,10 +474,8 @@
 						<h2>No projects yet</h2>
 						<p>{canCreate ? 'Create a project to manage its team and milestones.' : 'Ask an admin or technician to create a project and grant you a role.'}</p>
 					{/if}
-				{:else}
-					<p class="muted">{loading ? 'Loading…' : 'Could not load projects.'}</p>
-				{/if}
-			</li>
+				</li>
+			{/if}
 		{/each}
 	</ul>
 	{#snippet counted(label: string, count: number, href: string)}

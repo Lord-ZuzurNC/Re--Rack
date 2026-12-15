@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deleteStakes, holdCalendarHref, moveStakes, objectHolds, projectMilestones, requestHref, reservationOf } from './move';
+import { unknownStakes, deleteStakes, holdCalendarHref, moveStakes, objectHolds, projectMilestones, requestHref, reservationOf } from './move';
 import type { Milestone } from './milestones';
 import type { Request } from './requests';
 
@@ -161,5 +161,23 @@ describe('hold links', () => {
 
 	it('keeps milestones of the same project ending today or later', () => {
 		expect(projectMilestones({ id: 1, project_id: 3 }, [ev({ to: '2026-12-07T00:00:00Z' }), ev({ id: 2, to: '2026-12-06T23:00:00Z' }), ev({ id: 3, project_id: 4 })], today).map((e) => e.id)).toEqual([1]);
+	});
+});
+
+describe('incomplete stakes', () => {
+	it.each([
+		[true, false, false, 'Holds unknown: requests could not load.'],
+		[false, true, false, 'Holds unknown: events could not load.'],
+		[false, false, true, 'Power connections unknown: cables could not load.']
+	] as const)('identifies each failed feed (%s, %s, %s)', (requests, events, cables, message) => {
+		expect(unknownStakes(requests, events, cables)).toEqual([message]);
+	});
+	it('keeps independent warnings until their own retry succeeds', () => {
+		expect(unknownStakes(true, true, true)).toEqual([
+			'Holds unknown: requests could not load.',
+			'Holds unknown: events could not load.',
+			'Power connections unknown: cables could not load.'
+		]);
+		expect(unknownStakes(false, false, false)).toEqual([]);
 	});
 });

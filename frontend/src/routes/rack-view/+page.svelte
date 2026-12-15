@@ -161,7 +161,7 @@
 					{/if}
 					<div class="tabs face-toggle" role="group" aria-label="Rack face">
 						{#each ['front', 'rear'] as const as rail (rail)}
-							<button type="button" aria-pressed={phoneFace === rail} aria-current={phoneFace === rail ? 'true' : undefined} onclick={() => { phoneFace = rail; tip?.dismiss(); }}>{rail === 'front' ? 'Front' : 'Rear'}</button>
+							<button type="button" aria-pressed={phoneFace === rail} onclick={() => { phoneFace = rail; tip?.dismiss(); }}>{rail === 'front' ? 'Front' : 'Rear'}</button>
 						{/each}
 					</div>
 				</div>

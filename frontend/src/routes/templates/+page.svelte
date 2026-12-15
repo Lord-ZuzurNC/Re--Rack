@@ -220,7 +220,7 @@
 		{#if writable}
 			<button type="button" aria-disabled={busy} onclick={() => { if (!busy) fileInput?.click(); }}>Import a template file…</button>
 			<input bind:this={fileInput} type="file" accept="{TEMPLATE_EXT},.json,application/json" onchange={importFile} hidden />
-			<a href="/#buildings">Save from a building</a>
+			<a class="anchor" href="/#buildings">Save from a building</a>
 		{/if}
 		{#if templates.length}
 			<label>Search templates <input type="search" bind:value={search} /></label>
@@ -230,7 +230,7 @@
 	<Load task={templateLoad} label="Templates" />
 	<Load task={accountLoad} label="Template permissions" />
 	{#if loaded && !templates.length}
-		<p>No templates yet.{#if writable} Import a file above or <a href="/#buildings">choose a building</a> and use Save as template in its editor.{/if}</p>
+		<p>No templates yet.{#if writable}{' '}Import a file above or <a href="/#buildings">choose a building</a> and use Save as template in its editor.{/if}</p>
 	{:else if loaded && !visible.length}
 		<p role="status">No templates match your search.</p>
 	{/if}
@@ -238,7 +238,7 @@
 		{#each visible as t (t.id)}
 			<article class="card" data-template={t.name} aria-labelledby="template-{t.id}">
 				<div class="card-head">
-					<h2 id="template-{t.id}" tabindex="-1">{t.name}{#if t.seeded} <span class="badge">default</span>{/if}</h2>
+					<h2 id="template-{t.id}" tabindex="-1">{t.name}{#if t.seeded}{' '}<span class="badge">default</span>{/if}</h2>
 					{#if writable && renaming !== t.id}
 						<button type="button" class="small" id="rename-button-{t.id}" aria-disabled={busy} onclick={() => beginRename(t)}>Rename</button>
 					{/if}
@@ -307,6 +307,7 @@
 	}
 	.toolbar { flex-wrap: wrap; align-items: end; margin-block: var(--space-3); }
 	article { min-width: 0; overflow-wrap: anywhere; }
+	h2 .badge { margin-inline-start: var(--space-1); }
 	h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 	figure { margin: var(--space-3) 0; background: var(--surface-2); padding: var(--space-2); border-radius: var(--radius); }
 	figcaption { margin-top: var(--space-2); }

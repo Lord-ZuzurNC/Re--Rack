@@ -181,7 +181,7 @@
 					{@const what = WHAT.get(kind) ?? 'objects'}
 					<tr><td colspan={shown.length + 1} data-empty>
 						{#if chips(filter, projects).length || powerAlert || building || (kind && !WHAT.has(kind))}
-							No {what} with these filters. {#if filter.freeU !== null && nearest >= 0}Largest run with the other filters: <strong>{nearest}U</strong>. {/if}<a href={cleared} data-sveltekit-reset="false">Clear filters</a>
+							No {what} with these filters.{#if filter.freeU !== null && nearest >= 0}{' '}Largest run with the other filters: <strong>{nearest}U</strong>.{/if}{' '}<a href={cleared} data-sveltekit-reset="false">Clear filters</a>
 						{:else}
 							No {what} yet.
 						{/if}
@@ -268,7 +268,7 @@
 	thead th, td, th[scope="row"] { padding-inline: var(--space-2); }
 	td { white-space: nowrap; }
 	tbody tr:hover { --tint-base: var(--surface-2); }
-	tbody tr:hover .identifier { background: var(--surface-2); }
+	tbody th.identifier { background: inherit; }
 	.milestone { display: block; width: fit-content; margin-top: var(--space-1); }
 	@media (max-width: 45rem) {
 		.results { display: grid; grid-template-columns: minmax(0, 1fr) auto; }

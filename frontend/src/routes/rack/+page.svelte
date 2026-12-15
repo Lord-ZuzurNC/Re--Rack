@@ -27,7 +27,7 @@
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
-	import { moveStakes } from '#lib/move';
+	import { moveStakes, objectHolds, unknownStakes } from '#lib/move';
 
 	interface Entity {
 		id: number;
@@ -291,9 +291,27 @@
 		}, (msg) => (itemMoveError = msg));
 	}
 
-	function moveRackTo(e: SubmitEvent) {
+	function rackStakes() {
+		const lines = unknownStakes(!!requestLoad.error, !!eventLoad.error, false);
+		if (requestLoad.loading || eventLoad.loading) lines.push('Holds are still loading.');
+		for (const { kind, item } of [{ kind: 'rack', item: rack! }, ...contents]) {
+			if (kind !== 'rack') lines.push(item.name);
+			for (const hold of objectHolds(kind, item, requests, events, today, vmHosts((item as Owned).tags ?? [], projects))) {
+				lines.push(`${item.name} · ${hold.label} · ${hold.window}`);
+			}
+		}
+		for (const req of pendingRequests) lines.push(`Pending: request #${req.id} · ${req.item?.name ?? slotOf(req)} · ${requestWindow(req)}`);
+		return lines.join('\n');
+	}
+
+	const contentsUnavailable = $derived([serverLoad, equipmentLoad, supplyLoad].some((task) => task.loading || task.error));
+
+	async function moveRackTo(e: SubmitEvent) {
 		e.preventDefault();
+		if (!rack || contentsUnavailable) return;
 		const [parent_type, pid] = rackTo.split(':');
+		const target = (parent_type === 'rack-space' ? rackSpaces : stockAreas).find((place) => place.id === Number(pid));
+		if (!target || !(await ask(`Move ${named('Rack', rack.name)} to ${target.name}?`, [contents.length ? 'All mounted items move with the rack.' : '', rackStakes()].filter(Boolean).join('\n'), 'Move rack', 'default'))) return;
 		run(async () => {
 			rack = await saveMove<Rack>(`racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
 			[rackTo, open] = ['', null];
@@ -309,8 +327,13 @@
 		deleteTo = defaultStockArea(stockAreas, roomId);
 	}
 
-	function deleteRack(e: SubmitEvent) {
+	async function deleteRack(e: SubmitEvent) {
 		e.preventDefault();
+		if (!rack || contentsUnavailable) return;
+		const effect = !contents.length ? 'The empty rack will be deleted.' : deleteMode === 'cascade'
+			? 'All mounted items and their power connections will be deleted.'
+			: `All mounted items will move to stock in ${stockAreas.find((area) => area.id === deleteTo)?.name}.`;
+		if (!(await ask(`Delete ${named('Rack', rack.name)}?`, `${effect} This cannot be undone.\n${rackStakes()}`))) return;
 		const query = !contents.length ? '' : deleteMode === 'cascade' ? '?cascade=true' : `?to_stock_area=${deleteTo}`;
 		run(async () => {
 			await api('DELETE', `racks/${id}${query}`);
@@ -360,7 +383,7 @@
 					</optgroup>
 				</select>
 				{#if rackMoveError}<p class="move-refusal" role="alert">{rackMoveError}</p>{/if}
-				<button>Move rack</button>
+				<button disabled={contentsUnavailable}>Move rack</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{:else if open === 'delete'}
@@ -375,7 +398,7 @@
 					</select>
 					<label><input type="radio" bind:group={deleteMode} value="cascade" /> Delete everything</label>
 				{/if}
-				<button class="danger">Confirm delete</button>
+				<button class="danger" disabled={contentsUnavailable}>Confirm delete</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{/if}
@@ -472,7 +495,7 @@
 							</div>
 							<div class="details">
 								<details><summary>Project and tags</summary>{@render owned(PATHS[p.kind], p.item, rack!.project_id)}</details>
-								<Cables brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} objects={fedObjects} {run} reload={load} />
+								<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} objects={fedObjects} {run} reload={load} />
 							</div>
 							{#if moving === key(p)}{@render moveEditor(p)}{/if}
 						</li>
@@ -535,7 +558,7 @@
 							{#each pendingRequests as request (request.id)}
 								{@const proposal = pending.find((p) => p.label.startsWith(`#${request.id} `))}
 								{@const taken = proposal && slotBlocker({ ...proposal, rails: proposal.rails as Rail[] }, contents)}
-								<li><a href="/requests/?for_rack={id}&request={request.id}">#{request.id} {request.item?.name}</a> · {slotOf(request)} · {request.requester} · {requestWindow(request)}{#if taken} · taken by <a class="mono" href={objectHref(taken)}>{taken.item.name}</a>{/if}</li>
+								<li><a href="/requests/?for_rack={id}&request={request.id}">#{request.id} {request.item?.name}</a> · {slotOf(request)} · {request.requester} · {requestWindow(request)}{#if taken}{' · '}taken by <a class="mono" href={objectHref(taken)}>{taken.item.name}</a>{/if}</li>
 							{/each}
 						</ul>
 						<a href="/requests/?for_rack={id}">Requests for this rack</a>
@@ -543,7 +566,7 @@
 					<h2>Power</h2>
 					{#if feeders.length}
 						<p data-rack-power class:overload={power.over.length}>
-							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{#if feeders.some((p) => p.maximum_watts == null)} · some maximum draws are unspecified{/if}
+							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{#if feeders.some((p) => p.maximum_watts == null)}{' · '}some maximum draws are unspecified{/if}
 							across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>.
 							{#if feeders.some((p) => !cables.some((c) => c.consumer_kind === 'power-supply' && c.consumer_id === p.id))} Some power supplies are unplugged.{/if}
 							{#if power.over.length}<strong data-power-alert>Overloaded: <span class="mono">{power.over.join(', ')}</span>.</strong>{/if}

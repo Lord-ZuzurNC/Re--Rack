@@ -18,12 +18,22 @@
 	const versionLine = `${APP_NAME} ${VERSION}${COMMIT ? ` (commit ${COMMIT})` : ''}`;
 	// A new issue, the running version filled in: what a report needs first, nothing personal.
 	const issueHref = `${REPO_URL}/issues/new?body=${encodeURIComponent(`Version: ${versionLine}\n\nWhat happened:\n\nWhat I expected:\n`)}`;
+	let manual = $state('');
+	let copyField = $state<HTMLInputElement>();
+	async function selectCopy(value: string) {
+		manual = value;
+		await tick();
+		copyField?.focus();
+		copyField?.select();
+	}
+
 	async function copyVersion() {
+		manual = '';
 		try {
 			await navigator.clipboard.writeText(versionLine);
 			say('Version copied.');
 		} catch {
-			say(`Copy refused by the browser: ${versionLine}`);
+			await selectCopy(versionLine);
 		}
 	}
 
@@ -69,13 +79,14 @@
 	});
 
 	async function copyRelease(version: string) {
+		manual = '';
 		const url = new URL(location.href);
 		url.hash = `v${version}`;
 		try {
 			await navigator.clipboard.writeText(url.href);
 			say('Release link copied.');
 		} catch {
-			say(`Copy refused by the browser. Release link: ${url.href}`);
+			await selectCopy(url.href);
 		}
 	}
 </script>
@@ -93,7 +104,7 @@
 		{#if isNewRelease(r.version, VERSION, seen)}<span class="badge" data-fresh>New since your last visit</span>{/if}
 		<div class="release-actions">
 			<button class="small" type="button" aria-label="Copy link to release {r.version}" onclick={() => copyRelease(r.version)}>Copy link</button>
-			<a href="{REPO_URL}/releases/tag/v{r.version}" rel="noopener noreferrer" target="_blank">Release notes{@render newTab()}</a>
+			<a class="anchor" href="{REPO_URL}/releases/tag/v{r.version}" rel="noopener noreferrer" target="_blank">Release notes{@render newTab()}</a>
 		</div>
 		<p>{r.summary}</p>
 		{#if r.changes}
@@ -115,29 +126,34 @@
 			<p data-about="name"><span class="muted">Plan. Reserve. Deploy.</span> Rack and room space reservation, before delivery.</p>
 		</div>
 	</header>
+	{#if manual}
+		<label>Clipboard unavailable. Copy the selected text
+			<input readonly bind:this={copyField} value={manual} />
+		</label>
+	{/if}
 	<dl class="card">
 		<dt>Version</dt>
-		<dd data-about="version">
+		<dd class="prose" data-about="version">
 			<span class="mono">{VERSION}</span>{#if COMMIT}, commit <a class="mono" data-about="commit" href="{REPO_URL}/commit/{COMMIT}" rel="noopener noreferrer" target="_blank">{COMMIT}{@render newTab()}</a>{/if}
 			<button type="button" class="small" data-copy onclick={copyVersion}>Copy version</button>
 			{#if !hasRunningEntry}<br /><span class="hint">This build has no matching changelog entry.</span>{/if}
 			{#if isBeta(VERSION)}<br /><span class="hint">The b marks a beta release.</span>{/if}
 		</dd>
 		<dt>Built</dt>
-		<dd data-about="built"><time class="tabular" datetime={BUILT}>{formatDate(BUILT)}</time></dd>
+		<dd class="prose" data-about="built"><time class="tabular" datetime={BUILT}>{formatDate(BUILT)}</time></dd>
 		<dt>Source</dt>
-		<dd>
+		<dd class="prose">
 			<a data-about="repo" href={REPO_URL} rel="noopener noreferrer" target="_blank">{APP_NAME} on GitHub{@render newTab()}</a>, under the
 			<a href="{REPO_URL}/blob/main/LICENSE" rel="noopener noreferrer" target="_blank">MIT license{@render newTab()}</a>
 		</dd>
 		<dt>Credits</dt>
-		<dd data-about="credits">
+		<dd class="prose" data-about="credits">
 			Set in <a href="/fonts/Inter-OFL.txt" rel="noopener noreferrer" target="_blank">Inter{@render newTab()}</a> and
 			<a href="/fonts/JetBrainsMono-OFL.txt" rel="noopener noreferrer" target="_blank">JetBrains Mono{@render newTab()}</a> (SIL Open Font License), in the colours of
 			<a href="https://catppuccin.com" rel="noopener noreferrer" target="_blank">Catppuccin{@render newTab()}</a> (MIT).
 		</dd>
 		<dt>Support</dt>
-		<dd data-about="support">
+		<dd class="prose" data-about="support">
 			{#if admins.length}
 				Instance admins: {admins.map((admin) => admin.display_name || admin.email).join(', ')}.
 			{:else if adminError}
@@ -166,7 +182,7 @@
 				</details>
 			{/each}
 		</div>
-		<p><a href="{REPO_URL}/releases" rel="noopener noreferrer" target="_blank">Earlier history on GitHub{@render newTab()}</a></p>
+		<p><a class="anchor" href="{REPO_URL}/releases" rel="noopener noreferrer" target="_blank">Earlier history on GitHub{@render newTab()}</a></p>
 	</section>
 </main>
 

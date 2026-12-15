@@ -91,8 +91,8 @@ func Standalone(d Drawing) []byte {
 }
 
 // ItemFont is a rack item's name size in a box h high, rack-view's
-// clamp(9px, 45cqh, 22px) at its 12px a U: 0.75 U at 1U, 45% of the box, at most 22/12 U.
-func ItemFont(h float64) float64 { return min(max(0.75*U, 0.45*h), 22.0/12*U) }
+// clamp(11px, 45cqh, 22px) at 12px a U, capped to fit short slots.
+func ItemFont(h float64) float64 { return min(h, max(11.0/12*U, 0.45*h), 22.0/12*U) }
 
 // Plan is what one floor's plan draws (global-visual, SPEC §6, §10), in
 // millimetres: room corners on the floor plan, anything in a room relative to
@@ -492,7 +492,7 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 				continue // no rear rails: nothing to keep free there
 			}
 			d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`, x+1, y+1, FaceW-2, ih-2)
-			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U) * 0.8, ""})
+			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U), Ink[NoProject]})
 		}
 	}
 	for u := 1; u <= rack.Height; u++ {

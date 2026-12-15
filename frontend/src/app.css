@@ -643,7 +643,7 @@ body {
 	vertical-align: middle;
 	border-bottom: 1px solid var(--border);
 }
-:where(tbody tr:last-child) > :where(td) {
+:where(tbody tr:last-child) > :where(td, th) {
 	border-bottom: none;
 }
 :where(th) {
@@ -749,8 +749,8 @@ tbody th[scope='row'] {
 	color: var(--text);
 	background: transparent;
 }
-.tabs > [aria-current='page'],
-.tabs > [aria-current='page']:hover {
+.tabs > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']),
+.tabs > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']):hover {
 	background: var(--surface);
 	color: var(--text);
 	border-color: var(--border);
@@ -791,6 +791,9 @@ tbody th[scope='row'] {
 	pointer-events: none;
 }
 .toast > p {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
 	max-width: min(36rem, calc(100vw - var(--aside-w, 0px) - 2 * var(--space-4)));
 	margin: 0;
 	padding: var(--space-3) var(--space-4);
@@ -810,6 +813,8 @@ tbody th[scope='row'] {
 	border: 1px solid var(--danger-line);
 	color: var(--danger-text);
 }
+.load { margin-block: var(--space-3); }
+.load > p { margin: 0; }
 /* A page's own error (or save confirmation) is main's last child: fixed at the top centre of
    the content pane (to the right of the sidebar, --aside-w), over everything, so a refusal
    (a taken U position, a 403...) is seen wherever the page is scrolled to. An error stays
@@ -838,8 +843,11 @@ main > p:is([role='alert'], [role='status']) {
 	border: 0;
 	margin: 0;
 }
-:where(span[role='status']) {
+span[role='status']:is(.warning, .warnings) {
 	color: var(--warning-text);
+}
+:where(span[role='status']) {
+	color: var(--muted);
 	font-size: 0.9em;
 }
 
@@ -990,9 +998,9 @@ td a, th[scope="row"] a, .anchor {
 	/* Links that stand alone (tabs, headings, list rows, spec-sheet values) get a finger-sized
 	   row; links inside running text keep their line (WCAG 2.5.8 inline exception). */
 	.tabs > :where(a, button),
-	main :where(h2, h3, h4, dd, li, .footprint, .tags, .row, .head, .aside) > a,
+	main :where(h2, h3, h4, dd:not(.prose), li, .footprint, .tags, .row, .head, .aside) > a,
 	main a.back,
-	main p > a:only-child {
+	main p:not(.prose) > a:only-child {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;

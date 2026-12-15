@@ -246,6 +246,9 @@ Removing or reassigning these references clears the block.
 
 ## 6. Placement & Spatial Model
 
+Before changing a placement, the object and rack pages show the effects on reservations,
+requests, milestones and hosted VMs (§§7, 10). These checks leave server permissions unchanged.
+
 - Background grid: **1 cell = 100×100 mm**, drawn as a dot on each grid point.
 - **building**: its wall outline defines its footprint. Pointer-placed and dragged
   vertices snap to the grid. The first drawn point starts at (0, 0), marked on the plan.
@@ -398,7 +401,10 @@ Removing or reassigning these references clears the block.
   slot in the same rack or another rack; power-supply → another power-socket; any item → stock-area.
   An item move into a rack shows the destination faces and lets the user pick a free slot.
 - **Cascading deletion**: deleting a non-empty container offers to move its contents to a
-  `stock-area` (default behavior) or delete everything.
+  `stock-area` (default behavior) or delete everything. Before a rack move or deletion,
+  a confirmation names the affected items, live and upcoming milestones and pending
+  requests. Moving the rack keeps its contents mounted. Moving the contents to stock
+  unmounts them. Cascading deletion removes them and their power connections.
 - **Rack page** (`/rack/?id=`): draws the front and rear faces, with half-depth ghosts,
   today's milestone and dashed outlines for pending rack-position requests. The caption
   gives the same free U as every view (a U taken on either rail is not free), the largest
@@ -626,11 +632,14 @@ with their dates and links to the relevant request, calendar or rack view. With 
 holds it says "Nothing holds this object". The title area also shows its kind, the project
 swatch and name, *Copy name* and labelled previous and next links.
 *Move* opens the destination form. When mounted in a rack, its faces show clickable
-free U runs for the selected mount. Changing the object's project during a reservation
-or milestone freeze shows the Move stakes and requires acknowledgment. The object
-Delete modal explains what goes with it, including reservations, milestone holds,
-cables and VM hosting, and says the deletion cannot be undone. Cancel receives focus.
-The rack page keeps its own Move and Delete behaviour (§7).
+free U runs for the selected mount. Move, project changes and Delete show the same reservations,
+pending requests, milestones, VM windows and power connections. Acknowledgment names
+the project leads other than the reader. A change of target resets the checkbox. The
+Delete dialog focuses Cancel and disables Delete until the reader acknowledges the
+listed stakes. A failed requests or events lookup leaves holds unknown. The reader
+can retry or acknowledge the uncertainty and proceed. When cables cannot load,
+capacity stays unknown and Plug is unavailable until a successful retry.
+The rack page confirms its own Move and Delete actions (§7).
 Reservation actions sit beside the other page actions. An object reservation starts
 with its project preselected and returns to the object after filing. The *VM hosting*
 card lists each hosted project's name, swatch, window and request, and the authorized
@@ -904,7 +913,8 @@ Collapsible left sidebar; collapsed, each link stays as its icon alone. It slide
 closed (a short width transition): closing, each label slides away behind its icon as the
 icons glide to the rail and the group headings fold; opening, the labels slide back out from
 behind them. It snaps instead under reduced motion. Four groups: **Spaces** (Home,
-one link per building, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
+the first five buildings, *All buildings…* linking to Home’s Buildings section when there
+are more, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
 Tags), **Views** and **Planning** (Projects, Requests, Calendar, Reports). **Account**
 (Settings, Theme, About, then who is signed in and Log out) is one block pinned to the
 sidebar's foot, flush with it, below the groups above it however short those are:
@@ -936,7 +946,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   names identify where the tag is an own or shared tag and link to that project's devices.
   An `admin` can rename a free tag to a new name or merge it into an existing free tag
   from its row. The preview lists changes by kind and names the affected items for a merge.
-  Rename offers Undo. A merge is permanent. `internal`, project own tags and relation tags are reserved.
+  Rename offers Undo in the notice and *Undo last rename* on the Tags page until another
+  change or departure. A merge is permanent. `internal`, project own tags and relation tags are reserved.
 - **Building templates**: the building templates page (§15). One kind of template so
   far.
 - **Views**: the 3 views (§10).
@@ -975,7 +986,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   *Since* filters inclusively by release. *Earlier history on GitHub* links to the releases
   page. Each entry has a version heading, a copyable `#v<version>` permalink, a separate
   release-notes link, a date, a summary, and the changes grouped by kind. A permalink
-  opens its fold and highlights and scrolls to the entry after fonts load.
+  opens its fold and highlights and scrolls to the entry after fonts load. If copying
+  the version or release link fails, a read-only field selects the text for manual copying.
   The account stores the running version as seen on opening About. The sidebar About link
   has a dot on a first visit or when the running version is newer than the saved version.
   About keeps the previous seen version for the duration of the visit so shipped releases
@@ -999,10 +1011,12 @@ sidebar's: inline SVG paths, no icon font, nothing fetched.
 
 Every page but the login one shares the same voices: a *Skip to content* link first in the
 tab order; a page's error as a plain sentence at the top of the content pane, kept until
-dismissed; a short confirmation at the bottom after each save, gone after 5 s; and, before
-anything is deleted, unplugged or overridden, one modal naming it and what follows (Cancel
-focused, Escape cancels). A list shows *Loading…* until its data arrives, never a false
-"none yet". Controls a role cannot use (Move, Delete, New milestone-event) are left out
+dismissed; a confirmation after each save (above the queue on Requests, normally at the
+bottom elsewhere). It lasts 5 seconds, or 15 with Undo, restarting after hover or focus.
+Before anything is deleted, unplugged or overridden, one modal names it and what follows (Cancel
+focused, Escape cancels). Sections announce loading once below their headings and controls.
+A single inline error names failed resources and offers Retry. The object page loads
+the item first and uses placeholders while its cards fill in. Controls a role cannot use (Move, Delete, New milestone-event) are left out
 rather than refused after the click; the server still decides every write.
 
 ## 14. Technology Stack
