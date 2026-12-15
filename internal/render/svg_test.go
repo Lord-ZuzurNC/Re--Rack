@@ -144,7 +144,7 @@ func TestRack(t *testing.T) {
 		t.Fatalf("size %gx%g", d.W, d.H)
 	}
 	want := []Label{
-		{"r1: 6U, 4-posts, 3 U free", 0, 0, 350, 30, ""},
+		{"r1: 6U, 4-post, 3 U free", 0, 0, 350, 30, ""},
 		{"Front", 0, 30, 160, 20, ""},
 		{"Rear", 190, 30, 160, 20, ""},
 		{"a", 0, 50, 160, 40, "#000"},
@@ -179,10 +179,13 @@ func TestRack(t *testing.T) {
 
 func TestRackTwoPosts(t *testing.T) {
 	d := Rack(Obj{Name: "two", Height: 6, Shape: "2-posts"}, nil, Scope{}, nil)
-	if d.H != 180 || len(d.Labels) != 4+6 || d.Labels[3] != (Label{"2-posts: no rear rails", 190, 98, 160, 20, ""}) {
+	if d.H != 180 || len(d.Labels) != 3+6 || d.Labels[2] != (Label{"2-post: no rear rails", 190, 98, 160, 20, ""}) {
 		t.Fatal(d.H, d.Labels)
 	}
-	wantSVG(t, string(d.SVG), `<rect x="190" y="50" width="160" height="120" fill="#f4f4f4"`, `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
+	if strings.Contains(string(d.SVG), `<rect x="190" y="50"`) {
+		t.Fatal("rear grid on two-post rack")
+	}
+	wantSVG(t, string(d.SVG), `<rect x="0" y="50" width="160" height="120" fill="#fff"`)
 }
 
 // A room and a table grown past 4 corners (SPEC §6) are drawn with every point,

@@ -13,7 +13,7 @@
 	let leaveTimer: ReturnType<typeof setTimeout>;
 	const active = $derived(focus ?? panel ?? pointer);
 	const actionable = $derived(interactive || (planPreview && !!panel));
-	const sheet = $derived(planPreview && actionable && bottomSheet);
+	const sheet = $derived(actionable && bottomSheet);
 
 	export function dismiss() {
 		clearTimeout(leaveTimer);
@@ -86,6 +86,16 @@
 			window.removeEventListener('scroll', measure, true);
 			window.removeEventListener('resize', measure);
 		};
+	});
+	// Leave room below the last trigger so even a bottom-row item can scroll above the sheet.
+	$effect(() => {
+		if (!sheet || planPreview || !active || !h || !(active.source instanceof HTMLElement)) return;
+		const source = active.source;
+		const previous = document.body.style.paddingBottom;
+		document.body.style.paddingBottom = h + 'px';
+		const overlap = source.getBoundingClientRect().bottom + h + 8 - vh;
+		if (overlap > 0) window.scrollBy(0, overlap);
+		return () => { document.body.style.paddingBottom = previous; };
 	});
 	const placement = $derived.by((): { left: number; top: number; maxWidth?: number; maxHeight?: number } | null => {
 		if (!active || sheet) return null;
@@ -180,7 +190,7 @@
 	.passive {
 		pointer-events: none;
 	}
-	.plan-preview.sheet {
+	.sheet {
 		inset: auto 0 0;
 		width: auto;
 		max-height: 42svh;

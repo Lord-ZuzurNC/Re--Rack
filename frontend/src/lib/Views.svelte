@@ -4,6 +4,7 @@
 	// filter lives in the URL, so it carries over from one view to the next.
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { formatDate } from './dates';
 	import { OBJECT_KINDS } from '#lib/nav';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
@@ -11,7 +12,7 @@
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
-	import { chips, exportQuery, indexInventory, inScope, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { chips, exportQuery, indexInventory, inScope, keyOf, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText, plural } from './text';
 	import Callout from './Callout.svelte';
 
@@ -27,7 +28,7 @@
 		error = $bindable('')
 	}: {
 		view: string;
-		children: Snippet<[Inventory & { scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[]; milestoneFilter?: Milestone }]>;
+		children: Snippet<[Inventory & { updateItem: (key: string, saved: Obj) => void; scope: Scope; filter: Filter; today: string; breathing: Set<number>; milestones: Milestone[]; milestoneFilter?: Milestone }]>;
 		formats?: ('svg' | 'pdf')[];
 		extra?: Record<string, string>;
 		title?: string;
@@ -41,7 +42,7 @@
 	let phoneFilters = $state(false);
 	let nameField = $state<HTMLInputElement>();
 	function focusName(e: KeyboardEvent) {
-		if (!list || !nameField || e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey ||
+		if (!foldable || !nameField || e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey ||
 			(e.target as Element | null)?.closest('input, select, textarea, [contenteditable], dialog')) return;
 		e.preventDefault();
 		phoneFilters = true;
@@ -54,6 +55,10 @@
 	let loading = $state(true);
 	// The milestones whose window is on today; their projects' objects breathe on global-visual and rack-view.
 	let events = $state<Milestone[]>([]);
+	function updateItem(key: string, saved: Obj) {
+		const entry = inv?.entries.find(e => keyOf(e) === key);
+		if (entry) Object.assign(entry.item, saved);
+	}
 	const live = $derived(events.filter((ev) => covers(ev, today)));
 	const on = $derived(breathing(events, today));
 	const filter = $derived(readFilter(page.url.searchParams));
@@ -64,7 +69,19 @@
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
 	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
 	const rackCount = $derived(shown.filter((e) => e.kind === 'rack').length);
-	const active = $derived(inv ? chips(filter, inv.projects) : []);
+	const foldable = $derived(list || view === 'rack-view');
+	const showKind = $derived(kinds.length > 0 && !title);
+	const active = $derived.by(() => {
+		if (!inv) return [];
+		const result = chips(filter, inv.projects);
+		if (!list) return result;
+		const building = Number(page.url.searchParams.get('building'));
+		if (building) result.push({ key: 'building', label: 'Building: ' + (inv.places.building?.find(p => p.id === building)?.name ?? '#' + building) });
+		if (page.url.searchParams.get('power_alert') === '1') result.push({ key: 'power_alert', label: 'Power alerts' });
+		if (milestoneFilter) result.push({ key: 'milestone', label: `Milestone: ${milestoneFilter.name} · ${formatDate(milestoneFilter.from)} – ${formatDate(milestoneFilter.to)}` });
+		return result;
+	});
+	const moreCount = $derived(active.filter(c => ['tag', 'power', 'reservation'].includes(c.key) || (!promoteFree && c.key === 'free_u')).length);
 	const query = $derived(withFilter(new URLSearchParams(), filter).toString());
 
 	onMount(async () => {
@@ -101,15 +118,20 @@
 		setTimeout(() => URL.revokeObjectURL(a.href));
 	}
 
-	// The filters under "More filters": open from the start when the URL sets one.
-	let more = $state(['tag', 'free_u', 'power', 'reservation'].some((k) => page.url.searchParams.has(k)));
+	// Active filters remain visible as chips when folded.
+	let more = $state(false);
 	// One model, live: a select, Enter, Clear or a removed chip pushes a history entry, so Back
 	// undoes it; typing replaces the current one, after a pause.
 	let typing: ReturnType<typeof setTimeout> | undefined;
 	onDestroy(() => clearTimeout(typing)); // or it would write the filter into the next page's URL
-	function apply(form: HTMLFormElement, replace = false) {
+	function apply(form: HTMLFormElement, replace = false, clearing = false) {
 		clearTimeout(typing);
 		const q = withFilter(page.url.searchParams, readFilter(new URLSearchParams(new FormData(form) as unknown as Record<string, string>)));
+		if (list && q.get('project') !== page.url.searchParams.get('project')) q.delete('milestone');
+		if (list && clearing) {
+			for (const c of active) q.delete(c.key);
+			if (showKind) q.delete('kind');
+		}
 		if (`${q}` !== `${page.url.searchParams}`) goto(`?${q}`, { replace, reset: false }); // reset: false keeps the focus in the field and the scroll
 	}
 	const formOf = (e: Event) => (e.target as HTMLElement).closest('form') as HTMLFormElement;
@@ -125,11 +147,12 @@
 	const clear = (e: Event) => {
 		const form = formOf(e);
 		for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) el.value = '';
-		apply(form);
+		apply(form, false, true);
 	};
 	const without = (key: string) => {
 		const q = new URLSearchParams(page.url.searchParams);
 		q.delete(key);
+		if (key === 'project') q.delete('milestone');
 		return q.size ? `?${q}` : './';
 	};
 </script>
@@ -154,8 +177,8 @@
 	</header>
 
 	{#if inv && s}
-		{#if list}<button class="phone-filter-toggle" type="button" aria-expanded={phoneFilters} aria-controls="view-filters" onclick={() => (phoneFilters = !phoneFilters)}>Filters ({active.length})</button>{/if}
-		<form class="filters" class:phone-folded={list && !phoneFilters} id="view-filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input}>
+		{#if foldable}<button class="phone-filter-toggle" type="button" aria-expanded={phoneFilters} aria-controls="view-filters" onclick={() => (phoneFilters = !phoneFilters)}>Filters ({active.length + Number(showKind)})</button>{/if}
+		<form class="filters" class:phone-folded={foldable && !phoneFilters} id="view-filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input}>
 			<label>
 				Project
 				<select name="project" value={filter.project}>
@@ -163,9 +186,9 @@
 					{#each inv.projects as p (p.id)}<option value={String(p.id)}>{p.project_name} ({p.tag})</option>{/each}
 				</select>
 			</label>
-			<label>Name <input bind:this={nameField} name="name" type="search" value={filter.name} /></label>
+			<label>Name <input bind:this={nameField} name="name" type="search" placeholder={foldable ? "Search names — /" : "Search names"} value={filter.name} /></label>
 			{#if promoteFree}{@render freeField()}{/if}
-			<button type="button" aria-expanded={more} aria-controls="more-filters" onclick={() => (more = !more)}>More filters</button>
+			<button type="button" aria-expanded={more} aria-controls="more-filters" onclick={() => (more = !more)}>More filters ({moreCount}) <span aria-hidden="true">{more ? "▴" : "▾"}</span></button>
 			<button type="button" onclick={clear}>Clear</button>
 			<!-- hidden, not removed: a filter set here stays in the form (and the URL) while folded -->
 			<div class="more" id="more-filters" hidden={!more}>
@@ -184,9 +207,9 @@
 		</form>
 		<div class="bar">
 			{#if view === 'rack-view'}<p role="status" data-scope-count>Showing <span class="tabular">{plural(rackCount, 'rack')}, {plural(shown.length - rackCount, 'object')}</span>.</p>{/if}
-			{#if kinds.length || active.length}
+			{#if showKind || active.length}
 				<ul class="chips" aria-label="Active filters">
-					{#if kinds.length}
+					{#if showKind}
 						<li data-kinds>Kind: {kinds.map(kindLabel).join(', ')} <a href={without('kind')} aria-label="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/if}
 					{#each active as c (c.key)}
@@ -194,15 +217,24 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if formats.length}<p class="row">
+			{#if formats.length}
+				{#snippet downloads()}
+				<p class="row">
 				{#each formats as f (f)}<button type="button" data-export={f} disabled={!shown.length} onclick={() => exportAs(f)}>Export {f.toUpperCase()}</button>{/each}
 				{#if !shown.length}<span class="hint">Nothing to export</span>{/if}
-			</p>{/if}
+			</p>
+				{/snippet}
+				{#if view === 'rack-view'}
+					<details><summary>Export</summary>{@render downloads()}</details>
+				{:else}
+					{@render downloads()}
+				{/if}
+			{/if}
 		</div>
 	{/if}
 	<div class="muted loading" role="status">{loading ? 'Loading the inventory…' : ''}</div>
 	<div aria-busy={loading}>
-		{#if inv && s}{@render children({ ...inv, scope: s, filter, today, breathing: on, milestones: live, milestoneFilter })}{/if}
+		{#if inv && s}{@render children({ ...inv, updateItem, scope: s, filter, today, breathing: on, milestones: live, milestoneFilter })}{/if}
 	</div>
 	<Callout bind:text={error} />
 </main>
@@ -304,5 +336,10 @@
 	@media (max-width: 45rem), (max-height: 30rem) {
 		.phone-filter-toggle { display: inline-flex; margin-bottom: var(--space-2); }
 		.filters.phone-folded { display: none; }
+	}
+	.bar details { margin-inline-start: auto; }
+	.bar summary { cursor: pointer; }
+	@media (pointer: coarse), (max-width: 45rem) {
+		.chips a { min-width: 44px; min-height: 44px; }
 	}
 </style>

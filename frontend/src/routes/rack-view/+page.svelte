@@ -12,6 +12,8 @@
 	// of racks sideways (drag right, view moves left), as the building plan pans (G3); the
 	// click the release would fire on an item link is swallowed. Under it, a plain click.
 	// Objects in scope outside any rack are listed below the racks.
+	import { page } from '$app/state';
+	import RackKey from '#lib/RackKey.svelte';
 	import Views from '#lib/Views.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
@@ -45,8 +47,15 @@
 
 	function reserveItem(entry: Entry, rack?: Obj) {
 		if (rack && !slotReserveHref('rack', rack, fileable)) return null;
-		return itemReserveHref(entry.kind, entry.item, fileable);
+		const href = itemReserveHref(entry.kind, entry.item, fileable);
+		return href && withReturn(href);
 	}
+
+	const withReturn = (href: string) => href + '&return=' + encodeURIComponent('/rack-view/' + page.url.search);
+	$effect(() => {
+		void page.url.search;
+		tip?.dismiss();
+	});
 
 	let tip: ReturnType<typeof Tip<Entry>>;
 	const hover = (entry: Entry | null, ev: Event) => {
@@ -68,8 +77,8 @@
 		left = racks.scrollLeft;
 		const frame = racks.getBoundingClientRect();
 		const boxes = [...racks.querySelectorAll('[data-rack-id]')].map((rack) => rack.getBoundingClientRect());
-		hidden = { before: boxes.filter((box) => box.left < frame.left - 1).length,
-			after: boxes.filter((box) => box.right > frame.right + 1).length };
+		hidden = { before: boxes.filter((box) => box.left + box.width / 2 < frame.left).length,
+			after: boxes.filter((box) => box.right - box.width / 2 > frame.right).length };
 	}
 	$effect(() => {
 		void view;
@@ -84,6 +93,10 @@
 		tip?.dismiss();
 		const rack = racks?.querySelector(`[data-rack-id="${id}"]`);
 		rack?.scrollIntoView({ inline: 'start', block: 'nearest' });
+		if (rack) {
+			rack.classList.add('jumped');
+			setTimeout(() => rack.classList.remove('jumped'), 1800);
+		}
 		select.value = '';
 	};
 	let grab: { pointer: number; x: number; y: number; left: number; panning: boolean } | null = $state(null);
@@ -145,7 +158,7 @@
 		{:else}
 			{#if shown.length}<div class="card rack-card">
 				<div class="row top">
-					<p class="hint">Point to or tap an item for details. With the keyboard, focus an item and press ↓ for Open and Reserve.</p>
+					<p class="hint"><span class="fine">Point to an item for details.{#if shown.some(e => slotReserveHref('rack', e.item, fileable))} Point to a free row to request space.{/if}</span><span class="coarse">Tap an item for details.</span></p>
 					{#if shown.length > 1}
 						<label>
 							Go to rack
@@ -159,28 +172,28 @@
 							</select>
 						</label>
 					{/if}
+					{#if shown.some(e => e.item.shape !== '2-posts')}
 					<div class="tabs face-toggle" role="group" aria-label="Rack face">
 						{#each ['front', 'rear'] as const as rail (rail)}
 							<button type="button" aria-pressed={phoneFace === rail} onclick={() => { phoneFace = rail; tip?.dismiss(); }}>{rail === 'front' ? 'Front' : 'Rear'}</button>
 						{/each}
 					</div>
+					{/if}
 				</div>
-				<p class="hint legend" data-legend>
-					<span class="key ghost"></span> Dashed grey: opposite side of a half-depth item ·
-					<span class="key pending"></span> Dashed mauve: pending request ·
-					<span class="key ringed"></span> Ringed: project milestone today ·
-					<span class="key out"></span> Hatched: does not match the filter · ◆ Reserved or upcoming · ◆! Ends within seven days
-				</p>
-				<ul class="project-key" aria-label="Project colours">
+				<details>
+					<summary>Rack key and project colours</summary>
+					<RackKey filtered />
+					<ul class="project-key" aria-label="Project colours">
 					{#each projects.filter((project) => owners.has(project.id)) as project (project.id)}
 						<li><span class="swatch" style:background={projectColor(project.id, projects)}></span> {project.project_name} (<span class="mono">{project.tag}</span>)</li>
 					{/each}
 					<li><span class="swatch" style:background={projectColor(null, projects)}></span> Grey: no project</li>
 				</ul>
-				{#if edge.before || edge.after}
+				</details>
+				{#if hidden.before || hidden.after}
 					<div class="row more" data-more>
-						{#if edge.before}<button type="button" onclick={() => racks?.scrollBy(-view, 0)}>← {hidden.before} more {hidden.before === 1 ? 'rack' : 'racks'}</button>{/if}
-						{#if edge.after}<button type="button" onclick={() => racks?.scrollBy(view, 0)}>{hidden.after} more {hidden.after === 1 ? 'rack' : 'racks'} →</button>{/if}
+						{#if hidden.before}<button type="button" onclick={() => racks?.scrollBy(-view, 0)}>← {hidden.before} more {hidden.before === 1 ? 'rack' : 'racks'}</button>{/if}
+						{#if hidden.after}<button type="button" onclick={() => racks?.scrollBy(view, 0)}>{hidden.after} more {hidden.after === 1 ? 'rack' : 'racks'} →</button>{/if}
 					</div>
 				{/if}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (Keyboard scrolling and pointer panning.) -->
@@ -212,11 +225,11 @@
 								<div class="strip">
 									{#each g.racks as r (r.item.id)}
 										<RackFaces {projects} rack={r.item} contents={contentsOf(index, r.item.id)} lit={scope.items} {breathing} {milestones} {today}
-											{phoneFace} {phone} tipId="item-tip" onhover={hover}
-											proposed={pendingSlots(requests.filter((request) => !filter.project || String(request.project_id) === filter.project), r.item.id)}
+											{phoneFace} {phone} requestSpace tipId="item-tip" onhover={hover}
+											proposed={pendingSlots(requests, r.item.id)}
 											ongap={slotReserveHref('rack', r.item, fileable) ? (u, rail) => {
 												const href = slotReserveHref('rack', r.item, fileable, { u, rail });
-												if (href) void goto(href);
+												if (href) void goto(withReturn(href));
 											} : undefined} />
 									{/each}
 								</div>
@@ -244,9 +257,17 @@
 				</ul>
 			</section>{/if}
 		{/if}
-		<Tip id="item-tip" bind:this={tip} interactive>
+		<Tip id="item-tip" bind:this={tip} interactive bottomSheet={phone}>
 			{#snippet children(entry: Entry)}
-				<div data-hover><a class="button" href={objectHref(entry)}>Open <span class="mono">{entry.item.name}</span></a><ItemInfo reserve={reserveItem(entry, locate(entry, entries, places, index).rack)} {entry} {projects} {today} {milestones} rack={entry.kind === 'rack' ? '' : locate(entry, entries, places, index).rack?.name} /></div>
+				{@const reserve = reserveItem(entry, locate(entry, entries, places, index).rack)}
+				<div data-hover>
+					<div class="row"><a class="button" href={objectHref(entry)}>Open <span class="mono">{entry.item.name}</span></a>
+						{#if reserve}<a class="button" href={reserve} data-reserve>Reserve</a>{/if}
+						{#if phone}<button onclick={() => tip.close()}>Close</button>{/if}
+					</div>
+					<ItemInfo {entry} {projects} {today} {milestones} rack={entry.kind === 'rack' ? '' : locate(entry, entries, places, index).rack?.name} />
+					<p class="hint fine">Press ↓ to focus the actions, then Tab to move between them. Escape closes details.</p>
+				</div>
 			{/snippet}
 		</Tip>
 	{/snippet}
@@ -310,25 +331,13 @@
 	h2 {
 		margin-top: 0;
 	}
-	.key {
-		display: inline-block;
-		width: 1.6em;
-		height: 0.9em;
-		vertical-align: -0.1em;
+	.coarse { display: none; }
+	@media (pointer: coarse) {
+		.fine { display: none; }
+		.coarse { display: inline; }
 	}
-	.key.ghost {
-		border: 1px dashed var(--paper-ghost-stroke);
-		background: var(--paper-ghost-fill);
-	}
-	.key.out {
-		background: var(--paper-hatch) var(--muted);
-	}
-	.key.ringed {
-		background: var(--paper-ghost-fill);
-		box-shadow: inset 0 0 0 2px var(--paper-ghost-ink);
-	}
+	.racks :global(.jumped) { outline: 2px solid var(--accent-text); }
 	.rack-card { padding-top: var(--space-3); }
-	.key.pending { border: 1px dashed var(--plan-selection); }
 	.project-key { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); padding: 0; list-style: none; }
 	.more { justify-content: flex-end; }
 	.face-toggle { display: none; }

@@ -21,7 +21,7 @@ import (
 // view's state as the UI's URL does: the shared filter (render.ReadFilter),
 // building and floor (global-visual), sort, desc=1 and kind (device-list: a
 // comma-separated list of object kinds, empty for all), and repeated selected
-// row keys (device-list), narrowed to matching visible rows.
+// row keys (device-list), exporting all visible rows when no selected key is visible.
 //
 // It is a GET, so every role may call it: an export shows what the account
 // already sees on the view, everything being readable by every role.

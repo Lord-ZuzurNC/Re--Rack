@@ -545,8 +545,17 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 every role may call it, a `viewer` included. The query carries the view's state as its
 URL does: the filter (`project`, `tag`, `name`, `free_u`, `power`, `reservation`),
 `building` and `floor` for `global-visual`, `sort` (a device-list column: `name`, `kind`,
-`rack`, `height`, `rackSpace`, `room`, `building`, `project`) and `desc=1` for
-`device-list`. The `tag` parameter matches exact object tags, the owning project's
+`rack`, `position`, `size`, `free`, `rackSpace`, `location`, `room`, `building`, `reservation`,
+`power`, `project`) and `desc=1` for `device-list`. Available columns depend on `kind`.
+Negative and nonfinite power minima are ignored. The physical `free_u` threshold
+includes pending positions. Rack SVG and PDF show all pending position claims on each
+visible rack with a key, the requested free capacity and largest unclaimed run.
+
+For device PDF, repeat `selected=<kind>:<id>` to export the matching visible rows.
+When no key matches, all visible rows are exported. Zero results retain column headers.
+Blanks sort last in either direction and ties use ascending name order.
+Bulk actions use the existing item PUT and request POST endpoints once per eligible row.
+The `tag` parameter matches exact object tags, the owning project's
 own and shared tags, and project tags named by VM-host or shared-rack relations.
 
 | View | `format` |

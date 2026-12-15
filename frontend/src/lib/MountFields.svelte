@@ -14,6 +14,7 @@
 		mounted = true,
 		placeOnly = false,
 		fixedPlace = false,
+		section = 'all',
 		invalidEdit = ''
 	}: {
 		kind: Kind;
@@ -22,14 +23,16 @@
 		mounted?: boolean;
 		placeOnly?: boolean;
 		fixedPlace?: boolean;
+		section?: 'height' | 'more' | 'all';
 		invalidEdit?: string;
 	} = $props();
 	const twoPosts = $derived(mounted && rack?.shape === '2-posts');
 </script>
 
-{#if !placeOnly}
+{#if !placeOnly && section !== 'more'}
 	<label>Height (U) <input id={fixedPlace ? 'object-height' : undefined} aria-invalid={invalidEdit === 'object-height' || undefined} aria-describedby={invalidEdit === 'object-height' ? 'object-height-error' : undefined} type="number" required min="1" max={kind === 'server' ? 5 : undefined} step="1" bind:value={form.size} />{#if invalidEdit === 'object-height'}<span class="field-error" id="object-height-error">Enter a whole number {kind === 'server' ? 'from 1 to 5' : 'of at least 1'}.</span>{/if}</label>
 {/if}
+{#if section !== 'height'}
 {#if kind === 'power-supply'}
 	{#if !placeOnly}
 		<label>Outlets <input id={fixedPlace ? 'object-outlets' : undefined} aria-invalid={invalidEdit === 'object-outlets' || undefined} aria-describedby={invalidEdit === 'object-outlets' ? 'object-outlets-error' : undefined} type="number" required min="1" bind:value={form.outlets} />{#if invalidEdit === 'object-outlets'}<span class="field-error" id="object-outlets-error">Enter at least one outlet.</span>{/if}</label>
@@ -54,4 +57,5 @@
 {/if}
 {#if mounted && !fixedPlace && (kind !== 'power-supply' || form.mountMode === 'rack-u')}
 	<label>U position <input class="mono tabular" type="number" required min="1" max={rack ? rack.height - form.size + 1 : undefined} step="0.5" bind:value={form.uPosition} /></label>
+{/if}
 {/if}

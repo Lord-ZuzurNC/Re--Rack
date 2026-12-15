@@ -298,7 +298,14 @@
 
 	let filingInitial = '';
 	const filingValues = () => JSON.stringify([type, filing, rackSpaceId, height, shape, rackId, kind, m, serverId]);
-	const cancelFiling = () => dismissForm(dialog, filingValues() !== filingInitial, filingBusy);
+	const rackReturn = $derived.by(() => {
+		const path = page.url.searchParams.get('return');
+		return path === '/rack-view/' || path?.startsWith('/rack-view/?') ? path : null;
+	});
+	async function cancelFiling() {
+		await dismissForm(dialog, filingValues() !== filingInitial, filingBusy);
+		if (!dialog.open && rackReturn) await goto(rackReturn);
+	}
 
 	async function openFiling(q?: URLSearchParams, opener = filingButton) {
 		if (opening) return;
@@ -392,11 +399,15 @@
 		try {
 			// Pending requests can overlap. They are marked in the queue, and approval checks live occupancy.
 			const over = filingClashes.map((r) => `#${r.id}`);
-			if (over.length && !(await ask(pendingWarning(over), 'Both requests will stay pending and show the conflict. The approver will choose which to approve.', 'File anyway', 'default'))) return;
+			if (over.length && !(await ask(pendingWarning(over), 'Your request and ' + over.join(', ') + ' will stay pending. The approver will choose which to approve.', 'File anyway', 'default'))) return;
 			const made = await api<Request>('POST', 'requests', body);
 			requests = [...requests, made];
 			dialog.close();
 			say(`#${made.id} filed. A system engineer or project manager of ${projectName(made.project_id)} can decide it.`);
+			if (rackReturn) {
+				await goto(rackReturn);
+				return;
+			}
 			if (page.url.searchParams.get('return') === 'object') {
 				const source = type === 'item-reservation' ? target : type === 'vm' && serverId !== '' ? { kind: 'server' as const, item: { id: serverId } } : null;
 				if (source) {

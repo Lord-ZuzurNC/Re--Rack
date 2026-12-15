@@ -37,10 +37,11 @@ type Doc struct {
 
 // Table is a titled table; Empty is written instead when it has no rows.
 type Table struct {
-	Title  string
-	Header []string
-	Rows   [][]string
-	Empty  string
+	Title      string
+	Header     []string
+	Rows       [][]string
+	Empty      string
+	KeepHeader bool // Show the column names even in an empty export.
 }
 
 // Chapter starts on a new page: its title (and Code, as Doc's), its tables,
@@ -257,7 +258,7 @@ func tables(page *template.PageBuilder, ts []Table) {
 				c.Spacer(document.Pt(16))
 				c.Text(t.Title, template.FontSize(11.5), template.Bold())
 				sectionRule(c, 0.75, 6)
-				if len(t.Rows) == 0 {
+				if len(t.Rows) == 0 && !t.KeepHeader {
 					c.Text(t.Empty, template.Italic(), template.TextColor(muted))
 					return
 				}
@@ -283,6 +284,9 @@ func tables(page *template.PageBuilder, ts []Table) {
 				c.Table(pad(t.Header), body, template.ColumnWidths(Widths(t)...), template.ColumnAlign(aligns...), template.TableStripe(stripe),
 					template.TableHeaderStyle(template.TextColor(mauveText), template.BgColor(tint)),
 					template.WithTableCellBorder(template.Border(template.BorderWidths(document.Pt(0), document.Pt(0), document.Pt(0.5), document.Pt(0)), template.BorderColor(rule))))
+				if len(t.Rows) == 0 {
+					c.Text(t.Empty, template.Italic(), template.TextColor(muted))
+				}
 			})
 		})
 	}

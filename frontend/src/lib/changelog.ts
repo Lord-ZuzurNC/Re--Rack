@@ -7,6 +7,26 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.26b',
+		date: '2026-12-15',
+		summary: 'Rack faces, the rack view and the device list show pending claims clearly and work on phones.',
+		changes: {
+			new: [
+				'The device list can tag or reserve several selected items at once, and shows which ones it will skip and why.',
+				'Rack view and the rack page share one key with paper samples for claims, reservations and milestones.',
+				'Phones get stacked device-list rows, a face switch on racks and a sticky action bar.'
+			],
+			changed: [
+				'Free space now separates physically free U, U asked for by pending requests and the largest unclaimed run.',
+				'Exports keep the Name column and headers even when empty, and sort blanks last.'
+			],
+			fixed: [
+				'Hidden ticked rows no longer change what an export contains without saying so.',
+				'A negative or invalid power filter is ignored instead of hiding everything.'
+			]
+		}
+	},
+	{
 		version: '0.9.25b',
 		date: '2026-12-15',
 		summary: 'Shared fixes across the app: a sidebar that always shows About, one warning about what an action touches, and steadier loading.',

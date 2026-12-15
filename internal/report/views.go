@@ -26,7 +26,7 @@ const (
 // building and floor global-visual shows (0, or one that does not exist: the
 // first), device-list's sort column (Columns; "": name) and direction, and the
 // object kinds it lists (none: all; the sidebar's Racks, Rackable, Not-Rackable).
-// Selected keys intersect the visible device list, with no keys meaning every visible row.
+// Selected keys intersect the visible device list, falling back to all visible rows when none match.
 type ViewQuery struct {
 	Filter          render.Filter
 	Building, Floor uint
@@ -41,13 +41,13 @@ type column struct{ Key, Title string }
 // Columns are device-list's columns, by their scope.ts name, and their titles.
 var Columns = []column{
 	{"name", "Name"}, {"kind", "Kind"}, {"rack", "Rack"}, {"position", "Position"}, {"size", "Size"}, {"free", "Free U"},
-	{"rackSpace", "Rack-space"}, {"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"power", "Power"}, {"project", "Project"},
+	{"rackSpace", "Rack space"}, {"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"power", "Power"}, {"project", "Project"},
 }
 
 // RackColumns are the Racks list's (scope.ts columnsFor): a rack's Rack is its Name and
 // every row is a rack, so no Rack, Kind, Position nor Power (a rack has none).
 var RackColumns = []column{
-	{"name", "Name"}, {"size", "Size"}, {"free", "Free U"}, {"rackSpace", "Rack-space"},
+	{"name", "Name"}, {"size", "Size"}, {"free", "Free U"}, {"rackSpace", "Rack space"},
 	{"room", "Room"}, {"building", "Building"}, {"reservation", "Reservation"}, {"project", "Project"},
 }
 
@@ -138,7 +138,11 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		}
 		d.Lines = append(d.Lines, models.Plural(int64(len(racks)), "rack")+" in scope.")
 		d.Tables = []pdf.Table{outside}
-		d.Views = rackViews(inv, racks, s)
+		claims, err := pendingClaims(tx, racks)
+		if err != nil {
+			return d, render.Drawing{}, err
+		}
+		d.Views = rackViews(inv, racks, s, claims)
 		var all []render.Drawing
 		for _, v := range d.Views {
 			all = append(all, v.Drawings...)
@@ -149,13 +153,13 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		return d, render.Row(all), nil
 	}
 	d.Title, d.Landscape = "Device list", true
-	t := pdf.Table{Empty: "Nothing to export."}
+	t := pdf.Table{Empty: "Nothing to export.", KeepHeader: true}
 	var rows []map[string]string
 	selected := make(map[string]bool, len(q.Selected))
 	for _, key := range q.Selected {
 		selected[key] = true
 	}
-	visible := 0
+	var visible, checked []render.Obj
 	for _, o := range shown {
 		if len(q.Kinds) == 0 && q.Filter.Name != "" && !s.Items[o.Key()] {
 			continue
@@ -163,10 +167,17 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		if len(q.Kinds) != 0 && !slices.Contains(q.Kinds, o.Kind) {
 			continue
 		}
-		visible++
-		if len(selected) == 0 || selected[o.Key()] {
-			rows = append(rows, row(o, at(o), inv))
+		visible = append(visible, o)
+		if selected[o.Key()] {
+			checked = append(checked, o)
 		}
+	}
+	exported := visible
+	if len(checked) > 0 {
+		exported = checked
+	}
+	for _, o := range exported {
+		rows = append(rows, row(o, at(o), inv))
 	}
 	col = max(col, 0)
 	by := cols[col]
@@ -177,10 +188,22 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		return r[by.Key]
 	}
 	cl := collate.New(language.Und, collate.Numeric)
-	slices.SortStableFunc(rows, func(a, b map[string]string) int { return cl.CompareString(key(a), key(b)) })
-	if q.Desc {
-		slices.Reverse(rows)
-	}
+	slices.SortStableFunc(rows, func(a, b map[string]string) int {
+		x, y := key(a), key(b)
+		switch {
+		case x == "" && y != "":
+			return 1
+		case x != "" && y == "":
+			return -1
+		}
+		if cmp := cl.CompareString(x, y); cmp != 0 {
+			if q.Desc {
+				return -cmp
+			}
+			return cmp
+		}
+		return cl.CompareString(a["name"], b["name"])
+	})
 	cols = exportColumns(rows, cols)
 	for _, c := range cols {
 		t.Header = append(t.Header, c.Title)
@@ -193,8 +216,8 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		t.Rows = append(t.Rows, cells)
 	}
 	t.Title = models.Plural(int64(len(t.Rows)), "row")
-	if len(selected) > 0 && len(t.Rows) > 0 {
-		t.Title = fmt.Sprintf("%d of %s selected", len(t.Rows), models.Plural(int64(visible), "row"))
+	if len(checked) > 0 {
+		t.Title = fmt.Sprintf("%d of %s selected", len(t.Rows), models.Plural(int64(len(visible)), "row"))
 	}
 	d.Tables = []pdf.Table{t}
 	return d, render.Drawing{}, nil
@@ -331,9 +354,12 @@ func locator(inv inventory) func(render.Obj) loc {
 
 // exportColumns mirrors device-export.ts and keeps location on every export.
 func exportColumns(rows []map[string]string, cols []column) []column {
+	if len(rows) == 0 {
+		return cols
+	}
 	var kept []column
 	for _, c := range cols {
-		if c.Key == "room" || c.Key == "building" || slices.ContainsFunc(rows, func(r map[string]string) bool {
+		if c.Key == "name" || c.Key == "room" || c.Key == "building" || slices.ContainsFunc(rows, func(r map[string]string) bool {
 			return r[c.Key] != ""
 		}) {
 			kept = append(kept, c)
@@ -343,7 +369,7 @@ func exportColumns(rows []map[string]string, cols []column) []column {
 }
 
 // row is o's device-list row (scope.ts rowOf), by column key. Size: a rack's
-// height, a mounted object's U count. Position: its U (0U on the frame),
+// height, a mounted object's U count. Position: its U (frame for 0U),
 // nothing outside a rack. Free U: a rack's. Reservation: its end, sorting on
 // "order:reservation". Power: its W.
 func row(o render.Obj, l loc, inv inventory) map[string]string {
@@ -354,7 +380,7 @@ func row(o render.Obj, l loc, inv inventory) map[string]string {
 		free = fmt.Sprintf("%gU", render.LargestFreeRun(o.Height, render.ContentsOf(inv.objs, o.ID)))
 		l.rackName = ""
 	case l.rack != 0 && o.UPosition == nil:
-		position, size = "0U", fmt.Sprintf("%dU", o.SizeU)
+		position, size = "frame", fmt.Sprintf("%dU", o.SizeU)
 		if o.Kind == models.KindPowerSupply {
 			size = "0U"
 		}
@@ -382,4 +408,44 @@ func row(o render.Obj, l loc, inv inventory) map[string]string {
 	return map[string]string{"name": o.Name, "kind": render.KindLabel(o.Kind), "rack": l.rackName, "position": position, "size": size, "free": free,
 		"rackSpace": l.rackSpace, "location": l.holder, "room": l.roomName, "building": l.buildingName,
 		"reservation": reservation, "order:reservation": until, "power": power, "project": project}
+}
+
+// pendingClaims follows pendingSlots in requests.ts. The project filter selects
+// racks, but every pending position on each of those racks matters for planning.
+func pendingClaims(tx *gorm.DB, racks []render.Obj) (map[uint][]render.Obj, error) {
+	claims := map[uint][]render.Obj{}
+	if len(racks) == 0 {
+		return claims, nil
+	}
+	ids := make([]uint, len(racks))
+	for i, rack := range racks {
+		ids[i] = rack.ID
+	}
+	var requests []models.Request
+	if err := tx.Where("type = ? AND status = ? AND rack_id IN ?", models.RequestRackPosition, models.StatusPending, ids).Order("id").Find(&requests).Error; err != nil {
+		return nil, err
+	}
+	for _, req := range requests {
+		item, err := req.Placeholder()
+		if err != nil {
+			return nil, fmt.Errorf("pending request #%d: %w", req.ID, err)
+		}
+		o := render.Obj{ID: req.ID, Kind: req.ItemKind}
+		var depth string
+		var rail *string
+		switch v := item.(type) {
+		case *models.Server:
+			o.UPosition, o.SizeU, depth, rail = v.UPosition, v.Size, v.Depth, v.Rail
+		case *models.Equipment:
+			o.UPosition, o.SizeU, depth, rail = v.UPosition, v.SizeU, v.Depth, v.Rail
+		case *models.PowerSupply:
+			o.UPosition, o.SizeU = v.UPosition, v.SizeU
+		}
+		if o.UPosition == nil {
+			continue
+		}
+		o.Rails = render.RailsOf(o.Kind, o.UPosition, depth, rail)
+		claims[*req.RackID] = append(claims[*req.RackID], o)
+	}
+	return claims, nil
 }

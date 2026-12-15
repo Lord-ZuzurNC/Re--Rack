@@ -192,6 +192,9 @@ describe('freeU', () => {
 			{ from: 1, to: 2, size: 2, pendingU: 1.5 },
 			{ from: 5, to: 6, size: 2, pendingU: 0.5 }
 		]);
+		expect(largestRun(6, [rear], pending)).toEqual({ from: 5.5, to: 6, size: 1.5, pendingU: 0 });
+		expect(largestRun(6, [rear], pending, 'front')?.size).toBe(3.5);
+		expect(largestRun(1, [], [{ u: 1, size: 1 }])).toBeUndefined();
 		expect(largestRun(6, [rear])?.from).toBe(1);
 		expect(largestRun(7, [rear])?.from).toBe(5);
 		expect(freeRuns(6, [rear], pending, 'front')).toEqual([{ from: 1, to: 6, size: 6, pendingU: 2 }]);
@@ -395,7 +398,7 @@ describe('locate, placeHref, objectHref, rowOf', () => {
 		expect(rowOf({ ...rack, item: { ...rack.item, height: 0 } }, {}, projects, []).free).toBe('0U');
 		expect(rowOf({ ...zeroU, item: { ...zeroU.item, mount_mode: 'rack-u', u_position: 5, load_watts: 10 } }, { rack: rack.item }, projects, entries)).toMatchObject({ size: '1U', position: 'U5', power: '10 W' });
 		expect(rowOf({ ...mounted, item: { ...mounted.item, power_usage: { unit: 'W', value: 0 } } }, { rack: rack.item }, projects, entries).power).toBe('0 W');
-		expect(row(zeroU)).toMatchObject({ position: '0U', size: '0U', power: '450 W', kind: 'Power supply', project: 'Internal', color: '#9e9e9e', order: { reservation: '', project: '\uffff' } });
+		expect(row(zeroU)).toMatchObject({ position: 'frame', size: '0U', power: '450 W', kind: 'Power supply', project: 'Internal', color: '#9e9e9e', order: { reservation: '', project: '\uffff' } });
 		expect(row(onTable)).toEqual({ key: 'non-rack-equipment:3', href: '/object/?kind=non-rack-equipment&id=3', name: 'ws', kind: 'Non-rack equipment', rack: '', position: '', size: '', free: '', rackSpace: '', location: 'T1', room: 'R1', building: 'HQ', reservation: '', power: '', project: 'Acme', color: COLORS.red, order: { reservation: '' } });
 		expect(row(lost)).toMatchObject({ rack: '', position: '', size: '', location: '', room: '', building: '', href: '/object/?kind=server&id=4' });
 	});
@@ -420,7 +423,7 @@ describe('readSort, withSort', () => {
 	});
 	it('flips the sorted column, sorts another ascending, and writes nothing for the default', () => {
 		const src = q('kind=rack&sort=size&desc=1');
-		expect(`${withSort(src, 'size', { col: 'size', desc: true })}`).toBe('kind=rack&sort=size');
+		expect(`${withSort(src, 'size', { col: 'size', desc: true })}`).toBe('kind=rack');
 		expect(`${withSort(q('kind=rack&sort=size'), 'size', { col: 'size', desc: false })}`).toBe('kind=rack&sort=size&desc=1');
 		expect(`${withSort(src, 'free', { col: 'size', desc: true })}`).toBe('kind=rack&sort=free');
 		expect(`${withSort(q('kind=rack&sort=size'), 'free', { col: 'size', desc: false })}`).toBe('kind=rack&sort=free');
@@ -463,11 +466,18 @@ describe('toCsv', () => {
 describe('sortRows', () => {
 	const r = (name: string, position: string) => ({ name, position, order: {} }) as Row;
 	const rows = [r('b', 'U10'), r('a', 'U9'), r('c', '')];
-	it('keeps ties in their order', () => {
+	it('rejects invalid power thresholds', () => {
+		for (const power of ['-5', 'Infinity']) expect(readFilter(new URLSearchParams({ power })).power).toBeNull();
+		expect(readFilter(new URLSearchParams('power=0')).power).toBe(0);
+	});
+	it('breaks ties by natural ascending name even on descending sorts', () => {
+		for (const desc of [true, false]) {
+			expect(sortRows([r('x10', ''), r('x2', ''), r('d', 'U1'), r('a', 'U1')], 'position', desc).map(x => x.name)).toEqual(['a', 'd', 'x2', 'x10']);
+		}
 		expect(sortRows([r('x', 'U1'), r('y', 'U1'), r('z', 'U1')], 'position', false).map((x) => x.name)).toEqual(['x', 'y', 'z']);
 	});
 	it('sorts text, numbers in numeric order, either way, without touching the input', () => {
-		expect(sortRows(rows, 'position', false).map((x) => x.position)).toEqual(['', 'U9', 'U10']);
+		expect(sortRows(rows, 'position', false).map((x) => x.position)).toEqual(['U9', 'U10', '']);
 		expect(sortRows(rows, 'position', true).map((x) => x.position)).toEqual(['U10', 'U9', '']);
 		expect(sortRows(rows, 'name', false).map((x) => x.name)).toEqual(['a', 'b', 'c']);
 		expect(rows.map((x) => x.name)).toEqual(['b', 'a', 'c']);

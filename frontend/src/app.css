@@ -83,6 +83,8 @@
 	--focus-on-paper: var(--paper-frame);
 	--plan-paper-ink: #333;
 	--paper-frame: #4a5063;
+	--paper-pending: #8839ef;
+	--paper-pending-fill: color-mix(in srgb, var(--paper-pending) 14%, var(--paper));
 	--paper-u-line: #ddd;
 	--paper-hatch: repeating-linear-gradient(135deg, var(--paper) 0 2px, transparent 2px 6px);
 	--paper-item-border: rgb(0 0 0 / 0.35);

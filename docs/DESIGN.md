@@ -372,8 +372,10 @@ A 9em-wide column on white paper with a light grey line every U (12px a U), in a
 `rack-frame` border. Each item fills its U range in its project's color (or unowned grey)
 with the fixed ink color, a 1px 35% black edge, and its name centered in bold, scaled from 11px
 at 1U to 22px at 4U and above. Ghosts also use 11px. Out-of-scope items use paper hatching
-with legible names. Pending positions use the paper selection tokens `--plan-selection`
-and `--paper-selection-fill`. Keep U geometry to scale. Full names are available on
+with legible names. Pending positions use a dashed fixed Mauve `--paper-pending` stroke
+and `--paper-pending-fill` in every flavour. The SVG and PDF key uses the same stroke.
+A solid 2px `--plan-selection` outline keeps the picked position distinct and leaves claim
+numbers legible. Milestone rings are static. A phone shows one rail at a time. Keep U geometry to scale. Full names are available on
 hover and focus. A separate list provides distinct targets for dense rows. 0U items
 sit below the face as full-sized chips. The face looks the same in every theme and in the PDF and SVG
 exports.

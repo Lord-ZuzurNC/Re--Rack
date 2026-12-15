@@ -407,7 +407,7 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 			ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Legend: render.PlanLegend, Drawings: []render.Drawing{render.FloorPlan(plan)}})
 		}
 	}
-	ch.Views = append(ch.Views, rackViews(inv, racks, s)...)
+	ch.Views = append(ch.Views, rackViews(inv, racks, s, nil)...)
 	return ch
 }
 
@@ -437,13 +437,18 @@ func floorPlan(inv inventory, s render.Scope, f models.Floor) (render.Plan, stri
 }
 
 // rackViews are racks under s, two to a page.
-func rackViews(inv inventory, racks []render.Obj, s render.Scope) []pdf.View {
+func rackViews(inv inventory, racks []render.Obj, s render.Scope, claims map[uint][]render.Obj) []pdf.View {
 	var views []pdf.View
 	for pair := range slices.Chunk(racks, 2) {
 		v := pdf.View{}
 		var names []string
 		for _, r := range pair {
-			v.Drawings = append(v.Drawings, render.Rack(r, render.ContentsOf(inv.objs, r.ID), s, inv.scope))
+			contents := render.ContentsOf(inv.objs, r.ID)
+			drawing := render.Rack(r, contents, s, inv.scope)
+			if claims != nil {
+				drawing = render.WithClaims(drawing, r, contents, claims[r.ID])
+			}
+			v.Drawings = append(v.Drawings, drawing)
 			names = append(names, r.Name)
 		}
 		v.Title = "Racks: " + strings.Join(names, ", ")

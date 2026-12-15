@@ -156,7 +156,7 @@ func LargestFreeRun(height int, contents []Obj) float64 {
 	return float64(largest) / 2
 }
 
-func validFreeU(value *float64) bool {
+func validMinimum(value *float64) bool {
 	return value != nil && *value >= 0 && !math.IsInf(*value, 0)
 }
 
@@ -174,7 +174,8 @@ type Filter struct {
 // ReadFilter is the filter in the URL parameters q, named as the views write
 // them (scope.ts readFilter): project, tag, name, free_u, power, reservation.
 // Tag and name are trimmed. Unknown reservation states and invalid free-U
-// thresholds are ignored. Invalid project or power values produce an error.
+// thresholds are ignored, as are negative and nonfinite power thresholds.
+// Invalid project IDs and nonnumeric power values produce an error.
 func ReadFilter(q url.Values) (Filter, error) {
 	f := Filter{Tag: strings.TrimSpace(q.Get("tag")), Name: strings.TrimSpace(q.Get("name"))}
 	if v := q.Get("project"); v != "" {
@@ -184,7 +185,7 @@ func ReadFilter(q url.Values) (Filter, error) {
 		}
 		f.Project = uint(id)
 	}
-	if n, err := strconv.ParseFloat(strings.TrimSpace(q.Get("free_u")), 64); err == nil && validFreeU(&n) {
+	if n, err := strconv.ParseFloat(strings.TrimSpace(q.Get("free_u")), 64); err == nil && validMinimum(&n) {
 		f.FreeU = &n
 	}
 	if v := q.Get("power"); v != "" {
@@ -192,7 +193,9 @@ func ReadFilter(q url.Values) (Filter, error) {
 		if err != nil {
 			return f, fmt.Errorf("power %q is not a number", v)
 		}
-		f.Power = &n
+		if validMinimum(&n) {
+			f.Power = &n
+		}
 	}
 	if r := q.Get("reservation"); slices.Contains([]string{ResNone, ResUpcoming, ResActive, ResExpired}, r) {
 		f.Reservation = r
@@ -230,7 +233,7 @@ func Matches(o Obj, f Filter, projects []Project, free map[uint]float64, today s
 	if !strings.Contains(strings.ToLower(o.Name), strings.ToLower(f.Name)) {
 		return false
 	}
-	if fu, ok := free[o.ID]; validFreeU(f.FreeU) && (o.Kind != models.KindRack || !ok || fu < *f.FreeU) {
+	if fu, ok := free[o.ID]; validMinimum(f.FreeU) && (o.Kind != models.KindRack || !ok || fu < *f.FreeU) {
 		return false
 	}
 	if f.Power != nil && (o.Watts == nil || *o.Watts < *f.Power) {
@@ -280,7 +283,7 @@ func ScopeOf(objs []Obj, projects []Project, f Filter, today string) Scope {
 		if o.Kind == models.KindRack {
 			contents := ContentsOf(objs, o.ID)
 			s.Free[o.ID] = FreeU(o.Height, contents)
-			if validFreeU(f.FreeU) {
+			if validMinimum(f.FreeU) {
 				largest[o.ID] = LargestFreeRun(o.Height, contents)
 			}
 		}

@@ -407,24 +407,24 @@ requests, milestones and hosted VMs (§§7, 10). These checks leave server permi
   unmounts them. Cascading deletion removes them and their power connections.
 - **Rack page** (`/rack/?id=`): draws the front and rear faces, with half-depth ghosts,
   today's milestone and dashed outlines for pending rack-position requests. The caption
-  gives the same free U as every view (a U taken on either rail is not free), the largest
-  free run with its position, and how much of the free space pending requests ask for
+  gives total physical free U across both rails, the largest unclaimed run with its position, and how much of the free space pending requests ask for
   (each half-U counted once even when several requests claim it). Requests that overlap mounted equipment
   have a narrow outline and name the blocking item in the linked request list.
   **Free run** shows each contiguous stretch of physically unoccupied U on the selected
   rail. Choosing a run or clicking a gap selects a position and outlines it as **Picked**.
-  The position selector within the run offers half-U steps, and pending claims are
-  named in the selector and selection status. On a phone the status and actions are
-  brought into view after tapping the face.
-  **Mount here** opens the creation dialog on the rack with the U and rail preselected.
+  The numeric position stays within the run in half-U steps. Switching rails keeps the
+  position if it fits. A tap opens actions beside the pick or in a sticky phone bar.
+  A solid outline and a single warning identify all pending requests on the pick.
+  **Mount** opens creation in place with kind, name, height and project first. **More**
+  includes placement and power settings. U-mounted power supplies always use the rear
+  rail. A blocked position offers the nearest fit when available.
   The same role that can move the rack can mount there, with an admin required when the
   chosen placement overlaps a pending request. A successful mount stays on the rack
   and focuses the new item. **Reserve a slot** opens the request form for readers who
   can file for the rack's project or for any of their projects on an internal rack.
   It carries the selected U and rail and warns about pending claims before opening the form.
   The power section shows load, known maximum draw, unplugged power supplies and overloads.
-  An item move opens under its card with this rack preselected. Use the main faces to
-  pick a position here and the preview faces to pick a position in another rack.
+  An item move opens under its card with this rack preselected. Pick a position on the compact preview beside the fields for either the current or another rack.
   The rack title is its name, with its kind, height, shape and location below it. A full-depth
   item has one card under Front and a stub under Rear. Items that take no U are grouped
   under **On the frame (0U)**. Cards group ownership and tags under **Project and tags**.
@@ -611,9 +611,9 @@ selected floor's summary give the physical rack count, total free U and empty ra
 count regardless of scope. Floor contents lists each rack-space once, with a Scope column
 and an **Only in scope** toggle. The separate list holds the other floor contents.
 rack-view draws the racks in
-scope, dims their contents that are out of scope, and lists the in-scope objects outside
+scope, hatches their contents that are out of scope, and lists the in-scope objects outside
 any rack. device-list has one row per object in scope. Its *size* is a rack's own height
-or a mounted item's U count, its *position* a mounted item's U (`0U` on the frame), its
+or a mounted item's U count, its *position* a mounted item's U (`frame` for a 0U mount), its
 *free U* the largest contiguous run on a rack, and its *reservation* the dates of the
 window (sorting by release date). Its *power* is a power supply's load when positive or
 another object's declared watts. A row opens the
@@ -709,7 +709,7 @@ neutral.
   dismiss the preview. Changing a filter or floor clears the plan selection. The plan key
   names each mark and lists device-appropriate controls. A floor with no rooms or stock
   areas has an empty state that links authorized readers to the building editor.
-- **rack-view**: all racks by default, filterable. 1 rack = 1 front view + 1 rear view, all
+- **rack-view**: all racks by default, filterable. Front and rear faces (front only on two-post racks), all
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
   drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
   is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
@@ -718,32 +718,40 @@ neutral.
   `dark-blue`, `dark-green`, `purple` and `brown`. The U numbers run between the two faces,
   1 at the bottom. A half-depth item leaves the other face free: that face draws it as a
   dashed grey ghost reading "name · rail" (not on a 2-posts rack, which has no rear rails).
-  The SVG and PDF exports also draw these ghosts. The rack caption gives total free U
-  and the largest contiguous run with inclusive positions. The legend above the racks
+  The SVG and PDF exports also draw these ghosts, pending outlines and their key.
+  The caption separates physical free U, the union of pending claims on that free space
+  and the largest unclaimed run. The Free U filter still uses the largest physically
+  free run. The collapsible legend above the racks
   explains project colors, pending outlines, the filter hatch, milestone rings and the
   reservation markers. A diamond marks an active or upcoming reservation; an exclamation
   mark beside it indicates an active reservation ending within seven days. The rack's
-  pending claims are shown on their rails, filtered by project when a project is selected.
+  pending claims include every project on each displayed rack.
   On phones one Front/Rear control switches all the racks together. Item details open on
   hover, keyboard focus or the first touch. They include an **Open** link and a **Reserve**
   link for eligible objects and readers. A free U opens a prefilled rack-position request
-  for readers allowed to file for that rack.
+  for readers allowed to file for that rack. **Request space** offers the same action by
+  keyboard. Filing and cancelling return to the filtered rack view. On phones details
+  open in a closable sheet below the item. Changing filters dismisses details.
 - **device-list**: table, one row per item. Columns: name, kind, rack, position, size,
   free U, rack-space, room, building, reservation, power, project; the project name follows
   a swatch of its color (grey and "Internal" for none, sorted after every project); counts
   and positions are right-aligned. The sort lives in the URL (`sort=<column>`, `desc=1`), as
   the filter does. The header stays in view down a long list, and one result count sits
   beside CSV and PDF. All and Racks put Free U in the first filter row. On phones the
-  filter form folds under **Filters**, and the name column stays visible during horizontal
-  scrolling. Press `/` to focus the Name filter.
+  filter form folds under **Filters** and rows stack below 45rem. On desktop Name stays
+  visible during horizontal scrolling. Sorts place blanks last and break ties by name.
+  A third click restores ascending name order. Press `/` to focus the Name filter.
   The sidebar's three lists (§13) drop redundant columns: Racks has no Rack, Kind, Position
   or Power; Rackable has no Rack-space or Free U; Not-Rackable shows Location in place of
   the rack columns and omits Kind. Columns empty across the list are omitted, with Room
-  and Building always included. Rack rows leave the Rack cell blank.
+  and Building always included alongside Name. Empty lists retain their headers. Rack rows leave the Rack cell blank.
   Checkboxes select individual rows or all visible rows. Filtering preserves hidden
-  ticks, reports how many are hidden and offers **Clear selection**. CSV and PDF export
+  ticks, reports how many are hidden and offers **Show them** and **Clear selection**.
+  Shift-click selects a range in displayed order. **Add tag** and **Reserve** preview
+  eligible visible ticks and name skipped rows. Each write uses the existing permissions.
+  Successful rows are unchecked and failures remain selected with a reason. CSV and PDF export
   the checked visible rows, or all visible rows if none are checked, in the same column
-  order and sort. Both always include Room and Building. Their filenames include the
+  order and sort. Both show the export count and always include Name, Room and Building. Their filenames include the
   list name and UTC date. The device-list PDF query may repeat `selected=<kind>:<id>`
   to restrict the export to specific rows within the current filter. An empty list
   offers to clear its filters and shows the largest available run when a Free U filter
@@ -767,15 +775,11 @@ neutral.
   items, shows the latest relevant release date and links to that milestone's items
   in device-list. Below the grid, the milestone table shows **Alert lead** in days.
   Under-way milestones use the strongest warning treatment, approaching ones use the
-  warning hue, and past ones use a neutral badge. In the visual views
-  (global-visual/rack-view), items belonging to the project pulse ("breathing") in the
-  project's color during the milestone window: on rack-view a rack's frame with a soft glow
-  growing and fading around it, its items in that project held still with a ring in their text
-  color, and the rack's caption naming the milestone and its end ("Milestone: Orion go-live ·
-  until 11 Dec 2026"), as an item's tooltip does, a device-list row with its background
-  swinging between transparent and a light tint, and the calendar's chip of an event on
-  today glowing the same way. One shared animation (`breathe`, 2.4 s, ease-in-out); under
-  reduced motion it holds still at its peak. Global-visual marks a rack with a **Milestone**
+  warning hue, and past ones use a neutral badge. Rack faces use static rings and a caption naming the milestone,
+  its end and the affected count. Device lists show the milestone once above the rows
+  and tint the affected rows. The calendar chip for an event today and the row tint
+  share the existing breathe animation (2.4 s, ease-in-out), held at its peak under
+  reduced motion. Global-visual marks a rack with a **Milestone**
   label on the plan and in the table when its project or contents have a milestone today.
 
 ## 11. Alerts & Notifications

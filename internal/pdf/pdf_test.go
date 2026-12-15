@@ -79,7 +79,9 @@ func testDoc() (Doc, []View) {
 		{Kind: models.KindPowerSupply, ID: 4, Name: "delta", SizeU: 1}} // no project, 0U
 	in := render.Scope{Items: map[string]bool{"server:1": true, "server:2": true, "server:3": true, "power-supply:4": true}}
 	r1 := render.Rack(render.Obj{Kind: models.KindRack, ID: 1, Name: "r1", Height: 42, Shape: "4-posts"}, contents, in, projects)
-	r2 := render.Rack(render.Obj{Kind: models.KindRack, ID: 2, Name: "r2", Height: 12, Shape: "2-posts"}, nil, in, projects)
+	twoPost := render.Obj{Kind: models.KindRack, ID: 2, Name: "r2", Height: 12, Shape: "2-posts"}
+	r2 := render.Rack(twoPost, nil, in, projects)
+	r2 = render.WithClaims(r2, twoPost, nil, []render.Obj{srv(42, "proposal", 1, &five, 1, "front")})
 	x, y := 1500.0, 1200.0
 	plan := render.FloorPlan(render.Plan{
 		Rooms:      []models.Room{{Base: models.Base{ID: 1, Name: "Lab"}, Shape: models.Shape{Corners: []models.Point{{X: 0, Y: 0}, {X: 6000, Y: 0}, {X: 6000, Y: 3000}, {X: 0, Y: 3000}}}}},
@@ -268,7 +270,8 @@ func TestBuildRendered(t *testing.T) {
 			checked++
 		}
 	}
-	if checked != 8+2+4+1+2+54 { // +2: delta's label and fill; +54: the U rulers' numbers
+	if checked != 7+1+2+4+1+2+54 { // +1 for #42 on the single-face rack
+		// +2: delta's label and fill; +54: the U rulers' numbers
 		t.Errorf("checked %d", checked)
 	}
 }
