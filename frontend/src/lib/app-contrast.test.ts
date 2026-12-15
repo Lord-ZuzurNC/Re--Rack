@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { COLORS, projectColor } from './scope';
 
-const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../tokens.css', import.meta.url), 'utf8');
 const tokens = (rule: string) => Object.fromEntries(
 	Array.from(rule.matchAll(/--([\w-]+):\s*([^;]+);/g), ([, key, value]) => [key, value])
 );

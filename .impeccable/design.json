@@ -4,7 +4,7 @@
   "title": "Design System: Re::Rack",
   "extensions": {
     "colorMeta": {
-      "accent-mauve": { "role": "primary", "displayName": "Mauve Reservation", "canonical": "var(--ctp-mauve)", "tonalRamp": ["oklch(25% 0.06 305)", "oklch(35% 0.09 305)", "oklch(45% 0.12 305)", "oklch(55% 0.14 305)", "oklch(65% 0.14 305)", "oklch(76% 0.11 305)", "oklch(85% 0.07 305)", "oklch(94% 0.03 305)"] },
+      "primary": { "role": "primary", "displayName": "Mauve Reservation", "canonical": "var(--ctp-mauve)", "tonalRamp": ["oklch(25% 0.06 305)", "oklch(35% 0.09 305)", "oklch(45% 0.12 305)", "oklch(55% 0.14 305)", "oklch(65% 0.14 305)", "oklch(76% 0.11 305)", "oklch(85% 0.07 305)", "oklch(94% 0.03 305)"] },
       "page-mantle": { "role": "neutral", "displayName": "Mantle Page", "canonical": "var(--ctp-mantle)", "tonalRamp": ["#181926", "#1e2030", "#24273a", "#363a4f", "#494d64", "#5b6078", "#6e738d", "#8087a2"] },
       "surface-base": { "role": "neutral", "displayName": "Base Surface", "canonical": "var(--ctp-base)" },
       "surface-raised": { "role": "neutral", "displayName": "Raised Surface", "canonical": "var(--ctp-surface0)" },
@@ -37,10 +37,10 @@
       { "name": "ring", "value": "0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)", "purpose": "Input and select focus." }
     ],
     "motion": [
-      { "name": "state", "value": "0.12s", "purpose": "Button and link background, border and shadow changes." },
-      { "name": "sidebar-slide", "value": "250ms ease", "purpose": "Sidebar open and close; snaps under reduced motion." },
+      { "name": "state-change", "value": "0.12s", "purpose": "Button and link background, border and shadow changes." },
+      { "name": "sidebar", "value": "250ms ease", "purpose": "Sidebar open and close; snaps under reduced motion." },
       { "name": "logo-glide", "value": "500ms cubic-bezier(0.65, 0, 0.35, 1)", "purpose": "Login to home view transition of the symbol; a 150ms crossfade under reduced motion." },
-      { "name": "breathe", "value": "2.4s ease-in-out infinite", "purpose": "Milestone pulse in the project's color; held at its peak under reduced motion." }
+      { "name": "milestone-pulse", "value": "2.4s ease-in-out infinite", "purpose": "Milestone pulse in the project's color; held at its peak under reduced motion." }
     ],
     "breakpoints": []
   },
@@ -67,7 +67,7 @@
       "refersTo": "button-danger",
       "description": "Destructive action; tints danger-soft on hover.",
       "html": "<button class=\"ds-btn-danger\">Reject</button>",
-      "css": ".ds-btn-danger { display: inline-flex; align-items: center; font: 550 14px/1.2 Inter, system-ui, sans-serif; padding: 0.5rem 0.9rem; border-radius: 6px; border: 1px solid var(--danger-line); background: var(--surface); color: var(--danger); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); cursor: pointer; transition: background 0.12s; } .ds-btn-danger:hover { background: var(--danger-soft); } .ds-btn-danger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; font: 550 14px/1.2 Inter, system-ui, sans-serif; padding: 0.5rem 0.9rem; border-radius: 6px; border: 1px solid var(--danger-line); background: var(--surface); color: var(--danger-text); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); cursor: pointer; transition: background 0.12s; } .ds-btn-danger:hover { background: var(--danger-soft); } .ds-btn-danger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
     },
     {
       "name": "Text Field",
@@ -75,7 +75,7 @@
       "refersTo": "input",
       "description": "Label above its field; Mauve border and ring on focus.",
       "html": "<label class=\"ds-label\">Rack name<input class=\"ds-input\" value=\"R-A12\"></label>",
-      "css": ".ds-label { display: inline-flex; flex-direction: column; gap: 0.25rem; font: 550 12px Inter, system-ui, sans-serif; color: var(--muted); } .ds-input { font: 400 14px Inter, system-ui, sans-serif; color: var(--text); height: 2.25rem; padding: 0.4rem 0.65rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); } .ds-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--ring); }"
+      "css": ".ds-label { display: inline-flex; flex-direction: column; gap: 0.25rem; font: 550 max(11px, 0.85em) Inter, system-ui, sans-serif; color: var(--muted); } .ds-input { font: 400 14px Inter, system-ui, sans-serif; color: var(--text); height: 2.25rem; padding: 0.4rem 0.65rem; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); box-shadow: 0 1px 2px rgb(16 24 40 / 0.06); } .ds-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--ring); }"
     },
     {
       "name": "Status Badges",
@@ -83,7 +83,7 @@
       "refersTo": "badge",
       "description": "Request states as tinted pills with a word, never color alone.",
       "html": "<span class=\"ds-badge ds-pending\">pending</span> <span class=\"ds-badge ds-approved\">approved</span> <span class=\"ds-badge ds-rejected\">rejected</span>",
-      "css": ".ds-badge { display: inline-flex; padding: 0.1em 0.6em; border-radius: 999px; font: 600 11px Inter, system-ui, sans-serif; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); } .ds-pending { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); } .ds-approved { background: var(--success-soft); color: var(--success); border-color: var(--success-line); } .ds-rejected { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-line); }"
+      "css": ".ds-badge { display: inline-flex; padding: 0.1em 0.6em; border-radius: 999px; font: 600 0.8em Inter, system-ui, sans-serif; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); } .ds-pending { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-line); } .ds-approved { background: var(--success-soft); color: var(--success-text); border-color: var(--success-line); } .ds-rejected { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-line); }"
     },
     {
       "name": "Card",
@@ -99,15 +99,15 @@
       "refersTo": "nav-link-current",
       "description": "Current page is Mauve-soft with Mauve text.",
       "html": "<nav class=\"ds-nav\"><a href=\"#\">Global visual</a><a href=\"#\" aria-current=\"page\">Rack view</a><a href=\"#\">Device list</a></nav>",
-      "css": ".ds-nav { display: flex; flex-direction: column; width: 14rem; padding: 0.75rem; background: var(--surface); border-right: 1px solid var(--border); } .ds-nav a { padding: 0.45rem 0.75rem; border-radius: 6px; color: var(--text); font: 500 14px Inter, system-ui, sans-serif; text-decoration: none; } .ds-nav a:hover { background: var(--surface-2); } .ds-nav a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; } .ds-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+      "css": ".ds-nav { display: flex; flex-direction: column; width: 15rem; padding: 1rem 0.75rem; background: var(--surface); border-right: 1px solid var(--border); } .ds-nav a { padding: 0.45rem 0.75rem; border-radius: 6px; color: var(--text); font: 500 14px Inter, system-ui, sans-serif; text-decoration: none; } .ds-nav a:hover { background: var(--surface-2); } .ds-nav a[aria-current='page'] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; } .ds-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
     },
     {
       "name": "Rack Face",
       "kind": "custom",
       "refersTo": "rack-face",
-      "description": "White paper with a line per U, items in their project color; identical in every theme and export.",
+      "description": "White paper with a line per U, items in their project color; fixed colors in every theme and export.",
       "html": "<div class=\"ds-rack\"><div class=\"ds-item\" style=\"grid-row: 2 / span 2; background: #1565c0; color: #fff\">SRV-01</div><div class=\"ds-item\" style=\"grid-row: 5; background: #fbc02d; color: #000\">SW-02</div><div class=\"ds-item\" style=\"grid-row: 7 / span 2; background: #9e9e9e; color: #000\">NAS</div></div>",
-      "css": ".ds-rack { display: grid; grid-template-rows: repeat(10, 12px); width: 9em; border: 2px solid #4a5063; border-radius: 4px; background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px); } .ds-item { grid-column: 1; display: flex; align-items: center; justify-content: center; font: 700 9px/1 Inter, system-ui, sans-serif; border: 1px solid rgb(0 0 0 / 0.35); }"
+      "css": ".ds-rack { display: grid; grid-template-rows: repeat(10, 12px); width: 11em; border: 2px solid #4a5063; border-radius: 4px; background: repeating-linear-gradient(#fff 0 11px, #ddd 11px 12px); } .ds-item { grid-column: 1; display: flex; align-items: center; justify-content: center; font: 600 11px/1 var(--mono); border: 1px solid rgb(0 0 0 / 0.35); }"
     }
   ],
   "narrative": {
@@ -122,20 +122,20 @@
     ],
     "rules": [
       { "name": "The One Accent Rule", "body": "Mauve is the only identity color. Never introduce a second brand hue; anything that needs to stand out uses a semantic or project color for what it means.", "section": "colors" },
-      { "name": "The Paper Rule", "body": "Anything that is exported (rack faces, floor-plan fills, project colors, sockets, selection) keeps its color in every theme. Only the chrome around it themes.", "section": "colors" },
+      { "name": "The Paper Rule", "body": "Rack paper, project fills, plan shapes, sockets and selection marks keep fixed colors. The canvas background, grid, walls and power lines follow the theme.", "section": "colors" },
       { "name": "The Not-Color-Alone Rule", "body": "A state is never shown by color alone: badges carry a word, swatches sit next to a name, and icon buttons keep their action word as label and tooltip.", "section": "colors" },
-      { "name": "The Identifier Rule", "body": "Rack names, U positions, equipment references, project codes and the wordmark are always JetBrains Mono SemiBold. Nothing else is.", "section": "typography" },
+      { "name": "The Identifier Rule", "body": "Rack names, U positions, equipment references, project codes and the wordmark use JetBrains Mono SemiBold. Inline code also uses the mono face.", "section": "typography" },
       { "name": "The Tabular Rule", "body": "Counts, U numbers, watts and dates use `tabular-nums` (`.tabular`), so columns of figures line up.", "section": "typography" },
-      { "name": "The Three Shadows Rule", "body": "Only these three shadows plus the focus ring exist. A new surface picks one of them by how high it floats, never a new value.", "section": "elevation" },
+      { "name": "The Three Shadows Rule", "body": "Use these three shadows for elevation. Focus, swatch and milestone rings are outlines. A new surface picks one of them by how high it floats, never a new value.", "section": "elevation" },
       { "name": "The Breathing Exception", "body": "The one glow in the system is the milestone pulse: an element that belongs to a project in a milestone window today pulses in that project's color (2.4s, ease-in-out). Rows pulse a background tint instead of a glow. Under reduced motion it holds at its peak.", "section": "elevation" }
     ],
     "dos": [
-      "Do take every color from a token in `app.css`; components never hard-code a theme color.",
+      "Do take chrome and paper colors from `tokens.css` and fixed project colors from `scope.ts`.",
       "Do check every change in all four flavors, Latte especially, where accents need the text-mixed variants to reach 4.5:1.",
       "Do set identifiers in JetBrains Mono SemiBold (`.mono`) and figures with `tabular-nums`.",
       "Do keep rack faces, project colors and floor-plan fills theme-independent, as the exports need.",
       "Do pair every project name with its swatch, and every icon-only button with its word as `aria-label` and `title`.",
-      "Do make every motion snap or hold still under `prefers-reduced-motion`."
+      "Do stop spatial motion and pulsing under `prefers-reduced-motion`."
     ],
     "donts": [
       "Don't add a second accent hue, gradients, decorative illustrations or 3D effects.",
