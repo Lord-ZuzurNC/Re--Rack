@@ -73,3 +73,22 @@ func TestMigrateBuildingOrigins(t *testing.T) {
 		}
 	}
 }
+
+func TestTranslateOriginPreservesInput(t *testing.T) {
+	tx, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(tx, models.Tables()...); err != nil {
+		t.Fatal(err)
+	}
+	b := models.Building{Base: models.Base{Name: "B"}, Walls: models.DefaultTemplate().Layout.Walls}
+	if err := tx.Create(&b).Error; err != nil {
+		t.Fatal(err)
+	}
+	before := slices.Clone(b.Walls)
+	out, err := TranslateOrigin(tx, b, b.Walls[0])
+	if err != nil || !slices.Equal(before, b.Walls) || out.Walls[0] != (models.Point{}) {
+		t.Fatalf("input %v, output %v, error %v", b.Walls, out.Walls, err)
+	}
+}

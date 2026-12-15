@@ -1061,6 +1061,8 @@ rack-mounted power-supply), no server or equipment, nothing in a stock-area, no 
 - Every created entity goes through the same checks as if created one by one (§5), so
   applying is never a way around them; the first refusal is named and undoes the apply.
 
+Template validation preserves all layout coordinates, including the original wall and room positions.
+
 Templates can be listed and exported by any signed-in role. Creating, editing and deleting
 them takes a `tech` or `admin`. Deleting a template leaves the buildings made from it in place.
 The Templates gallery shows plans of all floors, counts of their contents, expandable rack

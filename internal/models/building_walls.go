@@ -60,7 +60,7 @@ func (b *Building) checkWalls(tx *gorm.DB) error {
 		outline = []Point{lower, {X: upper.X, Y: lower.Y}, upper, {X: lower.X, Y: upper.Y}}
 	}
 	for _, room := range rooms {
-		if !containsShape(outline, room.Corners) {
+		if !ContainsShape(outline, room.Corners) {
 			return fmt.Errorf("%w: Room %s crosses a wall. Extend the walls around room %q on floor %q, or move the room before saving.", ErrConflict, room.Name, room.Name, room.FloorName)
 		}
 	}
@@ -89,7 +89,7 @@ func containsPlanPoint(outline []Point, p Point) bool {
 	return inside
 }
 
-func containsShape(outline, shape []Point) bool {
+func ContainsShape(outline, shape []Point) bool {
 	for i, a := range shape {
 		if !containsPlanPoint(outline, a) {
 			return false

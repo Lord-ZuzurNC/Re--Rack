@@ -7,6 +7,19 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.24b',
+		date: '2026-12-15',
+		summary: 'Four serious bugs fixed: template walls, report schedules, phone taps on a rack and the Floors menu on phones.',
+		changes: {
+			fixed: [
+				'Saving, duplicating or importing a building template no longer shifts its walls away from its rooms. Templates already damaged this way are repaired when the server starts; buildings are never changed, and any whose rooms fall outside their walls is named in the server log.',
+				'Scheduling a report with a wrong field now points at that field and says what is wrong, instead of doing nothing.',
+				'On a phone, tapping a free U on a rack picks that U and no longer opens a link that scrolls under your finger.',
+				'On a phone, the building editor\'s Floors menu opens fully on screen, upright or sideways.'
+			]
+		}
+	},
+	{
 		version: '0.9.23b',
 		date: '2026-12-13',
 		summary: 'Login says how your token will arrive, and About shows what changed since your last visit.',

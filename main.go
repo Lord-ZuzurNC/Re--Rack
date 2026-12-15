@@ -49,6 +49,9 @@ func main() {
 	} else if seeded {
 		log.Printf("seeded building template %q", models.DefaultTemplateName)
 	}
+	if err := db.RepairTemplateWalls(gdb); err != nil {
+		log.Fatalf("repair template walls: %v", err)
+	}
 	if email := os.Getenv("ADMIN_BOOTSTRAP_EMAIL"); email != "" {
 		created, err := models.BootstrapAdmin(gdb, email)
 		if err != nil {

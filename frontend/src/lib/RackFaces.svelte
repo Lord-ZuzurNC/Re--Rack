@@ -75,13 +75,20 @@
 	const lead = $derived(all.find((e) => breathes(e, breathing)));
 	const named = $derived(milestones.filter((m) => all.some((e) => e.item.project_id === m.project_id)));
 	const ghosts = (face: 'front' | 'rear') => (face === 'rear' && rack.shape === '2-posts' ? [] : contents.filter((p) => railsOf(p).length && !railsOf(p).includes(face)));
+	let ready: Rail | null = null;
 	let pressed: { id: number; x: number; y: number } | null = null;
 	// The U under the pointer. Touch uses a whole row, with the position picker for half-U adjustment.
-	const gap = (ev: PointerEvent, face: Rail) => {
+	const release = (ev: PointerEvent, face: Rail) => {
 		const start = pressed;
 		pressed = null;
 		if (start?.id !== ev.pointerId || isPan(ev.clientX - start.x, ev.clientY - start.y)) return;
-		if (!ongap || ev.target !== ev.currentTarget || (face === 'rear' && rack.shape === '2-posts')) return;
+		if (ev.target === ev.currentTarget) ready = face;
+	};
+	// Scrolling the controls on pointerup would put another target under the ensuing click.
+	const gap = (ev: MouseEvent, face: Rail) => {
+		const released = ready;
+		ready = null;
+		if (released !== face || !ongap || ev.target !== ev.currentTarget || (face === 'rear' && rack.shape === '2-posts')) return;
 		const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
 		const unit = (box.height - 4) / height;
 		const fromTop = (ev.clientY - box.top - 2) / unit;
@@ -176,11 +183,14 @@
 					<div class="side" aria-hidden="true">{face === 'front' ? 'Front' : 'Rear'}</div>
 					<div class="face" role="presentation" class:picking={ongap} data-face={face} style="grid-template-rows: repeat({height * 2}, calc(var(--u-height) / 2))"
 						onpointerdown={(ev) => {
+							ready = null;
+							pressed = null;
 							if (ongap && ev.isPrimary && ev.button === 0 && ev.target === ev.currentTarget)
 								pressed = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
 						}}
-						onpointercancel={() => (pressed = null)}
-						onpointerup={(ev) => gap(ev, face)}>
+						onpointercancel={() => { pressed = null; ready = null; }}
+						onpointerup={(ev) => release(ev, face)}
+						onclick={(ev) => gap(ev, face)}>
 						{#if face === 'rear' && rack.shape === '2-posts'}<span class="note">2-posts: no rear rails</span>{/if}
 						{#each ghosts(face) as p (keyOf(p))}
 							<span class="ghost" class:roomy={heightU(p) > 1} data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
