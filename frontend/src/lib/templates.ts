@@ -154,6 +154,10 @@ export function contentsOf(l: Layout): { floors: number; rooms: number; rackSpac
 	};
 }
 
+/** The name of the first rack a template creates, for a live prefix example; '' when it creates none. */
+export const firstRackName = (l: Layout): string =>
+	l.floors?.flatMap((f) => f.rooms?.flatMap((r) => r.rack_spaces?.flatMap((s) => (s.rack ? [s.rack.name] : [])) ?? []) ?? [])[0] ?? '';
+
 /** contentsOf in words, the counts that are not zero: "2 floors, 1 room, 4 rack-spaces (4 racks), 2 tables, 1 stock-area"; "Walls only" for none. */
 export function contentsText(l: Layout): string {
 	const c = contentsOf(l);

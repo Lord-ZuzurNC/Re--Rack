@@ -515,9 +515,14 @@ the exports' color on paper (3:1 or more on the page, where Latte's own yellow i
 beside its Cables line; clicking it opens a picker under that line, every provider it may
 take as one button (power-supplies with their load once this one is on them, sockets
 with how many cables they already carry), disabled where the server would refuse it. One
-click plugs; Escape or the icon again closes it. No permanently visible dropdown. The
-power-supplies are grouped by where they are: *In this rack* first, then *Elsewhere:
-<rack>* per other rack, then *Not in a rack*. A power-supply's own rows also say what it
+click plugs; Escape, the icon again or the picker's *Cancel* closes it. No permanently
+visible dropdown. The power-supplies are grouped by where they are: *In this rack* first,
+then *Same room: <rack>*; the rest (*Elsewhere: <rack>*, *Not in a rack*) and the sockets
+of other rooms wait behind *Other racks…* and *Other rooms…*. Without a known room
+every group shows. A caveat that holds for the whole list (no declared draw, a shared
+socket) is said once above it. Plugging and unplugging take effect at once, each with an
+*Undo* in its confirmation; neither asks first. A cable to a power-supply links to that
+power-supply's page. A power-supply's own rows also say what it
 *Feeds* (each consumer, linked, with its declared draw), and its maximum draw is changed
 from an *Edit* button there, nowhere else.
 
@@ -639,12 +644,20 @@ shared page (`/object/?kind=<kind>&id=<id>`) for a `server`, `equipment`, `power
 or `non-rack-equipment`. It shows the object's attributes, its project and tags, its
 power cables, its reservation window, and where it physically is, as a link to that rack
 or to the building plan on its room; a mounted one also shows its rack's faces, every other
-item dimmed and the subject outlined. A strip below the title and actions lists approved
-reservations, pending requests, active or upcoming milestones and VM hosting windows
-with their dates and links to the relevant request, calendar or rack view. With no
-holds it says "Nothing holds this object". The title area also shows its kind, the project
-swatch and name, *Copy name* and labelled previous and next links.
-*Move* opens the destination form. When mounted in a rack, its faces show clickable
+item dimmed and the subject ringed in a fixed dark outline; the sentence above them names
+the rack, U, room, floor and building and is followed by a *Rack view* link. A strip
+below the title and actions lists approved reservations, pending requests, active or
+upcoming milestones and VM hosting windows with their dates and links to the relevant
+request or calendar day. A milestone under way reads "Now, until <date>"; one ahead gives
+its window and the days left ("22–24 Dec 2026 (in 8 days)") and, like a reservation not
+begun, is shown quieter. An overloaded power-supply leads the strip of its own page and
+of every object plugged into it, in the danger colour, so the strip never says "Nothing
+holds this object" over an overload. With no holds and no overload it says so. The title
+area also shows its kind, the project swatch and name, a *Copy name* icon and labelled
+previous and next links. A link naming an unknown kind, no id or an id that no longer
+exists says which, with *Back* and a link to the device list, and loads nothing else.
+*Move* opens the destination form: its targets are grouped by building and room, the
+current one marked, with a filter on place or name. When mounted in a rack, its faces show clickable
 free U runs for the selected mount. Move, project changes and Delete show the same reservations,
 pending requests, milestones, VM windows and power connections. Acknowledgment names
 the project leads other than the reader. A change of target resets the checkbox. The
@@ -660,7 +673,9 @@ card lists each hosted project's name, swatch, window and request, and the autho
 *VM host* badge with those project swatches.
 Each editable card has an *Edit* action in its header. Its form replaces the card's
 read view and has *Save* and *Cancel*. Power is edited in the Power card. Rail, U
-position and destination change through *Move*. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
+position and destination change through *Move*. Depth and height change in place when
+nothing else occupies the rails and U they would take (a full-depth item going half picks
+the rail it keeps); otherwise the form names what is in the way and points to *Move*. A drilled-into page (an object's, a rack's, a building's editor) has a *Back*
 link above its title, to the page it hangs off: the list of its kind for an object (Racks,
 Rackable or Not-Rackable), Buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
@@ -810,6 +825,8 @@ neutral.
   views, Calendar, Reports, Requests and Templates: the bell icon alone with a bare count
   of the unread ones. Its list is a popover that Escape or a click outside closes, headed by
   **Mark all read** and **Delete all read**; each notification has a × that deletes it.
+  The count appears once the list has loaded. A deletion leaves the list at once and
+  offers *Undo* for 15 seconds; the server is told when that time is up or the page is left.
   Hardware alerts link to the rack or object. Request alerts link to Requests,
   and `GET /api/v1/notifications` includes a `milestone_url` for alerts whose
   milestone still exists, opening Calendar for its project and start month.
@@ -943,24 +960,42 @@ are more, Building templates), **Objects** (Racks, Rackable, Not-Rackable,
 Tags), **Views** and **Planning** (Projects, Requests, Calendar, Reports). **Account**
 (Settings, Theme, About, then who is signed in and Log out) is one block pinned to the
 sidebar's foot, flush with it, below the groups above it however short those are:
-- **Home**: The *Today* section links to requests to decide, the reader's pending
-  requests, reservations ending within seven days, power alerts and milestone freezes.
-  A freeze tile uses its project's color, counts affected objects and says "Do not move
-  until" its end date. Zero counts share a quiet line. The next milestone appears beneath
-  the tiles. The *Buildings* section has the building table with free U, the number of
+- **Home**: The *Today* section has at most four action tiles: requests to decide, the
+  reader's own pending requests (for a lead, those waiting on someone else), reservations
+  ending within seven days and power alerts. Notifications stay with the bell. Milestone
+  freezes are one compact *Do not move* list: project swatch and name, affected objects
+  and "Frozen until <end>", or "Freeze from <start> to <end>" for a window not begun.
+  Zero counts share a quiet line. The next milestone appears beneath, unless a freeze line
+  already covers it. A count is shown only once every list it depends on has loaded:
+  otherwise the cell shows an en dash or *Unavailable*, never a zero. On a phone each
+  building is a compact card and a *Sort by* select replaces the column headers. The *Buildings* section has the building table with free U, the number of
   racks with available U and the largest continuous run, linked to the building's rack
   inventory. It also shows floors, rooms, stock areas and racks placed out of rack
   spaces. An admin can open *New building* and start from a template or an empty plan.
-  `/?new=<template id>` opens the form with that template selected.
+  `/?new=<template id>` opens the form with that template selected, titled *New building
+  from <template>*; an unknown id says the template was not found. The name comes first,
+  the rack prefix shows the first rack's resulting name live, and a cancelled draft is
+  kept until a building is created. Cancel returns to Templates only when the form was
+  opened from there (`&from=templates`).
 - **Objects**: **Racks**, **Rackable** (`server`, `equipment`, `power-supply`, the 0U one
   included) and **Not-Rackable** (`non-rack-equipment`): device-list (§10) narrowed to
   those kinds.
 - **Projects** (`/projects/`): Search and sort projects, or open a card directly with
-  `?id=<project id>`. The card leads with its active freeze or next milestone, lists its
-  milestones and links to add one in Calendar with the project prefilled. The footprint
-  links to matching inventory and shows when an active reservation ends. Managers can
-  open the team fold to stage role changes and apply them with *Save*. *Show closed*
-  reveals closed cards and authorized users can reopen them.
+  `?id=<project id>`. Search covers name, code, own tag and shared tags; search, sort and
+  *Show closed* are carried in the URL (`q`, `sort`, `closed`). Cards are ranked: frozen
+  now, then the soonest next milestone, then by name; name and code sorts stay selectable.
+  The card leads with "Do not move: …" or its next milestone, lists its next three
+  milestones with "+N more" to Calendar, and links to add one there with the project
+  prefilled, returning to Projects on save or cancel (`return=`). The quieter footprint
+  links to matching inventory and shows when an active reservation ends; while inventory
+  is loading or failed it says so instead of counting. Edit, Close and Delete sit together
+  in the card head; Delete names what blocks it. Managers can open the team fold to stage
+  role changes and apply them with *Save*; a staged change is marked unsaved on its row
+  and on the closed fold. *Show closed (N)* reveals closed cards and authorized users can
+  reopen them. Closing confirms what it means (read-only, hidden behind *Show closed*,
+  left out of project pickers), says where the card went and offers *Undo*. The project
+  form names the owner of a code or tag already in use before saving. Deleting a card
+  opened alone returns to the full list.
 - **Tags** (`/tags/`): a standalone, searchable directory sorted by tag name or matching
   device count. Includes unused project tags, shared tags and tags on all object and
   container kinds (§4). Each row links to device-list (`?tag=`) and shows counts by kind

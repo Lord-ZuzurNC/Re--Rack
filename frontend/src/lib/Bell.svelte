@@ -2,17 +2,15 @@
 	// The in-app ("push", SPEC §11) alerts of the logged-in account: the bell and a bare
 	// count of the unread ones, opening the list. Each is markable as read and deletable (×);
 	// the list's head marks all read or deletes all read. Only ever this account's own.
-	import { onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
+	import { later } from '#lib/later';
+	import { notice, say } from '#lib/notice.svelte';
 	import { api } from '#lib/api';
 	import { formatUTC } from '#lib/dates';
 	import { KIND_LABELS, objectHref, type ObjKind } from '#lib/scope';
 	import { errorText, plural } from '#lib/text';
 
-	let { inline = false, popoverId, onunread }: {
-		inline?: boolean;
-		popoverId?: string;
-		onunread?: (count: number | null) => void;
-	} = $props();
+	let { inline = false, popoverId }: { inline?: boolean; popoverId?: string } = $props();
 	const generatedId = $props.id();
 	const id = $derived(popoverId ?? generatedId);
 
@@ -47,7 +45,6 @@
 	let busy = $state(false);
 	let loaded = $state(false);
 	let available = $state(false);
-	$effect(() => onunread?.(available ? unread : null));
 	const act = async (fn: () => Promise<void>) => {
 		if (busy) return;
 		const focused = document.activeElement;
@@ -70,18 +67,43 @@
 		const saved = await api<Notification>('POST', `notifications/${n.id}/read`);
 		n.read = saved.read;
 	});
-	const remove = (n: Notification) => act(async () => {
-		await api('DELETE', `notifications/${n.id}`);
-		list = list.filter((m) => m.id !== n.id);
-	});
+	// A deletion waits for a change of mind: the rows leave the list at once, the server is
+	// told when the Undo notice has had its time, or when this page is left.
+	// shortcut: a tab closed within those 15s keeps the notification, add a keepalive flush on pagehide if that matters.
+	let pending: { flush: () => void } | undefined;
+	function discard(gone: Notification[]) {
+		if (busy || !gone.length) return;
+		pending?.flush();
+		const ids = new Set(gone.map((n) => n.id));
+		const before = [...list];
+		list = list.filter((n) => !ids.has(n.id));
+		const restore = () => {
+			const kept = new Set(list.map((n) => n.id));
+			list = before.filter((n) => kept.has(n.id) || ids.has(n.id));
+		};
+		const undo = () => {
+			job.cancel();
+			pending = undefined;
+			restore();
+		};
+		const job = later(() => {
+			pending = undefined;
+			if (notice.undo === undo) notice.undo = undefined; // too late to take back
+			void Promise.all([...ids].map((id) => api('DELETE', `notifications/${id}`))).catch((err) => {
+				error = errorText(err);
+				restore();
+			});
+		}, 15000);
+		pending = job;
+		say(gone.length === 1 ? 'Notification deleted.' : `${plural(gone.length, 'notification')} deleted.`, undo);
+	}
+	onDestroy(() => pending?.flush());
+	const remove = (n: Notification) => discard([n]);
 	const markAllRead = () => act(async () => {
 		await api('POST', 'notifications/read');
 		for (const n of list) n.read = true;
 	});
-	const deleteAllRead = () => act(async () => {
-		await api('DELETE', 'notifications/read');
-		list = list.filter((n) => !n.read);
-	});
+	const deleteAllRead = () => discard(list.filter((n) => n.read));
 
 	// The list is a native popover, like the sidebar's theme menu: Escape or a click outside
 	// closes it. It opens under its button, right-aligned with it.
@@ -105,9 +127,9 @@
 </script>
 
 <div class="bell" class:inline data-bell>
-	<button type="button" bind:this={button} popovertarget={id} aria-controls={id} aria-expanded={open} aria-label="Notifications, {unread} unread">
+	<button type="button" bind:this={button} popovertarget={id} aria-controls={id} aria-expanded={open} aria-label={available ? `Notifications, ${unread} unread` : 'Notifications'}>
 		<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-		<span class="count tabular" class:none={!unread} data-unread>{unread}</span>
+		{#if available}<span class="count tabular" class:none={!unread} data-unread>{unread}</span>{/if}
 	</button>
 	<div class="sr-only" role="status">{!loaded ? 'Loading notifications…' : error ? '' : list.length ? `${plural(unread, 'unread notification')}.` : 'No notifications yet.'}</div>
 	<div {id} class="panel" popover="auto" role="region" aria-labelledby={`${id}-title`} tabindex="-1" bind:this={menu} onbeforetoggle={place} ontoggle={toggled} onfocusout={dismissOnBlur}>
@@ -262,6 +284,13 @@
 		margin-left: auto;
 		padding: 0 0.4rem;
 		line-height: 1.2;
+		min-width: 24px;
+	}
+	@media (pointer: coarse) {
+		.dismiss {
+			min-width: 44px;
+			min-height: 44px;
+		}
 	}
 	.read {
 		color: var(--muted);

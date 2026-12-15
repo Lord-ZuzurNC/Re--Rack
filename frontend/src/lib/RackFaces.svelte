@@ -563,7 +563,8 @@
 	.compact { width: min(100%, 26rem); }
 	.compact .rail { flex: 1; min-width: 0; }
 	.compact .face { width: 100%; }
-	.compact .item.subject { outline: 2px solid currentColor; outline-offset: -2px; }
+	/* A fixed dark ring outside the item: an item's own ink vanishes on a dark project colour. */
+	.compact .item.subject { outline: 2px solid var(--paper-frame); outline-offset: 1px; z-index: 2; }
 	.subject-legend { display: block; color: var(--text); }
 	.free-run {
 		grid-column: 1;

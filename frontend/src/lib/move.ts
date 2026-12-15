@@ -2,10 +2,11 @@
 // window, the approved request behind it, and its project's milestone windows not over yet.
 // Nothing here refuses a move: the server holds who may move what; this names what is at
 // stake so the confirmation is an informed one.
-import { formatDate } from './dates';
+import { daysUntil, formatDate, formatRange } from './dates';
 import { covers, type Milestone } from './milestones';
 import { requestWindow, type Request } from './requests';
-import { plural } from './text';
+import { indexInventory, locate, placeLabel, type Entry, type Obj, type Places } from './scope';
+import { named, plural } from './text';
 
 interface Movable {
 	id: number;
@@ -93,6 +94,8 @@ export interface ObjectHold {
 	label: string;
 	window: string;
 	href: string;
+	/** Not begun yet: shown quieter than a hold under way. */
+	upcoming: boolean;
 }
 
 export function objectHolds(kind: string, item: Movable, requests: Request[], events: Milestone[], today: string, hosts: { id: number; project_name: string }[]): ObjectHold[] {
@@ -101,24 +104,27 @@ export function objectHolds(kind: string, item: Movable, requests: Request[], ev
 	if (reservation) lines.push({
 		label: reservation.request ? `Approved: request #${reservation.request.id}` : 'Reservation',
 		window: reservation.window,
+		upcoming: !!item.reservation_from && item.reservation_from.slice(0, 10) > today,
 		href: reservation.request ? requestHref(reservation.request.id) : holdCalendarHref(item.reservation_from ?? today, item.project_id)
 	});
 	for (const request of requests) {
 		const forItem = request.item_kind === kind && request.item_id === item.id;
 		const forVM = kind === 'server' && request.type === 'vm' && request.server_id === item.id;
 		if (request.status === 'pending' && (forItem || forVM)) {
-			lines.push({ label: `Pending: request #${request.id}`, window: requestWindow(request), href: requestHref(request.id) });
+			lines.push({ label: `Pending: request #${request.id}`, window: requestWindow(request), href: requestHref(request.id), upcoming: false });
 		}
 		// Stryker disable next-line EqualityOperator: equivalent, a timestamp never equals a date
 		if (request.status !== 'approved' || !forVM || (request.reservation_to && request.reservation_to < today)) continue;
 		const host = hosts.find((project) => project.id === request.project_id);
-		if (host) lines.push({ label: `VM hosting for ${host.project_name} · request #${request.id}`, window: requestWindow(request), href: requestHref(request.id) });
+		if (host) lines.push({ label: `VM hosting for ${host.project_name} · request #${request.id}`, window: requestWindow(request), href: requestHref(request.id), upcoming: false });
 	}
 	for (const event of projectMilestones(item, events, today)) {
+		const now = covers(event, today);
 		lines.push({
 			label: `Milestone: ${event.name}`,
-			window: `${formatDate(event.from)} – ${formatDate(event.to)}`,
-			href: holdCalendarHref(covers(event, today) ? today : event.from, event.project_id)
+			window: now ? `Now, until ${formatDate(event.to)}` : `${formatRange(event.from, event.to)} (in ${plural(daysUntil(event.from, today), 'day')})`,
+			href: holdCalendarHref(now ? today : event.from, event.project_id),
+			upcoming: !now
 		});
 	}
 	return lines;
@@ -138,4 +144,26 @@ export function unknownStakes(requestsFailed: boolean, eventsFailed: boolean, ca
 	if (eventsFailed) lines.push('Holds unknown: events could not load.');
 	if (cablesFailed) lines.push('Power connections unknown: cables could not load.');
 	return lines;
+}
+
+/**
+ * Where an object may move, grouped by place ("HQ › Room 1") so two racks of the same name
+ * are told apart: each `holders` kind's containers, a rack with its height and shape, the
+ * one it is in marked current. `query` keeps the targets whose place or name contains it.
+ */
+export function moveTargets(holders: string[], racks: Obj[], places: Places, current: { parent_type: string; parent_id: number }, query = ''): { label: string; options: { value: string; label: string }[] }[] {
+	const entries = racks.map((item): Entry => ({ kind: 'rack', item }));
+	const index = indexInventory(entries, places);
+	const q = query.trim().toLowerCase();
+	const groups = new Map<string, { value: string; label: string }[]>();
+	for (const h of holders) {
+		for (const c of h === 'rack' ? racks : places[h] ?? []) {
+			// Located as something held by it would be: through the rack, or the place itself.
+			const where = placeLabel(locate({ kind: 'equipment', item: { parent_type: h, parent_id: c.id } } as Entry, entries, places, index)) || 'Not on a plan';
+			const label = named(h, c.name) + (h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : '') + (current.parent_type === h && current.parent_id === c.id ? ' (current)' : '');
+			if (!`${where} ${label}`.toLowerCase().includes(q)) continue;
+			groups.set(where, [...(groups.get(where) ?? []), { value: `${h}:${c.id}`, label }]);
+		}
+	}
+	return [...groups].map(([label, options]) => ({ label, options })).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
 }

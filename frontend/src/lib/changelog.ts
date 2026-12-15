@@ -7,6 +7,26 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.30b',
+		date: '2026-12-15',
+		summary: 'Home, the object page and projects say more with less, and every delete or close can be undone.',
+		changes: {
+			new: [
+				'Deleting a notification, plugging or unplugging a cable and closing a project can be undone.',
+				'Projects keep their search, sort and Show closed in the address, and sort by upcoming milestones.'
+			],
+			changed: [
+				'Home Today shows what not to move and when freezes start and end.',
+				'The object page groups Move targets by building and room, and shows sockets from the same room first.',
+				'A placed item can change depth in place when the space allows it.',
+				'On phones, Home lists buildings as compact cards with a sort menu.'
+			],
+			fixed: [
+				'A broken object link says what is wrong instead of an empty page.'
+			]
+		}
+	},
+	{
 		version: '0.9.29b',
 		date: '2026-12-15',
 		summary: 'Conflicting requests are decided as one choice, and the calendar keeps milestones steady and lists days on phones.',

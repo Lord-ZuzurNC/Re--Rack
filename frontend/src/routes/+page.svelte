@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Load from '#lib/Load.svelte';
-	import { loadTask } from '#lib/load.svelte';
+	import { loadTask, type LoadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -11,7 +11,7 @@
 	import { loadBuildings } from '#lib/buildings.svelte';
 	import { buildingCounts, sortBy, type Lists } from '#lib/inventory';
 	import Logo from '#lib/Logo.svelte';
-	import { contentsText, type BuildingTemplate } from '#lib/templates';
+	import { contentsText, firstRackName, type BuildingTemplate } from '#lib/templates';
 	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText, plural } from '#lib/text';
 	import { formatDate, localDay } from '#lib/dates';
@@ -20,7 +20,7 @@
 	import { KIND_LABELS, OBJ_PATHS, contentsOf, freeU, largestRun, projectColor, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
 	import { leadsAny, type Me, type Membership } from '#lib/roles';
-	import { todayCounts, todayMilestones } from '#lib/today';
+	import { freezeText, todayCounts, todayMilestones } from '#lib/today';
 	import Callout from '#lib/Callout.svelte';
 	import { say } from '#lib/notice.svelte';
 
@@ -31,7 +31,6 @@
 	let memberships = $state<Membership[]>([]);
 	let milestones = $state<Milestone[]>([]);
 	let projects = $state<Project[]>([]);
-	let unread = $state<number | null>(null);
 	const lead = $derived(!!me && leadsAny(me, memberships));
 	const racks = $derived(entries.filter((e) => e.kind === 'rack').map(({ item }) => {
 		const contents = contentsOf(entries, item.id);
@@ -68,16 +67,25 @@
 		loading: inventoryLoads.some(({ task }) => task.loading),
 		error: inventoryLoads.some(({ task }) => task.error)
 	});
+	// A figure is shown only once every list it is counted from has loaded: no false zero.
+	const ready = (...tasks: LoadTask[]) => tasks.every((task) => !task.loading && !task.error);
+	const freeLoads = () => [floorsLoad, roomsLoad, spacesLoad, ...inventoryLoads.map(({ task }) => task)];
+	const known = $derived({
+		floors: ready(floorsLoad),
+		rooms: ready(floorsLoad, roomsLoad),
+		stock: ready(floorsLoad, roomsLoad, stockLoad),
+		racks: ready(floorsLoad, roomsLoad, spacesLoad, inventoryLoads.find(({ kind }) => kind === 'rack')!.task),
+		free: freeLoads().some((task) => task.loading) ? 'loading' : freeLoads().some((task) => task.error) ? 'error' : 'ok'
+	});
 	const requestsReady = $derived(!requestsLoad.loading && !requestsLoad.error);
 	const inventoryReady = $derived(!hardwareStatus.loading && !hardwareStatus.error);
 	const quiet = $derived.by(() => {
 		const lines: string[] = [];
 		if (requestsReady && (lead || admin) && !t.approve) lines.push('no requests to decide');
-		if (requestsReady && !lead && me && !t.mine) lines.push('no pending requests of yours');
+		if (requestsReady && me && !t.mine) lines.push('no pending requests of yours');
 		if (requestsReady && inventoryReady && !t.expiring) lines.push('no reservations ending soon');
 		if (inventoryReady && !t.power) lines.push('no power alerts');
 		if (inventoryReady && !milestonesLoad.loading && !milestonesLoad.error && !planning.freezes.length) lines.push('no milestone freezes');
-		if (unread === 0) lines.push('no unread notifications');
 		return lines.join(' · ');
 	});
 	const projectName = (id: number) => projects.find((project) => project.id === id)?.project_name ?? `Project #${id}`;
@@ -89,6 +97,7 @@
 	let rackPrefix = $state('');
 	const defaultRackPrefix = $derived(name.trim() ? `${name.trim()}-` : '');
 	const picked = $derived(templates.find((t) => t.id === templateId));
+	const firstRack = $derived(picked ? firstRackName(picked.layout) : '');
 	let busy = $state(false);
 	let nameInput = $state<HTMLInputElement>();
 	let error = $state('');
@@ -117,7 +126,13 @@
 	const requestsLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
 	const membershipLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
 	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; admin = value.global_role === 'admin'; if (admin) void templatesLoad.run(); });
-	const templatesLoad = task(() => api<typeof templates>('GET', 'building-templates'), (value) => { templates = value; const asked = Number(page.url.searchParams.get('new')); if (page.url.searchParams.has('new')) void openNew(templates.some((t) => t.id === asked) ? asked : null); });
+	const templatesLoad = task(() => api<typeof templates>('GET', 'building-templates'), (value) => {
+		templates = value;
+		if (!page.url.searchParams.has('new')) return;
+		const asked = Number(page.url.searchParams.get('new'));
+		const found = templates.some((t) => t.id === asked);
+		void openNew(found ? asked : null, found ? '' : 'Template not found: it may have been deleted. Pick another template or start from an empty plan.');
+	});
 	const inventoryLoads = (Object.keys(OBJ_PATHS) as ObjKind[]).map((kind) => ({
 		kind,
 		task: task(() => api<Obj[]>('GET', OBJ_PATHS[kind]), (value) => {
@@ -126,12 +141,13 @@
 	}));
 	onMount(() => { void Promise.allSettled([buildingsLoad.run(), floorsLoad.run(), roomsLoad.run(), stockLoad.run(), spacesLoad.run(), requestsLoad.run(), milestonesLoad.run(), projectsLoad.run(), membershipLoad.run(), accountLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
 
-	// The form, fresh: the asked template, else the only one, else none picked yet.
-	async function openNew(picked: number | null = null) {
+	// The asked template, else the one already picked, else the only one. A draft left by
+	// Cancel is kept: only a created building clears the name and prefix.
+	async function openNew(picked: number | null = null, problem = '') {
 		createdBuilding = false;
-		[name, newError, rackPrefix] = ['', '', ''];
-		templateId = picked ?? (templates.length === 1 ? templates[0].id : null);
-		start = templates.length ? 'template' : 'empty';
+		newError = problem;
+		templateId = picked ?? templateId ?? (templates.length === 1 ? templates[0].id : null);
+		if (!templates.length) start = 'empty';
 		dialog.showModal();
 		await tick();
 		nameInput?.focus();
@@ -149,6 +165,7 @@
 					: await api<{ id: number; name: string }>('POST', 'buildings', { name: name.trim() });
 				createdBuilding = true;
 				dialog.close();
+				[name, rackPrefix] = ['', ''];
 				say(`Building ${b.name} created.`);
 				await loadBuildings(); // the sidebar links it too
 				await goto(`/building/?id=${b.id}` + (start === 'template' ? `&from=${templateId}` : ''));
@@ -162,7 +179,7 @@
 
 <main>
 	<h1>Home</h1>
-	<Bell popoverId="home-notifications" onunread={(count) => unread = count} />
+	<Bell />
 	<section class="today" aria-labelledby="today-title">
 		<h2 id="today-title">Today</h2>
 		<p class="muted">Requests, reservations and milestones affecting work today or in the next 7 days.</p>
@@ -181,25 +198,24 @@
 				<div class="tile card" aria-busy="true"><strong aria-hidden="true">…</strong><span>Checking requests</span></div>
 			{:else}
 				{@render tile(t.approve, t.approve === 1 ? 'Request to decide' : 'Requests to decide', '/requests/?scope=toDecide&status=pending', 'approve', 'accent')}
-				{#if !lead}
-					{@render tile(t.mine, 'Your pending requests', '/requests/?scope=mine&status=pending', 'mine')}
-				{/if}
+				{@render tile(t.mine, lead ? 'Yours, waiting on others' : t.mine === 1 ? 'Your pending request' : 'Your pending requests', '/requests/?scope=mine&status=pending', 'mine')}
 			{/if}
 			{@render tile(t.expiring, t.expiring === 1 ? 'Reservation ending soon' : 'Reservations ending soon', '/calendar/?ending=soon', 'expiring')}
 			{@render tile(t.power, t.power === 1 ? 'Power alert' : 'Power alerts', '/device-list/?kind=power-supply&power_alert=1', 'power', me && me.global_role !== 'viewer' ? 'warning' : '')}
-			{#each planning.freezes as line (line.projectId)}
-				<a class="tile card freeze" href={line.href} style:--project={projectColor(line.projectId, projects)} data-tile="freeze">
-					<strong class="tabular">{line.count}</strong>
-					<span><span class="swatch" style:background="var(--project)"></span> {projectName(line.projectId)} {line.count === 1 ? 'item' : 'items'} frozen</span>
-					<span>Do not move until {formatDate(line.until)}</span>
-				</a>
-			{/each}
-			{#if unread}
-				<button type="button" class="tile card" popovertarget="home-notifications" data-tile="notifications">
-					<strong class="tabular">{unread}</strong><span>{unread === 1 ? 'Unread notification' : 'Unread notifications'}</span>
-				</button>
-			{/if}
 		</div>
+		{#if planning.freezes.length}
+			<h3 id="freezes-title">Do not move</h3>
+			<ul class="freezes" aria-labelledby="freezes-title" data-freezes>
+				{#each planning.freezes as line (line.projectId)}
+					<li>
+						<span class="swatch" style:background={projectColor(line.projectId, projects)}></span>
+						<a href={line.href}>{projectName(line.projectId)}</a>
+						<span class="tabular">{plural(line.count, 'item')}</span>
+						<span class="muted">{freezeText(line, today)}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
 		{#if quiet}<p class="muted quiet">{quiet}</p>{/if}
 		{#if planning.next}
 			<p class="next">Next milestone <a href="/calendar/?project={planning.next.project_id}&month={planning.next.from.slice(0, 7)}&date={planning.next.from.slice(0, 10)}#day-{planning.next.from.slice(0, 10)}">{planning.next.name}</a> · {formatDate(planning.next.from)}</p>
@@ -207,13 +223,23 @@
 	</section>
 	<section class="buildings" aria-labelledby="buildings">
 		<h2 id="buildings">Buildings</h2>
+		{#snippet count(ok: boolean, value: number | string)}
+			{#if ok}{value}{:else}<span class="muted" title="Unavailable">–<span class="sr-only"> unavailable</span></span>{/if}
+		{/snippet}
 		{#snippet newBuilding()}
 			<button type="button" class="primary" data-new onclick={() => openNew()}><Icon name="plus" size={16} /> New building</button>
 		{/snippet}
-		{#if loaded && buildings.length && (admin || buildings.length > 8)}
-			<p class="row">
+		{#if loaded && buildings.length && (admin || buildings.length > 1)}
+			<p class="row" class:phone-only={!admin && buildings.length <= 8}>
 				{#if admin}{@render newBuilding()}{/if}
-				{#if buildings.length > 8}<label>Filter <input type="search" bind:value={filter} /></label>{/if}
+				{#if buildings.length > 8}<label>Filter by name <input type="search" bind:value={filter} /></label>{/if}
+				{#if buildings.length > 1}
+					<label class="phone-sort">Sort by
+						<select value={sortCol} onchange={(e) => { sortCol = e.currentTarget.value as typeof sortCol; desc = sortCol !== 'name'; }}>
+							{#each COLS as [c, label] (c)}<option value={c}>{label}{c === 'name' ? '' : ', most first'}</option>{/each}
+						</select>
+					</label>
+				{/if}
 			</p>
 		{/if}
 
@@ -240,7 +266,7 @@
 				<thead>
 					<tr>
 						{#each COLS as [c, label] (c)}
-							<th class:num={c !== 'name'} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
+							<th class:num={c !== 'name' && c !== 'free'} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
 								<button type="button" onclick={() => sort(c)}>{label}<span aria-hidden="true">{sortCol === c ? (desc ? ' ▼' : ' ▲') : ''}</span></button>
 							</th>
 						{/each}
@@ -251,15 +277,15 @@
 						<tr>
 							<td data-label="Name"><a class="name" href="/building/?id={b.id}" title={b.name}>{b.name}</a></td>
 							<td data-label="Free U" data-free>
-								{#if hardwareStatus.loading}…
-								{:else if hardwareStatus.error}<span class="muted">Unavailable</span>
-								{:else if b.free}<a href="/device-list/?kind=rack&building={b.id}&free_u=0.5&sort=free&desc=1">{b.free} U</a> in {plural(b.freeRacks, 'rack')}, largest {b.largest} U
+								{#if known.free === 'loading'}…
+								{:else if known.free === 'error'}<span class="muted">Unavailable</span>
+								{:else if b.free}<a href="/device-list/?kind=rack&building={b.id}&free_u=1&sort=free&desc=1">{b.free} U</a><span class="muted detail">{plural(b.freeRacks, 'rack')} · largest {b.largest} U</span>
 								{:else}0 U{/if}
 							</td>
-							<td data-label="Floors" class="num">{b.floors}</td>
-							<td data-label="Rooms" class="num">{b.rooms}</td>
-							<td data-label="Stock areas" class="num">{b.stock}</td>
-							<td data-label="Racks" class="num">{b.racks} of {b.spaces}<span class="sr-only"> rack-spaces</span></td>
+							<td data-label="Floors" class="num">{@render count(known.floors, b.floors)}</td>
+							<td data-label="Rooms" class="num">{@render count(known.rooms, b.rooms)}</td>
+							<td data-label="Stock areas" class="num">{@render count(known.stock, b.stock)}</td>
+							<td data-label="Racks placed" class="num">{#if !known.racks}{@render count(false, '')}{:else if b.spaces}{b.racks} of {b.spaces}<span class="sr-only"> rack-spaces</span>{:else}–<span class="sr-only"> no rack-spaces</span>{/if}</td>
 						</tr>
 					{:else}
 						<tr><td colspan={COLS.length} class="muted">No building matches “{filter.trim()}”.</td></tr>
@@ -269,9 +295,10 @@
 		{/if}
 	{/if}
 	</section>
-	<dialog bind:this={dialog} aria-labelledby="new-building-title" onclose={() => { if (!createdBuilding && page.url.searchParams.has('new')) void goto('/templates/', { replaceState: true }); }}>
+	<dialog bind:this={dialog} aria-labelledby="new-building-title" onclose={() => { if (!createdBuilding && page.url.searchParams.get('from') === 'templates') void goto('/templates/', { replaceState: true }); }}>
 		<form onsubmit={create} aria-label="New building">
-			<h2 id="new-building-title">New building</h2>
+			<h2 id="new-building-title">{start === 'template' && picked ? `New building from ${picked.name}` : 'New building'}</h2>
+			<label>Name <input required maxlength="100" bind:this={nameInput} bind:value={name} /></label>
 			<fieldset class="start">
 				<legend>Start from</legend>
 				<label class="choice"><input type="radio" value="template" bind:group={start} disabled={!templates.length} /> A template</label>
@@ -288,14 +315,14 @@
 				{#if picked}
 					<div class="preview" data-preview>
 						<TemplateThumb layout={picked.layout} label="Plan of {picked.name}" />
-						<p>{contentsText(picked.layout)}, created at once.</p>
+						<p>Creates {contentsText(picked.layout).replace(/^Walls only$/, 'the walls only')}. The racks belong to no project yet: assign them afterwards.</p>
 					</div>
-					<label>Rack name prefix <input class="mono" bind:value={rackPrefix} maxlength="20" placeholder={defaultRackPrefix || 'e.g. PAR-'} aria-describedby="rack-prefix-hint" data-prefix /></label>
-					<p class="hint" id="rack-prefix-hint">Leave blank to prefix each rack name with the building name and a hyphen.</p>
+					{#if firstRack}
+						<label>Rack name prefix <input class="mono" bind:value={rackPrefix} maxlength="20" placeholder={defaultRackPrefix} aria-describedby="rack-prefix-hint" data-prefix /></label>
+						<p class="hint" id="rack-prefix-hint" data-prefix-example>The first rack will be named <span class="mono">{rackPrefix.trim() || defaultRackPrefix || 'Name-'}{firstRack}</span>. Leave blank to use the building name and a hyphen.</p>
+					{/if}
 				{/if}
-				<p class="hint">The racks start unassigned (<code>internal</code>), to hand to a project afterwards. <a href="/templates/">See every template</a>.</p>
 			{/if}
-			<label>Name <input required maxlength="100" bind:this={nameInput} bind:value={name} /></label>
 			{#if newError}<p role="alert">{newError}</p>{/if}
 			<p class="row actions">
 				<button class="primary" disabled={busy}>{busy ? 'Creating…' : 'Create building'}</button>
@@ -316,6 +343,12 @@
 	}
 	.preview p {
 		margin: 0;
+	}
+	/* Large enough to tell rooms from racks. */
+	.preview :global(.thumb) {
+		flex: none;
+		width: 10rem;
+		height: 6.5rem;
 	}
 	.buildings {
 		margin-bottom: var(--space-5);
@@ -345,12 +378,76 @@
 	}
 	/* A long name: one line, cut short, whole in its title. */
 	.name {
-		display: inline-block;
-		max-width: 28rem;
+		display: block; /* a block keeps the row's baseline; an inline-block that clips sits above it */
+		max-width: 18rem;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		vertical-align: bottom;
+	}
+	/* The figure that matters most: one line, the total first, its detail quieter. */
+	td[data-free] {
+		white-space: nowrap;
+		min-width: 15rem;
+	}
+	.detail {
+		margin-inline-start: var(--space-2);
+	}
+	.phone-sort, .phone-only {
+		display: none;
+	}
+	@media (max-width: 45rem) {
+		.phone-sort, .phone-only {
+			display: flex;
+		}
+		/* A compact card per building: name, free U, then the four counts on one line. */
+		table.stack tbody tr {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0 var(--space-4);
+			padding-inline: 0.85rem;
+		}
+		table.stack tbody td {
+			min-width: 0;
+			min-height: 0;
+			padding-inline: 0;
+		}
+		table.stack tbody td:first-child,
+		table.stack tbody td[data-free] {
+			flex-basis: 100%;
+		}
+		table.stack tbody td[data-label]::before {
+			position: static;
+			width: auto;
+			margin-inline-end: var(--space-1);
+		}
+		table.stack tbody td:first-child::before {
+			content: none;
+		}
+		.name {
+			max-width: 100%;
+			font-weight: 650;
+		}
+		/* The 44px coarse target would otherwise leave the text at the top of an empty box. */
+		table.stack tbody td a {
+			display: inline-flex;
+			align-items: center;
+		}
+	}
+	.freezes {
+		display: grid;
+		gap: var(--space-1);
+		margin: 0 0 var(--space-3);
+		padding: 0;
+		list-style: none;
+	}
+	.freezes li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-1) var(--space-3);
+	}
+	.today h3 {
+		margin: var(--space-4) 0 var(--space-2);
 	}
 	.today {
 		margin-bottom: var(--space-5);
@@ -385,18 +482,14 @@
 		background: var(--surface-2);
 	}
 	.tile.warning {
-		border: 2px solid var(--warning);
+		border-color: var(--warning);
 		background: var(--warning-soft);
 	}
 	.tile.accent {
-		border: 2px solid var(--accent-text);
+		border-color: var(--accent-text);
 		background: var(--accent-soft);
 	}
-	.tile.freeze {
-		border-inline-start: var(--space-1) solid var(--project);
-		background: color-mix(in srgb, var(--project) 12%, var(--surface));
-	}
-	.tile:is(.warning, .accent, .freeze):hover {
+	.tile:is(.warning, .accent):hover {
 		text-decoration: underline;
 	}
 	.start {

@@ -411,8 +411,8 @@ it('lists each frozen project once, counts owned items, and links the milestone 
 		ev(3, 2, '2027-06-14', '2027-06-22'), ev(4, 3, '2027-06-10', '2027-06-13'),
 		ev(5, 4, '2027-06-22', '2027-06-24'), ev(6, 5, '2027-06-14', '2027-06-14')
 	], entries, '2027-06-14')).toEqual([
-		{ projectId: 2, count: 2, until: '2027-06-24T00:00:00Z', href: '/device-list/?project=2&milestone=2' },
-		{ projectId: 5, count: 0, until: '2027-06-14T00:00:00Z', href: '/device-list/?project=5&milestone=6' }
+		{ projectId: 2, count: 2, from: '2027-06-10T00:00:00Z', until: '2027-06-24T00:00:00Z', href: '/device-list/?project=2&milestone=2' },
+		{ projectId: 5, count: 0, from: '2027-06-14T00:00:00Z', until: '2027-06-14T00:00:00Z', href: '/device-list/?project=5&milestone=6' }
 	]);
 });
 
@@ -422,6 +422,11 @@ it('sorts numeric pending lanes and counts an individual folded window', () => {
 	const [out] = layoutWeek([day], [pending, { ...pending, key: 'request:2', label: 'two' }], 1);
 	expect(out.rows[0]?.ev.label).toBe('two');
 	expect(out.pendingMore).toBe(1);
+});
+
+it('starts a frozen project at its earliest window, whatever the order', () => {
+	const events = [ev(1, 2, '2027-06-16', '2027-06-20'), ev(2, 2, '2027-06-12', '2027-06-13'), ev(3, 2, '2027-06-15', '2027-06-18')];
+	expect(frozenMilestones(events, [], '2027-06-12').map((line) => line.from)).toEqual(['2027-06-12T00:00:00Z']);
 });
 
 it('links the first frozen milestone when two milestones for a project end together', () => {

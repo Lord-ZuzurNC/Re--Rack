@@ -735,7 +735,7 @@
 				<Load task={spaceList} label="Rack spaces" />
 				<Load task={vmList} label="VM hosts" />
 				{#if type === 'item-reservation'}
-					<p data-target>Reserve the existing {target?.kind} <strong>{target?.item.name}</strong> (id {target?.item.id}).</p>
+					<p data-target>Reserve the existing {target?.kind} <strong>{target?.item.name}</strong>.</p>
 				{:else}
 					<fieldset class="types" aria-label="Type">
 						{#each TYPES as t (t)}

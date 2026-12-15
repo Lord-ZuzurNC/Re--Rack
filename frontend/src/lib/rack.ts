@@ -115,16 +115,17 @@ export function placeFields(kind: Kind, f: MountForm | null): Record<string, unk
 }
 
 /**
- * Editable hardware attributes. Mounted depth also stays fixed: changing
- * it would change which rails the item occupies.
+ * Editable hardware attributes. A mounted item's depth changes in place, with the rail that
+ * goes with it (none at full depth); the page checks the clearance first, the server holds it.
  */
 export function editMountFields(kind: Kind, f: MountForm, mounted: boolean): Record<string, unknown> {
 	if (kind === 'power-supply') return { size_u: f.size, outlet_count: f.outlets, socket_type: f.socketType };
-	return { [kind === 'server' ? 'size' : 'size_u']: f.size, ...(!mounted && { depth: f.depth }) };
+	return { [kind === 'server' ? 'size' : 'size_u']: f.size, depth: f.depth, ...(mounted && { rail: f.depth === 'full' ? null : f.rail }) };
 }
 
 /** A new object's hardware and placement fields. */
 export function mountFields(kind: Kind, f: MountForm, mounted = true): Record<string, unknown> {
+	// Stryker disable next-line BooleanLiteral: equivalent, placeFields sets the rail either way
 	return { ...editMountFields(kind, f, false), ...placeFields(kind, mounted ? f : null) };
 }
 

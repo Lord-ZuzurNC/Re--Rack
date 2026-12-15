@@ -9,7 +9,7 @@
 	import { KIND_LABELS, projectColor, reservationStatus, type Entry } from '#lib/scope';
 	import type { Milestone } from '#lib/milestones';
 
-	// `own`: on the object's own page, only what no other card there says (size, reservation state, milestones).
+	// `own`: on the object's own page, only what no other card there says (size, reservation state).
 	// `milestones`: today's milestone windows; the item's project's are listed. `rack`: the name of the rack it is mounted in.
 	let { entry, projects, today, milestones = [], rack = '', own = false }: { entry: Entry; projects: Project[]; today: string; milestones?: Milestone[]; rack?: string; own?: boolean } = $props();
 	const { kind, item } = $derived(entry);
@@ -30,7 +30,7 @@
 		<dt>Size</dt>
 		<dd data-info-size>
 			<!-- A 0U power-supply takes no U: its height would contradict its mount. -->
-			{onFrame ? '0U, on the frame' : `${heightU(entry as Placed)}U`}{item.depth ? `, ${item.depth} depth` : ''}{kind === 'power-supply' ? `, ${item.outlet_count} outlets, ${item.socket_type}` : ''}
+			{onFrame ? '0U' : `${heightU(entry as Placed)}U`}{item.depth ? `, ${item.depth} depth` : ''}{kind === 'power-supply' ? `, ${item.outlet_count} outlets, ${item.socket_type}` : ''}
 		</dd>
 	{/if}
 	{#if !own}

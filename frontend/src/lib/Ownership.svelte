@@ -54,6 +54,8 @@
 	const changingProject = $derived((projectId === '' ? null : Number(projectId)) !== (item.project_id ?? null));
 	const needsConfirmation = $derived(inlineCard && changingProject && projectStakes);
 	const split = $derived(splitTags(item.tags ?? []));
+	// On the object's card the project line already says Internal: its tag is not repeated.
+	const shownTags = $derived(split.shared.filter((t) => !inlineCard || t !== 'internal' || item.project_id != null));
 	// The field holds the shared tags only; relation tags go back untouched.
 	const sent = $derived([...tags, ...split.relations]);
 	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], sent, projectId === '' ? null : Number(projectId)));
@@ -98,7 +100,7 @@
 {#if !inlineCard || !editing}
 <span class="owner-line">
 {#if object && item.project_id !== inherited}<span data-owner>Project: <span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {inlineCard ? projects.find((p) => p.id === item.project_id)?.project_name ?? ownerLabel(item.project_id ?? null, []) : ownerLabel(item.project_id ?? null, projects)}</span>{/if}
-{#if split.shared.length}<span data-tags>Tags: {#each split.shared as t (t)}<code>{t}</code> {/each}</span>{/if}
+{#if shownTags.length}<span data-tags>Tags: {#each shownTags as t (t)}<code>{t}</code> {/each}</span>{/if}
 {#if split.relations.some((t) => !inlineCard || !t.endsWith('::vm'))}<span data-relations>Hosts for: {#each split.relations.filter((t) => !inlineCard || !t.endsWith('::vm')) as t (t)}<code>{t}</code> {/each}</span>{/if}
 <!-- Stays in place while its form is open: closing gives it the focus back. -->
 {#if editable && !inlineCard}<button type="button" class="small" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{object ? 'Edit project/tags' : editName ? `Edit ${editName} tags` : 'Edit tags'}</button>{/if}
@@ -121,14 +123,15 @@
 				<Stakes data={needsConfirmation} bind:this={confirmation} />
 			{/key}
 		{/if}
-		<button class="primary small" disabled={refusal !== ''}>Save</button>
-		<button type="button" class="small" onclick={() => (editing = false)}>Cancel</button>
+		<span class="row" class:foot={inlineCard}>
+			<button class="primary" class:small={!inlineCard} disabled={refusal !== ''}>Save</button>
+			<button type="button" class:small={!inlineCard} onclick={() => (editing = false)}>Cancel</button>
+		</span>
 		{#if refusal}<span class="warning" id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form></Panel>
 {/if}
 
 <style>
-	.inlineCard { padding: 0; border: 0; background: none; }
 
 	.owner-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
 	/* Sits inline in its line, fields side by side. */
@@ -144,7 +147,16 @@
 		background: var(--surface-2);
 		vertical-align: top;
 	}
-	.ownership [role='status'] {
+	.ownership [role='status'],
+	.foot {
 		flex-basis: 100%;
+	}
+	/* In the object's own card: no box of its own, the same foot as Details. */
+	.ownership.inlineCard {
+		display: flex;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: none;
 	}
 </style>

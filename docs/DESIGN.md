@@ -363,6 +363,7 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Error** (`p[role=alert]`): danger-soft panel, danger-line border, danger text, 10px radius.
 - **Status** (`p[role=status]`): the same panel in Mauve.
 - **Inline status** (`span[role=status]`): muted at 0.9em. Reserve warning text for actual warnings and unsaved changes.
+- **Holds strip and tinted tiles** (an object's holds, Home's action tiles): a 1px border in the tone's line colour over its soft tint. No thicker border and no side stripe; a project is identified by its swatch.
 
 ### Tables
 Separate borders in a 10px rounded frame on the base surface with the rest shadow. Header
@@ -381,7 +382,8 @@ at 1U to 22px at 4U and above. Ghosts also use 11px. Out-of-scope items use pape
 with legible names. Pending positions use a dashed fixed Mauve `--paper-pending` stroke
 and `--paper-pending-fill` in every flavour. The SVG and PDF key uses the same stroke.
 A solid 2px `--plan-selection` outline keeps the picked position distinct and leaves claim
-numbers legible. Milestone rings are static. A phone shows one rail at a time. Keep U geometry to scale. Full names are available on
+numbers legible. On an object's page the subject wears a fixed 2px `--paper-frame` ring
+outside its box, never its own ink, so it shows on dark project colours. Milestone rings are static. A phone shows one rail at a time. Keep U geometry to scale. Full names are available on
 hover and focus. A separate list provides distinct targets for dense rows. 0U items
 sit below the face as full-sized chips. The face looks the same in every theme and in the PDF and SVG
 exports.

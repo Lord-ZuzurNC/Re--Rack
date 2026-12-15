@@ -8,7 +8,7 @@
 	// project's project-manager: everyone else reads.
 	import Icon from '#lib/Icon.svelte';
 	import { onMount, tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, type ProjectDeleteBlocker } from '#lib/api';
 	import { freeColor, PROJECT_COLORS, tagOf, type Project, type ProjectColor } from '#lib/ownership';
@@ -20,9 +20,9 @@
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { canPlan, type Membership } from '#lib/roles';
-	import { formatDate, localDay } from '#lib/dates';
+	import { formatDate, formatRange, localDay } from '#lib/dates';
 	import type { Milestone } from '#lib/milestones';
-	import { projectMilestoneState } from '#lib/project-milestones';
+	import { projectMilestoneState, projectsQuery, rankProjects, upcomingMilestones } from '#lib/project-milestones';
 	import { ask, dismissForm, say } from '#lib/notice.svelte';
 
 	type ProjectCard = Project & { project_code: string; tags: string[]; delete_blockers: ProjectDeleteBlocker[] | null };
@@ -65,15 +65,31 @@
 	let staged = $state<Record<number, string>>({});
 	let peopleFilter = $state<Record<number, string>>({});
 	let teamOpen = $state<Record<number, boolean>>({});
-	let showClosed = $state(false);
-	let search = $state('');
-	let sort = $state<'name' | 'code'>('name');
+	// Search, sort and Show closed live in the URL: a reload, a shared link or the way back from Calendar keeps them.
+	let showClosed = $state(page.url.searchParams.get('closed') === '1');
+	let search = $state(page.url.searchParams.get('q') ?? '');
+	let sort = $state<'rank' | 'name' | 'code'>((['name', 'code'] as const).find((s) => s === page.url.searchParams.get('sort')) ?? 'rank');
 	let milestones = $state<Milestone[]>([]);
 	const linkedId = $derived(Number(page.url.searchParams.get('id')));
-	const shown = $derived(projects.filter((p) => (!p.closed || showClosed || linkedId === p.id)
+	const here = $derived('/projects/' + projectsQuery({ q: search, sort, closed: showClosed, id: linkedId }));
+	$effect(() => {
+		if (!loaded) return; // the router is up by then
+		const want = new URLSearchParams(projectsQuery({ q: search, sort, closed: showClosed }));
+		const url = new URL(location.href);
+		for (const key of ['q', 'sort', 'closed']) {
+			if (want.has(key)) url.searchParams.set(key, want.get(key)!);
+			else url.searchParams.delete(key);
+		}
+		if (url.href !== location.href) replaceState(url, page.state);
+	});
+	const closedCount = $derived(projects.filter((p) => p.closed).length);
+	const visible = $derived(projects.filter((p) => (!p.closed || showClosed || linkedId === p.id)
 		&& (!linkedId || p.id === linkedId)
-		&& `${p.project_name} ${p.project_code} ${p.tag}`.toLowerCase().includes(search.trim().toLowerCase()))
-		.sort((a, b) => sort === 'code' ? a.project_code.localeCompare(b.project_code) : a.project_name.localeCompare(b.project_name)));
+		&& `${p.project_name} ${p.project_code} ${p.tag} ${p.tags.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())));
+	const shown = $derived(sort === 'rank' ? rankProjects(visible, milestones, today)
+		: [...visible].sort((a, b) => sort === 'code' ? a.project_code.localeCompare(b.project_code) : a.project_name.localeCompare(b.project_name)));
+	// Counts are only said once every list they are counted from has loaded: no false zero.
+	const inventory = $derived(inventoryLoads.some(({ task }) => task.loading) ? 'loading' : inventoryLoads.some(({ task }) => task.error) ? 'error' : 'ok');
 	let grantErrors = $state<Record<number, string[]>>({});
 	const canCreate = $derived(me?.global_role === 'admin' || me?.global_role === 'tech');
 	const colorUsers = (color: ProjectColor, except?: number) =>
@@ -135,6 +151,7 @@
 	let dialogError = $state('');
 	let saving = $state(false);
 	const codeOwner = $derived(usingCode(draft.code, editing?.id));
+	const tagOwner = $derived(projects.find((p) => p.tag === draftTag && p.id !== editing?.id));
 	let initial = '';
 	let opener: HTMLElement | null = null;
 	let savedNewId = 0;
@@ -160,7 +177,7 @@
 	}
 	const save = (e: SubmitEvent) => {
 		e.preventDefault();
-		if (codeOwner || saving) return;
+		if (codeOwner || tagOwner || saving) return;
 		const existing = editing;
 		const body = { project_code: draft.code, project_name: draft.name, tag: draftTag, tags: draft.tags, color: draftColor };
 		saving = true;
@@ -170,7 +187,6 @@
 			else {
 				joining[saved.id] = { accounts: [], role: 'engineer' };
 				projects.push(saved);
-				teamOpen[saved.id] = true;
 				search = '';
 				if (linkedId) await goto('/projects/');
 				savedNewId = saved.id;
@@ -208,6 +224,7 @@
 				return;
 			}
 			projects = projects.filter((x) => x.id !== p.id);
+			if (linkedId) await goto('/projects/'); // its own page is gone with it
 			await tick();
 			(document.getElementById(`project-${nextId}`) ?? document.getElementById('projects-title'))?.focus();
 			say(`Project ${p.project_name} deleted.`);
@@ -215,14 +232,20 @@
 	}
 
 	async function changeClosed(p: ProjectCard) {
-		const closed = !p.closed;
-		if (closed && !(await ask(`Close ${p.project_name}?`, 'Its requests, items and milestones become read-only until it is reopened.', 'Close project', 'default'))) return;
+		if (!p.closed && !(await ask(`Close ${p.project_name}?`,
+			'It becomes read-only: its details, team, inventory, requests and milestones stay visible but cannot change until it is reopened. ' +
+			'Its card moves behind Show closed, and forms that pick a project no longer offer it.', 'Close project', 'default'))) return;
+		await setClosed(p, !p.closed, true);
+	}
+	async function setClosed(p: ProjectCard, closed: boolean, undoable = false) {
 		await run(async () => {
 			const updated = await api<ProjectCard>('PATCH', `projects/${p.id}/closed`, { closed });
 			projects = projects.map((project) => project.id === p.id ? { ...project, ...updated, closed } : project);
 			await tick();
-			(document.getElementById(`project-${p.id}`) ?? document.getElementById('show-closed'))?.focus();
-			say(`Project ${p.project_name} ${closed ? 'closed' : 'reopened'}.`);
+			const card = document.getElementById(`project-${p.id}`);
+			(card ?? document.getElementById('show-closed'))?.focus();
+			say(`Project ${p.project_name} ${closed ? 'closed' : 'reopened'}.${closed && !card ? ' Its card is now behind Show closed.' : ''}`,
+				undoable ? () => void setClosed(p, !closed) : undefined);
 		});
 	}
 
@@ -326,9 +349,9 @@
 		{#if linkedId}
 			<a href="/projects/">All projects</a>
 		{:else}
-			<label>Search projects <input type="search" bind:value={search} /></label>
-			<label>Sort by <select bind:value={sort}><option value="name">Name</option><option value="code">Code</option></select></label>
-			<label class="row"><input id="show-closed" type="checkbox" bind:checked={showClosed} /> Show closed</label>
+			<label>Search projects <input type="search" placeholder="name, code or tag" bind:value={search} /></label>
+			<label>Sort by <select bind:value={sort}><option value="rank">Milestones</option><option value="name">Name</option><option value="code">Code</option></select></label>
+			<label class="row"><input id="show-closed" type="checkbox" bind:checked={showClosed} /> Show closed{closedCount ? ` (${closedCount})` : ''}</label>
 		{/if}
 	</div>
 	<Load label="Projects" tasks={{
@@ -342,9 +365,12 @@
 			{@const f = footprintOf(p.id)}
 			{@const list = `/device-list/?project=${p.id}`}
 			{@const members = team(p.id)}
-			{@const events = milestones.filter((event) => event.project_id === p.id).sort((a, b) => a.from.localeCompare(b.from))}
+			{@const events = milestones.filter((event) => event.project_id === p.id)}
 			{@const milestone = projectMilestoneState(events, today)}
+			{@const upcoming = upcomingMilestones(events, today)}
 			{@const manages = canManage(p.id)}
+			{@const blockers = blockerLinks(p).map((link) => link.label).join(', ')}
+			{@const unsaved = members.filter((m) => staged[m.id] && staged[m.id] !== m.role).length}
 			<li class="card">
 				<div class="head">
 					<div class="identity">
@@ -352,43 +378,51 @@
 							<button type="button" class="icon color-shortcut" aria-label="Change colour of {p.project_name}" title="Change colour of {p.project_name}"
 								onclick={() => openForm(p, true)}><span class="swatch" style:background={COLORS[p.color]} aria-hidden="true"></span></button>
 						{:else}
-							<span class="color-slot"><span class="swatch" style:background={COLORS[p.color]} aria-hidden="true"></span></span>
+							<span class="color-slot color-shortcut"><span class="swatch" style:background={COLORS[p.color]} aria-hidden="true"></span></span>
 						{/if}
 						<h2 id="project-{p.id}" tabindex="-1"><span class="code mono">{p.project_code}</span> {p.project_name}{#if p.closed} <span class="badge">Closed</span>{/if}</h2>
 					</div>
 					{#if manages}
 						<span class="row">
+							{#if !p.closed}<button type="button" class="small" onclick={() => openForm(p)} aria-label="Edit {p.project_name}">Edit</button>{/if}
+							<button type="button" class="small" onclick={() => changeClosed(p)} aria-label="{p.closed ? 'Reopen' : 'Close'} project {p.project_name}">{p.closed ? 'Reopen' : 'Close'}</button>
 							{#if !p.closed}
-								<button type="button" class="small" onclick={() => openForm(p)} aria-label="Edit {p.project_name}">Edit</button>
-								<button type="button" class="danger icon" onclick={() => deleteProject(p)} aria-label="Delete {p.project_name}" title="Delete" aria-disabled={granting === p.id}><Icon name="trash" /></button>
+								<button type="button" class="danger icon" class:blocked={!!blockers} onclick={() => deleteProject(p)} aria-label="Delete {p.project_name}{blockers ? ` (blocked by ${blockers})` : ''}" title={blockers ? `Delete (blocked by ${blockers})` : 'Delete'} aria-disabled={granting === p.id}><Icon name="trash" /></button>
 							{/if}
 						</span>
 					{/if}
 				</div>
 				{#if milestone?.kind === 'frozen'}
-					<p class="milestone-state tabular">Frozen: {milestone.milestone.name} · until {formatDate(milestone.milestone.to)}</p>
+					<p class="milestone-state" data-state="frozen">Do not move: {milestone.milestone.name} · <span class="date tabular">until {formatDate(milestone.milestone.to)}</span></p>
 				{:else if milestone?.kind === 'next'}
-					<p class="milestone-state tabular">Next: {milestone.milestone.name} in {plural(milestone.days, 'day')}</p>
+					<p class="milestone-state" data-state="next">Next: {milestone.milestone.name} <span class="date tabular">in {plural(milestone.days, 'day')}</span></p>
 				{/if}
 				<div class="milestones">
 					<h3>Milestones</h3>
-					{#if events.length}
+					{#if upcoming.shown.length}
 						<ul>
-							{#each events as event (event.id)}
-								<li><a href="/calendar/?project={p.id}&month={event.from.slice(0, 7)}&day={event.from.slice(0, 10)}">{event.name}</a> <span class="muted tabular">· {formatDate(event.from)} – {formatDate(event.to)}</span></li>
+							{#each upcoming.shown as event (event.id)}
+								<li><a href="/calendar/?project={p.id}&month={event.from.slice(0, 7)}&day={event.from.slice(0, 10)}">{event.name}</a><span class="muted tabular date">{formatRange(event.from, event.to)}</span></li>
 							{/each}
 						</ul>
 					{:else if !milestonesLoad.loading && !milestonesLoad.error}
-						<p class="muted">No milestones yet.</p>
+						<p class="muted">{events.length ? 'No milestones ahead.' : 'No milestones yet.'}</p>
 					{/if}
-					{#if !p.closed && me && canPlan(me, memberships, p.id)}<a class="add-milestone" href="/calendar/?project={p.id}&add=milestone">Add milestone</a>{/if}
+					<p class="row milestone-links">
+						{#if upcoming.more}<a href="/calendar/?project={p.id}" data-more-milestones>+{upcoming.more} more</a>{/if}
+						{#if !p.closed && me && canPlan(me, memberships, p.id)}<a class="add-milestone" href="/calendar/?project={p.id}&add=milestone&return={encodeURIComponent(here)}">Add milestone</a>{/if}
+					</p>
 				</div>
-				<p class="footprint tabular" data-footprint>
-					{@render counted(plural(f.racks, 'rack'), f.racks, `${list}&kind=${OBJECT_KINDS.rack}`)},
-					{@render counted(plural(f.rackable, 'rackable item'), f.rackable, `${list}&kind=${OBJECT_KINDS.rackable}`)},
-					{@render counted(plural(f.other, 'non-rackable item'), f.other, `${list}&kind=${OBJECT_KINDS.notRackable}`)},
-					{@render counted(f.reservedUntil ? `${f.reserved} reserved until ${formatDate(f.reservedUntil)}` : `${f.reserved} reserved`, f.reserved, `${list}&reservation=active`)}
-				</p>
+				{#if inventory === 'ok'}
+					<ul class="footprint tabular" data-footprint>
+						<li>{@render counted(plural(f.racks, 'rack'), f.racks, `${list}&kind=${OBJECT_KINDS.rack}`)}</li>
+						<li title="Servers, equipment and power supplies">{@render counted(plural(f.rackable, 'rackable item'), f.rackable, `${list}&kind=${OBJECT_KINDS.rackable}`)}</li>
+						<li title="Equipment that goes on a table or in stock, never in a rack">{@render counted(plural(f.other, 'non-rackable item'), f.other, `${list}&kind=${OBJECT_KINDS.notRackable}`)}</li>
+						<li>{@render counted(f.reservedUntil ? `${f.reserved} reserved until ${formatDate(f.reservedUntil)}` : `${f.reserved} reserved`, f.reserved, `${list}&reservation=active`)}</li>
+					</ul>
+				{:else}
+					<p class="footprint muted" data-footprint>{inventory === 'loading' ? 'Loading counts…' : 'Counts unavailable'}</p>
+				{/if}
 				<div class="tags">
 					<p><span class="muted">Own tag</span> <code class="mono">{p.tag}</code></p>
 					{#if p.tags.length}
@@ -404,7 +438,7 @@
 				{#if manages && !p.closed}
 					{@const eligible = joinable(p.id)}
 					<details class="team" bind:open={teamOpen[p.id]}>
-						<summary id="team-{p.id}">Manage the team for {p.project_name}</summary>
+						<summary id="team-{p.id}">{members.length > 1 ? 'Manage the team for' : 'Add people to'} {p.project_name}{#if unsaved}<span class="badge unsaved">{plural(unsaved, 'unsaved role')}</span>{/if}</summary>
 						<p class="hint" id="roles-{p.id}">Engineers file requests. System engineers can also decide requests and plan milestones. Project managers also manage the project and its team.</p>
 						<ul>
 							{#each members as m (m.id)}
@@ -414,12 +448,12 @@
 										onchange={(e) => { staged[m.id] = e.currentTarget.value; }}>
 										{#each Object.entries(ROLES) as [role, name] (role)}<option value={role}>{name}</option>{/each}
 									</select>
-									<button type="button" class="small" disabled={granting !== null || !staged[m.id] || staged[m.id] === m.role} onclick={() => changeRole(m)} aria-label="Save role for {label(m.account_id)}">Save</button>
+									<button type="button" class="small" class:primary={!!staged[m.id] && staged[m.id] !== m.role} disabled={granting !== null || !staged[m.id] || staged[m.id] === m.role} onclick={() => changeRole(m)} aria-label="Save role for {label(m.account_id)}">Save</button>
 									<button type="button" class="danger icon" aria-disabled={granting !== null} data-remove-member={p.id} onclick={(e) => removeMember(m, p, e.currentTarget)} aria-label="Remove {label(m.account_id)} from {p.project_name}" title="Remove from the team"><Icon name="trash" /></button>
+									{#if staged[m.id] && staged[m.id] !== m.role}<span class="pending-role" role="status">Not saved yet: still {roleName(m.role)}.</span>{/if}
 								</li>
 							{/each}
 						</ul>
-						<p class="hint">Only active accounts that can hold project roles and are outside the team appear here.</p>
 						{#if eligible.length}
 							{@const j = joining[p.id]}
 							{@const selected = eligible.filter((person) => j.accounts.includes(person.id)).length}
@@ -432,13 +466,15 @@
 										<label><input type="checkbox" checked={j.accounts.includes(x.id)}
 											onchange={(e) => { j.accounts = e.currentTarget.checked ? [...j.accounts, x.id] : j.accounts.filter((id) => id !== x.id); }} />
 											{x.display_name || x.email}</label>
-									{:else}<p class="hint">No people match the filter.</p>{/each}
+									{:else}<p class="hint">No people match the filter. Only active accounts that can hold project roles and are outside the team appear here.</p>{/each}
 								</fieldset>
 								<label>Role <select disabled={granting !== null} bind:value={j.role} aria-describedby="roles-{p.id}">{#each Object.entries(ROLES) as [role, name] (role)}<option value={role}>{name}</option>{/each}</select></label>
 								<button class="tabular" disabled={granting !== null || !selected}>
 									{granting === p.id ? 'Adding…' : selected ? `Add ${plural(selected, 'person', 'people')}` : 'Add to team'}
 								</button>
 							</form>
+						{:else}
+							<p class="hint">Nobody left to add: only active accounts that can hold project roles and are outside the team appear here.</p>
 						{/if}
 						{#if grantErrors[p.id]?.length}
 							<p role="alert">Some roles could not be granted. Review these people before trying again.</p>
@@ -449,10 +485,7 @@
 					</details>
 				{/if}
 				<div class="foot row">
-					{#if !linkedId}<a href="/projects/?id={p.id}" aria-label="Open {p.project_name} on its own">Project link</a>{/if}
-					{#if manages}
-						<button type="button" class="small" onclick={() => changeClosed(p)}>{p.closed ? 'Reopen' : 'Close project'}</button>
-					{/if}
+					{#if !linkedId}<a href="/projects/?id={p.id}" aria-label="Open {p.project_name} on its own">Open alone</a>{/if}
 					<details class="related">
 						<summary>Related views</summary>
 						<div class="row views">
@@ -468,6 +501,8 @@
 				<li class="card empty">
 					{#if linkedId}
 						<h2>Project unavailable</h2>
+						<p>No project has this id: it may have been deleted.</p>
+						<p><a class="button" href="/projects/">All projects</a></p>
 					{:else if projects.length || search}
 						<h2>No projects match</h2>
 					{:else}
@@ -490,10 +525,11 @@
 			<label>Name <input required bind:value={draft.name} /></label>
 			<label>
 				Tag
-				<input class="mono" value={draftTag} oninput={(e) => (draft.tag = e.currentTarget.value.toLowerCase().replace(/\s/g, '_'))} aria-describedby="tag-source" />
-				<span class="hint" id="tag-source">{draft.tag ? 'Custom tag.' : 'From the name.'}{#if editing} Changing it also updates the tags that link racks and VM hosts to this project.{/if}</span>
+				<input class="mono" value={draftTag} oninput={(e) => (draft.tag = e.currentTarget.value.toLowerCase().replace(/\s/g, '_'))} aria-invalid={!!tagOwner} aria-describedby={tagOwner ? 'tag-source tag-error' : 'tag-source'} />
 			</label>
 			{#if draft.tag}<button type="button" class="small" onclick={() => (draft.tag = '')}>Use tag from name</button>{/if}
+			<p class="hint" id="tag-source">{draft.tag ? 'Custom tag.' : 'The tag follows the name.'}{#if editing}{' '}Changing it also updates the tags that link racks and VM hosts to this project.{/if}</p>
+			{#if tagOwner}<p id="tag-error" role="alert">This tag belongs to {tagOwner.project_name}. Choose another tag.</p>{/if}
 			<TagInput bind:tags={draft.tags} label="Shared tags" projectTags={projects.map((p) => p.tag)} placeholder="e.g. network storage" describedby="tags-hint" />
 			<p class="hint" id="tags-hint">Separate shared tags with spaces.</p>
 			<span class="field" bind:this={colorField}><span class="caption">Colour</span>
@@ -501,7 +537,7 @@
 			</span>
 			{#if dialogError}<p role="alert">{dialogError}</p>{/if}
 			<p class="row actions">
-				<button disabled={!!codeOwner || saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Add project'}</button>
+				<button disabled={!!codeOwner || !!tagOwner || saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Add project'}</button>
 				<button type="button" aria-disabled={saving} onclick={cancel}>Cancel</button>
 			</p>
 		</form>
@@ -563,12 +599,39 @@
 	@media (forced-colors: active) {
 		.color-shortcut .swatch, .color-slot .swatch { border-color: CanvasText; }
 	}
+	/* The same box whether it opens the colour picker (a manager) or only shows the colour. */
 	.color-shortcut {
 		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm);
+		padding: 0.3rem;
 	}
 	.milestone-state, .milestones :is(h3, p, ul) { margin: 0; }
+	/* The card leads with its state; the section labels and the footprint stay quieter. */
 	.milestone-state { font-weight: 650; }
-	.milestones ul { padding-inline-start: var(--space-4); }
+	.milestones h3 {
+		font-size: max(11px, 0.78em);
+		font-weight: 650;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.milestones ul {
+		list-style: none;
+		padding: 0;
+	}
+	.milestones li, .milestone-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+	}
+	.date { white-space: nowrap; }
+	.blocked { color: var(--muted); }
+	.unsaved { margin-inline-start: var(--space-2); }
+	.pending-role {
+		grid-column: 1 / -1;
+		color: var(--warning-text);
+		font-size: 0.9em;
+	}
 	.color-shortcut, .color-slot {
 		min-width: 24px;
 		min-height: 24px;
@@ -597,12 +660,19 @@
 	.tags code {
 		min-width: 0;
 		max-width: 100%;
-		overflow-wrap: anywhere;
+		white-space: normal;
+		word-break: break-all; /* a long tag has no break of its own */
 	}
 	/* Its counts, each a link to its rows, then who holds a role on it. */
 	.footprint {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 var(--space-3);
 		margin: 0;
-		font-weight: 600;
+		padding: 0;
+		list-style: none;
+		color: var(--muted);
 	}
 	.people {
 		display: flex;
@@ -651,6 +721,12 @@
 		display: grid;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	.join fieldset label {
+		min-height: 24px;
+	}
+	@media (pointer: coarse) {
+		.join fieldset label { min-height: 44px; }
 	}
 	.join input:focus-visible {
 		outline: 2px solid var(--accent-text);

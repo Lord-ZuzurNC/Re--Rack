@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { unknownStakes, deleteStakes, holdCalendarHref, moveStakes, objectHolds, projectMilestones, requestHref, reservationOf } from './move';
+import { unknownStakes, deleteStakes, holdCalendarHref, moveStakes, moveTargets, objectHolds, projectMilestones, requestHref, reservationOf } from './move';
+import type { Obj, Places } from './scope';
 import type { Milestone } from './milestones';
 import type { Request } from './requests';
 
@@ -86,10 +87,10 @@ describe('objectHolds', () => {
 	it('lists the reservation with its approved request, else a calendar link', () => {
 		const item = { id: 5, project_id: 3, reservation_from: '2026-12-06T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' };
 		expect(objectHolds('server', item, [req({})], [], today, hosts)).toEqual([
-			{ label: 'Approved: request #12', window: 'Reserved until 20 Dec 2026', href: '/requests/?request=12' }
+			{ label: 'Approved: request #12', window: 'Reserved until 20 Dec 2026', href: '/requests/?request=12', upcoming: false }
 		]);
 		expect(objectHolds('equipment', item, [req({})], [], today, hosts)).toEqual([
-			{ label: 'Reservation', window: 'Reserved until 20 Dec 2026', href: '/calendar/?month=2026-12&date=2026-12-06&project=3#day-2026-12-06' }
+			{ label: 'Reservation', window: 'Reserved until 20 Dec 2026', href: '/calendar/?month=2026-12&date=2026-12-06&project=3#day-2026-12-06', upcoming: false }
 		]);
 		expect(objectHolds('equipment', { id: 5, reservation_to: '2026-12-20T00:00:00Z' }, [], [], today, hosts)[0].href)
 			.toBe('/calendar/?month=2026-12&date=2026-12-07#day-2026-12-07');
@@ -104,8 +105,8 @@ describe('objectHolds', () => {
 			req({ id: 7, status: 'pending', type: 'vm', item_kind: undefined, item_id: undefined, server_id: 6 })
 		];
 		expect(objectHolds('server', { id: 5 }, requests, [], today, hosts)).toEqual([
-			{ label: 'Pending: request #1', window: '8 Dec 2026 – 9 Dec 2026', href: '/requests/?request=1' },
-			{ label: 'Pending: request #2', window: 'No window', href: '/requests/?request=2' }
+			{ label: 'Pending: request #1', window: '8 Dec 2026 – 9 Dec 2026', href: '/requests/?request=1', upcoming: false },
+			{ label: 'Pending: request #2', window: 'No window', href: '/requests/?request=2', upcoming: false }
 		]);
 		expect(objectHolds('equipment', { id: 5 }, [req({ id: 2, status: 'pending', type: 'vm', server_id: 5, item_kind: undefined, item_id: undefined })], [], today, hosts)).toEqual([]);
 	});
@@ -121,8 +122,8 @@ describe('objectHolds', () => {
 			vm({ id: 25, server_id: 6 })
 		];
 		expect(objectHolds('server', { id: 5 }, requests, [], today, hosts)).toEqual([
-			{ label: 'VM hosting for Vega · request #20', window: 'Until 7 Dec 2026', href: '/requests/?request=20' },
-			{ label: 'VM hosting for Vega · request #22', window: 'No window', href: '/requests/?request=22' }
+			{ label: 'VM hosting for Vega · request #20', window: 'Until 7 Dec 2026', href: '/requests/?request=20', upcoming: false },
+			{ label: 'VM hosting for Vega · request #22', window: 'No window', href: '/requests/?request=22', upcoming: false }
 		]);
 		expect(objectHolds('rack', { id: 5 }, requests, [], today, hosts)).toEqual([]);
 	});
@@ -130,9 +131,13 @@ describe('objectHolds', () => {
 	it("lists its project's milestones on now or ahead, linked to today or their start", () => {
 		const events = [ev({}), ev({ id: 2, name: 'audit', from: '2027-01-04T00:00:00Z', to: '2027-01-05T00:00:00Z' }), ev({ id: 3, to: '2026-12-01T00:00:00Z' }), ev({ id: 4, project_id: 8 })];
 		expect(objectHolds('server', { id: 5, project_id: 3 }, [], events, today, hosts)).toEqual([
-			{ label: 'Milestone: go-live', window: '1 Dec 2026 – 10 Dec 2026', href: '/calendar/?month=2026-12&date=2026-12-07&project=3#day-2026-12-07' },
-			{ label: 'Milestone: audit', window: '4 Jan 2027 – 5 Jan 2027', href: '/calendar/?month=2027-01&date=2027-01-04&project=3#day-2027-01-04' }
+			{ label: 'Milestone: go-live', window: 'Now, until 10 Dec 2026', href: '/calendar/?month=2026-12&date=2026-12-07&project=3#day-2026-12-07', upcoming: false },
+			{ label: 'Milestone: audit', window: '4–5 Jan 2027 (in 28 days)', href: '/calendar/?month=2027-01&date=2027-01-04&project=3#day-2027-01-04', upcoming: true }
 		]);
+		expect(objectHolds('server', { id: 5, project_id: 3 }, [], [ev({ from: '2026-12-08T00:00:00Z' })], today, hosts)[0].window).toBe('8–10 Dec 2026 (in 1 day)');
+		const later = { id: 5, project_id: 3, reservation_from: '2026-12-08T00:00:00Z', reservation_to: '2026-12-20T00:00:00Z' };
+		expect(objectHolds('server', later, [], [], today, hosts)[0].upcoming).toBe(true);
+		expect(objectHolds('server', { ...later, reservation_from: '2026-12-07T09:00:00Z' }, [], [], today, hosts)[0].upcoming).toBe(false);
 	});
 });
 
@@ -179,5 +184,34 @@ describe('incomplete stakes', () => {
 			'Power connections unknown: cables could not load.'
 		]);
 		expect(unknownStakes(false, false, false)).toEqual([]);
+	});
+});
+
+describe('moveTargets', () => {
+	const places: Places = {
+		building: [{ id: 1, name: 'HQ' }],
+		floor: [{ id: 1, name: 'Ground', building_id: 1 }],
+		room: [{ id: 1, name: 'Room 2', floor_id: 1 }, { id: 2, name: 'Room 10', floor_id: 1 }],
+		'rack-space': [{ id: 1, name: 'RS1', room_id: 2 }, { id: 2, name: 'RS2', room_id: 1 }],
+		'stock-area': [{ id: 7, name: 'Shelf', parent_type: 'room', parent_id: 1 }, { id: 8, name: 'Dock', parent_type: 'floor', parent_id: 1 }, { id: 9, name: 'Lost', parent_type: 'room', parent_id: 99 }]
+	};
+	const rack = (id: number, name: string, space: number) => ({ id, name, tags: [], parent_type: 'rack-space', parent_id: space, height: 42, shape: '4-posts' }) as Obj;
+	const racks = [rack(1, 'Rack 1', 1), rack(2, 'A1', 2), rack(7, 'Spare', 99)];
+
+	it('groups every holder by its place, in reading order, marking the current one', () => {
+		expect(moveTargets(['rack', 'stock-area', 'table'], racks, places, { parent_type: 'stock-area', parent_id: 7 })).toEqual([
+			{ label: 'HQ › Ground', options: [{ value: 'stock-area:8', label: 'stock area Dock' }] },
+			{ label: 'HQ › Room 2', options: [{ value: 'rack:2', label: 'rack A1 (42U, 4-posts)' }, { value: 'stock-area:7', label: 'stock area Shelf (current)' }] },
+			{ label: 'HQ › Room 10', options: [{ value: 'rack:1', label: 'Rack 1 (42U, 4-posts)' }] },
+			{ label: 'Not on a plan', options: [{ value: 'rack:7', label: 'rack Spare (42U, 4-posts)' }, { value: 'stock-area:9', label: 'stock area Lost' }] }
+		]);
+		// The same id under another kind is not the current place.
+		expect(moveTargets(['rack'], [rack(7, 'Spare', 99)], places, { parent_type: 'stock-area', parent_id: 7 })[0].options[0].label).toBe('rack Spare (42U, 4-posts)');
+		expect(moveTargets(['stock-area'], [], places, { parent_type: 'rack', parent_id: 8 })[0].options[0].label).toBe('stock area Dock');
+	});
+	it('keeps the targets whose place or name contains the query, whatever its case and spacing', () => {
+		expect(moveTargets(['rack', 'stock-area'], racks, places, { parent_type: 'rack', parent_id: 0 }, '  room 10 ').map((g) => g.label)).toEqual(['HQ › Room 10']);
+		expect(moveTargets(['rack', 'stock-area'], racks, places, { parent_type: 'rack', parent_id: 0 }, 'SHELF')).toEqual([{ label: 'HQ › Room 2', options: [{ value: 'stock-area:7', label: 'stock area Shelf' }] }]);
+		expect(moveTargets(['rack'], racks, places, { parent_type: 'rack', parent_id: 0 }, 'nothing')).toEqual([]);
 	});
 });

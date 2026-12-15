@@ -151,14 +151,17 @@ export function groupPending(events: CalEvent[]): CalEvent[] {
 
 export function frozenMilestones(events: Milestone[], entries: Entry[], today: string) {
 	const byProject = new Map<number, Milestone>();
+	const starts = new Map<number, string>(); // the earliest start among a project's windows
 	for (const ev of events) {
 		if (due(ev, today) !== 'soon') continue;
 		const prior = byProject.get(ev.project_id);
 		if (!prior || ev.to > prior.to) byProject.set(ev.project_id, ev);
+		starts.set(ev.project_id, [ev.from, starts.get(ev.project_id) ?? ev.from].sort()[0]);
 	}
 	return [...byProject.values()].map((ev) => ({
 		projectId: ev.project_id,
 		count: milestoneItemCount(entries, ev.project_id),
+		from: starts.get(ev.project_id)!,
 		until: ev.to,
 		href: milestoneItemsHref(ev.project_id, ev.id)
 	}));

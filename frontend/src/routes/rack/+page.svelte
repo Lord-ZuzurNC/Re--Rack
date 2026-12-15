@@ -20,7 +20,7 @@
 	import { formatURange, mountSlot, pendingAt, pendingWarning } from '#lib/rack-planning';
 	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import { rackPower, type Cable } from '#lib/power';
+	import { racksInRoom, rackPower, type Cable } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
 	import { pendingSlots, requestWindow, slotOf, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, named, plural } from '#lib/text';
@@ -527,7 +527,7 @@
 							</div>
 							<div class="details">
 								<details><summary>Project and tags</summary>{@render owned(PATHS[p.kind], p.item, rack!.project_id)}</details>
-								<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} objects={fedObjects} {run} reload={load} />
+								<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} nearRacks={racksInRoom(racks, rackSpaces, roomId)} objects={fedObjects} {run} reload={load} />
 							</div>
 							{#if moving === key(p)}{@render moveEditor(p)}{/if}
 						</li>

@@ -278,7 +278,7 @@
 				</details>
 				<p class="hint metadata">Created {t.created_at.startsWith('0001') ? '—' : formatDate(t.created_at)} · By {t.created_by_name || '—'}</p>
 				<div class="row actions">
-					{#if me?.global_role === 'admin'}<a class="button primary" href="/?new={t.id}" aria-label="Use {t.name} to create a building">Use</a>{/if}
+					{#if me?.global_role === 'admin'}<a class="button primary" href="/?new={t.id}&from=templates" aria-label="Use {t.name} to create a building">Use</a>{/if}
 					{#if writable}<button type="button" class="icon" aria-disabled={busy} onclick={() => { if (!busy) void openDraft({ action: 'Duplicate', template: t }, suggestion(t.name)); }} aria-label="Duplicate {t.name}" title="Duplicate"><Icon name="template" /></button>{/if}
 					<button class="icon" data-template-action onclick={() => exportTemplate(t)} aria-label="Export {t.name} as a {TEMPLATE_EXT} file" title="Export"><Icon name="download" /></button>
 					{#if writable}

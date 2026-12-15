@@ -4,7 +4,8 @@
 	// both rails: only a U position to pick) or `half` (one rail's depth: then which rail).
 	// `mounted` is whether it goes in a rack, `rack` that rack when known (its limits);
 	// `placeOnly` leaves out what a move cannot change (height, depth, outlets); `fixedPlace`,
-	// what only a move changes (rail, U position, mount), for editing an object where it is.
+	// what only a move changes (rail, U position, mount), for editing an object where it is
+	// (`pickRail`: but a full-depth one going half picks the rail it keeps).
 	import { SOCKET_TYPES, type Kind, type MountForm } from '#lib/rack';
 
 	let {
@@ -14,6 +15,7 @@
 		mounted = true,
 		placeOnly = false,
 		fixedPlace = false,
+		pickRail = false,
 		section = 'all',
 		invalidEdit = ''
 	}: {
@@ -23,6 +25,7 @@
 		mounted?: boolean;
 		placeOnly?: boolean;
 		fixedPlace?: boolean;
+		pickRail?: boolean; // a full-depth item edited in place: going half needs a rail
 		section?: 'height' | 'more' | 'all';
 		invalidEdit?: string;
 	} = $props();
@@ -45,13 +48,13 @@
 	{#if !placeOnly}
 		<label>
 			Depth
-			<select aria-label="Depth" bind:value={form.depth} disabled={mounted && fixedPlace}>
+			<select aria-label="Depth" bind:value={form.depth}>
 				<option value="half">half (front or rear)</option>
 				<option value="full" disabled={twoPosts}>full (front and rear)</option>
 			</select>
 		</label>
 	{/if}
-	{#if mounted && form.depth === 'half' && !fixedPlace}
+	{#if mounted && form.depth === 'half' && (!fixedPlace || pickRail)}
 		<label>Rail <select aria-label="Rail" bind:value={form.rail}><option>front</option><option disabled={twoPosts}>rear</option></select></label>
 	{/if}
 {/if}

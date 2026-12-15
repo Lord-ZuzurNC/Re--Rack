@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VERSION } from './about';
-import { captureLayout, contentsOf, contentsText, nextTemplateName, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
+import { captureLayout, contentsOf, contentsText, firstRackName, nextTemplateName, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -151,6 +151,14 @@ describe('template contents', () => {
 	it('counts what it creates', () => {
 		expect(contentsOf(l)).toEqual({ floors: 2, rooms: 2, rackSpaces: 2, racks: 1, tables: 2, stockAreas: 2 });
 		expect(contentsText(l)).toBe('2 floors, 2 rooms, 2 rack-spaces (1 rack), 2 tables, 2 stock-areas');
+	});
+	it('names the first rack it creates, for the prefix example', () => {
+		const room = (rack_spaces: NonNullable<Layout['floors']>[number]['rooms'] extends (infer R)[] | null ? R extends { rack_spaces: infer S } ? S : never : never) => ({ name: 'A', corners: null, stock_areas: null, tables: null, rack_spaces });
+		const space = (r: typeof rack | null) => ({ name: 'x', x: 0, y: 0, orientation: 0, rack: r });
+		expect(firstRackName(l)).toBe('R1');
+		expect(firstRackName({ walls: null, floors: [{ name: 'F', rooms: null }, { name: 'G', rooms: [room(null), room([space(null), space({ ...rack, name: 'R9' }), space(rack)])] }] })).toBe('R9');
+		expect(firstRackName({ walls: null, floors: [{ name: 'F', rooms: [room([space(null)])] }] })).toBe('');
+		expect(firstRackName({ walls: null, floors: null })).toBe('');
 	});
 	it('leaves zeros out, and says walls only for none', () => {
 		expect(contentsText({ walls: null, floors: [{ name: 'F', rooms: [{ name: 'A', corners: null, stock_areas: null, tables: null, rack_spaces: [{ name: 'x', x: 0, y: 0, orientation: 0, rack: null }] }] }] })).toBe('1 floor, 1 room, 1 rack-space');

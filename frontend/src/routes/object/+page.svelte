@@ -9,9 +9,10 @@
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { itemReserveHref, slotReserveHref } from '#lib/requests';
-	import { editMountFields, heightU, mountFormOf, neighbours, newMountForm, placeFields, type Kind, type Placed } from '#lib/rack';
+	import { editMountFields, heightU, mountFormOf, neighbours, newMountForm, placeFields, slotBlocker, type Kind, type Placed, type Rail } from '#lib/rack';
+	import Back from '#lib/Back.svelte';
 	import Stakes from '#lib/Stakes.svelte';
-	import { unknownStakes, objectHolds, projectMilestones } from '#lib/move';
+	import { unknownStakes, objectHolds, moveTargets } from '#lib/move';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { covers, type Milestone } from '#lib/milestones';
 	import { pendingSlots, type Request } from '#lib/requests';
@@ -23,7 +24,7 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import Cables from '#lib/Cables.svelte';
 	import { dropVmHost, ownerLabel, vmHosts, type Owned, type Project } from '#lib/ownership';
-	import { POWER_UNITS, powerFields, type Cable, type PowerItem, type Unit } from '#lib/power';
+	import { overloads, POWER_UNITS, powerFields, racksInRoom, type Cable, type PowerItem, type Unit } from '#lib/power';
 	import { COLORS, freeRuns, HOLDERS, keyOf, KIND_LABELS, locate, OBJ_PATHS, objectHref, PLACE_PATHS, placeHref, projectColor, type Entry, type Obj, type ObjKind, type Places } from '#lib/scope';
 	import { errorText, named } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -57,6 +58,8 @@
 	let open = $state<'move' | null>(null);
 
 	// Move form.
+	let moveFilter = $state('');
+	const targets = $derived(item ? moveTargets(HOLDERS[kind as keyof typeof HOLDERS], racks, places, item, moveFilter) : []);
 	let moveTo = $state(''); // "<container kind>:<id>"
 	let mv = $state(newMountForm());
 	let moveConfirmation = $state<Stakes>();
@@ -67,7 +70,7 @@
 	const connected = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === id).length);
 	const fed = $derived(kind === 'power-supply' ? cables.filter((c) => c.provider_kind === kind && c.provider_id === id).length : 0);
 	const hostNames = $derived(hosts.map((p) => p.project_name));
-	const milestones = $derived(item ? projectMilestones(item, events, today) : []);
+	const powerAlerts = $derived(item ? overloads(kind, item as PowerItem, cables, supplies) : []);
 	const holds = $derived(item ? objectHolds(kind, item, requests, events, today, hosts) : []);
 	const holdReady = $derived(!requestLoad.loading && !eventLoad.loading && !projectLoad.loading && !requestLoad.error && !eventLoad.error && !projectLoad.error);
 	const pendingReservation = $derived(requests.find((r) => r.status === 'pending' && r.type === 'item-reservation' && r.item_kind === kind && r.item_id === id));
@@ -205,7 +208,16 @@
 			invalid.focus();
 			return;
 		}
-		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, item?.parent_type === 'rack');
+		const placed = item?.parent_type === 'rack' && item.u_position != null;
+		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, placed);
+		// A new depth or height stays where it is only if nothing else is there (the server holds this too).
+		if (editing === 'details' && placed && kind !== 'power-supply' && kind !== 'non-rack-equipment') {
+			const blocker = slotBlocker(
+				{ u: item!.u_position!, size: ed.mount.size, rails: ed.mount.depth === 'full' ? ['front', 'rear'] : [ed.mount.rail as Rail] },
+				mounted.filter((p) => p.item.u_position != null && keyOf(p as Entry) !== `${kind}:${id}`)
+			);
+			if (blocker) return void (error = `${blocker.item.name} is in the way at this position. Use Move to pick a free one.`);
+		}
 		run(async () => {
 			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, {
 				...item,
@@ -317,7 +329,7 @@
 			<p class="row muted">
 				<span class="badge" data-kind>{KIND_LABELS[kind]}</span>
 				<span><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projectName === 'Its project' ? ownerLabel(item.project_id ?? null, projects) : projectName}</span>
-				<button type="button" class="small" onclick={copyName}>Copy name</button>
+				<button type="button" class="icon" onclick={copyName} aria-label="Copy name" title="Copy name"><Icon name="template" size={16} /></button>
 			</p>
 		</PageHead>
 		<Load quiet label="Object details" tasks={{
@@ -331,12 +343,14 @@
 			<p class="muted" aria-busy="true">Checking holds…</p>
 		{/if}
 		{#each unknown as message}<p class="muted">{message}</p>{/each}
-		{#if holds.length}
+		{#if holds.length || powerAlerts.length}
 			<ul class="strip" aria-label="Object holds" data-reservation>
-				{#each holds as hold}
-					<li><a href={hold.href}>{hold.label}</a> <span class="tabular">{hold.window}</span></li>
+				{#each powerAlerts as alert (alert.id)}
+					<li class="over" data-power-alert><a href={kind === 'power-supply' ? '#power' : objectHref({ kind: 'power-supply', item: alert })}>{alert.label}</a></li>
 				{/each}
-				{#if inRack}<li><a href="/rack-view/?name={encodeURIComponent(item.name)}">Rack view</a></li>{/if}
+				{#each holds as hold}
+					<li class:upcoming={hold.upcoming}><a href={hold.href}>{hold.label}</a><span class="tabular">{hold.window}</span></li>
+				{/each}
 			</ul>
 		{:else if holdReady && !unknown.length}
 			<p class="muted">Nothing holds this object</p>
@@ -353,15 +367,14 @@
 		{#if open === 'move'}
 			<Panel onclose={() => (open = null)}><form class="card panel" onsubmit={move} aria-label="Move">
 				<h2>Move <span class="mono">{item.name}</span></h2>
+				<label>Filter targets <input type="search" placeholder="building, room or name" bind:value={moveFilter} /></label>
 				<label>
 					Move to
 					<select required aria-label="Move to" bind:value={moveTo} onchange={() => { mv.uPosition = null as unknown as number; }}>
-						<option value="" disabled>pick a target</option>
-						{#each HOLDERS[kind as keyof typeof HOLDERS] as h (h)}
-							<optgroup label={h.replace('-', ' ')}>
-								{#each h === 'rack' ? racks : (places[h] ?? []) as c (c.id)}
-									<option value="{h}:{c.id}">{named(h, c.name)}{h === 'rack' ? ` (${(c as Obj).height}U, ${(c as Obj).shape})` : ''}{item.parent_type === h && item.parent_id === c.id ? ' (current)' : ''}</option>
-								{/each}
+						<option value="" disabled>{targets.length ? 'pick a target' : 'no target matches'}</option>
+						{#each targets as group (group.label)}
+							<optgroup label={group.label}>
+								{#each group.options as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 							</optgroup>
 						{/each}
 					</select>
@@ -389,15 +402,15 @@
 				<div class="card-head"><h2>Details</h2>{#if editable && editing !== 'details'}<button type="button" class="small" data-edit onclick={() => startEdit('details')}>Edit</button>{/if}</div>
 				{#if editing === 'details'}
 					<Panel onclose={stopEdit}><form onsubmit={save} novalidate aria-label="Edit details">
-						<label>Name <input id="object-name" aria-invalid={invalidEdit === 'object-name'} aria-describedby={invalidEdit === 'object-name' ? 'object-name-error' : undefined} required bind:value={ed.name} />{#if invalidEdit === 'object-name'}<span class="field-error" id="object-name-error">Enter a name.</span>{/if}</label>
+						<label>Name <input id="object-name" class="mono" aria-invalid={invalidEdit === 'object-name'} aria-describedby={invalidEdit === 'object-name' ? 'object-name-error' : undefined} required bind:value={ed.name} />{#if invalidEdit === 'object-name'}<span class="field-error" id="object-name-error">Enter a name.</span>{/if}</label>
 						{#if kind !== 'non-rack-equipment'}
-							<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace {invalidEdit} />
-							<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth}{' '}To change depth, move the item out of the rack first.{/if}</p>
+							<MountFields kind={kind as Kind} bind:form={ed.mount} rack={inRack as { height: number; shape: string } | undefined} mounted={item.parent_type === 'rack'} fixedPlace pickRail={item.depth === 'full' && item.u_position != null} {invalidEdit} />
+							<p class="hint">Use Move to change the position or rail.{#if item.parent_type === 'rack' && item.depth}{' '}Depth changes in place when the other rail is free there.{/if}</p>
 						{/if}
 						<p class="row"><button class="primary">Save</button><button type="button" onclick={stopEdit}>Cancel</button></p>
 					</form></Panel>
 				{:else}
-					<ItemInfo own {entry} {projects} {today} {milestones} />
+					<ItemInfo own {entry} {projects} {today} />
 				{/if}
 			</section>
 
@@ -426,7 +439,7 @@
 				</section>
 			{/if}
 
-			<section class="card" aria-label="Power">
+			<section class="card" id="power" aria-label="Power">
 				<div class="card-head"><h2>Power</h2>{#if editable && editing !== 'power'}<button type="button" class="small" onclick={() => startEdit('power')}>Edit</button>{/if}</div>
 				{#if editing === 'power'}
 					<Panel onclose={stopEdit}><form onsubmit={save} aria-label="Edit power">
@@ -440,7 +453,8 @@
 				{:else if cableLoad.loading || supplyLoad.loading || peerLoads.some(({ task }) => task.loading) || placeLoads.some(({ path, task }) => path === PLACE_PATHS['power-socket'] && task.loading)}
 					<p class="muted" aria-busy="true">Loading power connections…</p>
 				{:else}
-					<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} cardPower {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean }[]} {run} reload={load} />
+					<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} cardPower {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean; room_id?: number }[]}
+						rooms={loc.room ? places.room ?? [] : []} roomId={loc.room?.id} nearRacks={racksInRoom(racks, places['rack-space'] ?? [], loc.room?.id)} {run} reload={load} />
 				{/if}
 			</section>
 			</div>
@@ -452,7 +466,7 @@
 					<p data-location>
 						{#if loc.rack}
 							Mounted in <a href={placeHref(loc)}>{named('rack', loc.rack.name)}</a>,
-							{#if item.u_position != null}<span class="mono">U{item.u_position}</span>, {item.rail ? `${item.rail} rail` : kind === 'power-supply' ? 'rear rail' : 'both rails'}{:else}{item.mount_mode === '0u' ? 'on the frame (0U)' : 'not placed'}{/if}{#if loc.room}, {named('room', loc.room.name)}{/if}{#if loc.building}, {loc.building.name}{/if}.
+							{#if item.u_position != null}<span class="mono">U{item.u_position}</span>, {item.rail ? `${item.rail} rail` : kind === 'power-supply' ? 'rear rail' : 'both rails'}{:else}{item.mount_mode === '0u' ? 'on the frame (0U)' : 'not placed'}{/if}{#if loc.room}, {named('room', loc.room.name)}{/if}{#if loc.floor}, {loc.floor.name}{/if}{#if loc.building}, {loc.building.name}{/if}.
 						{:else if placeHref(loc)}
 							{kind === 'non-rack-equipment' && item.parent_type === 'table' ? 'On' : 'In'}
 							<a href={placeHref(loc)}>{named(item.parent_type, loc.holder?.name ?? '')}</a>{#if loc.room}, {named('room', loc.room.name)}{/if}, {loc.floor?.name}, {loc.building?.name}.
@@ -461,6 +475,7 @@
 						{/if}
 					</p>
 					{#if inRack}
+						<p><a href="/rack-view/?name={encodeURIComponent(item.name)}" data-rack-view>Rack view</a></p>
 						<!-- Its rack, every other item dimmed: where it sits among them. -->
 						<RackFaces rack={inRack} contents={mounted} {projects} compact currentRack subject={keyOf(entry)} lit={new Set([keyOf(entry)])} milestones={events.filter((ev) => covers(ev, today))} />
 					{/if}
@@ -469,8 +484,16 @@
 
 		</div>
 	{:else}
+		<Back />
 		<h1>Object</h1>
-		{#if missing}<p>Object not found. <a href="/device-list/">Back to the device list</a></p>{:else}<Load task={itemLoad} label="Object" />{/if}
+		{#if missing}
+			<p data-missing>
+				{#if !Object.hasOwn(HOLDERS, kind)}This link names {kind ? `an unknown kind of object, “${kind}”` : 'no kind of object'}.
+				{:else if !id}This link names no {KIND_LABELS[kind].toLowerCase()} id.
+				{:else}No {KIND_LABELS[kind].toLowerCase()} with id {id}: it may have been deleted.{/if}
+			</p>
+			<p><a href="/device-list/">Open the device list</a></p>
+		{:else}<Load task={itemLoad} label="Object" />{/if}
 	{/if}
 
 	<Callout bind:text={error} />
@@ -514,11 +537,27 @@
 		align-items: baseline;
 		gap: var(--space-1) var(--space-3);
 		list-style: none;
-		margin: var(--space-2) 0 0;
+		margin: var(--space-2) 0 var(--space-4);
 		padding: var(--space-2) var(--space-3);
-		border-left: 3px solid var(--warning-line);
+		border: 1px solid var(--warning-line);
 		border-radius: var(--radius);
 		background: var(--warning-soft);
+	}
+	.strip li {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+	}
+	.strip .tabular {
+		white-space: nowrap;
+	}
+	/* Not begun yet: quieter than what holds it now. */
+	.strip .upcoming {
+		color: var(--muted);
+	}
+	.strip .over a {
+		color: var(--danger-text);
+		font-weight: 650;
 	}
 	.panel {
 		margin-top: var(--space-3);

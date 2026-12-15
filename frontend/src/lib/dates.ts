@@ -14,6 +14,21 @@ export function formatDate(iso: string | null | undefined, time = false): string
 	return `${+d} ${MONTHS[+m - 1]} ${y}` + (time ? ` ${iso.slice(11, 16)}` : '');
 }
 
+/**
+ * A window said once: "13–17 Dec 2026" within a month, "28 Nov – 3 Dec 2026" within a year,
+ * both dates in full across years, a single day alone.
+ */
+export function formatRange(from: string, to: string): string {
+	const [a, b] = [formatDate(from), formatDate(to)];
+	if (a === b) return a;
+	const [day, month, year] = a.split(' ');
+	if (!b.endsWith(` ${year}`)) return `${a} – ${b}`;
+	return b.endsWith(` ${month} ${year}`) ? `${day}–${b}` : `${day} ${month} – ${b}`;
+}
+
+/** Whole days from `today` (YYYY-MM-DD) to the day of `iso`: 0 today, negative once past. */
+export const daysUntil = (iso: string, today: string): number => Math.round((Date.parse(iso.slice(0, 10)) - Date.parse(today)) / 86_400_000);
+
 /** Any ISO timestamp, whatever its offset, as its UTC "6 Dec 2026 14:05 UTC": what the PDFs print. */
 export const formatUTC = (iso: string | null | undefined): string => (iso ? `${formatDate(new Date(iso).toISOString(), true)} UTC` : '');
 
