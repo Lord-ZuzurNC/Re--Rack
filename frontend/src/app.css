@@ -1062,6 +1062,10 @@ td a, th[scope="row"] a, .anchor {
 	.stack td[data-label]:empty {
 		display: none;
 	}
+	/* A whole-row message (an empty state) has no label, so no label gutter. */
+	.stack td[colspan]:not([data-label]) {
+		padding-inline-start: 0.85rem;
+	}
 	.stack td[data-label]::before {
 		content: attr(data-label);
 		position: absolute;

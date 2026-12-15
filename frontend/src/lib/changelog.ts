@@ -7,6 +7,25 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.31b',
+		date: '2026-12-15',
+		summary: 'Reports, Settings, Tags and Templates are quicker to use and safer to change.',
+		changes: {
+			new: [
+				'Tags: Remove from N items drops a free tag everywhere after a preview; renames check names as you type.',
+				'Templates: Save from a building, per-floor previews, and Undo after Delete.'
+			],
+			changed: [
+				'Settings: a global role applies as soon as it is picked, with Undo; giving or taking admin asks first. Invitations come first and people sort naturally.',
+				'Reports remember your scope, name each schedule distinctly, and since-previous runs keep their exact window.',
+				'Leaving a form with changes asks Discard or Keep editing.'
+			],
+			fixed: [
+				'Tag actions no longer hide behind a sideways scroll, and empty-table messages line up on phones.'
+			]
+		}
+	},
+	{
 		version: '0.9.30b',
 		date: '2026-12-15',
 		summary: 'Home, the object page and projects say more with less, and every delete or close can be undone.',

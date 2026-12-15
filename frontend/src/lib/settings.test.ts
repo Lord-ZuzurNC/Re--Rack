@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dirty, GLOBAL_ROLE_HELP, prefsBody, prefsOf, PROJECT_ROLES, savedText, tabHref, tabOf, tabsFor, pendingAccountLine, peopleRows, projectRolesOf, type Account } from './settings';
+import { dirty, GLOBAL_ROLE_HELP, prefsBody, prefsOf, PROJECT_ROLES, savedText, tabHref, tabOf, tabsFor, pendingAccountLine, peopleRows, projectRolesOf, inStatus, peopleCount, roleQuestion, PEOPLE_STATUSES, type Account } from './settings';
 
 const acc: Account = { id: 1, email: 'a@x.io', global_role: 'tech', display_name: '', mute_mail: true, mute_in_app: false, last_login_at: null, deactivated: false };
 
@@ -99,4 +99,41 @@ it('combines name, email and project filters and sorts displayed names', () => {
 	expect(peopleRows(people, ' ', false, 5, belongs)).toEqual([first]);
 	expect(peopleRows(people, 'Beta', false, 5, belongs)).toEqual([]);
 	expect(peopleRows([{ email: 'invite@example.com' }], 'invite', false, null, () => false)).toEqual([{ email: 'invite@example.com' }]);
+});
+
+it('sorts names by number and without case', () => {
+	const named = (id: number, display_name: string) => ({ ...acc, id, email: `${id}@example.com`, display_name });
+	const people = [named(1, 'User 10'), named(2, 'User 2'), named(3, 'Zed'), named(4, 'zed'), named(5, 'alpha')];
+	expect(peopleRows(people, '', false, null, () => true).map((p) => p.id)).toEqual([5, 2, 1, 3, 4]);
+});
+
+it('filters people by status, an invitation being pending', () => {
+	expect(PEOPLE_STATUSES.map((s) => s.label)).toEqual(['Everyone', 'Active', 'Deactivated', 'Pending invitation']);
+	const active = { deactivated: false };
+	const off = { deactivated: true };
+	expect(PEOPLE_STATUSES.map((s) => inStatus(s.id, active))).toEqual([true, true, false, false]);
+	expect(PEOPLE_STATUSES.map((s) => inStatus(s.id, off))).toEqual([true, false, true, false]);
+	expect(PEOPLE_STATUSES.map((s) => inStatus(s.id, null))).toEqual([true, false, false, true]);
+});
+
+it('counts people, and matches only when narrowed', () => {
+	expect(peopleCount(50, 50)).toBe('50 people');
+	expect(peopleCount(1, 1)).toBe('1 person');
+	expect(peopleCount(12, 50)).toBe('12 of 50 people');
+	expect(peopleCount(0, 1)).toBe('0 of 1 person');
+});
+
+it('asks before giving or taking admin, never between viewer and tech', () => {
+	expect(roleQuestion('Ada', 'viewer', 'tech')).toBeNull();
+	expect(roleQuestion('Ada', 'tech', 'viewer')).toBeNull();
+	expect(roleQuestion('Ada', 'tech', 'admin')).toEqual({
+		title: 'Make Ada an admin?',
+		body: `Ada changes from tech to admin.\nAn admin: ${GLOBAL_ROLE_HELP.admin}`,
+		action: 'Make admin'
+	});
+	expect(roleQuestion('Ada', 'admin', 'viewer')).toEqual({
+		title: 'Remove admin from Ada?',
+		body: `Ada changes from admin to viewer and no longer manages accounts.\nA viewer: ${GLOBAL_ROLE_HELP.viewer}`,
+		action: 'Change to viewer'
+	});
 });

@@ -363,11 +363,18 @@ a near-square 4px frame. Edges are 1px borders everywhere except the 2px rack fr
 - **Error** (`p[role=alert]`): danger-soft panel, danger-line border, danger text, 10px radius.
 - **Status** (`p[role=status]`): the same panel in Mauve.
 - **Inline status** (`span[role=status]`): muted at 0.9em. Reserve warning text for actual warnings and unsaved changes.
+- **In-page danger banner** (a permanent merge, schedules whose last run failed): the error panel's tokens (danger-soft, danger-line, danger text) on a block that is not an alert, so it is not read out on load. One line says what is at stake; links sit apart, one per line.
+- **Confirmation wording**: the modal's second button says what staying means when "Cancel" would be ambiguous ("Keep editing" on Discard changes?). A single link in a confirmation carries no bullet.
 - **Holds strip and tinted tiles** (an object's holds, Home's action tiles): a 1px border in the tone's line colour over its soft tint. No thicker border and no side stripe; a project is identified by its swatch.
 
 ### Tables
 Separate borders in a 10px rounded frame on the base surface with the rest shadow. Header
 cells are raised overlines; rows are divided by quiet borders; the last row has none.
+A sort header is a borderless button in the overline's own type with an arrow (▲ ▼, ↕ idle
+and muted); the sorted column's turns Mauve. An inline editor opens as a full-width row
+beneath its source row, both on the raised surface. A group heading row (invitations, then
+people) is a full-width header cell on the raised surface. A card's schedules or other
+repeated blocks are rows of one list divided by a quiet border, never a card in a card.
 
 ### Dialogs
 Creation modals are a `<dialog>` opened with `showModal()`, one form inside, 34rem wide at

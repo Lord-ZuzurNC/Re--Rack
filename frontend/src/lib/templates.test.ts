@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VERSION } from './about';
-import { captureLayout, contentsOf, contentsText, firstRackName, nextTemplateName, readTemplateFile, thumbnail, TEMPLATE_EXT, templateFile, type Layout, type Rack, type Supply } from './templates';
+import { captureLayout, contentsOf, contentsText, firstRackName, nameFull, nextTemplateName, readTemplateFile, thumbnail, TEMPLATE_EXT, TEMPLATE_KEEPS, TEMPLATE_NAME_MAX, templateFile, templatesIntro, type Layout, type Rack, type Supply } from './templates';
 import { rectQuad, type RackSpace, type Room, type Shaped, type StockArea } from './plan';
 
 const quad = rectQuad({ x: 0, y: 0 }, 1000, 500);
@@ -163,6 +163,23 @@ describe('template contents', () => {
 	it('leaves zeros out, and says walls only for none', () => {
 		expect(contentsText({ walls: null, floors: [{ name: 'F', rooms: [{ name: 'A', corners: null, stock_areas: null, tables: null, rack_spaces: [{ name: 'x', x: 0, y: 0, orientation: 0, rack: null }] }] }] })).toBe('1 floor, 1 room, 1 rack-space');
 		expect(contentsText({ walls: null, floors: null })).toBe('Walls only');
+	});
+	it('counts one floor without naming the floor, and says empty for none', () => {
+		expect(contentsText({ walls: null, floors: [{ name: 'F', rooms: [{ name: 'A', corners: null, stock_areas: null, tables: null, rack_spaces: [{ name: 'x', x: 0, y: 0, orientation: 0, rack: null }] }] }] }, false)).toBe('1 room, 1 rack-space');
+		expect(contentsText({ walls: null, floors: [{ name: 'F', rooms: null }] }, false)).toBe('Empty');
+		expect(contentsText({ walls: null, floors: [{ name: 'F', rooms: null }] })).toBe('1 floor');
+	});
+	it('says what a template keeps, and introduces the gallery by role', () => {
+		expect(TEMPLATE_KEEPS).toContain('leaves out projects, tags, power-sockets');
+		expect(templatesIntro('admin')).toBe('Reuse saved building layouts: Use one to create a building from it.');
+		expect(templatesIntro('tech')).toBe('Save, import and edit building layouts. Only an admin can create a building from one.');
+		expect(templatesIntro('viewer')).toBe('Saved building layouts. Only an admin can create a building from one.');
+		expect(templatesIntro(undefined)).toBe('Saved building layouts. Only an admin can create a building from one.');
+	});
+	it('tells when a name fills the limit, counting characters not code units', () => {
+		expect(nameFull('x'.repeat(TEMPLATE_NAME_MAX - 1))).toBe(false);
+		expect(nameFull('x'.repeat(TEMPLATE_NAME_MAX))).toBe(true);
+		expect(nameFull('😀'.repeat(TEMPLATE_NAME_MAX - 1))).toBe(false);
 	});
 	it('draws the first floor on the plan: walls, rooms with corners, placed rack-spaces in their room', () => {
 		const th = thumbnail(l)!;

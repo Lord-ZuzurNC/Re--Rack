@@ -52,7 +52,7 @@
 					</button>
 				{/if}
 				<!-- svelte-ignore a11y_autofocus -->
-				<button type="button" autofocus onclick={() => dialog.close()}>{asking.q.fields?.blocked ? 'Close' : 'Cancel'}</button>
+				<button type="button" autofocus onclick={() => dialog.close()}>{asking.q.fields?.cancel ?? (asking.q.fields?.blocked ? 'Close' : 'Cancel')}</button>
 			</p>
 		</form>
 	{/if}
@@ -66,6 +66,11 @@
 	h2 {
 		text-wrap: balance;
 		overflow-wrap: anywhere;
+	}
+	/* One link alone is an action, not a list. */
+	ul:has(> li:only-child) {
+		padding-left: 0;
+		list-style: none;
 	}
 	p:not(.actions) {
 		text-wrap: pretty;

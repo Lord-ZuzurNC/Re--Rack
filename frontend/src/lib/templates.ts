@@ -158,18 +158,35 @@ export function contentsOf(l: Layout): { floors: number; rooms: number; rackSpac
 export const firstRackName = (l: Layout): string =>
 	l.floors?.flatMap((f) => f.rooms?.flatMap((r) => r.rack_spaces?.flatMap((s) => (s.rack ? [s.rack.name] : [])) ?? []) ?? [])[0] ?? '';
 
-/** contentsOf in words, the counts that are not zero: "2 floors, 1 room, 4 rack-spaces (4 racks), 2 tables, 1 stock-area"; "Walls only" for none. */
-export function contentsText(l: Layout): string {
+/**
+ * contentsOf in words, the counts that are not zero: "2 floors, 1 room, 4 rack-spaces (4 racks), 2 tables, 1 stock-area"; "Walls only" for none.
+ * With `floors` false, one floor's own contents: no floor count, "Empty" for none.
+ */
+export function contentsText(l: Layout, floors = true): string {
 	const c = contentsOf(l);
 	const parts = [
-		c.floors && plural(c.floors, 'floor'),
+		floors && c.floors && plural(c.floors, 'floor'),
 		c.rooms && plural(c.rooms, 'room'),
 		c.rackSpaces && plural(c.rackSpaces, 'rack-space') + (c.racks ? ` (${plural(c.racks, 'rack')})` : ''),
 		c.tables && plural(c.tables, 'table'),
 		c.stockAreas && plural(c.stockAreas, 'stock-area')
 	].filter(Boolean);
-	return parts.length ? parts.join(', ') : 'Walls only';
+	return parts.length ? parts.join(', ') : floors ? 'Walls only' : 'Empty';
 }
+
+/** What a template keeps and leaves out (captureLayout), for the gallery's reader. */
+export const TEMPLATE_KEEPS = 'A template keeps the walls, floors, rooms, tables, stock-areas and rack-spaces, with the rack in each rack-space and the power-supplies mounted in it. It leaves out projects, tags, power-sockets and everything else in a rack or stock-area.';
+
+/** The gallery's first line, by what the reader's global role may do with a template. */
+export const templatesIntro = (role: string | undefined): string =>
+	role === 'admin'
+		? 'Reuse saved building layouts: Use one to create a building from it.'
+		: role === 'tech'
+			? 'Save, import and edit building layouts. Only an admin can create a building from one.'
+			: 'Saved building layouts. Only an admin can create a building from one.';
+
+/** Whether a name fills the limit, so the field says why typing stopped. */
+export const nameFull = (name: string): boolean => Array.from(name).length >= TEMPLATE_NAME_MAX;
 
 /**
  * A template's first floor drawn small (its thumbnail): the walls, each room's outline and

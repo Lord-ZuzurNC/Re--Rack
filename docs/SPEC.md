@@ -121,7 +121,18 @@ any item in stock:             stock-area (own project or internal, no inheritan
   a tag containing whitespace. The editor suggests existing tags and warns about similar
   spellings, including case, spacing, common English plurals and single-character edits.
   A warning leaves the entered text available to save. See **Tags** (§13) for discovery
-  and admin rename or merge.
+  and admin rename, merge or removal.
+- **Free-tag names.** A free tag is one that is neither `internal`, a project's own tag
+  nor a relation tag. A name given by a rename holds no whitespace, no comma and no `::`,
+  64 characters at most, and is compared without case against `internal`, every project's
+  own tag and every other stored tag: `ORION` is refused as "`orion` is Orion's project
+  tag", `Noc` as already existing when `noc` does. A tag may change its own case. The Tags
+  page checks the same rules before sending and warns, without refusing, about a close
+  spelling of another tag.
+- **Removing a free tag.** An `admin` can remove a free tag from every item carrying it
+  (§13). The items stay. The server reads the affected items again in the transaction that
+  removes the tag and refuses, changing nothing, if their number is no longer the one the
+  admin was shown.
 
 ## 5. Accounts & Permissions
 
@@ -213,7 +224,7 @@ Removing or reassigning these references clears the block.
   account by it, by its email when unset.
 - Creating an account takes a 6-digit code mailed to its address, which the new user gives
   the admin to confirm: nothing is created before. The initial MagicLink is then sent at
-  account creation. The admin can resume an unexpired invitation from People or cancel
+  account creation. The admin can resume an unexpired invitation from People or revoke
   it to invalidate its code. Afterwards, the user
   generates their own MagicLink/OTP at each login. No password.
 - **Login:** the user gives their email; a link (`/login/?token=…`, on the `PUBLIC_URL`
@@ -909,14 +920,27 @@ viewing one is not enough.
 - **History API.** `GET /api/v1/reports` and successful `POST /api/v1/reports` return
   `pdf_bytes` without returning the PDF body. For scheduled reports, `last_alerts`
   or `alerts_from` and `alerts_to` record the alert window used to generate that
-  PDF. Older PDFs can have no recorded window. `GET /api/v1/reports/{id}/pdf`
+  PDF; `since_previous` marks a window that ran from the schedule's previous run, with
+  `alerts_from` its moment instead of a day. Older PDFs can have no recorded window. `GET /api/v1/reports/{id}/pdf`
   opens the PDF inline or downloads it with `?download=1`. Its filename includes
   the scope, UTC generation date and report ID.
-- **Reports page.** Generate a report by choosing a scope. The page highlights a new report
-  or a report opened from a link and offers the prior PDF before repeating generation within
-  one minute. Filter history by type, scope or a schedule’s runs. Schedule cards start with
-  their actions and summarize cadence, scope, coverage and the last result. Failed runs are
-  summarized above the cards. An available PDF from the last run opens directly from its card.
+- **Reports page.** Generate a report by choosing a scope. The scope starts on the one last
+  generated for in this browser if it is still allowed, else on Global for an `admin`, else
+  on the only scope allowed; Generate stays enabled and names a missing scope inline. A new
+  schedule starts on the scope last scheduled, else on that one. The page highlights a new
+  report or a report opened from a link and offers the prior PDF before repeating generation
+  within one minute. History filters by type and scope appear past five reports; a
+  schedule's runs filter shows as a removable chip and is cleared when that schedule is
+  removed, whose reports then read "From a removed schedule". A since-previous run reads
+  "Alerts since the previous run" with that run's UTC time. Schedules are rows of one list:
+  a name telling them apart ("Every Sunday · Orion", with the alert window or the number
+  when two would read alike), a badge for the last result and one for Paused, then the
+  window, next run and last run. Run now, Edit, the last PDF and its runs come first;
+  Pause and Remove schedule sit under More. Failed runs are named, each with its own link,
+  in a danger banner above the list, and a failed run says what to do next.
+- **Run now** answers with the run's own result: its sentence in the notice when it ran,
+  in the error callout when it failed. The report it stored is marked in the history either
+  way, a failed mail included.
 - **Presentation.** Every PDF (reports and view exports alike) follows the visual identity in
   Catppuccin Latte: the first page opens on the symbol and the `Re::Rack` wordmark over a
   Mauve rule, then the title, its project code in a monospace face, and the generation lines;
@@ -940,7 +964,10 @@ viewing one is not enough.
   and a sentence on it. The result is `sent` (stored and mailed to every recipient),
   `not-mailed` (stored, nobody mailed: no SMTP is configured, or no recipient yet) or
   `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
-  and says so beforehand when the server has no mail set up. The times of the Reports page
+  and says so beforehand when the server has no mail set up. Each schedule counts its
+  recipients rather than listing them ("Mailed to 13 people (everyone on Orion who has
+  logged in)", their addresses one disclosure away), worded by what happened: mailed on
+  the last run, to be mailed on the next, would be mailed when mail is off, or nobody yet. The times of the Reports page
   are UTC and labelled so, as in the PDFs.
 - **Recipients** are computed, never picked: the accounts allowed to view that scope's
   report (every `admin`; for a project, every holder of a role on it) that have **logged
@@ -1005,9 +1032,17 @@ sidebar's foot, flush with it, below the groups above it however short those are
   show racks containing a match. Relation counts link to the exact relation filter. Project
   names identify where the tag is an own or shared tag and link to that project's devices.
   An `admin` can rename a free tag to a new name or merge it into an existing free tag
-  from its row. The preview lists changes by kind and names the affected items for a merge.
+  from its row: the editor opens as a row directly beneath it, and the row a change landed
+  on takes the focus and a badge. A new name follows the free-tag rules of §4, shown once
+  something was typed or sent. The merge target is searched by typing, close spellings
+  first. The preview says, by kind, what each item gets, and links the affected items.
   Rename offers Undo in the notice and *Undo last rename* on the Tags page until another
-  change or departure. A merge is permanent. `internal`, project own tags and relation tags are reserved.
+  change or departure. A merge is permanent: its button is a danger button and asks again.
+  **Remove from N items** takes a free tag off every item carrying it: a danger confirmation
+  counts the items by kind and links them, the items stay, and it cannot be undone (§4).
+  `internal`, project own tags and relation tags are reserved, and their rows say why they
+  have no action. While a source failed to load (tags, project names or permissions) the
+  page names it, offers Retry and shows no action: which tag is a project's is not known.
 - **Building templates**: the building templates page (§15). One kind of template so
   far.
 - **Views**: the 3 views (§10).
@@ -1015,9 +1050,15 @@ sidebar's foot, flush with it, below the groups above it however short those are
   the list of available reports (§12).
 - **Settings**: Your account holds personal settings. Every role can change its display
   name. Admins also see People, a name- and project-filterable list of accounts, global roles,
-  project roles and account actions. Open invitations show their UTC expiry with actions to
-  enter the code or cancel the invite. Global role changes are staged per row, with confirmation
-  naming the person before any change to or from admin. Deactivation also asks for confirmation.
+  project roles and account actions, each person named above their email, sorted by name
+  with numbers in order. Open invitations come first, counted, with their UTC expiry and
+  actions to enter the code or revoke the invite. A status filter keeps everyone, the active,
+  the deactivated or the pending invitations, and a count says how many people are shown of
+  how many. A global role applies as soon as it is picked: between `viewer` and `tech` at
+  once, with Undo in the notice; to or from `admin` after a confirmation naming the person
+  and what an admin may do. Cancelled or refused, the row shows the stored role again.
+  `viewer` cannot be picked for a holder of project roles. Deactivation also asks for
+  confirmation. An account that never logged in can be deleted without deactivating it first.
 - **Theme** (below Settings, no heading): a button showing the current color theme's emoji
   and name (the emoji alone when collapsed); it opens a menu of the four
   [Catppuccin](https://catppuccin.com/palette/) flavors, 🌻 Latte (light), 🪴 Frappé,
@@ -1140,8 +1181,15 @@ Template validation preserves all layout coordinates, including the original wal
 
 Templates can be listed and exported by any signed-in role. Creating, editing and deleting
 them takes a `tech` or `admin`. Deleting a template leaves the buildings made from it in place.
-The Templates gallery shows plans of all floors, counts of their contents, expandable rack
-details, and inline Rename. Duplicate, Export and Delete are icon actions. Only admins can
+The Templates gallery says what a template keeps and leaves out, and shows each template as
+a short card: a strip of small plans, one per floor with what that floor holds, the counts
+of its contents, the full plans and the rack details each behind a disclosure. Use, Rename,
+Duplicate, Export and Delete sit together as named actions at the foot of the card. Rename
+is inline, closes on Escape and suggests a free name when the one typed is taken; a name
+field says when it has reached 80 characters. Delete offers Undo, which saves the same
+layout again under the same name as a new template. A new template, imported directly
+included, is shown and focused whatever the search was. Import waits for the list to load.
+Writers pick a building there to open its Save as template. Only admins can
 Use a template to create a building. Cancelling Use returns to the gallery. Templates move
 between installs as files:
 

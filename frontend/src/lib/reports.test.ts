@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from './ownership';
-import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, REPORT_TYPES, reportCoverage, pdfSize, scheduleBody, scheduleSentence, scopeName, windowOf, type Schedule, type ScheduleForm } from './reports';
+import { CADENCES, CADENCE_TIMING, MAX_LAST_ALERTS, formOf, newForm, runWord, REPORT_TYPES, reportCoverage, pdfSize, scheduleBody, scopeName, windowOf, audienceText, failureAdvice, pickScope, reportTitle, runResult, savedScope, scheduleNames, type Schedule, type ScheduleForm } from './reports';
 
 const projects: Project[] = [{ id: 3, project_name: 'Acme', tag: 'acme', color: 'red' }];
 
@@ -92,6 +92,9 @@ describe('report history details', () => {
 		expect(reportCoverage({ ...r, alerts_from: '2026-01-01T00:00:00Z' })).toBe('Alert window unavailable');
 		expect(reportCoverage({ ...r, alerts_to: '2026-02-01T00:00:00Z' })).toBe('Alert window unavailable');
 		expect(reportCoverage({ ...r, alerts_from: '2026-01-01T00:00:00Z', alerts_to: '2026-02-01T00:00:00Z' })).toBe('Alerts from 1 Jan 2026 to 1 Feb 2026');
+		expect(reportCoverage({ ...r, since_previous: true, alerts_from: '2026-12-14T22:44:10Z', alerts_to: '2026-12-14T23:00:00Z' })).toBe('Alerts since the previous run (14 Dec 2026 22:44 UTC)');
+		expect(reportCoverage({ ...r, since_previous: true, alerts_to: '2026-12-14T23:00:00Z' })).toBe('Alert window unavailable');
+		expect(reportCoverage({ ...r, since_previous: true, last_alerts: 2, alerts_from: '2026-12-14T22:44:10Z' })).toBe('Last 2 alerts');
 	});
 
 	it('shows the PDF size in bytes or rounded KiB', () => {
@@ -99,11 +102,73 @@ describe('report history details', () => {
 	});
 });
 
-it('summarizes cadence, scope, coverage and the last run', () => {
-	expect(scheduleSentence({ ...made, cadence: 'weekly', since_previous: true, last_run_status: 'failed' }, projects))
-		.toEqual(['Every Sunday', 'Acme', 'alerts since last run', 'last run failed']);
-	expect(scheduleSentence({ ...made, cadence: 'daily', project_id: null, last_alerts: 2, last_run_status: '' }, projects))
-		.toEqual(['Every day', 'Global', 'last 2 alerts', 'never run']);
-	expect(scheduleSentence({ ...made, cadence: 'monthly', last_alerts: 1, last_run_status: 'not-mailed' }, projects))
-		.toEqual(['First day of each month', 'Acme', 'last 1 alert', 'last run not mailed']);
+describe('schedule names', () => {
+	it('tells two schedules of one cadence and scope apart by window, then by number', () => {
+		const weekly = { ...made, cadence: 'weekly' as const };
+		const names = scheduleNames([
+			{ ...weekly, id: 1, since_previous: true },
+			{ ...weekly, id: 2, last_alerts: 10 },
+			{ ...weekly, id: 3, last_alerts: 10 },
+			{ ...weekly, id: 4, project_id: null, last_alerts: 10 },
+			{ ...made, id: 5, last_alerts: 10 },
+			{ ...made, id: 6, cadence: 'monthly' as const, last_alerts: 10 }
+		], projects);
+		expect([...names]).toEqual([
+			[1, 'Every Sunday · Acme · alerts since last run'],
+			[2, 'Every Sunday · Acme · last 10 alerts · #2'],
+			[3, 'Every Sunday · Acme · last 10 alerts · #3'],
+			[4, 'Every Sunday · Global'],
+			[5, 'Every day · Acme'],
+			[6, 'First day of each month · Acme']
+		]);
+	});
+});
+
+describe('audience', () => {
+	const to = (n: number) => Array.from({ length: n }, (_, i) => `p${i}@x.io`);
+	it('counts the people and says whether they were mailed', () => {
+		expect(audienceText({ project_id: 3, recipients: to(13), last_run_status: 'sent' }, projects, true)).toBe('Mailed to 13 people (everyone on Acme who has logged in)');
+		expect(audienceText({ project_id: null, recipients: to(1), last_run_status: 'sent' }, projects, true)).toBe('Mailed to 1 person (every admin who has logged in)');
+		expect(audienceText({ project_id: 3, recipients: to(2), last_run_status: '' }, projects, true)).toBe('To be mailed to 2 people (everyone on Acme who has logged in)');
+		expect(audienceText({ project_id: 3, recipients: to(2), last_run_status: 'failed' }, projects, true)).toBe('To be mailed to 2 people (everyone on Acme who has logged in)');
+		expect(audienceText({ project_id: 3, recipients: to(2), last_run_status: 'sent' }, projects, false)).toBe('Would be mailed to 2 people (everyone on Acme who has logged in)');
+	});
+	it('says when there is nobody to mail', () => {
+		expect(audienceText({ project_id: 3, recipients: [], last_run_status: 'sent' }, projects, true)).toBe('Nobody to mail yet: no one on Acme has logged in.');
+		expect(audienceText({ project_id: null, recipients: [], last_run_status: '' }, projects, false)).toBe('Nobody to mail yet: no admin has logged in.');
+	});
+});
+
+describe('run now', () => {
+	it('reports what the run did from its status', () => {
+		expect(runResult('weekly Acme report', { last_run_status: 'sent', last_run_detail: 'report 4 mailed to 2 recipients' }))
+			.toEqual({ ok: true, text: 'The weekly Acme report ran: report 4 mailed to 2 recipients.' });
+		expect(runResult('weekly Acme report', { last_run_status: 'not-mailed', last_run_detail: '' }))
+			.toEqual({ ok: true, text: 'The weekly Acme report ran.' });
+		expect(runResult('weekly Acme report', { last_run_status: 'failed', last_run_detail: 'report 5 stored, but not mailed to everyone: smtp down' }))
+			.toEqual({ ok: false, text: 'The weekly Acme report failed: report 5 stored, but not mailed to everyone: smtp down.' });
+	});
+	it('advises on a failed run', () => {
+		expect(failureAdvice('report 5 stored, but not mailed to everyone: smtp down')).toBe('The PDF is in the report history. Check the address in Settings, People, then use Run now.');
+		expect(failureAdvice('schedule 3: no such project')).toBe('Use Run now to try again.');
+	});
+});
+
+describe('scope defaults', () => {
+	it('reads a saved scope, refusing anything but an id', () => {
+		expect([null, '', '0', '12', '1.5', 'x3', '3x', '-1'].map(savedScope)).toEqual([null, null, 0, 12, null, null, null, null]);
+	});
+	it('takes the first preferred scope still allowed, else the only one', () => {
+		expect(pickScope([7, 0], [0, 3, 7])).toBe(7);
+		expect(pickScope([9, null, 0], [0, 3])).toBe(0);
+		expect(pickScope([null, 0], [0, 3])).toBe(0);
+		expect(pickScope([9], [3])).toBe(3);
+		expect(pickScope([9], [3, 4])).toBeNull();
+		expect(pickScope([], [])).toBeNull();
+	});
+});
+
+it('names a report for its deletion', () => {
+	expect(reportTitle({ id: 2, type: 'project-report', project_id: 3, created_at: '2026-12-14T22:44:00Z' }, projects)).toBe('project report #2 (Acme, 14 Dec 2026 22:44 UTC)');
+	expect(reportTitle({ id: 5, type: 'global-report', project_id: null, created_at: '2026-12-14T22:44:00Z' }, projects)).toBe('global report #5 (Global, 14 Dec 2026 22:44 UTC)');
 });

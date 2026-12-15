@@ -347,6 +347,18 @@ replaced. `merged` counts items that already carry `to` and lose only `from`. Om
 `kind`, `item_id` and `name`. Sending `true` applies all changes in one transaction
 and returns the counts from that operation. Blank or spaced names, equal names, relation
 tags, `internal`, project own tags and a source tag no item carries return `422`.
+A rename target is also compared without case: `internal` and a project's own tag in any
+case return `422` (naming the project), another stored tag differing only by case returns
+`409`; a tag may change its own case. A target holding a comma or more than 64 characters
+returns `422`.
+
+`POST /api/v1/tags/remove` accepts `{"tag","apply","expected"}` from an `admin` and
+removes a free tag from every item carrying it. It returns
+`{"tag","removed","by_kind","items"}`: `by_kind` counts the items per kind and `items`
+lists them as for a rename. Without `apply` it only previews. With `"apply": true`,
+`expected` must be the `removed` count of the preview: the items are read again in the
+same transaction and a different count returns `409` and removes nothing. Relation tags,
+`internal`, project own tags and a tag no item carries return `422`.
 
 Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
 tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
@@ -491,7 +503,7 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 | ----- | --- |
 | `POST /api/v1/reports` `{"type": "global-report"}` | an `admin` |
 | `POST /api/v1/reports` `{"type": "project-report", "project_id"}` | an `admin`, or any role on that project |
-| `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by` |
+| `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by`; a scheduled one carries its alert window (`last_alerts`, or `alerts_from` and `alerts_to`), `since_previous` true when it ran from the schedule's previous run, `alerts_from` then being that moment |
 | `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
 | `DELETE /api/v1/reports/{id}` | narrower: its creator, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` on each listed report says whether the reader may |
 | `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set) |
