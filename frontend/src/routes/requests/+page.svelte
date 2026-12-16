@@ -16,7 +16,7 @@
 	import { freeRuns, OBJ_PATHS, objectHref, projectColor, type Obj, type ObjKind } from '#lib/scope';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import type { IconName } from '#lib/icons';
-	import { formatDate } from '#lib/dates';
+	import { formatDate, utcDay } from '#lib/dates';
 	import {
 		approvalChoice, approvalConflicts, remainingSelection, batchConflict, decisionCards, runBatch, clash, conflicts, decisions, pendingSlots, filingProject, filterRequests, itemReservationRequest, itemReserveHref, pickedId,
 		rackFilingProjects, rackPositionRequest, rackSpaceRequest, releaseOn, requestPage, requestWindow, slotOf,
@@ -310,7 +310,7 @@
 		type = '';
 		filing = { projectId: filingProject('', fileable), name: '', from: '', to: '' };
 		filingError = '';
-		today = new Date().toISOString().slice(0, 10);
+		today = utcDay();
 		rackSpaceId = '';
 		height = 42;
 		shape = '4-posts';
@@ -625,7 +625,7 @@
 					</div>
 				{/if}
 				{#if !varyingProject || !varyingFiler}
-					<p class="muted">{!varyingProject ? projectName(rows[0].project_id) : ''}{!varyingProject && !varyingFiler ? ' · ' : ''}{!varyingFiler ? `Filed by ${rows[0].requester}` : ''}</p>
+					<p class="muted">{#if !varyingProject}<span class="swatch" style="background: {projectColor(rows[0].project_id, projects)}"></span> {projectName(rows[0].project_id)}{/if}{!varyingProject && !varyingFiler ? ' · ' : ''}{!varyingFiler ? `Filed by ${rows[0].requester}` : ''}</p>
 				{/if}
 				<ul class="requests" role="list" aria-label={scopes[scope]}>
 					{#each results.rows as card (card[0].id)}
@@ -656,7 +656,7 @@
 									<div class="request-project">
 										{#if varyingProject}<p><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> <strong>{projectName(r.project_id)}</strong></p>{/if}
 										{#if varyingFiler}<p class="muted" data-requester>Filed by {r.requester}</p>{/if}
-										<p class="muted">Filed {formatDate(r.created_at)}</p>
+										<p class="muted">Filed <span class="tabular">{formatDate(r.created_at)}</span></p>
 										<p class="muted tabular window">{requestWindow(r)}</p>
 									</div>
 									<div class="request-decision">
@@ -918,7 +918,9 @@
 	}
 	.pair {
 		padding: var(--space-3);
-		border-inline-start: 2px solid var(--warning);
+		border: 1px solid var(--warning-line);
+		border-radius: var(--radius);
+		background: var(--warning-soft);
 	}
 	.requests > li + li, .request-record + .request-record {
 		border-top: 1px solid var(--border);
@@ -968,7 +970,7 @@
 		font-size: 0.85em;
 	}
 	.row-error {
-		color: var(--danger);
+		color: var(--danger-text);
 	}
 	.request-record .row-error {
 		margin-block-start: var(--space-2);

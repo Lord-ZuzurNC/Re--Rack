@@ -224,6 +224,7 @@ func TestBrowserSession(t *testing.T) {
 	const origin = "https://rerack.example"
 	login := httptest.NewRequest("POST", "http://rerack.example/api/v1/auth/verify", strings.NewReader(fmt.Sprintf(`{"token":%q}`, loginToken)))
 	login.Header.Set("X-Forwarded-Proto", "https")
+	login.Header.Set("Origin", origin)
 	jar := cookies(call(login, 200), int(sessionTTL.Seconds()))
 	session, csrf := jar["rerack_session"], jar["rerack_csrf"]
 	if !tokenRe.MatchString(session.Value) || !tokenRe.MatchString(csrf.Value) || session.Value == csrf.Value {
@@ -326,6 +327,7 @@ func TestSessionCookiesOverHTTP(t *testing.T) {
 	a.as("", "POST", "/api/v1/auth/request-link", `{"email":"admin@example.com"}`)
 	loginToken := a.lastToken("admin@example.com")
 	req := httptest.NewRequest("POST", "http://localhost:2463/api/v1/auth/verify", strings.NewReader(fmt.Sprintf(`{"token":%q}`, loginToken)))
+	req.Header.Set("Origin", "http://localhost:2463")
 	rec := httptest.NewRecorder()
 	a.h.ServeHTTP(rec, req)
 	cookies := rec.Result().Cookies()
@@ -666,4 +668,110 @@ func TestPendingAccountListAndCancel(t *testing.T) {
 	if got := strings.TrimSpace(a.must(200, "GET", list, "").body); got != "[]" {
 		t.Fatalf("pending list after cancel = %s", got)
 	}
+}
+
+func TestVerifyRequiresBrowserOriginAndSingleJSONValue(t *testing.T) {
+	a := newAPI(t)
+	const verify = "/api/v1/auth/verify"
+	const originError = "forbidden: login CSRF requires a same-origin Origin or Referer"
+	const jsonError = "bad request: unexpected data after JSON value"
+	for _, tt := range []struct {
+		name, origin, body string
+		code               int
+		message            string
+	}{
+		{"missing origin", "", `{"token":"unused"}`, 403, originError},
+		{"foreign origin", "http://other.example", `{"token":"unused"}`, 403, originError},
+		{"two values", "http://example.com", `{"token":"unused"} {}`, 400, jsonError},
+		{"trailing garbage", "http://example.com", `{"token":"unused"} broken`, 400, jsonError},
+		{"trailing whitespace", "http://example.com", "{\"token\":\"unused\"} \n\t", 401, "unauthorized: invalid or expired token"},
+		{"api without origin", "", `{"token":"unused","client":"api"}`, 401, "unauthorized: invalid or expired token"},
+		{"unknown client", "", `{"token":"unused","client":"other"}`, 400, "bad request: unknown login client"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", verify, strings.NewReader(tt.body))
+			if tt.origin != "" {
+				req.Header.Set("Origin", tt.origin)
+			}
+			rec := httptest.NewRecorder()
+			a.h.ServeHTTP(rec, req)
+			if want := fmt.Sprintf("{\"error\":%q}\n", tt.message); rec.Code != tt.code || rec.Body.String() != want || len(rec.Result().Cookies()) != 0 {
+				t.Fatalf("verify = %d %s, want %d %s", rec.Code, rec.Body, tt.code, want)
+			}
+		})
+	}
+}
+
+func TestLoginLinkRateLimitByRemoteIP(t *testing.T) {
+	a := newAPI(t)
+	resetLinkLimit()
+	t.Cleanup(resetLinkLimit)
+	call := func(remote, forwarded, email string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/auth/request-link", strings.NewReader(fmt.Sprintf(`{"email":%q}`, email)))
+		req.RemoteAddr = remote
+		req.Header.Set("X-Forwarded-For", forwarded)
+		rec := httptest.NewRecorder()
+		a.h.ServeHTTP(rec, req)
+		links.Wait()
+		return rec
+	}
+	for i := 0; i < linkIPMax; i++ {
+		r := call(fmt.Sprintf("[2001:db8::1]:%d", 100+i), "203.0.113.1", fmt.Sprintf("unknown-%d@example.com", i))
+		if r.Code != 200 {
+			t.Fatalf("request %d = %d %s", i, r.Code, r.Body)
+		}
+	}
+	r := call("[2001:db8::1]:999", "203.0.113.99", "admin@example.com")
+	if r.Code != 429 || !strings.Contains(r.Body.String(), "too many login link requests from this IP address") || r.Header().Get("Retry-After") == "" || len(a.mail.to) != 0 {
+		t.Fatalf("rate-limited request = %d %s, mail = %v", r.Code, r.Body, a.mail.to)
+	}
+	r = call("[2001:db8::2]:999", "203.0.113.99", "admin@example.com")
+	if r.Code != 200 || len(a.mail.to) != 1 || a.mail.to[0] != "admin@example.com" {
+		t.Fatalf("other IP = %d %s, mail = %v", r.Code, r.Body, a.mail.to)
+	}
+}
+
+func TestLoginLinkLimiterCapacityAndExpiry(t *testing.T) {
+	resetLinkLimit()
+	t.Cleanup(resetLinkLimit)
+	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	const capacity = 4096
+	for i := 0; i < capacity-2; i++ {
+		linkLimit.last[fmt.Sprintf("email:filled-%d", i)] = linkAttempt{at: now}
+	}
+	linkLimit.last["email:extra"] = linkAttempt{at: now}
+	if wait, reason := linkWait("first", "new", now); wait != time.Minute || reason != "too many login link requests" || len(linkLimit.last) != capacity-1 {
+		t.Fatalf("one slot left, two needed = %v %q, size %d", wait, reason, len(linkLimit.last))
+	}
+	delete(linkLimit.last, "email:extra")
+	if wait, reason := linkWait("first", "new", now); wait != 0 || reason != "" || len(linkLimit.last) != capacity {
+		t.Fatalf("at capacity = %v %q, size %d", wait, reason, len(linkLimit.last))
+	}
+	if wait, reason := linkWait("second", "new", now.Add(time.Minute-time.Nanosecond)); wait != time.Minute || reason != "too many login link requests" || len(linkLimit.last) != capacity {
+		t.Fatalf("full = %v %q, size %d", wait, reason, len(linkLimit.last))
+	}
+	if wait, reason := linkWait("second", "new", now.Add(time.Minute)); wait != 0 || reason != "" || len(linkLimit.last) != 2 {
+		t.Fatalf("expiry boundary = %v %q, size %d", wait, reason, len(linkLimit.last))
+	}
+}
+
+func TestAccountEmailChangeWithHistory(t *testing.T) {
+	a := newAPI(t)
+	u := a.user("author@example.com", models.RoleTech, nil)
+	path := fmt.Sprintf("/api/v1/accounts/%d", u.acc.ID)
+	a.must(200, "PUT", path, `{"email":"new@example.com","global_role":"tech"}`)
+	rep := models.Report{Type: models.ReportProject, CreatedBy: "new@example.com", PDF: []byte("pdf")}
+	if err := a.gdb.Create(&rep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if r := a.must(200, "PUT", path, `{"email":"New@Example.com","global_role":"tech"}`); r.json["email"] != "new@example.com" {
+		t.Fatalf("same normalized email = %s", r.body)
+	}
+	if r := a.must(409, "PUT", path, `{"email":"other@example.com","global_role":"tech"}`); r.json["error"] != "conflict: new@example.com has history (1 report): its email cannot be changed" {
+		t.Fatalf("email change = %s", r.body)
+	}
+	if r := a.must(200, "GET", path, ""); r.json["email"] != rep.CreatedBy {
+		t.Fatalf("stored email = %s", r.body)
+	}
+	a.must(409, "DELETE", path, "")
 }

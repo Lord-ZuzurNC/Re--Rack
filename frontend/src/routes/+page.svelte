@@ -14,7 +14,7 @@
 	import { contentsText, firstRackName, type BuildingTemplate } from '#lib/templates';
 	import TemplateThumb from '#lib/TemplateThumb.svelte';
 	import { errorText, plural } from '#lib/text';
-	import { formatDate, localDay } from '#lib/dates';
+	import { formatDate, utcDay } from '#lib/dates';
 	import type { Milestone } from '#lib/milestones';
 	import type { Project } from '#lib/ownership';
 	import { KIND_LABELS, OBJ_PATHS, contentsOf, freeU, largestRun, projectColor, type Entry, type Obj, type ObjKind } from '#lib/scope';
@@ -60,7 +60,7 @@
 		desc = sortCol === c && !desc;
 		sortCol = c;
 	};
-	const today = localDay();
+	const today = utcDay();
 	const t = $derived(todayCounts(requests, entries, today, me?.id ?? 0));
 	const planning = $derived(todayMilestones(milestones, entries, today));
 	const hardwareStatus = $derived({
@@ -218,7 +218,7 @@
 		{/if}
 		{#if quiet}<p class="muted quiet">{quiet}</p>{/if}
 		{#if planning.next}
-			<p class="next">Next milestone <a href="/calendar/?project={planning.next.project_id}&month={planning.next.from.slice(0, 7)}&date={planning.next.from.slice(0, 10)}#day-{planning.next.from.slice(0, 10)}">{planning.next.name}</a> · {formatDate(planning.next.from)}</p>
+			<p class="next">Next milestone <a href="/calendar/?project={planning.next.project_id}&month={planning.next.from.slice(0, 7)}&date={planning.next.from.slice(0, 10)}#day-{planning.next.from.slice(0, 10)}">{planning.next.name}</a> · <span class="tabular">{formatDate(planning.next.from)}</span></p>
 		{/if}
 	</section>
 	<section class="buildings" aria-labelledby="buildings">
@@ -267,7 +267,7 @@
 					<tr>
 						{#each COLS as [c, label] (c)}
 							<th class:num={c !== 'name' && c !== 'free'} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
-								<button type="button" onclick={() => sort(c)}>{label}<span aria-hidden="true">{sortCol === c ? (desc ? ' ▼' : ' ▲') : ''}</span></button>
+								<button type="button" onclick={() => sort(c)}><span class="arrow" aria-hidden="true">{sortCol === c ? (desc ? '▼' : '▲') : '↕'}</span> {label}</button>
 							</th>
 						{/each}
 					</tr>
@@ -376,6 +376,10 @@
 	th[aria-sort='descending'] button {
 		color: var(--accent-text);
 	}
+	/* Keep the idle sort control visible in muted ink. */
+	th[aria-sort='none'] .arrow {
+		color: var(--muted);
+	}
 	/* A long name: one line, cut short, whole in its title. */
 	.name {
 		display: block; /* a block keeps the row's baseline; an inline-block that clips sits above it */
@@ -482,11 +486,11 @@
 		background: var(--surface-2);
 	}
 	.tile.warning {
-		border-color: var(--warning);
+		border-color: var(--warning-line);
 		background: var(--warning-soft);
 	}
 	.tile.accent {
-		border-color: var(--accent-text);
+		border-color: var(--accent-line);
 		background: var(--accent-soft);
 	}
 	.tile:is(.warning, .accent):hover {

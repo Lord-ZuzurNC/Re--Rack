@@ -170,3 +170,12 @@ func TestPowerCablesObjects(t *testing.T) {
 	}
 	a.must(201, "POST", "/api/v1/power-cables", cable("non-rack-equipment", screen, "power-supply", strip))
 }
+
+func TestPowerCableCannotBeUpdated(t *testing.T) {
+	a := newAPI(t)
+	const path = "/api/v1/power-cables/1"
+	r := a.must(405, "PUT", path, `{"consumer_kind":"server","consumer_id":1,"provider_kind":"power-supply","provider_id":1}`)
+	if r.body != "Method Not Allowed\n" || r.header.Get("Allow") != "DELETE, GET, HEAD" {
+		t.Fatalf("PUT response = %q, Allow = %q", r.body, r.header.Get("Allow"))
+	}
+}

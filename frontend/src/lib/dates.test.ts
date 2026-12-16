@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { daysUntil, formatDate, formatDay, formatRange, formatUTC, formatMonth, localDay } from './dates';
+import { daysUntil, formatDate, formatDay, formatRange, formatUTC, formatMonth, utcDay } from './dates';
 
 describe('formatDate', () => {
 	it.each([
@@ -54,17 +54,18 @@ describe('formatDay', () => {
 	])('%s -> %s', (iso, want) => expect(formatDay(iso)).toBe(want));
 });
 
-describe('localDay', () => {
+describe('utcDay', () => {
 	afterEach(() => vi.useRealTimers());
 	it.each([
-		[new Date(2027, 0, 5, 23, 30), '2027-01-05'],
-		[new Date(2027, 8, 30, 0, 10), '2027-09-30'],
-		[new Date(2027, 11, 1), '2027-12-01']
-	])('the local day of %s is %s', (d, want) => expect(localDay(d)).toBe(want));
+		['2027-01-05T23:30:00-05:00', '2027-01-06'], // still the 5th in New York, already the 6th in UTC
+		['2027-09-30T00:10:00+02:00', '2027-09-29'],
+		['2027-12-01T00:00:00Z', '2027-12-01'],
+		['2027-12-31T23:59:59Z', '2027-12-31']
+	])('the UTC day of %s is %s', (iso, want) => expect(utcDay(new Date(iso))).toBe(want));
 	it('is now when given nothing', () => {
 		vi.useFakeTimers();
-		vi.setSystemTime(new Date(2031, 3, 9, 12));
-		expect(localDay()).toBe('2031-04-09');
+		vi.setSystemTime(new Date('2031-04-09T23:30:00Z'));
+		expect(utcDay()).toBe('2031-04-09');
 	});
 });
 

@@ -165,7 +165,7 @@ func (al Alerter) record(key models.AlertLog, a Alert, now time.Time) error {
 // (SPEC §11); only the admins when project is 0.
 func recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 	var to []models.Account
-	err := tx.Where("global_role = ? OR (global_role <> ? AND id IN (?))", models.RoleAdmin, models.RoleViewer,
+	err := tx.Where("NOT deactivated").Where("global_role = ? OR (global_role <> ? AND id IN (?))", models.RoleAdmin, models.RoleViewer,
 		tx.Model(&models.ProjectMembership{}).Select("account_id").Where("project_id = ?", project)).
 		Order("id").Find(&to).Error
 	return to, err

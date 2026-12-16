@@ -50,7 +50,7 @@ Re::Rack is self-hosted. Application pages require login. Open individual record
 - [Specification](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/SPEC.md): Entities, permissions and workflows.
 - [Product](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/PRODUCT.md): Users and product goals.
 - [Design](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/DESIGN.md): Visual and content conventions.
-- [Roadmap](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/ROADMAP.md): Planned work.
+- [Roadmap](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/ROADMAP.md): Milestone history.
 - [README](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/README.md): Setup and deployment.
 
 ## Optional

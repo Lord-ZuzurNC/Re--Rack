@@ -274,7 +274,7 @@
 		}
 	}
 	section {
-		margin-top: 1.5rem;
+		margin-top: var(--space-5);
 	}
 	[data-about='visit'] {
 		margin: 0 0 var(--space-3);

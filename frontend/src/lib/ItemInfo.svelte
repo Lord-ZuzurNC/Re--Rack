@@ -46,12 +46,12 @@
 	{#if !own || item.reservation_to}
 	<dt>Reservation</dt>
 	<dd data-info-reservation>
-		{own ? '' : reservationStatus(item, today)}{#if item.reservation_to}{own ? '' : ': '}{formatDate(item.reservation_from) || '…'} to {formatDate(item.reservation_to)}{/if}
+		{own ? '' : reservationStatus(item, today)}{#if item.reservation_to}{own ? '' : ': '}<span class="tabular">{formatDate(item.reservation_from) || '…'}</span> to <span class="tabular">{formatDate(item.reservation_to)}</span>{/if}
 	</dd>
 	{/if}
 	{#each milestones.filter((m) => m.project_id === item.project_id) as m (m.id)}
 		<dt>Milestone</dt>
-		<dd data-info-milestone>{m.name}, until {formatDate(m.to)}</dd>
+		<dd data-info-milestone>{m.name}, until <span class="tabular">{formatDate(m.to)}</span></dd>
 	{/each}
 	{#if item.tags.length && !own}
 		<dt>Tags</dt>

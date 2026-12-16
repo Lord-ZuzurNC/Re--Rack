@@ -36,13 +36,15 @@ func (p *Project) SetID(id uint) { p.ID = id }
 
 func (p *Project) Validate() error {
 	return errors.Join(required("project_code", p.ProjectCode), required("project_name", p.ProjectName),
-		oneOf("color", p.Color, Colors), p.checkTag())
+		oneOf("color", p.Color, Colors), checkProjectTag(p.tag()))
 }
 
-// checkTag refuses a tag that would read as a relation tag "<project tag>::<suffix>".
-func (p *Project) checkTag() error {
-	if strings.Contains(p.tag(), "::") {
-		return invalid("project tag %q cannot contain \"::\"", p.tag())
+func checkProjectTag(tag string) error {
+	if tag == TagInternal {
+		return invalid("project tag %q is reserved for items with no project", tag)
+	}
+	if strings.Contains(tag, "::") {
+		return invalid("project tag %q cannot contain \"::\"", tag)
 	}
 	return nil
 }
@@ -80,6 +82,9 @@ func (p *Project) BeforeSave(tx *gorm.DB) error {
 		default:
 			p.Tag = old.Tag // unchanged sticky override: a rename alone doesn't touch it
 		}
+	}
+	if err := checkProjectTag(p.Tag); err != nil {
+		return err
 	}
 	return p.checkUnique(tx)
 }

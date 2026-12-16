@@ -95,7 +95,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   `equipment`, `non-rack-equipment`, `power-supply`) — never on a container, never on a
   project. Only `admin` may set or clear it. An object tagged `internal` belongs to **no
   project** (the organization's own infrastructure): `project_id` and the `internal` tag
-  are mutually exclusive on that item.
+  are mutually exclusive on that item. A project whose own tag would be `internal` is
+  refused; a project stored with that tag before this rule refuses every update until an
+  admin gives it another tag.
 - **Relation tags**, expressed as `<project_tag>::srv` or `<project_tag>::vm`, mark a piece
   of `internal`-tagged shared infrastructure as used by a project without being owned by
   it:
@@ -133,6 +135,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   (§13). The items stay. The server reads the affected items again in the transaction that
   removes the tag and refuses, changing nothing, if their number is no longer the one the
   admin was shown.
+- **Closed projects** (§5) block a rename, merge or removal: when an affected item is a
+  closed project or an object one owns, nothing changes and the refusal names each closed
+  project. The preview names them beforehand.
 
 ## 5. Accounts & Permissions
 
@@ -219,7 +224,9 @@ Removing or reassigning these references clears the block.
   decided, a report or schedule, a template): it can no longer log in and its sessions end,
   but it stays named in what it did, and an `admin` may reactivate it. Only an account with
   no history is deleted. There is always at least one active `admin`: the last one cannot
-  be demoted, deactivated or deleted.
+  be demoted, deactivated or deleted. The email of an account with history cannot be
+  changed (a change of case alone is no change). A deactivated account gets no alert, by
+  mail or in-app, and no scheduled-report mail.
 - Each account may set its own optional **display name** (Settings): the app names the
   account by it, by its email when unset.
 - Creating an account takes a 6-digit code mailed to its address, which the new user gives
@@ -234,14 +241,20 @@ Removing or reassigning these references clears the block.
   its button works before the flag arrives: *Continue*, then *Get a login link* with mail,
   *Get a login token* with mail off (setup mode, the token written to the server log for an
   existing account, the token step naming the address and `docker compose logs re-rack`).
-  One noun per mode (link or token) and one verb (*Get*). Asking again cancels the
-  earlier one, and an address may ask once a minute. During the wait the button stays
+  One noun per mode (link or token) and one verb (*Get*). Asking again cancels every
+  earlier token but the newest unexpired one, so at most two work at a time, each once. An
+  address may ask once a minute, and a client IP 30 times a minute (behind a reverse proxy
+  every user shares the proxy's IP). The limiter holds at most 4096 recent addresses and
+  IPs in memory; while it is full, a new one gets 429 until an entry expires. During the wait the button stays
   focusable (`aria-disabled`); the remaining time sits under it and pressing it says to
   wait. The answer never says whether the address has an account. Following the link logs
-  in at once; the token can be pasted instead, or the whole link: Login takes the 64 hex
+  in at once. Opened while the browser is already signed in, it first asks *Switch to the
+  account in this link?*, naming the signed-in account: *Switch account* uses the token,
+  *Stay signed in* leaves it unused and goes on to the destination. The token can be pasted instead, or the whole link: Login takes the 64 hex
   digits out of what is pasted. The email step always offers *I have a login token*; the
   token step survives a reload in the tab (sessionStorage). A link that fails while the
-  browser already has a session goes on to the destination; otherwise it explains why
+  browser already has a session (a refused *Switch account*) offers *Stay signed in as …*;
+  otherwise it explains why
   links fail, then requests a new one in one click for the remembered address (landing on
   *Check your email*) or offers *Enter your email again*. *Change address* returns to the
   email step with the address selected. Login names the destination in words (a sidebar
@@ -255,7 +268,10 @@ Removing or reassigning these references clears the block.
 - Cookie-authenticated writes, including logout, require a same-origin `Origin` (or
   `Referer` when absent) and an `X-CSRF-Token` header matching the random, readable
   `rerack_csrf` cookie. Failing either check returns `403`. Requesting and exchanging a
-  login token happen before a session is needed.
+  login token happen before a session is needed; a browser exchange still requires the
+  same-origin `Origin` or `Referer` (API clients opt out with `"client":"api"`).
+- Every response tells the browser not to sniff content types, never to show the app in
+  a frame, and to send the referrer to the same origin only.
 - Every protected page, About included, needs a login. The app checks with `GET /me` before
   showing the shell and checks again on visiting About. An expired session sends the user
   back to login. Login names the destination and returns there after sign-in, preserving
@@ -871,7 +887,8 @@ neutral.
   that stops and later becomes true again (e.g. a reservation extended past expiry, then
   left to expire again) does alert again.
 - **Recipients**: every account holding a project role (any of `engineer`/`system
-  engineer`/`project manager`) on the affected project, plus every `admin`. A reservation/
+  engineer`/`project manager`) on the affected project, plus every `admin`, deactivated
+  accounts left out. A reservation/
   power/milestone alert has no other audience — this is simpler than the M10 scheduled-
   report recipient rule (§12), which is a separate, explicitly configured list.
 - **Channels, minimally**: mail uses the account's existing email. Push (in-app) has no
@@ -962,6 +979,9 @@ viewing one is not enough.
 - **A schedule** has one scope (global, or one project) and bundles that scope's report
   (`global-report` or `project-report`) with one alert window: the alerts fired **since its
   previous run** (since its creation, for the first; the default, which never goes stale),
+  that is after the last run that stored its report and up to the run's own moment, both
+  exact times written in the PDF's alert table title (a run that failed to generate does
+  not count; one whose report was stored but not mailed does),
   the last `n` (1 to 1000), or a fixed `from`-`to` range, which every run then repeats.
   Cadences run at midnight UTC: `daily` every day, `weekly` on Sunday, `monthly` on the 1st;
   the Reports page spells that out and shows each schedule's next run. Each run stores a
@@ -980,8 +1000,9 @@ viewing one is not enough.
   the last run, to be mailed on the next, would be mailed when mail is off, or nobody yet. The times of the Reports page
   are UTC and labelled so, as in the PDFs.
 - **Recipients** are computed, never picked: the accounts allowed to view that scope's
-  report (every `admin`; for a project, every holder of a role on it) that have **logged
-  in at least once**: a completed MagicLink/OTP login, not a link sent.
+  report (every `admin`; for a project, every holder of a role on it) that are not
+  deactivated and have **logged in at least once**: a completed MagicLink/OTP login, not a
+  link sent.
 - **Visibility.** Any report, scheduled ones included, and any schedule is visible to whoever
   may generate that scope's report: `admin`s for global, `admin`s and the project's role
   holders for a project.

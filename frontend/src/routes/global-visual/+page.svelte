@@ -422,7 +422,7 @@
 	}
 	.key.out {
 		background: var(--plan-rack-fill);
-		stroke: var(--plan-rack-edge);
+		border-color: var(--plan-rack-edge);
 	}
 	.key.free {
 		background: var(--plan-free-fill);

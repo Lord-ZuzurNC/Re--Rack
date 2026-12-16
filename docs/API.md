@@ -24,17 +24,27 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
   The flag matches `reports/allowed` and reflects whether SMTP is configured.
 - `request-link` answers `200` `{"status"}` whether or not the email has an account (plus
   `"delivery":"log"` when no SMTP relay is set), and `429` with `Retry-After` when the same
-  address asked less than a minute ago. The mail carries a link to
+  address asked less than a minute ago or the same client IP already asked 30 times in the
+  last minute. The IP is the connection's: behind a reverse proxy every user shares the
+  proxy's IP, and so its 30. While the in-memory limiter is full (4096 recent addresses and
+  IPs), a new one also gets `429` until an entry expires. The mail carries a link to
   `<PUBLIC_URL>/login/?token=…` (when `PUBLIC_URL` is set) and the token. A login token is
-  valid 15 minutes and works once. Asking again revokes the earlier one. A session lasts 7
+  valid 15 minutes and works once. Asking again keeps only the newest earlier token that
+  is still unexpired, so at most two tokens work at a time. A session lasts 7
   days from its last use. Renewal happens at most once an hour and refreshes the browser cookies.
   Cookies are scoped to `/` with `SameSite=Lax` and are `Secure` over HTTPS. A TLS-terminating
   proxy should set `X-Forwarded-Proto: https` and preserve the public Host.
+- A browser `verify` (no `"client"`) needs a same-origin `Origin`, or a same-origin `Referer`
+  when `Origin` is absent (`403` otherwise). An address matching `PUBLIC_URL` counts as the
+  same origin. `"client":"api"` skips that check; any other `client` value is `400`.
+- A JSON request body with anything after its JSON value is refused (`400`).
+- Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: same-origin`.
 - `POST /api/v1/auth/logout` revokes the presented session and clears both cookies (`204`).
   Cookie-authenticated logout requires the same CSRF checks as other writes.
 - A deactivated account cannot verify a token (`401`) and its sessions stop working.
 - Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one,
-  messages go to the app log (`docker compose logs app`), login token included: anyone
+  messages go to the app log (`docker compose logs re-rack`), login token included: anyone
   who can read that log can log in as any account that requests a link.
 - **First admin:** on boot, if the `accounts` table is empty and `ADMIN_BOOTSTRAP_EMAIL`
   is set, that email becomes an `admin` account. After that only an admin creates
@@ -67,11 +77,13 @@ do not need a CSRF header.
 
 The global role then decides which routes the account can use (`403` when refused).
 
-| Global role | Entities (`GET`) | Entities (`POST`/`PUT`/`DELETE`) | `accounts`, `project-memberships` |
-| ----------- | ---------------- | -------------------------------- | --------------------------------- |
-| `viewer`    | yes              | no                               | `GET` only                        |
-| `tech`      | yes              | yes                              | `GET`; memberships as below       |
-| `admin`     | yes              | yes                              | yes                               |
+| Global role | Entities (`GET`) | Entities (`POST`/`PUT`/`DELETE`) | `accounts` (every `/api/v1/accounts*` route) | `project-memberships` |
+| ----------- | ---------------- | -------------------------------- | -------------------------------------------- | --------------------- |
+| `viewer`    | yes              | no                               | no, `GET` included                           | `GET` only            |
+| `tech`      | yes              | yes                              | no, `GET` included                           | `GET`; writes as below |
+| `admin`     | yes              | yes                              | yes                                          | yes                   |
+
+A `viewer` or `tech` lists people through `GET /api/v1/people` instead (below).
 
 `POST /api/v1/buildings` (and applying a template) takes an `admin` (`403` otherwise); a
 building name already taken, case and surrounding spaces aside, is `409` and the error
@@ -92,7 +104,9 @@ and `layout` from the portable file. Export metadata belongs to the file envelop
 same CRUD routes as the entities below. Writing a membership, or a `PUT`/`DELETE` of a
 project, takes an `admin` or a `project-manager` of that project (`403`); a second role
 for the same account on the same project is `409`. Demoting, deactivating or deleting the
-last active `admin` is `409`. A `viewer` cannot hold a project role, so the API
+last active `admin` is `409`. A `PUT /api/v1/accounts/{id}` changing the email of an
+account with history (see [Settings](#settings-and-deletion)) is `409`; emails are stored
+lowercased, so a change of case alone is no change. A `viewer` cannot hold a project role, so the API
 rejects a membership for a viewer (`422`) and refuses to turn a member into a viewer
 (`409`). An account or project that still has memberships cannot be deleted (`409`).
 An account carries its own alert settings too, see [Settings](#settings-and-deletion).
@@ -103,7 +117,10 @@ Project roles gate the decision on reservation requests, see
 `project-manager` of its project, or an `admin`, else `403` (SPEC §5). A create runs
 the usual validation first (`422`), then this check on the project it ends up with, set
 or inherited, and the move's landing rule into a rack. An `internal` one needs an
-`admin` to create; deleting it, or any container, stays any `tech`'s.
+`admin` to create; any `tech` may delete it, and any `tech` may delete a `power-socket`.
+A `building`, `floor`, `room`, `rack-space`, `table` or `stock-area` is deleted by an
+`admin` only (`403` otherwise; the editor history below also lets its creator undo the
+creation), and only once empty (`409`).
 
 ## API
 
@@ -112,7 +129,9 @@ Every entity of SPEC §2 has the same JSON CRUD routes under `/api/v1/<resource>
 
 Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas`,
 `power-sockets`, `racks`, `servers`, `equipment`, `non-rack-equipment`, `power-supplies`,
-`projects`, `power-cables`.
+`projects`, `power-cables`, `milestone-events`, `building-templates`, plus `accounts`
+(no plain `POST`, see above) and `project-memberships`. `power-cables` has no `PUT`
+(`405`): unplug and replace a cable.
 
 Containers with a single possible parent reference it by id (`building_id`, `floor_id`,
 `room_id`). Anything that can sit in several kinds of container uses `parent_type` +
@@ -179,7 +198,9 @@ power-socket) these fields mean nothing and are stored `null` whatever is sent.
 Every create or update of an item in a rack is checked against the rack and its other
 contents: `422` for a `full`-depth item or the rear rail on a `2-posts` rack, or a
 position outside the rack; `409` for an overlap with an item on a shared rail (`conflict:
-U4.5-U6.5 overlaps server 2 "web-01"`). Changing a rack's `height` or `shape` is refused
+U4.5-U6.5 overlaps server 2 "web-01"`). Writes into one rack or rack-space lock it first,
+so of two concurrent writes taking overlapping U, or a second rack in one rack-space, the
+second gets `409`. Changing a rack's `height` or `shape` is refused
 (`409`) when something it holds would no longer fit.
 
 The rack and object pages check affected inventory, requests, milestone events and
@@ -238,7 +259,8 @@ A power cable is `{"consumer_kind","consumer_id","provider_kind","provider_id"}`
 ends, is `409`, and so is turning a consumer `single` while it has 2. A `power-supply`
 takes at most `outlet_count` object cables: one more is `409`, and so is lowering
 `outlet_count` below them; its own cable to a socket is not an outlet. Unplug with
-`DELETE /power-cables/{id}`; deleting either end drops its cables.
+`DELETE /power-cables/{id}`; deleting either end drops its cables. A cable has no update:
+`PUT /power-cables/{id}` is `405`, so unplug it and plug a new one.
 
 Read-only, computed on every read, never refusing a write:
 
@@ -261,8 +283,9 @@ curl -H "$AUTH" -X POST localhost:2463/api/v1/power-cables \
 
 ### Projects, ownership and tags (SPEC §3-4)
 
-Every resource but `projects` carries `tags`, a sorted, deduplicated list of free-form
-tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equipment`,
+The containers, the objects and `projects` carry `tags`, a sorted, deduplicated list of
+free-form tags; `power-cables`, `milestone-events`, `accounts`, `project-memberships` and
+`building-templates` carry none. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equipment`,
 `power-supply`) also carry `project_id`, their owning project:
 
 - It is mandatory (`422` when `null` or left out), except on an object tagged
@@ -271,7 +294,9 @@ tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equip
 - A `server`, `equipment` or `power-supply` written into a rack with no `project_id`, and
   not tagged `internal`, gets the rack's, stored on the item: the only inheritance there is.
   An `internal` rack has nothing to hand down, so an item mounted there needs its
-  own. A `PUT` that leaves `project_id` out of a rack-mounted item resets it to the rack's.
+  own. An update never inherits: a `PUT` that leaves `project_id` out keeps the stored
+  project, unless it moves the item to another container, where leaving it out clears it
+  (`422` unless the item is tagged `internal`).
 - Containers (`building`, `floor`, `room`, `rack-space`, `table`, `stock-area`,
   `power-socket`) have no project at all: a body sending `project_id` to one is refused
   (`422`), `null` included.
@@ -279,7 +304,7 @@ tags. Only the five object kinds (`rack`, `server`, `equipment`, `non-rack-equip
 `projects` carry shared `tags` too (never `internal`), next to their own `tag`: the one the
 body sends, else derived from `project_name`, on every write (so a `PUT` leaving `tag` out
 re-derives it). Either way it is trimmed and lowercased, each whitespace character turned
-into `_`; one containing `::` is refused (`422`). A `PUT` changing a project's `tag`
+into `_`; one containing `::`, or one that would be `internal`, is refused (`422`). A `PUT` changing a project's `tag`
 renames the `<tag>::srv` / `<tag>::vm` relation tags naming it in the same transaction;
 `project_code` and `project_name` are stored nowhere else (everything holds `project_id`).
 A duplicate project code or tag returns `409` naming the project that uses it and
@@ -359,6 +384,10 @@ lists them as for a rename. Without `apply` it only previews. With `"apply": tru
 `expected` must be the `removed` count of the preview: the items are read again in the
 same transaction and a different count returns `409` and removes nothing. Relation tags,
 `internal`, project own tags and a tag no item carries return `422`.
+
+Rename, merge and remove change nothing in a closed project: when an affected item is a
+closed project or an object owned by one, applying returns `409` naming each closed
+project. A preview lists their names in `closed_projects` (left out when there are none).
 
 Deleting a project is refused (`409`) while an object has it as `project_id`; the relation
 tags naming it are deleted with it. Renaming a project so that its `tag` changes renames
@@ -478,7 +507,8 @@ approved `vm` request with one (`object_kind` `request`, for the request's proje
 Overriding that approval or deleting the request drops its alerts.
 
 Each newly true trigger reaches every `admin` and every account holding a project role on
-the object's project (admins only for an `internal` object), once per account: a
+the object's project (admins only for an `internal` object), deactivated accounts left
+out, once per account: a
 tick that finds the same condition already alerted does not re-send it, and a condition
 that clears and comes back alerts again. Each recipient gets it in-app and by mail, minus the channels the account muted
 (`PUT /api/v1/me`, below). A muted channel still counts as alerted: unmuting replays
@@ -516,13 +546,17 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 A viewer generates and schedules nothing. `cadence` is `daily` (midnight UTC), `weekly`
 (Sunday) or `monthly` (the 1st); `next_run` is the next such time (UTC), `null` while
 `paused`, when the cadence is skipped. A run stores a `scheduled` report of the schedule's
-scope, bundling one alert window: the alerts fired since the previous run (`since_previous`;
-since the schedule's creation for the first run), the last `last_alerts` alerts (at most
-1000), or those fired from `alerts_from`'s day to `alerts_to`'s. It then mails each
+scope, bundling one alert window: the alerts fired since the previous run (`since_previous`:
+after the last run that stored its report, up to and including the run's own moment; since
+the schedule's creation before that), the last `last_alerts` alerts (at most
+1000), or those fired from `alerts_from`'s day to `alerts_to`'s. A since-previous report
+records both exact moments in `alerts_from` and `alerts_to`, and its PDF titles the alert
+table with them. A run that fails to generate stores nothing and does not move the window;
+a stored report whose mail then fails does. It then mails each
 recipient a link, `<PUBLIC_URL>/reports/?report=<id>` (without `PUBLIC_URL`, the report's
 number on the Reports page). Recipients are never given: they are the accounts that may
-view the report and have logged in at least once (`last_login_at` on `accounts`, set by
-`auth/verify`).
+view the report, are not deactivated and have logged in at least once (`last_login_at` on
+`accounts`, set by `auth/verify`).
 
 Each schedule carries its last run: `last_run_at`, `last_run_detail` (a sentence) and
 `last_run_status`: `""` before the first run, `sent` (stored and mailed to every
@@ -536,8 +570,8 @@ logged-in account's own display name (optional, trimmed, at most 100 bytes, `422
 empty names the account by its email) and channel opt-outs, the whole set at once: a field
 left out is cleared.
 Nothing else of the account goes through it (`400` for any other field, from an `admin`
-too). A `viewer` gets `403`: no alert ever reaches one. An admin also sees and writes the
-opt-outs on `accounts`.
+too). A `viewer` may set its `display_name`, but sending `mute_mail` or `mute_in_app` is
+`403`: no alert ever reaches one. An admin also sees and writes the opt-outs on `accounts`.
 
 Deleting is final (SPEC §1): no soft delete, no archive, no change history.
 

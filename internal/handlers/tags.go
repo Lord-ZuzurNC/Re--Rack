@@ -15,7 +15,8 @@ import (
 // every item; without "apply":true it only previews the counts.
 // POST /api/v1/tags/remove (admin only) {"tag","apply","expected"} drops a free
 // tag from every item carrying it; "expected" is the item count its preview
-// showed, and a set that changed since is refused (409).
+// showed, and a set that changed since is refused (409). Previews list any
+// closed_projects blocking the change. Applying a blocked change returns 409.
 func Tags(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/tags", serve(func(r *http.Request) (int, any, error) {
 		uses, err := models.TagUses(db)

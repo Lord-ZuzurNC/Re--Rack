@@ -4,7 +4,7 @@
 	// filter lives in the URL, so it carries over from one view to the next.
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { formatDate } from './dates';
+	import { formatDate, utcDay } from './dates';
 	import { OBJECT_KINDS } from '#lib/nav';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
@@ -49,7 +49,7 @@
 		requestAnimationFrame(() => nameField?.focus());
 	}
 	const heading = $derived(title || VIEWS[view as keyof typeof VIEWS]);
-	const today = new Date().toISOString().slice(0, 10);
+	const today = utcDay();
 
 	let inv = $state<Inventory | null>(null);
 	let loading = $state(true);
@@ -217,10 +217,10 @@
 			{#if showKind || active.length}
 				<ul class="chips" aria-label="Active filters">
 					{#if showKind}
-						<li data-kinds>Kind: {kinds.map(kindLabel).join(', ')} <a href={without('kind')} aria-label="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+						<li data-kinds>Kind: {kinds.map(kindLabel).join(', ')} <a href={without('kind')} aria-label="Remove kind filter" title="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/if}
 					{#each active as c (c.key)}
-						<li data-chip={c.key}>{c.label} <a href={without(c.key)} aria-label="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+						<li data-chip={c.key}>{c.label} <a href={without(c.key)} aria-label="Remove filter {c.label}" title="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/each}
 				</ul>
 			{/if}

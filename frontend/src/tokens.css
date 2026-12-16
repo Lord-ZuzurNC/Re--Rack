@@ -71,6 +71,7 @@
 	--paper-selection-fill: color-mix(in srgb, var(--plan-selection) 20%, var(--paper));
 	--scrim: rgb(0 0 0 / 0.5);
 
+	--radius-xs: 4px;
 	--radius-sm: 6px;
 	--radius: 10px;
 	--radius-lg: 14px;

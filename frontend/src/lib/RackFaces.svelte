@@ -13,7 +13,7 @@
 	import { isPan } from '#lib/viewport';
 	import { breathes, type Milestone } from '#lib/milestones';
 	import { formatURange, pendingAt } from '#lib/rack-planning';
-	import { formatDate } from '#lib/dates';
+	import { formatDate, utcDay } from '#lib/dates';
 
 	let {
 		rack,
@@ -36,7 +36,7 @@
 		phone = false,
 		currentRack = false,
 		railSummary = false,
-		today = new Date().toISOString().slice(0, 10),
+		today = utcDay(),
 		requestSpace = false,
 		ongap,
 		onhover
@@ -240,20 +240,20 @@
 							<span class="highlight" style="grid-row: {gridRow(height, highlight.u, highlight.size)}">Request U{highlight.u} · {face}</span>
 						{/if}
 						{#each ghosts(face) as p (keyOf(p))}
-							<span class="ghost" title="{p.item.name} · {railsOf(p)[0]}" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span>{p.item.name} · {railsOf(p)[0]}</span></span>
+							<span class="ghost" title="{p.item.name} · {railsOf(p)[0]}" data-ghost={p.item.name} style="grid-row: {gridRow(height, p.item.u_position as number, heightU(p))}"><span class="mono">{p.item.name} · {railsOf(p)[0]}</span></span>
 						{/each}
 						{#each cols[face] as p (keyOf(p))}
 							{@render thing(p, `grid-row: ${gridRow(height, p.item.u_position as number, heightU(p))}`, face === 'rear' && railsOf(p).includes('front') && !phone)}
 						{/each}
 						{#each openRuns.filter((slot) => !requestPreview && slot.rail === face) as { run, rail } (run.from)}
-							<button type="button" class="free-run" style="grid-row: {gridRow(height, run.from, run.size)}" aria-label="Pick {formatURange(run)} on the {rail} rail" onclick={() => onrun?.(run.from, rail)}>{formatURange(run)}</button>
+							<button type="button" class="free-run mono" style="grid-row: {gridRow(height, run.from, run.size)}" aria-label="Pick {formatURange(run)} on the {rail} rail" onclick={() => onrun?.(run.from, rail)}>{formatURange(run)}</button>
 						{/each}
 						{#each markings(face) as p (p.u)}
 							{@const overlaps = cols[face].some((item) => {
 								const u = item.item.u_position as number;
 								return u < p.u + p.size && p.u < u + heightU(item);
 							})}
-							<span class="proposed" class:overlaps class:picked={p.picked} class:claimed={p.ids.length > 0} title={p.ids.join(', ') || p.label} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span>{p.label}{#if p.picked && p.ids.length}{' · '}{p.ids.join(', ')}{/if}{#if requestPreview && overlaps} · Occupied{/if}</span></span>
+							<span class="proposed" class:overlaps class:picked={p.picked} class:claimed={p.ids.length > 0} title={p.ids.join(', ') || p.label} data-proposed={p.label} style="grid-row: {gridRow(height, p.u, p.size)}"><span class="mono">{p.label}{#if p.picked && p.ids.length}{' · '}{p.ids.join(', ')}{/if}{#if requestPreview && overlaps} · Occupied{/if}</span></span>
 						{/each}
 					</div>
 				</div>
@@ -276,7 +276,7 @@
 			<ul>
 				{#each mounted as p (keyOf(p))}
 					<li><a href={objectHref(p)}><span class="mono">{p.item.name}</span>
-						<span>U{p.item.u_position} · {railsOf(p).join(' and ')}</span></a></li>
+						<span><span class="mono">U{p.item.u_position}</span> · {railsOf(p).join(' and ')}</span></a></li>
 				{/each}
 			</ul>
 		</details>
@@ -349,10 +349,10 @@
 	.ruler .major { color: var(--text); font-weight: 600; }
 	.face .item:focus-visible { outline-color: var(--focus-on-paper); }
 	.side {
-		font-size: 0.85em;
+		font-size: max(11px, 0.78em);
 		font-weight: 650;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
+		letter-spacing: 0.04em;
 		color: var(--muted);
 		margin-bottom: var(--space-1);
 	}
@@ -366,14 +366,14 @@
 		gap: 2px;
 		padding: 2px;
 		border: 2px solid var(--paper-frame);
-		border-radius: 4px;
+		border-radius: var(--radius-xs);
 		background: var(--paper);
 	}
 	.face {
 		display: grid;
 		width: 11em;
 		border: 2px solid var(--paper-frame);
-		border-radius: 4px;
+		border-radius: var(--radius-xs);
 		background: repeating-linear-gradient(var(--paper) 0 calc(var(--u-height) - 1px), var(--paper-u-line) calc(var(--u-height) - 1px) var(--u-height));
 		position: relative;
 	}

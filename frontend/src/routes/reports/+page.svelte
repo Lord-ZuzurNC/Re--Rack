@@ -476,7 +476,7 @@
 	.schedule-list { margin: 0; padding: 0; list-style: none; }
 	.schedule-list > li { padding-block: var(--space-3); overflow-wrap: anywhere; }
 	.schedule-list > li + li { border-top: 1px solid var(--border); }
-	.schedule-list h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1); font-size: 1rem; }
+	.schedule-list h3 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-1); }
 	.schedule-list p { margin: 0 0 var(--space-1); }
 	.schedule-list .paused h3 .scope-name { color: var(--muted); }
 	.schedule-actions { flex-wrap: wrap; align-items: center; margin-top: var(--space-2); }

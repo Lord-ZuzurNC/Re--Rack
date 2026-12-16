@@ -200,6 +200,10 @@
 		await pendingLoad.run();
 		await focusRow('');
 	}
+	// The list may be stale (the person renamed themselves, muted alerts): read the account
+	// as it is now and change only the one field, so nothing newer is written back.
+	const putFresh = async (id: number, change: Partial<Account>) =>
+		api('PUT', `accounts/${id}`, { ...(await api<Account>('GET', `accounts/${id}`)), ...change });
 	// A global role applies as it is picked (SPEC §13): between viewer and tech at once, with
 	// Undo; to or from admin after a question. Refused or cancelled, the select shows the role again.
 	async function setRole(a: Account, role: Account['global_role'], select: HTMLSelectElement | null) {
@@ -217,7 +221,7 @@
 		writing[a.id] = true;
 		error = '';
 		try {
-			await api('PUT', `accounts/${a.id}`, { ...a, global_role: role });
+			await putFresh(a.id, { global_role: role });
 			say(`${person} now has the global role ${role}.`, question ? undefined : () => { void setRole({ ...a, global_role: role }, a.global_role, null); });
 			await loadAdmin();
 		} catch (err) {
@@ -232,7 +236,7 @@
 	const setActive = async (a: Account, active: boolean) => {
 		if (!active && !(await ask(`Deactivate ${a.display_name || a.email}?`, 'Their history stays visible and their logins stop until you reactivate the account.', 'Deactivate', 'danger'))) return;
 		await run(async () => {
-			await api('PUT', `accounts/${a.id}`, { ...a, deactivated: !active });
+			await putFresh(a.id, { deactivated: !active });
 			say(active ? `${a.email} is active again: they can log in.` : `${a.email} is deactivated: they can no longer log in. Reactivate undoes it.`);
 			await loadAdmin();
 		});
@@ -320,7 +324,7 @@
 				</div>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table class="stack" aria-labelledby="accounts-title">
-					<thead><tr><th scope="col" aria-sort={descending ? 'descending' : 'ascending'}><button type="button" class="small" onclick={() => (descending = !descending)}>Name {descending ? '↓' : '↑'}</button></th><th scope="col">Global role</th><th scope="col">Project roles</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+					<thead><tr><th scope="col" aria-sort={descending ? 'descending' : 'ascending'}><button type="button" onclick={() => (descending = !descending)}><span class="arrow" aria-hidden="true">{descending ? '▼' : '▲'}</span> Name</button></th><th scope="col">Global role</th><th scope="col">Project roles</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 					<tbody>
 						{#if peopleSection.loading || peopleSection.error}
 							<tr><td colspan="5"><Load task={peopleSection} label="People" /></td></tr>
@@ -443,10 +447,24 @@
 	}
 	h3 {
 		margin: var(--space-3) 0 var(--space-1);
-		font-size: 1em;
 	}
 	details {
 		margin-top: var(--space-3);
+	}
+	/* A sort header: the overline's own type, borderless; the sorted column in Mauve. */
+	th button {
+		font: inherit;
+		text-transform: inherit;
+		letter-spacing: inherit;
+		color: inherit;
+		background: none;
+		border: none;
+		box-shadow: none;
+		padding: 0;
+	}
+	th[aria-sort='ascending'] button,
+	th[aria-sort='descending'] button {
+		color: var(--accent-text);
 	}
 	summary {
 		cursor: pointer;

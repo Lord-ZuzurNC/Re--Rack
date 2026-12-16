@@ -17,7 +17,7 @@
 	import { covers, type Milestone } from '#lib/milestones';
 	import { pendingSlots, type Request } from '#lib/requests';
 	import { formatURange, pendingAt } from '#lib/rack-planning';
-	import { localDay } from '#lib/dates';
+	import { utcDay } from '#lib/dates';
 	import Icon from '#lib/Icon.svelte';
 	import MountFields from '#lib/MountFields.svelte';
 	import ItemInfo from '#lib/ItemInfo.svelte';
@@ -32,7 +32,7 @@
 	import { canMove, canPlan, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
 
-	const today = localDay();
+	const today = utcDay();
 
 	const kind = $derived(page.url.searchParams.get('kind') as ObjKind);
 	const id = $derived(Number(page.url.searchParams.get('id')));

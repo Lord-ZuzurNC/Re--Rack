@@ -575,3 +575,19 @@ func TestMutedChannels(t *testing.T) {
 		t.Errorf("after unmuting, a new alert: in-app %v, %d mails", got, len(w.mail.sent))
 	}
 }
+
+func TestTickSkipsDeactivatedRecipients(t *testing.T) {
+	w := newWorld(t)
+	if err := w.db.Model(&models.Account{}).Where("id IN (2, 5)").Update("deactivated", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	w.server("expired", pid(w.pa), ptime(days(-1)), nil)
+	w.mustTick()
+	expected := map[uint][]string{1: {"reservation-expired server:1"}}
+	if got := w.inbox(); !same(got, expected) {
+		t.Errorf("notifications = %v, want %v", got, expected)
+	}
+	if m := w.mail.sent; len(m) != 1 || m[0].to != "admin@x.io" || m[0].subject != "Re::Rack alert: reservation-expired" {
+		t.Errorf("mail = %+v", m)
+	}
+}

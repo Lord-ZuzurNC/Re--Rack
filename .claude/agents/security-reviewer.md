@@ -17,7 +17,7 @@ Use Bash only for read-only inspection. Never read .env or touch the live stack.
    Verify checkCSRF enforces same-origin requests and matching header and cookie.
 4. Trace input into GORM queries, templates, file paths and static serving.
    Check injection, path traversal and secrets in errors or logs.
-5. Check internal/mail/ and any webhook destinations for SSRF and untrusted redirects.
+5. Check internal/mail/ (SMTP host, From, recipients) and the PUBLIC_URL links in mails for header injection and untrusted redirects. There is no webhook code.
 6. Confirm each failure scenario against the code. Cite existing mitigations.
 
 ## Return exactly

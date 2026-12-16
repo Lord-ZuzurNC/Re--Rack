@@ -237,6 +237,10 @@ components:
     backgroundColor: "{colors.rack-paper}"
     rounded: "{rounded.xs}"
     width: "11em"
+  swatch:
+    rounded: "{rounded.xs}"
+    width: "0.9em"
+    height: "0.9em"
 ---
 
 # Design System: Re::Rack
@@ -331,6 +335,8 @@ and 35% for a line. Latte warning fills and lines use pure Peach as the starting
 ### Named Rules
 **The One Accent Rule.** Mauve is the only identity color. Never introduce a second brand
 hue; anything that needs to stand out uses a semantic or project color for what it means.
+Template thumbnails draw in neutral ink, never Mauve: walls and rack outlines in `--text`,
+room outlines and full racks in `--muted`.
 
 **The Paper Rule.** Rack paper, project fills, plan shapes, sockets and selection marks
 keep fixed colors. The canvas background, grid, walls and power lines follow the theme.
@@ -368,7 +374,9 @@ buttons, labels and headings resolve to the next cut up (600 and 700).
 
 ### Named Rules
 **The Identifier Rule.** Rack names, U positions, equipment references, project codes and the
-wordmark use JetBrains Mono SemiBold. Inline `code` also uses the mono face.
+wordmark use JetBrains Mono SemiBold. Inline `code` also uses the mono face. Figures drawn on
+the canvas, such as the wall measurements in `Plan.svelte`, use `--mono`, because Konva
+text has no `tabular-nums`.
 
 **The Tabular Rule.** Counts, U numbers, watts and dates use `tabular-nums` (`.tabular`), so
 columns of figures line up.
@@ -383,7 +391,9 @@ becomes a drawer, main padding is 1rem with 3rem below, and grids use one column
 with a 1rem gap. Cards and dialogs then use 1rem padding.
 
 Forms lay their fields out as a wrapping row, each label above its field, aligned to the
-bottom. Card grids use `repeat(auto-fit, minmax(22rem, 1fr))`. Wide tables scroll inside
+bottom. Card grids use `repeat(auto-fit, minmax(22rem, 1fr))` by default. Two exceptions:
+project cards use `auto-fill` at 19rem, and the rack page's Contents columns use 18rem.
+Wide tables scroll inside
 `.table-wrap` instead of breaking the layout; a table inside a card drops its own border and
 shadow, the card is its box.
 
@@ -398,21 +408,23 @@ higher.
 - **Card** (`--shadow`: `0 1px 3px rgb(16 24 40 / 0.08), 0 4px 12px rgb(16 24 40 / 0.05)`):
   cards and pinned callouts.
 - **Floating** (`--shadow-lg`: `0 12px 32px rgb(16 24 40 / 0.14)`): dialogs, over a 50% black backdrop.
-- **Focus ring** (`--ring`: `0 0 0 3px` Mauve at 35%): inputs and selects on focus. Other controls get a 2px Mauve outline offset by 2px. Rack paper uses a dark, fixed ring.
+- **Focus ring** (`--ring`: `0 0 0 3px` Mauve at 35%): inputs and selects on focus. Other controls get a 2px outline offset by 2px, in Mauve (`--accent`) or its text variant (`--accent-text`, as in `ColorPicker`, `TagInput` and the projects `.join` inputs). Target highlights use the same 2px `--accent-text` outline: About's permalinked `details.target` and rack-view's `.jumped`. Rack paper uses a dark, fixed ring.
 
 ### Named Rules
 **The Three Shadows Rule.** Use these three shadows for elevation. Focus, swatch and milestone rings are outlines, even when drawn with box-shadow. A new surface
 picks one of them by how high it floats, never a new value.
 
 **The Breathing Exception.** The one glow in the system is the milestone pulse: an element
-that belongs to a project in a milestone window today pulses in that project's color. Rows pulse a background tint instead of a glow: 25% at most (15% over a hovered row), their links underlined in the text color, so text keeps 4.5:1 through the pulse.
+that belongs to a project in a milestone window today pulses in that project's color. Rows pulse a background tint instead of a glow: 25% at most (15% over a hovered row), their links underlined in the text color, so text keeps 4.5:1 through the pulse. The tint mixes over the row's `--tint-base`; device-list rows set it to the base surface, the raised surface on hover and `--accent-soft` when checked.
 
 ## Shapes
 
 Gently rounded and rectangular. Three main radii: 6px for controls (buttons, inputs, nav links,
 tabs, `code`), 10px for groups (tables, tab tracks, fieldsets, callouts), 14px for containers
-(cards, dialogs). Badges are full pills. Swatches are 0.9em squares at 4px. The rack face is
-framed by a 2px border with 4px corners. Ordinary control borders are 1px.
+(cards, dialogs). Badges are full pills. Small marks use `rounded.xs` (`--radius-xs`, 4px):
+swatches are 0.9em squares at that radius, the rack face and its 0U strip are framed by a
+2px border with those corners, and calendar event chips use it too. Ordinary control
+borders are 1px.
 
 ## Motion & Micro-interaction
 
@@ -440,7 +452,8 @@ accessible label and the tooltip.
   match these filters.” Give a next step when available, as in “No reports yet. Choose
   a scope above and generate the first one.”
 - **Dates and numbers.** `formatDate` shows “6 Dec 2026”, optionally followed by UTC
-  time in 24-hour HH:MM. Missing dates are blank. Date inputs use the browser format.
+  time in 24-hour HH:MM. Missing dates are blank. “Today” is the UTC day on every page
+  (`utcDay` in `frontend/src/lib/dates.ts`). Date inputs use the browser format.
   Use tabular figures and a decimal point for half-U steps. `formatURange` writes
   “U4” or “U4.5–U9”. Height puts the unit last, as in “2U”.
 - **Space.** U measures rack height. Positions start at U1 at the bottom. A 0U item
@@ -494,6 +507,11 @@ accessible label and the tooltip.
 - **Tabs:** a raised track holding links or buttons; the current one (`aria-current`) is a
   base-surface chip with a border and the rest shadow. Current page, current true and
   pressed true share that treatment. Expanded Move uses an accent border and soft fill.
+- **Modes and segments:** a control that picks a mode rather than a page uses the accent.
+  The building editor's tool radios fill the checked tool with `--accent` and `--on-accent`
+  text. Global-visual's `.segments [aria-pressed='true']` and the calendar's
+  `.month-nav [aria-current]` use `--accent-soft` with an accent border (`--accent-text`
+  on global-visual, which also takes it as text; `--accent` on the calendar).
 - **Targets:** standalone links and controls are at least 24px square, 44px on coarse
   pointers. Prose links stay inline and wrap with their sentence.
 
@@ -523,8 +541,9 @@ cells are raised overlines; rows are divided by quiet borders; the last row has 
 A sort header is a borderless button in the overline's own type with an arrow (▲ ▼, ↕ idle
 and muted); the sorted column's turns Mauve. An inline editor opens as a full-width row
 beneath its source row, both on the raised surface. A group heading row (invitations, then
-people) is a full-width header cell on the raised surface. A card's schedules or other
-repeated blocks are rows of one list divided by a quiet border, never a card in a card.
+people) is a full-width header cell on the raised surface. A card's schedules, the rack
+page's Contents or other repeated blocks are rows of one list divided by a quiet border,
+never a card in a card.
 
 ### Dialogs
 Creation modals are a `<dialog>` opened with `showModal()`, one form inside, 34rem wide at

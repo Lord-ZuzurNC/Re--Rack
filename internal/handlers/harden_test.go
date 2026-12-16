@@ -152,12 +152,11 @@ func TestSlidingSession(t *testing.T) {
 	a.asUser(u, 401, "GET", "/api/v1/me", "")
 }
 
-// TestLoginMail: the mail names how long the token works, cancels the one
-// before, and links to the app only when PublicURL is set.
+// TestLoginMail: the mail names how long the token works, keeps the previous one, and links to the app only when PublicURL is set.
 func TestLoginMail(t *testing.T) {
 	a := newAPI(t)
 	resetLinkLimit()
-	a.user("tech@example.com", models.RoleTech, nil)
+	u := a.user("tech@example.com", models.RoleTech, nil)
 	a.as("", "POST", "/api/v1/auth/request-link", `{"email":"tech@example.com"}`)
 	first := a.lastToken("tech@example.com")
 	if body := a.mail.bodies[len(a.mail.bodies)-1]; strings.Contains(body, "http") || strings.Contains(body, "/api/v1") || !strings.Contains(body, "15 minutes") {
@@ -168,13 +167,25 @@ func TestLoginMail(t *testing.T) {
 	resetLinkLimit()
 	a.as("", "POST", "/api/v1/auth/request-link", `{"email":"tech@example.com"}`)
 	second := a.lastToken("tech@example.com")
+	expired := models.LoginToken{TokenHash: hashToken("expired"), AccountID: u.acc.ID, ExpiresAt: time.Now().Add(-time.Minute)}
+	if err := a.gdb.Create(&expired).Error; err != nil {
+		t.Fatal(err)
+	}
 	if body := a.mail.bodies[len(a.mail.bodies)-1]; !strings.Contains(body, "https://rerack.example.com/login/?token="+second) {
 		t.Errorf("mail with PublicURL = %q", body)
 	}
-	if r := a.as("", "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q}`, first)); r.code != 401 {
-		t.Errorf("the earlier token = %d, want cancelled", r.code)
+	resetLinkLimit()
+	a.must(200, "POST", "/api/v1/auth/request-link", `{"email":"tech@example.com"}`)
+	third := a.lastToken("tech@example.com")
+	verify := func(token string, code int) response {
+		return a.must(code, "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q,"client":"api"}`, token))
 	}
-	a.must(200, "POST", "/api/v1/auth/verify", fmt.Sprintf(`{"token":%q}`, second))
+	if r := verify(first, 401); r.json["error"] != "unauthorized: invalid or expired token" {
+		t.Fatalf("oldest token: %s", r.body)
+	}
+	verify(second, 200)
+	verify(third, 200)
+	verify(third, 401)
 }
 
 // TestRenameTag: an admin previews then renames a free tag everywhere,
@@ -390,6 +401,44 @@ func TestTagDiscoveryCounts(t *testing.T) {
 	for _, row := range catalog.Matches {
 		if row.Tag == "container-only" {
 			t.Errorf("container tags should not be inherited: %+v", row)
+		}
+	}
+}
+
+func TestTagChangesBlockedByClosedProjects(t *testing.T) {
+	a := newAPI(t)
+	p := a.create("projects", `{"project_code":"A","project_name":"Alpha","color":"red","tags":["source","target"]}`)
+	q := a.create("projects", `{"project_code":"B","project_name":"Beta","color":"red"}`)
+	b := a.create("buildings", `{"name":"HQ","tags":["source","target"]}`)
+	f := a.create("floors", fmt.Sprintf(`{"name":"F1","building_id":%d}`, b))
+	stock := a.create("stock-areas", fmt.Sprintf(`{"name":"Shelf","parent_type":"floor","parent_id":%d}`, f))
+	item := a.create("racks", fmt.Sprintf(`{"name":"Rack","parent_type":"stock-area","parent_id":%d,"project_id":%d,"height":12,"shape":"4-posts","tags":["source"]}`, stock, q))
+	for _, id := range []int{p, q} {
+		a.must(200, "PATCH", fmt.Sprintf("/api/v1/projects/%d/closed", id), `{"closed":true}`)
+	}
+	for _, tt := range []struct{ action, fields string }{
+		{"rename", `"from":"source","to":"renamed"`},
+		{"merge", `"from":"source","to":"target"`},
+		{"remove", `"tag":"source","expected":3`},
+	} {
+		t.Run(tt.action, func(t *testing.T) {
+			path := "/api/v1/tags/" + tt.action
+			if r := a.must(200, "POST", path, "{"+tt.fields+"}"); fmt.Sprint(r.json["closed_projects"]) != "[Alpha Beta]" {
+				t.Fatalf("preview = %s", r.body)
+			}
+			const blocked = `conflict: project "Alpha" is closed, project "Beta" is closed. Reopen before making changes`
+			if r := a.must(409, "POST", path, "{"+tt.fields+`,"apply":true}`); r.json["error"] != blocked {
+				t.Fatalf("apply = %s", r.body)
+			}
+		})
+	}
+	for path, tags := range map[string]string{
+		fmt.Sprintf("/api/v1/buildings/%d", b): "[source target]",
+		fmt.Sprintf("/api/v1/projects/%d", p):  "[source target]",
+		fmt.Sprintf("/api/v1/racks/%d", item):  "[source]",
+	} {
+		if r := a.must(200, "GET", path, ""); fmt.Sprint(r.json["tags"]) != tags {
+			t.Fatalf("%s = %s, want tags %s", path, r.body, tags)
 		}
 	}
 }

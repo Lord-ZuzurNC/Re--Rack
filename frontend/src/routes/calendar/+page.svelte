@@ -19,7 +19,7 @@
 	import { OBJ_PATHS, projectColor, projectFill, readFilter, type Entry, type Obj, type ObjKind } from '#lib/scope';
 	import type { Request } from '#lib/requests';
 	import { endingSoon } from '#lib/today';
-	import { formatDate, formatDay, formatMonth, localDay } from '#lib/dates';
+	import { formatDate, formatDay, formatMonth, utcDay } from '#lib/dates';
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
@@ -27,7 +27,7 @@
 	import { plural } from '#lib/text';
 	import { canPlan, type Me, type Membership } from '#lib/roles';
 
-	const today = localDay();
+	const today = utcDay();
 	const phone = new MediaQuery('(max-width: 45rem)');
 	const returnTo = $derived(projectReturn(page.url.searchParams.get('return')));
 	const month = $derived(validMonth(page.url.searchParams.get('month') ?? '', today.slice(0, 7)));
@@ -546,19 +546,6 @@
 		margin: 0;
 	}
 
-	.button {
-		padding: 0.4rem 0.8rem;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: var(--surface);
-		box-shadow: var(--shadow-sm);
-		color: var(--text);
-		font-weight: 550;
-		text-decoration: none;
-	}
-	.button:hover {
-		background: var(--surface-2);
-	}
 	.month {
 		table-layout: fixed;
 		box-shadow: none;
@@ -619,7 +606,7 @@
 	}
 	.agenda h3 { margin: 0; }
 	.agenda .event, .agenda button { margin-top: var(--space-2); }
-	.agenda .event { font-size: 1rem; padding: var(--space-2); }
+	.agenda .event { font-size: 14px; padding: var(--space-2); }
 	.kind { text-transform: capitalize; }
 	.month td > .event {
 		display: flex;
@@ -650,7 +637,7 @@
 		margin-top: 3px;
 		padding: 1px 6px;
 		border: 2px solid transparent;
-		border-radius: 4px;
+		border-radius: var(--radius-xs);
 		font-size: max(11px, 0.78em);
 		font-weight: 600;
 		overflow: hidden;
@@ -740,7 +727,7 @@
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-sm);
 		box-shadow: var(--shadow-lg);
-		font-size: 1rem;
+		font-size: 14px;
 	}
 	/* Here a name is read whole, however long. */
 	.agenda .event, .bubble .event {
@@ -765,7 +752,7 @@
 	.badge[data-state='Soon'] {
 		background: var(--warning-soft);
 		color: var(--text);
-		border-color: var(--warning);
+		border-color: var(--warning-line);
 	}
 	.badge[data-state='Past'] {
 		background: var(--surface-2);

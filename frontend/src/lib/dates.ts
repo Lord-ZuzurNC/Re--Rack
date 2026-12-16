@@ -40,5 +40,5 @@ export const formatMonth = (iso: string): string =>
 export const formatDay = (iso: string): string =>
 	`${new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleString('en', { weekday: 'long', timeZone: 'UTC' })} ${+iso.slice(8, 10)} ${formatMonth(iso)}`;
 
-/** The reader's own calendar day (YYYY-MM-DD): theirs, not UTC's, which is a day off around midnight. */
-export const localDay = (d = new Date()): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Today, or `d`, as its UTC day (YYYY-MM-DD): the day SPEC and the API count in, on every page. */
+export const utcDay = (d = new Date()): string => d.toISOString().slice(0, 10);

@@ -16,7 +16,13 @@
 	let email = $state(savedEmail);
 	let remembered = $state(Boolean(savedEmail));
 	let token = $state('');
-	let step = $state<'email' | 'token' | 'checking-link' | 'failed-link'>('email');
+	let step = $state<'email' | 'token' | 'checking-link' | 'failed-link' | 'switch'>('email');
+	// A link opened while already signed in waits for a yes: someone else's link would swap sessions.
+	let linkToken = '';
+	let signedInAs = $state('');
+	// A refused switch keeps the session it came from: offer to stay in it.
+	let switchFailed = $state(false);
+	let switchAction = $state<HTMLButtonElement>();
 	let busy = $state(false);
 	let error = $state('');
 	let notice = $state('');
@@ -67,7 +73,7 @@
 		const fromLink = params.get('token');
 		let mounted = true;
 		async function checkSession() {
-			if (document.hidden || busy) return;
+			if (document.hidden || busy || step === 'switch') return;
 			try {
 				await api('GET', 'me');
 				if (!mounted || busy) return;
@@ -82,7 +88,7 @@
 		if (fromLink) {
 			history.replaceState(history.state, '', '/login/');
 			step = 'checking-link';
-			void signIn(fromLink);
+			void openLink(fromLink);
 		} else {
 			if (resumeToken) void haveToken();
 			else emailInput?.focus();
@@ -96,6 +102,21 @@
 			window.clearInterval(timer);
 		};
 	});
+
+	async function openLink(fromLink: string) {
+		const me = await api<{ display_name?: string; email: string }>('GET', 'me').catch(() => null);
+		if (!me) return void signIn(fromLink);
+		linkToken = fromLink;
+		signedInAs = me.display_name || me.email;
+		step = 'switch';
+		await tick();
+		switchAction?.focus();
+	}
+
+	async function stay() {
+		linkToken = '';
+		await goto(takeNext(nextPath), { replace: true });
+	}
 
 	function wait(key: string, duration: number) {
 		time = Date.now();
@@ -151,13 +172,15 @@
 		} catch (err) {
 			if (fromLink) {
 				// A link opened twice, the first time already logged in: carry on where it led.
-				const signedIn = await api('GET', 'me').then(() => true, () => false);
+				// A refused switch says why instead: the visitor asked for the other account.
+				const signedIn = step !== 'switch' && await api('GET', 'me').then(() => true, () => false);
 				if (signedIn) {
 					await goto(takeNext(nextPath), { replace: true });
 					return;
 				}
 				error = explain(err, true);
 				token = '';
+				switchFailed = step === 'switch';
 				step = 'failed-link';
 				await tick();
 				retryAction?.focus();
@@ -242,10 +265,19 @@
 			<p class="hint">{#if mode}{logOnly ? 'Each login uses a token that works once.' : 'No password: each login uses a link that works once.'}{' '}{/if}No account yet? Ask a Re::Rack admin.</p>
 		{:else if step === 'checking-link'}
 			<h1>Logging in with your link</h1>
+		{:else if step === 'switch'}
+			<h1>Switch to the account in this link?</h1>
+			<p class="hint">You are signed in as <strong>{signedInAs}</strong>. Stay signed in to keep this session; the link stays unused.</p>
+			<div class="choices">
+				<button type="button" class="primary" bind:this={switchAction} aria-disabled={busy} onclick={() => { if (!busy) void signIn(linkToken); }}>{busy ? 'Working…' : 'Switch account'}</button>
+				<button type="button" disabled={busy} onclick={stay}>Stay signed in</button>
+			</div>
 		{:else if step === 'failed-link'}
 			<h1>This link did not work</h1>
 			<p role="alert">{error}</p>
-			{#if remembered}
+			{#if switchFailed}
+				<button type="button" class="primary" bind:this={retryAction} disabled={busy} onclick={stay}>Stay signed in as {signedInAs}</button>
+			{:else if remembered}
 				<button type="button" class="primary" bind:this={retryAction} aria-disabled={busy || seconds > 0} aria-describedby={seconds > 0 ? 'login-wait' : undefined} onclick={() => send()}>{busy ? 'Sending…' : askLabel(mode, true)}</button>
 				{@render waiting()}
 				<button type="button" class="link" disabled={busy} onclick={() => otherAddress()}>Change address</button>
@@ -414,6 +446,14 @@
 	.address {
 		display: block;
 		overflow-wrap: break-word;
+	}
+	.choices {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.choices button {
+		justify-content: center;
 	}
 	.recovery {
 		display: flex;

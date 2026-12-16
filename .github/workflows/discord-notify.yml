@@ -6,11 +6,14 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
   notify:
     runs-on: ubuntu-latest
     steps:
-      - uses: Lord-ZuzurNC/discord-commit-webhook@v1
+      - uses: Lord-ZuzurNC/discord-commit-webhook@9aeea670703c7f7d80c94150cb9b209bb73b9e1d # v1
         with:
           webhook_url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           repo_format: '📂 {repo}'

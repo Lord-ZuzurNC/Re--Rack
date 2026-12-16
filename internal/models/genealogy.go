@@ -48,7 +48,8 @@ func CheckParent(child, parent Kind, parentID uint, exists func(Kind, uint) (boo
 }
 
 // ValidateParent checks m's container against the database. A rack-space
-// holds at most one rack (SPEC §2): placing a second one is a conflict.
+// holds at most one rack (SPEC §2). Lock rack-space and rack parents before
+// checking occupancy so concurrent writes validate against committed contents.
 func ValidateParent(tx *gorm.DB, m Model) error {
 	c, ok := m.(Child)
 	if !ok {
@@ -56,6 +57,11 @@ func ValidateParent(tx *gorm.DB, m Model) error {
 	}
 	kind, id := c.ParentRef()
 	err := CheckParent(m.Kind(), kind, id, func(k Kind, id uint) (bool, error) {
+		if k == KindRack || k == KindRackSpace {
+			if err := Lock(tx, k, id); err != nil {
+				return false, err
+			}
+		}
 		var n int64
 		err := tx.Model(proto(k)).Where("id = ?", id).Count(&n).Error
 		return n > 0, err

@@ -1,6 +1,6 @@
 ---
 name: doc-writer
-description: Update verified product and API behaviour, user release notes and findings closure tables.
+description: Use after behaviour or release changes to update verified product and API docs, user release notes and findings closure tables.
 tools: Read, Grep, Glob, Edit, Write
 model: inherit
 ---
@@ -16,7 +16,7 @@ Never read .env, include personal data or invent behaviour.
 4. Update docs/SPEC.md for product behaviour and docs/API.md for HTTP contracts.
    Check method, route, permissions, request fields, response and error statuses.
 5. For a confirmed release, prepend one entry to frontend/src/lib/changelog.ts.
-   Verify the tag and date. Drop the leading v and write a one-sentence summary.
+   Use the tag and date the caller gives you (you have no shell). Drop the leading v and write a one-sentence summary.
    Group changes in plain words under New, Changed, Fixed and Removed.
    Use the existing lowercase keys. Omit empty groups.
 6. Keep closure tables in gitignored .priv/<topic>-findings.md.

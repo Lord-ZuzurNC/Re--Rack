@@ -421,21 +421,138 @@ func (f *fakeMailer) list() []string {
 	return out
 }
 
-// A since-previous run keeps the moment of the previous run, not its day.
 func TestRunSincePrevious(t *testing.T) {
 	w := newWorld(t)
-	w.accounts()
-	last := now.Add(-90 * time.Minute)
-	since := models.ScheduledReport{Cadence: "monthly", SincePrevious: true, CreatedBy: "admin@x.io", LastRunAt: &last}
-	w.create(&since)
-	r := Runner{DB: w.db, Mailer: &fakeMailer{}, Now: func() time.Time { return now }}
-	if err := r.RunOne(context.Background(), &since); err != nil {
+	last := now.Add(-90*time.Minute + 123*time.Millisecond)
+	end := now.Add(456 * time.Millisecond)
+	s := models.ScheduledReport{Cadence: "monthly", SincePrevious: true, CreatedBy: "admin@x.io", CreatedAt: last.Add(-time.Hour)}
+	w.create(&s)
+	w.create(&models.Report{Type: models.ReportScheduled, ScheduleID: &s.ID, CreatedAt: s.CreatedAt, AlertsTo: &s.CreatedAt, SincePrevious: true, PDF: []byte("older")},
+		&models.Report{Type: models.ReportScheduled, ScheduleID: &s.ID, CreatedAt: last.Add(-time.Second), AlertsTo: &last, SincePrevious: true, PDF: []byte("prior")},
+		&models.Report{Type: models.ReportScheduled, ScheduleID: ptr(s.ID + 1), CreatedAt: last.Add(time.Minute), AlertsTo: ptr(last.Add(time.Minute)), SincePrevious: true, PDF: []byte("other schedule")})
+	for i, at := range []time.Time{last.Add(-time.Microsecond), last, last.Add(time.Microsecond), end, end.Add(time.Microsecond)} {
+		w.create(&models.FiredAlert{Trigger: "alert", ObjectID: uint(i + 1), Message: fmt.Sprintf("event %d", i), FiredAt: at})
+	}
+	r := Runner{DB: w.db, Mailer: &fakeMailer{}, Now: func() time.Time { return end }}
+	if err := r.RunOne(context.Background(), &s); err != nil {
 		t.Fatal(err)
 	}
 	var kept models.Report
-	w.db.First(&kept)
-	if !kept.SincePrevious || kept.AlertsFrom == nil || !kept.AlertsFrom.Equal(last) || !kept.AlertsTo.Equal(now) {
-		t.Fatalf("since-previous report window = %v to %v (since %v)", kept.AlertsFrom, kept.AlertsTo, kept.SincePrevious)
+	if err := w.db.Last(&kept).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !kept.SincePrevious || kept.AlertsFrom == nil || !kept.AlertsFrom.Equal(last) || kept.AlertsTo == nil || !kept.AlertsTo.Equal(end) {
+		t.Fatalf("since-previous report window = %+v", kept)
+	}
+	d, err := Build(w.db, end, 0, &Window{From: *kept.AlertsFrom, To: *kept.AlertsTo, SincePrevious: kept.SincePrevious}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const title = "Alerts from 2026-11-30T08:30:00.123Z to 2026-11-30T10:00:00.456Z"
+	h := d.Tables[len(d.Tables)-1]
+	if h.Title != title {
+		t.Fatalf("alert title = %q, want %q", h.Title, title)
+	}
+	want(t, h.Title, rows(h), []string{"30 Nov 2026 10:00|alert|event 3|Internal", "30 Nov 2026 08:30|alert|event 2|Internal"})
+	t.Run("stored PDF", func(t *testing.T) {
+		if _, err := exec.LookPath("pdftotext"); err != nil {
+			t.Skip("pdftotext is unavailable")
+		}
+		path := filepath.Join(t.TempDir(), "report.pdf")
+		if err := os.WriteFile(path, kept.PDF, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("pdftotext", path, "-").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := strings.Join(strings.Fields(string(out)), " ")
+		for _, required := range []string{title, "event 2", "event 3"} {
+			if !strings.Contains(content, required) {
+				t.Errorf("PDF is missing %q", required)
+			}
+		}
+		for _, excluded := range []string{"event 0", "event 1", "event 4"} {
+			if strings.Contains(content, excluded) {
+				t.Errorf("PDF includes %q", excluded)
+			}
+		}
+	})
+}
+
+func TestFailedGenerationKeepsPreviousWindow(t *testing.T) {
+	for _, previous := range []bool{false, true} {
+		t.Run(fmt.Sprintf("previous=%t", previous), func(t *testing.T) {
+			w := newWorld(t)
+			start := now.Add(-time.Hour)
+			s := models.ScheduledReport{Cadence: "daily", SincePrevious: true, CreatedBy: "admin@x.io", CreatedAt: start}
+			w.create(&s)
+			at := now
+			r := Runner{DB: w.db, Mailer: &fakeMailer{}, Now: func() time.Time { return at }}
+			if previous {
+				if err := r.RunOne(context.Background(), &s); err != nil {
+					t.Fatal(err)
+				}
+				start = at
+				// Deleting a PDF does not erase its schedule's coverage.
+				if err := w.db.Delete(&models.Report{}, 1).Error; err != nil {
+					t.Fatal(err)
+				}
+				at = at.Add(time.Hour)
+			}
+			if err := w.db.Migrator().DropTable(&models.FiredAlert{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.RunOne(context.Background(), &s); err == nil || !strings.Contains(err.Error(), "no such table: fired_alerts") {
+				t.Fatalf("failed generation = %v", err)
+			}
+			var stored models.ScheduledReport
+			if err := w.db.First(&stored, s.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if stored.LastRunStatus != models.RunFailed || !stored.LastRunAt.Equal(at) || !strings.Contains(stored.LastRunDetail, "no such table: fired_alerts") {
+				t.Fatalf("failed run status = %+v", stored)
+			}
+			if err := w.db.AutoMigrate(&models.FiredAlert{}); err != nil {
+				t.Fatal(err)
+			}
+			at = at.Add(time.Hour)
+			if err := r.RunOne(context.Background(), &s); err != nil {
+				t.Fatal(err)
+			}
+			var kept models.Report
+			if err := w.db.Last(&kept).Error; err != nil {
+				t.Fatal(err)
+			}
+			if kept.AlertsFrom == nil || !kept.AlertsFrom.Equal(start) || kept.AlertsTo == nil || !kept.AlertsTo.Equal(at) {
+				t.Fatalf("retry window = %v to %v, want %v to %v", kept.AlertsFrom, kept.AlertsTo, start, at)
+			}
+		})
+	}
+}
+
+func TestStoredReportAdvancesWindowAfterMailFailure(t *testing.T) {
+	w := newWorld(t)
+	w.accounts()
+	s := models.ScheduledReport{Cadence: "daily", SincePrevious: true, CreatedBy: "admin@x.io", CreatedAt: now.Add(-time.Hour)}
+	w.create(&s)
+	m := &fakeMailer{err: errors.New("smtp down")}
+	at := now
+	r := Runner{DB: w.db, Mailer: m, Now: func() time.Time { return at }}
+	if err := r.RunOne(context.Background(), &s); err == nil || err.Error() != "report 1 stored, but not mailed to everyone: smtp down" || s.LastRunStatus != models.RunFailed {
+		t.Fatalf("mail failure = %v, status %q", err, s.LastRunStatus)
+	}
+	at = at.Add(time.Hour)
+	m.err = nil
+	if err := r.RunOne(context.Background(), &s); err != nil {
+		t.Fatal(err)
+	}
+	var kept models.Report
+	if err := w.db.Last(&kept).Error; err != nil {
+		t.Fatal(err)
+	}
+	if kept.ID != 2 || kept.AlertsFrom == nil || !kept.AlertsFrom.Equal(now) || kept.AlertsTo == nil || !kept.AlertsTo.Equal(at) {
+		t.Fatalf("mail retry window = report %d, %v to %v", kept.ID, kept.AlertsFrom, kept.AlertsTo)
 	}
 }
 
@@ -581,8 +698,8 @@ func TestWindow(t *testing.T) {
 	}{
 		{"last n", models.ScheduledReport{LastAlerts: 4, CreatedAt: created}, Window{Last: 4}},
 		{"fixed range", models.ScheduledReport{AlertsFrom: &from, AlertsTo: &to, CreatedAt: created}, Window{From: from, To: to}},
-		{"first run: since its creation", models.ScheduledReport{SincePrevious: true, CreatedAt: created}, Window{From: created, To: now}},
-		{"since the previous run", models.ScheduledReport{SincePrevious: true, CreatedAt: created, LastRunAt: &ran}, Window{From: ran, To: now}},
+		{"first run: since its creation", models.ScheduledReport{SincePrevious: true, CreatedAt: created}, Window{From: created, To: now, SincePrevious: true}},
+		{"since the previous run", models.ScheduledReport{SincePrevious: true, CreatedAt: created, LastSuccessAt: &ran}, Window{From: ran, To: now, SincePrevious: true}},
 	} {
 		if got := window(tt.s, now); got != tt.want {
 			t.Errorf("%s: %+v, want %+v", tt.name, got, tt.want)
@@ -707,5 +824,20 @@ func TestDBErrors(t *testing.T) {
 		if err := r.Run(context.Background(), "daily"); err == nil {
 			t.Errorf("run: no error without %T", table)
 		}
+	}
+}
+
+func TestRecipientsExcludeDeactivated(t *testing.T) {
+	w := newWorld(t)
+	w.accounts()
+	if err := w.db.Model(&models.Account{}).Where("id IN (1, 3)").Update("deactivated", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	for project, expected := range map[uint][]string{0: nil, w.a.ID: nil, w.b.ID: {"pm-b@x.io"}} {
+		to, err := Recipients(w.db, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, fmt.Sprintf("project %d", project), emails(to), expected)
 	}
 }
