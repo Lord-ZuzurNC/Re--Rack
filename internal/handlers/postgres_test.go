@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -309,6 +311,90 @@ func TestPostgresConcurrentPlainPlacement(t *testing.T) {
 			var n int64
 			if err := gdb.Model(first).Count(&n).Error; err != nil || n != 1 {
 				t.Fatalf("occupants = %d, error = %v", n, err)
+			}
+		})
+	}
+}
+
+func TestPostgresConcurrentContainerDeleteAndPlacement(t *testing.T) {
+	for _, parent := range []models.Kind{models.KindRackSpace, models.KindRack} {
+		t.Run(string(parent), func(t *testing.T) {
+			gdb := postgresTestDB(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			gdb = gdb.WithContext(ctx)
+			item, _, _ := placementWrites(t, gdb, parent)
+			_, parentID := item.(models.Child).ParentRef()
+			container := models.New(parent)
+			admin := models.Account{GlobalRole: models.RoleAdmin}
+			request := httptest.NewRequest(http.MethodDelete, "/", nil).
+				WithContext(context.WithValue(ctx, accountKey{}, admin))
+
+			// Placement has locked the container, but its new occupant is
+			// invisible to the delete transaction until placement commits.
+			tx := gdb.Begin()
+			defer tx.Rollback()
+			if err := insert(tx, admin, item); err != nil {
+				t.Fatal(err)
+			}
+			results, started := make(chan error, 1), make(chan int, 1)
+			go func() {
+				results <- gdb.Transaction(func(other *gorm.DB) error {
+					if err := find(other, container, parentID); err != nil {
+						return err
+					}
+					var pid int
+					if err := other.Raw("SELECT pg_backend_pid()").Scan(&pid).Error; err != nil {
+						return err
+					}
+					started <- pid
+					_, err := deleteEntity(other, request, container, false)
+					return err
+				})
+			}()
+			var pid int
+			select {
+			case pid = <-started:
+			case err := <-results:
+				t.Fatalf("delete could not start: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			for {
+				select {
+				case err := <-results:
+					t.Fatalf("delete finished before placement committed: %v", err)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				default:
+				}
+				var waiting bool
+				if err := gdb.Raw("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = ? AND NOT granted)", pid).Scan(&waiting).Error; err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if err := tx.Commit().Error; err != nil {
+				t.Fatal(err)
+			}
+			err := <-results
+			stored := models.New(item.Kind())
+			if err := find(gdb, stored, item.GetID()); err != nil {
+				t.Fatalf("placed item did not persist: %v", err)
+			}
+			kind, id := stored.(models.Child).ParentRef()
+			if kind != parent || id != parentID {
+				t.Fatalf("placed item's parent = %s/%d, want %s/%d", kind, id, parent, parentID)
+			}
+			if lookup := find(gdb, models.New(kind), id); lookup != nil {
+				t.Fatalf("placed item's parent %s/%d did not survive delete (delete returned %v): %v", kind, id, err, lookup)
+			}
+			var conflict *models.ContainerDeleteConflict
+			if !errors.As(err, &conflict) {
+				t.Fatalf("delete returned %v, want a container contents conflict", err)
 			}
 		})
 	}

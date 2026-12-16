@@ -2,7 +2,7 @@
 
 Plan datacenter buildings, floor plans, racks, U positions, reservations, approval requests and project milestones. Read `docs/PRODUCT.md` for context.
 
-**Never touch the live containers, port 2463 or pgdata. Never read or print `.env`. Commit only when asked.**
+**Never read or print `.env`. Commit only when asked. Run throwaway tests in their own Compose project, never in the default one.**
 
 ## Stack
 
@@ -106,5 +106,6 @@ main.go             server entry point
   a project-local volume and a separate port such as 24639 for throwaway tests.
   Run `down -v` afterward with the same disposable file and project flags.
 - Never read or print `.env`. Commit only when asked.
-- **NEVER stop, remove, restart, exec into or run `docker compose down` against
-  `re-rack` or `re-rack-db`. Preserve port 2463 and the pgdata volume. This is the live instance.**
+- On a development machine the default stack (`re-rack`, `re-rack-db`, port 2463, `pgdata`)
+  is a disposable test instance. Its fixed container names still collide with other
+  projects, so keep e2e and integration runs in their own project as above.
