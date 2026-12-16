@@ -2,7 +2,7 @@
 
 ## Gotchas & Anti-Patterns
 
-Never touch re-rack, re-rack-db, port 2463 or pgdata. Fixed container_name entries in docker-compose.yml collide across projects, and plain `docker compose down` here targets the live stack.
+The default stack (re-rack, re-rack-db, port 2463, pgdata) is a disposable test instance on dev machines. Its fixed container_name entries collide across projects, and plain `docker compose down` here targets it, so run throwaway tests under their own `-p` project.
 
 ## Subagents
 

@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { api, ApiError, EMAIL_KEY, login, nextDestination, rememberNext, requestLink, takeExpired, takeNext } from '#lib/api';
 	import { askLabel, explain, invalidText, noun, placeName, retryDelay, tokenFrom, type Mode } from '#lib/login';
+	import { linkFailure, linkPrompt, type LoginStep } from '#lib/login-switch';
 	import { plural } from '#lib/text';
 	import { BOTTOM, current, navGroups } from '#lib/nav';
 	import Load from '#lib/Load.svelte';
@@ -16,7 +17,7 @@
 	let email = $state(savedEmail);
 	let remembered = $state(Boolean(savedEmail));
 	let token = $state('');
-	let step = $state<'email' | 'token' | 'checking-link' | 'failed-link' | 'switch'>('email');
+	let step = $state<LoginStep>('email');
 	// A link opened while already signed in waits for a yes: someone else's link would swap sessions.
 	let linkToken = '';
 	let signedInAs = $state('');
@@ -105,10 +106,11 @@
 
 	async function openLink(fromLink: string) {
 		const me = await api<{ display_name?: string; email: string }>('GET', 'me').catch(() => null);
-		if (!me) return void signIn(fromLink);
+		const prompt = linkPrompt(me);
+		if (prompt.step === 'checking-link') return void signIn(fromLink);
 		linkToken = fromLink;
-		signedInAs = me.display_name || me.email;
-		step = 'switch';
+		signedInAs = prompt.signedInAs;
+		step = prompt.step;
 		await tick();
 		switchAction?.focus();
 	}
@@ -174,13 +176,14 @@
 				// A link opened twice, the first time already logged in: carry on where it led.
 				// A refused switch says why instead: the visitor asked for the other account.
 				const signedIn = step !== 'switch' && await api('GET', 'me').then(() => true, () => false);
-				if (signedIn) {
+				const recovery = linkFailure(step, signedIn);
+				if (recovery === 'continue') {
 					await goto(takeNext(nextPath), { replace: true });
 					return;
 				}
 				error = explain(err, true);
 				token = '';
-				switchFailed = step === 'switch';
+				switchFailed = recovery === 'stay';
 				step = 'failed-link';
 				await tick();
 				retryAction?.focus();

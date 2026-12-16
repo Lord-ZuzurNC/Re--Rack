@@ -7,6 +7,7 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
+	import { putFresh } from '#lib/accounts';
 	import { ask, say } from '#lib/notice.svelte';
 	import type { Project } from '#lib/ownership';
 	import { projectColor } from '#lib/scope';
@@ -200,10 +201,6 @@
 		await pendingLoad.run();
 		await focusRow('');
 	}
-	// The list may be stale (the person renamed themselves, muted alerts): read the account
-	// as it is now and change only the one field, so nothing newer is written back.
-	const putFresh = async (id: number, change: Partial<Account>) =>
-		api('PUT', `accounts/${id}`, { ...(await api<Account>('GET', `accounts/${id}`)), ...change });
 	// A global role applies as it is picked (SPEC §13): between viewer and tech at once, with
 	// Undo; to or from admin after a question. Refused or cancelled, the select shows the role again.
 	async function setRole(a: Account, role: Account['global_role'], select: HTMLSelectElement | null) {
