@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
@@ -34,6 +37,9 @@ const (
 	csrfCookie    = "rerack_csrf"
 	// linkGap is the least time between two login links to one address.
 	linkGap = time.Minute
+	// linkIPMax is per client IP and minute; behind a reverse proxy every user shares one IP.
+	linkIPMax         = 30
+	linkLimitCapacity = 4096
 )
 
 // PublicURL is the address users open the app at, such as
@@ -48,9 +54,8 @@ var (
 	errTooMany      = errors.New("too many requests")
 )
 
-// ponytail: expired login tokens and sessions are never purged, and the
-// per-address limit (linkGap) is in memory, per process: add a periodic
-// DELETE ... WHERE expires_at < now() and a shared limit if that ever matters.
+// ponytail: expired sessions are never purged, and login link limits are
+// in memory, per process.
 type auth struct {
 	db     *gorm.DB
 	mailer mail.Mailer
@@ -69,15 +74,18 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// sendLink stores a new login token for a, dropping any earlier one (only the
-// latest mail works), and mails it: a link that signs in when PublicURL is
+// sendLink stores a new login token for a, keeping the newest unexpired
+// earlier one, and mails it: a link that signs in when PublicURL is
 // set, the token to paste on the login page either way.
 func sendLink(ctx context.Context, tx *gorm.DB, m mail.Mailer, a *models.Account) error {
 	raw, hash := newToken()
-	if err := tx.Where("account_id = ?", a.ID).Delete(&models.LoginToken{}).Error; err != nil {
+	now := time.Now()
+	previous := tx.Model(&models.LoginToken{}).Select("id").
+		Where("account_id = ? AND expires_at > ?", a.ID, now).Order("id DESC").Limit(1)
+	if err := tx.Where("account_id = ? AND id NOT IN (?)", a.ID, previous).Delete(&models.LoginToken{}).Error; err != nil {
 		return err
 	}
-	t := &models.LoginToken{TokenHash: hash, AccountID: a.ID, ExpiresAt: time.Now().Add(loginTTL)}
+	t := &models.LoginToken{TokenHash: hash, AccountID: a.ID, ExpiresAt: now.Add(loginTTL)}
 	if err := tx.Create(t).Error; err != nil {
 		return err
 	}
@@ -88,7 +96,7 @@ func sendLink(ctx context.Context, tx *gorm.DB, m mail.Mailer, a *models.Account
 	} else {
 		fmt.Fprintf(&b, "Paste this login token on the Re::Rack login page:\n%s\n\n", raw)
 	}
-	fmt.Fprintf(&b, "It works once, for %d minutes. Asking for another one cancels this one.\nIf you did not ask, ignore this mail: nobody can log in without it.", int(loginTTL.Minutes()))
+	fmt.Fprintf(&b, "It works once, for %d minutes. Only the two newest unexpired tokens can be used.\nIf you did not ask, ignore this mail: nobody can log in without it.", int(loginTTL.Minutes()))
 	subject := "Your Re::Rack login token"
 	if PublicURL != "" {
 		subject = "Your Re::Rack login link"
@@ -96,27 +104,46 @@ func sendLink(ctx context.Context, tx *gorm.DB, m mail.Mailer, a *models.Account
 	return m.Send(ctx, a.Email, subject, b.String())
 }
 
-// linkLimit spaces login links to one address by linkGap.
+type linkAttempt struct {
+	at    time.Time
+	count int
+}
+
+// Address and IP limits share a bounded map. New keys are refused while the
+// map is full, until an existing entry expires.
 var linkLimit = struct {
 	sync.Mutex
-	last map[string]time.Time
-}{last: map[string]time.Time{}}
+	last map[string]linkAttempt
+}{last: map[string]linkAttempt{}}
 
-// linkWait is how long email must still wait for another link, 0 when it may
-// have one now, which it then records.
-func linkWait(email string, now time.Time) time.Duration {
+func linkWait(email, ip string, now time.Time) (time.Duration, string) {
 	linkLimit.Lock()
 	defer linkLimit.Unlock()
-	for e, at := range linkLimit.last { // keep the map small
-		if now.Sub(at) >= linkGap {
-			delete(linkLimit.last, e)
+	for key, attempt := range linkLimit.last {
+		if now.Sub(attempt.at) >= linkGap {
+			delete(linkLimit.last, key)
 		}
 	}
-	if at, ok := linkLimit.last[email]; ok {
-		return linkGap - now.Sub(at)
+	ipKey, emailKey := "ip:"+ip, "email:"+email
+	ipAttempt, knownIP := linkLimit.last[ipKey]
+	if ipAttempt.count >= linkIPMax {
+		return ipAttempt.at.Add(linkGap).Sub(now), "too many login link requests from this IP address"
 	}
-	linkLimit.last[email] = now
-	return 0
+	if attempt, ok := linkLimit.last[emailKey]; ok {
+		return attempt.at.Add(linkGap).Sub(now), "a login link was just sent to this address"
+	}
+	needed := 1
+	if !knownIP {
+		needed++
+		ipAttempt.at = now
+	}
+	if len(linkLimit.last)+needed > linkLimitCapacity {
+		return linkGap, "too many login link requests"
+	}
+	ipAttempt.count++
+	linkLimit.last[ipKey] = ipAttempt
+	linkLimit.last[emailKey] = linkAttempt{at: now}
+	return 0, ""
 }
 
 // links counts the login mails being sent in the background (tests wait on it).
@@ -136,10 +163,14 @@ func (au auth) requestLink(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, err
 		}
 		email := models.NormalizeEmail(in.Email)
-		if wait := linkWait(email, time.Now()); wait > 0 {
-			secs := int(wait.Seconds()) + 1
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
+		if wait, reason := linkWait(email, ip, time.Now()); wait > 0 {
+			secs := int(math.Ceil(wait.Seconds()))
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
-			return 0, nil, fmt.Errorf("%w: a login link was just sent to this address: wait %d s before asking for another", errTooMany, secs)
+			return 0, nil, fmt.Errorf("%w: %s: wait %d s before asking for another", errTooMany, reason, secs)
 		}
 		links.Add(1)
 		go func() {
@@ -160,12 +191,15 @@ func (au auth) requestLink(w http.ResponseWriter, r *http.Request) {
 
 // mailLink sends a login link to the active account with email, if any.
 func (au auth) mailLink(ctx context.Context, email string) error {
-	var a models.Account
-	err := au.db.Where("email = ? AND deactivated = ?", email, false).Limit(1).Find(&a).Error
-	if err != nil || a.ID == 0 {
-		return err
-	}
-	return au.db.Transaction(func(tx *gorm.DB) error { return sendLink(ctx, tx, au.mailer, &a) })
+	return au.db.Transaction(func(tx *gorm.DB) error {
+		var a models.Account
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("email = ? AND deactivated = ?", email, false).Limit(1).Find(&a).Error
+		if err != nil || a.ID == 0 {
+			return err
+		}
+		return sendLink(ctx, tx, au.mailer, &a)
+	})
 }
 
 // verify consumes a login token and opens a session.
@@ -181,8 +215,11 @@ func (au auth) verify(w http.ResponseWriter, r *http.Request) {
 		if in.Client != "" && in.Client != "api" {
 			return 0, nil, fmt.Errorf("%w: unknown login client", errBadRequest)
 		}
-		raw, _ := newToken()
 		browser := in.Client == ""
+		if browser && !sameOrigin(r) {
+			return 0, nil, fmt.Errorf("%w: login CSRF requires a same-origin Origin or Referer", errForbidden)
+		}
+		raw, _ := newToken()
 		s := models.Session{TokenHash: sessionHash(raw, browser), ExpiresAt: time.Now().Add(sessionTTL)}
 		err := au.db.Transaction(func(tx *gorm.DB) error {
 			var t models.LoginToken

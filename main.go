@@ -101,7 +101,7 @@ func main() {
 	if port == "" {
 		port = "2463"
 	}
-	srv := &http.Server{Addr: ":" + port, Handler: handlers.RequireSession(gdb, mux), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: ":" + port, Handler: handlers.SecurityHeaders(handlers.RequireSession(gdb, mux)), ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("listening on %s, serving %s", srv.Addr, staticDir)
 	log.Fatal(srv.ListenAndServe())
 }
