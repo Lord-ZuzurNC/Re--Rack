@@ -73,8 +73,9 @@ flow per project, and time-boxed reservations with alerts.
 - Name: **Re::Rack**. Tagline: **Plan. Reserve. Deploy.**
 - Wordmark: `docs/assets/wordmark-dark.png`; favicons and touch icon in `frontend/static/`;
   bundled fonts in `frontend/static/fonts/`.
-- Theming: the four Catppuccin flavors (🌻 Latte, 🪴 Frappé, 🌺 Macchiato default,
-  🌿 Mocha), chosen per browser.
+- Theming: the four Catppuccin flavors (🌻 Latte, 🪴 Frappé, 🌺 Macchiato, 🌿 Mocha). The
+  first flavor follows the OS (Latte for a light preference, Macchiato otherwise); after
+  that the browser remembers the flavor chosen.
 
 ## Evidence on Hand
 

@@ -9,7 +9,7 @@ Go binary serves the API and the web UI, backed by PostgreSQL.
 
 - [`docs/SPEC.md`](docs/SPEC.md): what the app does and why, the source of truth.
 - [`docs/API.md`](docs/API.md): the HTTP API, route by route.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md): the milestone plan.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): the milestone history (M0 to M11, all done).
 
 ## Run it
 
@@ -44,20 +44,22 @@ SMTP), then open the link or paste the token from the mail (or, without SMTP, fr
 `docker compose logs re-rack`) and **Log in**. There are no passwords: every login is a
 single-use token, valid 15 minutes; a session lasts 7 days from its last use.
 
-The admin then creates the other accounts under **Settings** (each gets its first login
-token by mail) and gives them project roles there. SPEC §5 says what each role may do.
+The admin then invites the other accounts by email under **Settings**: the invitee gets
+a 6-digit code by mail and passes it on to the admin, and confirming that code creates the
+account and mails its first login token. The admin gives project roles there too. SPEC §5
+says what each role may do.
 
 ### Configuration
 
-Everything is read from `.env` by `docker-compose.yml`. Only `POSTGRES_PASSWORD` is
-required.
+Everything below is listed in `.env.example` and passed from `.env` to the app by
+`docker-compose.yml`. Only `POSTGRES_PASSWORD` is required.
 
 | Variable | Default | What it does |
 | -------- | ------- | ------------ |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `rerack`, none, `rerack` | Database credentials, shared by both services. |
 | `PORT` | `2463` | The port the app listens on, in the container and on the host. |
 | `ADMIN_BOOTSTRAP_EMAIL` | none (but `.env.example` pre-fills `admin@example.com` — replace it with your own address) | The first admin, created only while no account exists. |
-| `PUBLIC_URL` | none | The address people open the app at, e.g. `https://rerack.example.com`: login mails link to `<PUBLIC_URL>/login/?token=…`. Unset, they carry the token alone, to paste on the login page. Never taken from the request's host. |
+| `PUBLIC_URL` | none | The address people open the app at, e.g. `https://rerack.example.com`: login mails link to `<PUBLIC_URL>/login/?token=…`. Unset, they carry the token alone, to paste on the login page. Never taken from the request's host. Requests from this address also count as same-origin for login and CSRF checks. |
 | `SMTP_HOST` | none | SMTP relay for login tokens, alerts and report mails. **Unset, mail is written to the app log instead**, login tokens included: fine on a trusted test box, not beyond. |
 | `SMTP_PORT` | `587` | Relay port. STARTTLS is used when the relay offers it (no implicit TLS on 465). |
 | `SMTP_FROM` | none | Sender address, required with `SMTP_HOST`. |
@@ -70,7 +72,9 @@ or the libpq-style `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PG
 and the built frontend from `STATIC_DIR` (default `frontend/build`).
 
 The app speaks plain HTTP. Put it behind a TLS-terminating reverse proxy before exposing
-it beyond a trusted network: there is no rate limit on login-token requests yet.
+it beyond a trusted network. Login-link requests are limited to one per email and 30 per
+client IP per minute, kept in the app's memory. The app sees the proxy's IP, so behind a
+proxy all users share those 30.
 
 ## Using it
 
@@ -102,8 +106,9 @@ push and moved to its own manually-triggered workflow
 (`.github/workflows/mutation.yml`, "Run workflow" on GitHub, or `gh workflow run
 mutation.yml`) — run it locally before committing backend changes instead.
 
-The version shown on the About page is the `VERSION` constant in
-`frontend/src/lib/about.ts`, bumped by hand.
+The version shown on the About page is injected at build time by
+`frontend/vite.config.ts`: `RERACK_VERSION` when set (the publish workflow passes the git
+tag), else `git describe --tags --abbrev=0`, else `0.0.0-dev`. Nothing is bumped by hand.
 
 ## License
 

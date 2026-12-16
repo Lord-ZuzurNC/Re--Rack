@@ -1,8 +1,10 @@
 # Re::Rack — Development Roadmap
 
-Milestone-based plan derived from `docs/SPEC.md`. Each milestone is sequential unless
-noted otherwise, and each should end in a state that can be exercised end-to-end (API calls
-or UI), not just "code written".
+The completed milestone history: every milestone below, M0 to M11, is done. It was the
+plan derived from `docs/SPEC.md`, kept as written when planned except where noted, and
+`docs/SPEC.md` describes the app as it is now. Each milestone was sequential unless noted
+otherwise, and each ended in a state that could be exercised end-to-end (API calls or UI),
+not just "code written".
 
 Status legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 
@@ -38,7 +40,8 @@ position) can be built and queried through the API, and invalid chains are rejec
 - Global roles: `viewer`, `tech`, `admin`.
 - Project roles: `engineer`, `system engineer`, `project manager`, scoped to that
   project's tagged items.
-- Permission middleware: non-members can file requests but never approve; `viewer` never
+- Permission middleware: only a holder of a project role (never a `viewer`) can file
+  requests against that project, and approving takes a lead role on it; `viewer` never
   gets a project role and never mutates anything.
 - Minimal admin UI for account management (no design polish required yet).
 
@@ -70,8 +73,9 @@ and reloading the page restores the exact layout.
 - `2-posts` vs `4-posts` constraint: reject `full`-depth items on `2-posts` racks.
 - power-supply dual mount mode: rear U position, or `0U` on the frame.
 - Moves: rack → rack-space, item → another rack, item → stock-area.
-- Cascading deletion: move-to-stock-area (default) vs hard delete, on a non-empty
-  container.
+- Cascading deletion of a non-empty rack: move its contents to a stock-area
+  (`to_stock_area`) or delete them (`cascade=true`); with neither the server refuses
+  (`409`), there is no default. Other containers delete only once empty.
 
 **Depends on:** M3.
 **Done when:** a rack can be fully populated front and rear, illegal placements are
@@ -80,11 +84,13 @@ rejected client- and server-side, and every supported move works through the UI.
 ## M5 — Projects, Tags & Relations `[x]`
 **Goal:** SPEC §4 — ownership and the non-owning relation tags.
 - Project CRUD with `project_code` + `project_name`, auto-generated tag.
-- `internal` tag: admin-only, restricted to `rack`/`server`, mutually exclusive with
+- `internal` tag: admin-only, valid on all five object kinds (`rack`, `server`,
+  `equipment`, `non-rack-equipment`, `power-supply`), mutually exclusive with
   `project_id`.
 - `<tag>::vm` (server hosts a project's VMs) and `<tag>::srv` (rack hosts a project's
-  physical servers) relation tags, postable only by that project's own system-engineer/
-  project-manager/admin, only onto `internal`-tagged material.
+  physical servers) relation tags, only on `internal`-tagged material, written only by
+  approving a request; the one manual change is dropping a `::vm` tag from a server
+  (an `admin` or a system-engineer/project-manager of that project).
 - Multi-tag support on a single item.
 
 **Depends on:** M1 (projects already exist as an entity) — can run in parallel with M3/M4
@@ -103,7 +109,8 @@ tags, and relation tags are distinguishable from ownership in the UI.
 **Depends on:** M2 (roles), M4 (placement to request against), M5 (the item's project tag
 is what resolves approval scope — without it M2's engine has nothing to check against).
 **Done when:** a full request → approval → placement cycle works for both request types,
-respecting the per-project approval scope from M2.
+respecting the per-project approval scope from M2. The app now has four request types:
+rack-space, rack-position, VM hosting and item reservation (SPEC §5).
 
 ## M7 — Power Model & Alerts `[x]`
 **Goal:** SPEC §8.
@@ -113,7 +120,7 @@ respecting the per-project approval scope from M2.
 - Optional overload calculation: `maximum draw` vs declared `power-usage` → `power-alert`.
 
 **Depends on:** M4 (equipment placed and wired), M9 for the alert *delivery* channels (the
-calculation itself can land here; wiring it to push/mail waits on M9).
+calculation itself can land here; wiring it to in-app/mail waits on M9).
 **Done when:** an overloaded power-supply is flagged in the UI with the computed load
 shown, and the Y-cable case produces a non-blocking warning.
 
@@ -135,7 +142,8 @@ on).
 - Calendar view with milestone highlighting; "breathing" project-color effect on visual
   views during the milestone window.
 - `reservation-alert` (near-expiration, expired).
-- Delivery channels: push, mail (reuses the mail setup from M2's MagicLink).
+- Delivery channels: in-app notifications (no browser push), mail (reuses the mail setup
+  from M2's MagicLink).
 - Wires in the `power-alert` from M7 to the same channels.
 
 **Depends on:** M6 (reservations), M7 (power alert calc), M8 (visual views to animate).
@@ -178,7 +186,7 @@ current filter (and floor / sort), available to every role that sees the view.
 **Done when:** a fresh `docker-compose up` on a clean environment reaches a usable,
 fully-navigable app with no placeholder screens left.
 
-## Open risk points to watch
+## Risk points watched during development
 
 - **M10 PDF pipeline** is the most technically novel piece (dual SVG+native-text overlay
   with coordinate matching) — budget extra time, consider a throwaway spike before

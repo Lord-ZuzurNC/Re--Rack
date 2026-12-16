@@ -32,7 +32,9 @@ Check `.github/workflows/ci.yml`, `.github/workflows/mutation.yml` and `frontend
 ## Code Style
 
 - Register routes on `http.ServeMux` in `internal/handlers/`. Follow `crud.go` for decoding and errors.
-- Keep persisted types and invariants in `internal/models/`. Wire migrations in `internal/db/db.go`.
+- Keep persisted types and invariants in `internal/models/`. Register new tables in
+  `models.Tables()` (`internal/models/account.go`). Write data or column migrations as
+  functions in `internal/models/` or `internal/db/` and call them in order from `main.go`.
 - Keep permission decisions in pure functions in `internal/authz/authz.go`.
 - Format Go with gofmt. Follow adjacent files for naming and error handling.
 - Put shared TypeScript and components in `frontend/src/lib/`. Import via `#lib/...`.
@@ -43,7 +45,8 @@ Check `.github/workflows/ci.yml`, `.github/workflows/mutation.yml` and `frontend
 
 - Test every new Go logic path and every new `frontend/src/lib/*.ts` module.
 - Place `*_test.go` and `*.test.ts` beside their subjects. Assert outcomes and kill all mutants.
-- Use disposable PostgreSQL for `internal/handlers/postgres_test.go`. Report skipped integration tests.
+- Use disposable PostgreSQL for `internal/handlers/postgres_test.go`, passed as a DSN in
+  `RERACK_TEST_POSTGRES`. Report skipped integration tests.
 - Keep dev-only browser E2E scripts in gitignored `.priv/e2e/`.
 
 ## Security
@@ -81,7 +84,7 @@ docs/
   API.md            HTTP contract
   PRODUCT.md        product context
   IDENTITY.md       brand identity
-  ROADMAP.md        planned work
+  ROADMAP.md        milestone history
   DESIGN.md         normative design system
 frontend/           static client, routes, shared modules and tests
 internal/           Go packages and tests
@@ -93,10 +96,12 @@ main.go             server entry point
 - Use gitignored `.priv/` for scratch specs, `.priv/<topic>-findings.md` closure tables and `.priv/e2e/`.
 - Document environment variable names only. Check `docker-compose.yml`, `main.go` and `internal/db/db.go`.
   - `PORT`, `STATIC_DIR`, `PUBLIC_URL`, `ADMIN_BOOTSTRAP_EMAIL`, `ALERT_INTERVAL`
-  - `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`
+  - `DATABASE_URL`, or `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`
   - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD`
   - `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC`
+  - Build time: `RERACK_VERSION`, `RERACK_COMMIT`, `RERACK_BUILT` (`frontend/vite.config.ts`)
+  - Tests: `RERACK_TEST_POSTGRES`
 - Use a separate Compose file without fixed container names, a unique project (`-p`),
   a project-local volume and a separate port such as 24639 for throwaway tests.
   Run `down -v` afterward with the same disposable file and project flags.
