@@ -83,10 +83,11 @@ func TestFloorPlan(t *testing.T) {
 		`<polygon points="1100,1100 1900,1100 1900,1600 1100,1600" fill="#2e8b57" fill-opacity="0.2" stroke="#2e8b57" stroke-width="20" opacity="1"/>`,
 		`<polygon points="3000,2200 3800,2200 3800,2800 3000,2800" fill="#b8860b" fill-opacity="0.2" stroke="#b8860b" stroke-width="20" opacity="0.25"/>`,
 		`<g transform="translate(2500 1800) rotate(30)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#c4c9cf" stroke="#555" stroke-width="20"/><line x1="-300" y1="-500" x2="300" y2="-500" stroke="#8e24aa" stroke-width="50"/></g>`, // its rack's project color
-		`<line x1="-300" y1="-500" x2="300" y2="-500" stroke="#555" stroke-width="50"/></g>`,                                                                                                 // empty: neutral
-		`<g transform="translate(1500 2500) rotate(0)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#eee" stroke="#555" stroke-width="20" stroke-dasharray="60 40"/>`, // empty: dashed, not dimmed
-		`<circle cx="1100" cy="2900" r="60" fill="#c60" stroke="#c00" stroke-width="40"/>`,
-		`<circle cx="1200" cy="2900" r="60" fill="#c60" stroke="#000" stroke-width="10"/>`,
+		`<line x1="-300" y1="-500" x2="300" y2="-500" stroke="#555" stroke-width="50"/></g>`,                                                                                                    // empty: neutral
+		`<g transform="translate(1500 2500) rotate(0)" opacity="1"><rect x="-300" y="-500" width="600" height="1000" fill="#cde2d2" stroke="#555" stroke-width="20" stroke-dasharray="60 40"/>`, // empty: dashed, not dimmed
+		`<circle cx="1100" cy="2900" r="60" fill="#000" stroke="#f33" stroke-width="40"/>`,
+		`<circle cx="1200" cy="2900" r="60" fill="#000" stroke="#000" stroke-width="10"/>`,
+		`<polygon transform="translate(1100 2900)" points="9,-45 -24,6 -1.2,6 -9,45 24,-6 1.2,-6" fill="#ffd400"/>`,
 	)
 	if n := strings.Count(svg, `stroke="#e4e4e4"`); n != 57+37 {
 		t.Errorf("%d grid lines", n)
@@ -97,8 +98,11 @@ func TestFloorPlan(t *testing.T) {
 	if strings.Contains(svg, "<text") || !strings.HasPrefix(svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox=`) {
 		t.Error("text or a root width in the SVG")
 	}
-	if n := strings.Count(svg, "<polygon"); n != 4 {
+	if n := strings.Count(svg, "<polygon points="); n != 4 {
 		t.Errorf("%d polygons: the room without corners or the shapes without a room drawn", n)
+	}
+	if n := strings.Count(svg, `fill="#ffd400"`); n != 2 {
+		t.Errorf("got %d socket bolts, want 2", n)
 	}
 }
 
@@ -148,7 +152,7 @@ func TestRack(t *testing.T) {
 		{"Front", 0, 30, 160, 20, ""},
 		{"Rear", 190, 30, 160, 20, ""},
 		{"a", 0, 50, 160, 40, "#000"},
-		{"b · rear", 0, 150, 160, 20, "#000"}, // the front face's ghost of b
+		{"b · rear", 0, 150, 160, 20, "#555"}, // the front face's ghost of b
 		{"a", 190, 50, 160, 40, "#000"},
 		{"b", 190, 150, 160, 20, "#000"},
 		{"1", 160, 153, 30, 14, ""}, {"2", 160, 133, 30, 14, ""}, {"3", 160, 113, 30, 14, ""},
@@ -163,8 +167,8 @@ func TestRack(t *testing.T) {
 	wantSVG(t, svg, `<rect x="1" y="151" width="158" height="18" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`)
 	wantSVG(t, svg,
 		`viewBox="0 0 350 220"><rect width="350" height="220" fill="#fff"/>`,
-		`<rect x="0" y="50" width="160" height="120" fill="#fff" stroke="#555" stroke-width="2"/>`,
-		`<rect x="190" y="50" width="160" height="120" fill="#fff" stroke="#555" stroke-width="2"/>`,
+		`<rect x="0" y="50" width="160" height="120" fill="#fff" stroke="#4a5063" stroke-width="2"/>`,
+		`<rect x="190" y="50" width="160" height="120" fill="#fff" stroke="#4a5063" stroke-width="2"/>`,
 		`<line x1="0" y1="70" x2="160" y2="70" stroke="#ddd" stroke-width="0.5"/>`,
 		`<line x1="190" y1="150" x2="350" y2="150"`,
 		`<rect x="0" y="50" width="160" height="40" fill="#e53935" stroke="#000" stroke-opacity="0.35" stroke-width="1" opacity="1"/>`,

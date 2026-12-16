@@ -60,7 +60,7 @@ func TestRowAndStandalone(t *testing.T) {
 	got := string(Standalone(r))
 	want := `<svg xmlns="http://www.w3.org/2000/svg" width="170" height="80" viewBox="0 0 170 80">` +
 		`<g transform="translate(0 0)"><rect id="a"/></g><g transform="translate(140 0)"><rect id="b"/></g>` +
-		`<text x="40" y="14.9" font-size="14" font-family="sans-serif" text-anchor="middle" fill="#111">A&amp;&lt;b&gt;</text>` +
+		`<text x="40" y="14.9" font-size="14" font-family="sans-serif" text-anchor="middle" fill="#333">A&amp;&lt;b&gt;</text>` +
 		`<text x="155" y="36.42" font-size="18.33" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#fff">bb</text></svg>`
 	if got != want {
 		t.Errorf("standalone\n got %s\nwant %s", got, want)

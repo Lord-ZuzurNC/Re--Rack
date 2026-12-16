@@ -93,6 +93,7 @@ flow per project, and time-boxed reservations with alerts.
 
 ## Accessibility & Inclusion
 
-Icon-only buttons keep their action word as accessible name and tooltip; motion snaps
-under reduced motion; Escape and click-outside close popovers and menus. No formal
+Icon-only actions keep their verb in the accessible name and tooltip. Reduced motion
+stops sliding and pulsing while retaining brief fades and control transitions.
+Escape and click-outside close popovers and menus. No formal
 standard has been set beyond this.

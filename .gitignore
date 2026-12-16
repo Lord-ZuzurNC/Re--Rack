@@ -45,3 +45,8 @@ Thumbs.db
 # Mutation testing (frontend)
 frontend/.stryker-tmp/
 frontend/reports/
+
+# Claude Code: personal settings, local memory, worktrees (project settings, hooks and agents are shared)
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md

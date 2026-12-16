@@ -74,7 +74,7 @@ var (
 var (
 	muted     = gp.RGBHex(0x6c6f85) // Subtext0
 	mauve     = gp.RGBHex(0x8839ef) // the accent
-	mauveText = gp.RGBHex(0x7042b9) // Mauve pulled toward Text for 4.5:1 on white, as app.css's --accent-text
+	mauveText = gp.RGBHex(0x7042b9) // Mauve pulled toward Text for 4.5:1 on white, as tokens.css's --accent-text
 	tint      = gp.RGBHex(0xf1e9fd) // a table's header row
 	stripe    = gp.RGBHex(0xf3f4f7) // every other body row
 	rule      = gp.RGBHex(0xdce0e8) // Crust: the hairline under each row, the footer's rule
@@ -147,8 +147,11 @@ func FontSize(text string, w, h float64) float64 {
 	return fs
 }
 
-// inkHex is a label's Ink as 0xrrggbb: SPEC §10 only ever puts black or white text on a fill.
+// Project fills use black or white ink. Ghost labels use --paper-ghost-ink.
 func inkHex(ink string) uint32 {
+	if ink == "#555" {
+		return 0x555555
+	}
 	if ink == "#fff" {
 		return 0xffffff
 	}
@@ -371,7 +374,7 @@ func view(page *template.PageBuilder, v View) {
 			// so a name the charW estimate gets wrong spills a little instead of
 			// wrapping onto a second line. Measure with the font's real metrics
 			// if names start overflowing visibly.
-			text, style := l.Text, []template.TextOption{template.FontSize(fs), template.AlignCenter(), template.TextColor(gp.RGBHex(0x111111))}
+			text, style := l.Text, []template.TextOption{template.FontSize(fs), template.AlignCenter(), template.TextColor(gp.RGBHex(0x333333))}
 			if l.Ink != "" {
 				style = append(style, template.Bold(), template.TextColor(gp.RGBHex(inkHex(l.Ink))))
 			}

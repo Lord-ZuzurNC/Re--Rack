@@ -767,7 +767,7 @@ neutral.
   racks side by side with horizontal scrolling, by the scrollbar, the wheel, or a left-button
   drag on a rack (a press that barely moves stays a click). Every rack-mounted item, 0U ones included,
   is filled with its project's color, or the no-project grey (`#9e9e9e`) with none, its name
-  centered in bold at a size that follows its drawn height; the text is black on `red`,
+  centered in JetBrains Mono SemiBold at a size that follows its drawn height; the text is black on `red`,
   `yellow`, `orange`, `light-blue`, `light-green`, `pink` and the grey, white on
   `dark-blue`, `dark-green`, `purple` and `brown`. The U numbers run between the two faces,
   1 at the bottom. A half-depth item leaves the other face free: that face draws it as a
@@ -1077,8 +1077,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   like the sidebar's collapsed state), applies at once and before the first paint of every
   later page. Rack faces stay drawn on white in every flavor: they are the drawings the
   view exports reproduce. The floor plan's neutral colors follow the flavor (background,
-  grid dots, walls, rack-space body, outline and name, live on a switch); its colors with a
-  meaning (projects, rooms, tables, stock-areas, selection, sockets, scope) do not.
+  grid dots, walls and editor nameplates, live on a switch). Power lines follow §8. The
+  rack-space fills and outlines, read-only rack labels, projects, rooms, tables, stock-areas, selection and sockets keep fixed colors.
 - **About** (a single link below the theme, no heading): the symbol (not on a phone, whose top
   bar carries it), tool name and signature,
   then a left-aligned sheet: the running version, the day it was built, the GitHub repo and

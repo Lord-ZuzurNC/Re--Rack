@@ -78,7 +78,7 @@ func Standalone(d Drawing) []byte {
 	var b strings.Builder
 	b.WriteString(d.body)
 	for _, l := range d.Labels {
-		fs, fill, weight := 0.7*l.H, "#111", ""
+		fs, fill, weight := 0.7*l.H, "#333", ""
 		if l.Ink != "" {
 			fs, fill, weight = ItemFont(l.H), l.Ink, ` font-weight="bold"`
 		}
@@ -189,7 +189,7 @@ const (
 	rsW, rsH   = 600.0, 1000.0
 	dimmed     = 0.25
 	// PowerInk is the power line's yellow on paper, the Latte flavor's
-	// --power-line (app.css): 3.9:1 on white, where a pale yellow vanishes.
+	// --power-line (tokens.css): 3.9:1 on white, where a pale yellow vanishes.
 	PowerInk = "#a17c00"
 )
 
@@ -345,6 +345,7 @@ func FloorPlan(p Plan) Drawing {
 		}
 		dash, op := "", opacity(key)
 		if _, ok := p.RackIn[r.ID]; !ok { // empty, free to hold a rack: dashed, never dimmed (free space is in every scope)
+			fill = "#cde2d2" // --plan-free-fill in the read-only plan
 			dash, op = ` stroke-dasharray="60 40"`, 1
 		}
 		s.f(`<g transform="translate(%g %g) rotate(%g)" opacity="%g">`, c.X, c.Y, r.Orientation, op)
@@ -385,9 +386,11 @@ func FloorPlan(p Plan) Drawing {
 		}
 		stroke, sw := "#000", 10
 		if k.SharedSocket {
-			stroke, sw = "#c00", 40
+			stroke, sw = "#f33", 40
 		}
-		s.f(`<circle cx="%g" cy="%g" r="60" fill="#c60" stroke="%s" stroke-width="%d"/>`, c.X, c.Y, stroke, sw)
+		s.f(`<circle cx="%g" cy="%g" r="60" fill="#000" stroke="%s" stroke-width="%d"/>`, c.X, c.Y, stroke, sw)
+		// Plan.svelte BOLT scaled to the exported socket radius of 60.
+		s.f(`<polygon transform="translate(%g %g)" points="9,-45 -24,6 -1.2,6 -9,45 24,-6 1.2,-6" fill="#ffd400"/>`, c.X, c.Y)
 	}
 	s.f(`</g>`)
 	return s.done(w, h, labels)
@@ -474,7 +477,7 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 			labels = append(labels, Label{"2-post: no rear rails", x, top + faceH*0.4, FaceW, Titles, ""})
 			continue
 		}
-		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#fff" stroke="#555" stroke-width="2"/>`, x, top, FaceW, faceH)
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#fff" stroke="#4a5063" stroke-width="2"/>`, x, top, FaceW, faceH)
 		for u := 1; u < rack.Height; u++ {
 			y := top + float64(u)*U
 			d.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#ddd" stroke-width="0.5"/>`, x, y, x+FaceW, y)
@@ -493,7 +496,7 @@ func Rack(rack Obj, contents []Obj, s Scope, projects []Project) Drawing {
 				continue // no rear rails: nothing to keep free there
 			}
 			d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#ececec" stroke="#888" stroke-width="1" stroke-dasharray="4 3"/>`, x+1, y+1, FaceW-2, ih-2)
-			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U), Ink[NoProject]})
+			labels = append(labels, Label{c.Name + " · " + c.Rails[0], x, y + (ih-min(ih, U))/2, FaceW, min(ih, U), "#555"})
 		}
 	}
 	for u := 1; u <= rack.Height; u++ {
@@ -517,7 +520,7 @@ func WithClaims(base Drawing, rack Obj, contents, claims []Obj) Drawing {
 	d.b.WriteString(base.body)
 	labels := slices.Clone(base.Labels)
 	box := func(x, y, w, h float64) {
-		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#fff" stroke="%s" stroke-width="1.5" stroke-dasharray="4 2"/>`, x+1, y+1, w-2, h-2, PendingInk)
+		d.f(`<rect x="%g" y="%g" width="%g" height="%g" fill="#eee3fd" stroke="%s" stroke-width="1.5" stroke-dasharray="4 2"/>`, x+1, y+1, w-2, h-2, PendingInk)
 	}
 	for i, face := range []string{"front", "rear"} {
 		if i == 1 && rack.Shape == "2-posts" {

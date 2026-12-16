@@ -1,0 +1,59 @@
+# Re::Rack
+
+> Plan rack capacity, reserve space for projects and track equipment from floor plans down to half-U positions.
+
+Re::Rack is self-hosted. Application pages require login. Open individual records from their lists or plans. This file contains no instance data.
+
+## Pages
+
+- [Home](/): Review upcoming dates, freezes and actions.
+- [Login](/login/): Request a sign-in link.
+- [Building](/building/): Edit floors, rooms and placements.
+- [Templates](/templates/): Manage reusable building layouts.
+- [Floor plan](/global-visual/): Explore racks in their physical locations.
+- [Rack view](/rack-view/): Compare rack faces.
+- [Rack](/rack/): Inspect positions and mount equipment.
+- [Device list](/device-list/): Filter the inventory by kind or project.
+- [Object](/object/): Inspect a selected inventory record.
+- [Tags](/tags/): Manage inventory labels.
+- [Projects](/projects/): Review teams, ownership and milestones.
+- [Requests](/requests/): File requests and review decisions.
+- [Calendar](/calendar/): See reservations, requests and milestones together.
+- [Reports](/reports/): Generate PDFs and manage schedules.
+- [Settings](/settings/): Manage account and display preferences.
+- [About](/about/): Review the version and release history.
+
+## Concepts
+
+- [Building](/building/): A site containing floors.
+- [Floor](/global-visual/): One level of a building with its own plan.
+- [Room](/building/): A defined area on a floor.
+- [Rack-space](/building/): A slot for a single rack that can remain empty.
+- [Rack](/rack-view/): A cabinet with rails for mounting equipment.
+- [U](/rack/): A unit of rack height, divisible into half-U steps.
+- [Item](/device-list/): A record in the inventory hierarchy.
+- [Project](/projects/): A team and the resources assigned to it.
+- [Reservation](/calendar/): A time window for an item or VM hosting.
+- [Request](/requests/): A proposal for space, a rack position, VM hosting or an item reservation.
+- [Milestone](/calendar/): A project window when affected equipment should stay in place.
+- [Tag](/tags/): A label for grouping and filtering items.
+- [Template](/templates/): A reusable building layout.
+- [Report](/reports/): A PDF snapshot of a selected scope.
+
+## API
+
+- [API reference](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/API.md): Authentication and endpoints.
+- [Current account](/api/v1/me): Signed-in account under the /api/v1/ API prefix.
+
+## Docs
+
+- [Specification](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/SPEC.md): Entities, permissions and workflows.
+- [Product](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/PRODUCT.md): Users and product goals.
+- [Design](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/DESIGN.md): Visual and content conventions.
+- [Roadmap](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/docs/ROADMAP.md): Planned work.
+- [README](https://github.com/Lord-ZuzurNC/Re--Rack/blob/main/README.md): Setup and deployment.
+
+## Optional
+
+- [Source repository](https://github.com/Lord-ZuzurNC/Re--Rack): Application code and tests.
+- [Changelog](/about/#changelog): Release notes for the installed version and earlier releases.

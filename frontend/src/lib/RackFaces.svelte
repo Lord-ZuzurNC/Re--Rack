@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A rack's front and rear views (SPEC §7, §10), shared by rack-view and the
 	// global-visual hover preview: what columns() puts on each rail, at its U position, filled
-	// with its project's color (the neutral grey with none), its name centered in bold sized to
+	// with its project's color (the neutral grey with none), its name centered in semibold sized to
 	// its height. Objects out of scope (`lit` given) are hatched with paper. A U ruler runs between the faces;
 	// a half-depth item shows as a dashed ghost on the face it leaves free (not on 2-posts, which
 	// have no rear rails). During a milestone the project's items carry a
@@ -378,7 +378,7 @@
 		position: relative;
 	}
 	/* Every item, whatever its kind: filled with its project's color or the neutral grey
-	   (inline), the name centered in bold; on a rail, sized to the item's drawn height (12px a
+	   (inline), the name centered in semibold; on a rail, sized to the item's drawn height (12px a
 	   U) and to its width, from 11px at 1U up to 22px, on two lines from 2U. */
 	.item {
 		grid-column: 1;
@@ -585,7 +585,7 @@
 	.requestPreview .face { width: 100%; }
 	.requestPreview .proposed.overlaps {
 		width: auto;
-		border: 2px solid var(--danger);
+		border: 2px solid var(--plan-socket-shared);
 		background: var(--paper);
 	}
 	.requestPreview .proposed.overlaps span { display: inline; }
