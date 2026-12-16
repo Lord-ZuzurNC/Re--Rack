@@ -180,3 +180,136 @@ func TestPostgresConcurrentTemplateApply(t *testing.T) {
 		t.Fatalf("buildings: count=%d, error=%v", count, err)
 	}
 }
+
+// placementWrites returns two writes that compete for a rack-space or rack U.
+func placementWrites(t *testing.T, gdb *gorm.DB, parent models.Kind) (first, second models.Model, conflict string) {
+	t.Helper()
+	building := models.Building{Base: models.Base{Name: "HQ"}}
+	create := func(row any) {
+		t.Helper()
+		if err := gdb.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	create(&building)
+	floor := models.Floor{Base: models.Base{Name: "F1"}, BuildingID: building.ID}
+	create(&floor)
+	room := models.Room{Base: models.Base{Name: "Lab"}, FloorID: floor.ID}
+	create(&room)
+	space := models.RackSpace{Base: models.Base{Name: "A1"}, InRoom: models.InRoom{RoomID: room.ID}}
+	create(&space)
+	rack := func(name string) *models.Rack {
+		return &models.Rack{Base: models.Base{Name: name, Tagged: models.Tagged{Tags: []string{models.TagInternal}}},
+			Parent: models.Parent{ParentType: models.KindRackSpace, ParentID: space.ID}, Height: 12, Shape: "4-posts"}
+	}
+	r := rack("R")
+	if parent == models.KindRackSpace {
+		return r, rack("other"), `conflict: rack-space "A1" already holds rack "R". Choose an empty rack-space`
+	}
+	create(r)
+	server := func(name string) *models.Server {
+		u := 1.0
+		return &models.Server{Base: models.Base{Name: name, Tagged: models.Tagged{Tags: []string{models.TagInternal}}},
+			Parent: models.Parent{ParentType: models.KindRack, ParentID: r.ID}, Size: 1, Depth: "full", UPosition: &u}
+	}
+	return server("first"), server("second"), `conflict: U1 overlaps server "first" in rack "R". Try U2 on both rails`
+}
+
+func TestPlacementValidationPropagatesParentLockError(t *testing.T) {
+	for _, parent := range []models.Kind{models.KindRackSpace, models.KindRack} {
+		t.Run(string(parent), func(t *testing.T) {
+			a := newAPI(t)
+			first, second, conflict := placementWrites(t, a.gdb, parent)
+			blocked := errors.New("parent lock query failed")
+			if err := a.gdb.Callback().Query().Before("gorm:query").Register("test:parent_lock", func(tx *gorm.DB) {
+				if m, ok := tx.Statement.Model.(models.Model); ok && m.Kind() == parent {
+					if _, ok := tx.Statement.Clauses["FOR"]; ok {
+						tx.AddError(blocked)
+					}
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.gdb.Transaction(func(tx *gorm.DB) error {
+				return insert(tx, models.Account{GlobalRole: models.RoleAdmin}, first)
+			}); err != blocked {
+				t.Fatalf("insert = %v, want %v", err, blocked)
+			}
+			if err := a.gdb.Callback().Query().Remove("test:parent_lock"); err != nil {
+				t.Fatal(err)
+			}
+			admin := models.Account{GlobalRole: models.RoleAdmin}
+			if err := a.gdb.Transaction(func(tx *gorm.DB) error { return insert(tx, admin, first) }); err != nil {
+				t.Fatal(err)
+			}
+			err := a.gdb.Transaction(func(tx *gorm.DB) error { return insert(tx, admin, second) })
+			if errorStatus(err) != 409 || err.Error() != conflict {
+				t.Fatalf("second insert = %v, want 409 %s", err, conflict)
+			}
+		})
+	}
+}
+
+func TestPostgresConcurrentPlainPlacement(t *testing.T) {
+	for _, parent := range []models.Kind{models.KindRackSpace, models.KindRack} {
+		t.Run(string(parent), func(t *testing.T) {
+			gdb := postgresTestDB(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			gdb = gdb.WithContext(ctx)
+			first, second, conflict := placementWrites(t, gdb, parent)
+			admin := models.Account{GlobalRole: models.RoleAdmin}
+			tx := gdb.Begin()
+			defer tx.Rollback()
+			if err := insert(tx, admin, first); err != nil {
+				t.Fatal(err)
+			}
+			results, started := make(chan error, 1), make(chan int, 1)
+			go func() {
+				results <- gdb.Transaction(func(other *gorm.DB) error {
+					var pid int
+					if err := other.Raw("SELECT pg_backend_pid()").Scan(&pid).Error; err != nil {
+						return err
+					}
+					started <- pid
+					return insert(other, admin, second)
+				})
+			}()
+			var pid int
+			select {
+			case pid = <-started:
+			case err := <-results:
+				t.Fatalf("second transaction could not start: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			for {
+				select {
+				case err := <-results:
+					t.Fatalf("second insert finished before the first committed: %v", err)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				default:
+				}
+				var waiting bool
+				if err := gdb.Raw("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = ? AND NOT granted)", pid).Scan(&waiting).Error; err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if err := tx.Commit().Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := <-results; errorStatus(err) != 409 || err.Error() != conflict {
+				t.Fatalf("second insert = %v, want 409 %s", err, conflict)
+			}
+			var n int64
+			if err := gdb.Model(first).Count(&n).Error; err != nil || n != 1 {
+				t.Fatalf("occupants = %d, error = %v", n, err)
+			}
+		})
+	}
+}

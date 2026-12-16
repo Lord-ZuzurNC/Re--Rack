@@ -38,7 +38,7 @@ type Report struct {
 	AlertsFrom *time.Time `json:"alerts_from"`
 	AlertsTo   *time.Time `json:"alerts_to"`
 	// SincePrevious marks a window that ran from the schedule's previous run
-	// (AlertsFrom, to the second) rather than between two fixed days.
+	// (AlertsFrom, at full precision) rather than between two fixed days.
 	SincePrevious bool `gorm:"not null;default:false" json:"since_previous"`
 	// CanDelete is read-only: whether the account reading it may delete it.
 	CanDelete bool `gorm:"-" json:"can_delete"`
@@ -56,7 +56,7 @@ const (
 
 // ScheduledReport generates the report of its scope (ProjectID nil: global) on
 // its Cadence unless Paused, bundling one alert window: the alerts fired since
-// its previous run (SincePrevious), the last LastAlerts alerts, or the alerts
+// its previous stored report (SincePrevious), the last LastAlerts alerts, or the alerts
 // fired from AlertsFrom's day to AlertsTo's.
 type ScheduledReport struct {
 	ID            uint       `gorm:"primaryKey" json:"id"`
@@ -73,6 +73,8 @@ type ScheduledReport struct {
 	LastRunAt     *time.Time `json:"last_run_at"`
 	LastRunStatus string     `gorm:"not null;default:''" json:"last_run_status"`
 	LastRunDetail string     `gorm:"not null;default:''" json:"last_run_detail"`
+	// LastSuccessAt preserves the last stored cutoff if its PDF is deleted.
+	LastSuccessAt *time.Time `json:"-"`
 	// Recipients and NextRun (nil while paused) are read-only, computed on every read.
 	Recipients []string   `gorm:"-" json:"recipients"`
 	NextRun    *time.Time `gorm:"-" json:"next_run"`

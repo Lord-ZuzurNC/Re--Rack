@@ -494,15 +494,17 @@ type TagRename struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 	TagChanges
-	ByKind map[Kind]TagChanges `json:"by_kind"`
-	Items  []TagChangeItem     `json:"items"`
+	ByKind         map[Kind]TagChanges `json:"by_kind"`
+	Items          []TagChangeItem     `json:"items"`
+	ClosedProjects []string            `json:"closed_projects,omitempty"`
 }
 
 // TagChangeItem identifies an item carrying the source tag.
 type TagChangeItem struct {
-	Kind Kind   `json:"kind"`
-	ID   uint   `json:"item_id"`
-	Name string `json:"name"`
+	Kind      Kind   `json:"kind"`
+	ID        uint   `json:"item_id"`
+	Name      string `json:"name"`
+	projectID uint
 }
 
 func tagChangeItems(tx *gorm.DB, tag string) ([]TagChangeItem, error) {
@@ -516,28 +518,71 @@ func tagChangeItems(tx *gorm.DB, tag string) ([]TagChangeItem, error) {
 		for _, row := range batch {
 			idsByKind[row.Kind] = append(idsByKind[row.Kind], row.ItemID)
 		}
-		names := make(map[Tag]string)
+		details := make(map[Tag]TagChangeItem)
 		for kind, ids := range idsByKind {
 			column := "name"
+			model := New(kind)
+			projectColumn := "NULL"
 			if kind == KindProject {
-				column = "project_name"
+				column, projectColumn = "project_name", "id"
+			} else if _, ok := model.(owned); ok {
+				projectColumn = "project_id"
 			}
 			var rows []struct {
-				ID   uint
-				Name string
+				ID        uint
+				Name      string
+				ProjectID uint
 			}
-			if err := tx.Model(New(kind)).Select("id", column+" AS name").Where("id IN ?", ids).Scan(&rows).Error; err != nil {
+			if err := tx.Model(model).Select("id", column+" AS name", projectColumn+" AS project_id").Where("id IN ?", ids).Scan(&rows).Error; err != nil {
 				return nil, err
 			}
 			for _, row := range rows {
-				names[Tag{Kind: kind, ItemID: row.ID, Tag: tag}] = row.Name
+				details[Tag{Kind: kind, ItemID: row.ID, Tag: tag}] = TagChangeItem{Name: row.Name, projectID: row.ProjectID}
 			}
 		}
 		for _, row := range batch {
-			items = append(items, TagChangeItem{Kind: row.Kind, ID: row.ItemID, Name: names[row]})
+			item := details[row]
+			item.Kind, item.ID = row.Kind, row.ItemID
+			items = append(items, item)
 		}
 	}
 	return items, nil
+}
+
+// tagChangeBlocks names affected closed projects. On apply the project locks
+// keep a concurrent close from finishing before the tag change commits.
+func tagChangeBlocks(tx *gorm.DB, items []TagChangeItem, apply bool) ([]string, error) {
+	var ids []uint
+	for _, item := range items {
+		if item.projectID != 0 {
+			ids = append(ids, item.projectID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	q := tx.Select("id", "project_name", "closed").Order("id")
+	if apply {
+		q = q.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	var projects []Project
+	if err := q.Find(&projects, slices.Compact(slices.Sorted(slices.Values(ids)))).Error; err != nil {
+		return nil, err
+	}
+	var closed []string
+	for _, p := range projects {
+		if p.Closed {
+			closed = append(closed, p.ProjectName)
+		}
+	}
+	if apply && len(closed) > 0 {
+		var messages []string
+		for _, name := range closed {
+			messages = append(messages, fmt.Sprintf("project %q is closed", name))
+		}
+		return closed, fmt.Errorf("%w: %s. Reopen before making changes", ErrConflict, strings.Join(messages, ", "))
+	}
+	return closed, nil
 }
 
 // freeTag refuses a tag that is not a free word: blank, holding a space or
@@ -601,10 +646,11 @@ func newTagName(tx *gorm.DB, from, to string) error {
 
 // TagRemoval is what removing a free tag does: Removed items lose it.
 type TagRemoval struct {
-	Tag     string          `json:"tag"`
-	Removed int64           `json:"removed"`
-	ByKind  map[Kind]int64  `json:"by_kind"`
-	Items   []TagChangeItem `json:"items"`
+	Tag            string          `json:"tag"`
+	Removed        int64           `json:"removed"`
+	ByKind         map[Kind]int64  `json:"by_kind"`
+	Items          []TagChangeItem `json:"items"`
+	ClosedProjects []string        `json:"closed_projects,omitempty"`
 }
 
 // RemoveTag drops the free tag from every item carrying it, or, with apply
@@ -632,6 +678,9 @@ func RemoveTag(tx *gorm.DB, tag string, apply bool, expected int64) (TagRemoval,
 		r.ByKind[item.Kind]++
 	}
 	r.Removed = int64(len(r.Items))
+	if r.ClosedProjects, err = tagChangeBlocks(tx, r.Items, apply); err != nil {
+		return r, err
+	}
 	if !apply {
 		return r, nil
 	}
@@ -694,9 +743,16 @@ func RenameTag(tx *gorm.DB, from, to string, apply, merge bool) (TagRename, erro
 		r.Renamed += renamed
 		r.Merged += c.Merged
 	}
-	if !apply {
-		r.Items, err = tagChangeItems(tx, from)
+	items, err := tagChangeItems(tx, from)
+	if err != nil {
 		return r, err
+	}
+	if r.ClosedProjects, err = tagChangeBlocks(tx, items, apply); err != nil {
+		return r, err
+	}
+	if !apply {
+		r.Items = items
+		return r, nil
 	}
 	return r, errors.Join(
 		tx.Where(both, from, to).Delete(&Tag{}).Error,

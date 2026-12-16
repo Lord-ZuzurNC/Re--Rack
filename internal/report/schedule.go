@@ -34,7 +34,7 @@ func Specs(getenv func(string) string) map[string]string {
 // on it, never a viewer) and have logged in at least once (SPEC §12).
 func Recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 	var to []models.Account
-	err := tx.Where("last_login_at IS NOT NULL").
+	err := tx.Where("last_login_at IS NOT NULL AND NOT deactivated").
 		Where("global_role = ? OR (global_role <> ? AND id IN (?))", models.RoleAdmin, models.RoleViewer,
 			tx.Model(&models.ProjectMembership{}).Select("account_id").Where("project_id = ?", project)).
 		Order("id").Find(&to).Error
@@ -92,14 +92,14 @@ func (r Runner) Next(s models.ScheduledReport) *time.Time {
 }
 
 // window is the alert window of a run of s at now: its last n, its fixed
-// range, or from its previous run (its creation before the first) to now.
+// range, or from its previous successful generation (its creation before the first) to now.
 func window(s models.ScheduledReport, now time.Time) Window {
 	w := Window{Last: s.LastAlerts}
 	switch {
 	case s.SincePrevious:
-		w.From, w.To = s.CreatedAt, now
-		if s.LastRunAt != nil {
-			w.From = *s.LastRunAt
+		w.From, w.To, w.SincePrevious = s.CreatedAt, now, true
+		if s.LastSuccessAt != nil {
+			w.From = *s.LastSuccessAt
 		}
 	case s.LastAlerts == 0:
 		w.From, w.To = *s.AlertsFrom, *s.AlertsTo
@@ -107,7 +107,36 @@ func window(s models.ScheduledReport, now time.Time) Window {
 	return w
 }
 
+// latestSuccess also looks up reports stored before the success timestamp
+// was added. Other window modes use the report's generation time.
+func (r Runner) latestSuccess(s *models.ScheduledReport) error {
+	var stored models.ScheduledReport
+	if err := r.DB.Select("last_success_at").First(&stored, s.ID).Error; err != nil {
+		return err
+	}
+	s.LastSuccessAt = stored.LastSuccessAt
+	var rep models.Report
+	if err := r.DB.Select("created_at", "alerts_to", "since_previous").
+		Where("schedule_id = ? AND type = ?", s.ID, models.ReportScheduled).
+		Order("created_at DESC, id DESC").Limit(1).Find(&rep).Error; err != nil {
+		return err
+	}
+	at := rep.CreatedAt
+	if rep.SincePrevious && rep.AlertsTo != nil {
+		at = *rep.AlertsTo
+	}
+	if !at.IsZero() && (s.LastSuccessAt == nil || at.After(*s.LastSuccessAt)) {
+		s.LastSuccessAt = &at
+	}
+	return nil
+}
+
 func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time) (status, detail string, err error) {
+	if s.SincePrevious {
+		if err := r.latestSuccess(&s); err != nil {
+			return "", "", err
+		}
+	}
 	w := window(s, now)
 	project := deref(s.ProjectID)
 	b, err := Generate(r.DB, now, project, &w, fmt.Sprintf("%s (%s schedule)", s.CreatedBy, s.Cadence))
@@ -124,7 +153,14 @@ func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time
 		from, to := w.From.UTC().Truncate(day), w.To.UTC().Truncate(day)
 		rep.AlertsFrom, rep.AlertsTo = &from, &to
 	}
-	if err := r.DB.Create(&rep).Error; err != nil {
+	if err := r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&rep).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.ScheduledReport{}).
+			Where("id = ? AND (last_success_at IS NULL OR last_success_at < ?)", s.ID, now).
+			Update("last_success_at", now).Error
+	}); err != nil {
 		return "", "", err
 	}
 	to, err := Recipients(r.DB, project)

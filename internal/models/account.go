@@ -114,6 +114,19 @@ func (a *Account) Check(tx *gorm.DB) error {
 	if a.ID == 0 {
 		return nil
 	}
+	var stored Account
+	if err := tx.Select("email", "display_name").Where("id = ?", a.ID).Find(&stored).Error; err != nil {
+		return err
+	}
+	if stored.Email != NormalizeEmail(a.Email) {
+		history, err := a.history(tx, stored.Email)
+		if err != nil {
+			return err
+		}
+		if len(history) > 0 {
+			return fmt.Errorf("%w: %s has history (%s): its email cannot be changed", ErrConflict, stored.Label(), strings.Join(history, ", "))
+		}
+	}
 	if a.GlobalRole == RoleViewer {
 		var n int64
 		if err := tx.Model(&ProjectMembership{}).Where("account_id = ?", a.ID).Count(&n).Error; err != nil {
@@ -178,24 +191,9 @@ func (a *Account) BeforeDelete(tx *gorm.DB) error {
 	if err := tx.Select("email", "display_name").Where("id = ?", a.ID).Find(&stored).Error; err != nil {
 		return err
 	}
-	var history []string
-	for _, h := range []struct {
-		q     *gorm.DB
-		thing string
-	}{
-		{tx.Model(&Request{}).Where("account_id = ?", a.ID), "filed request"},
-		{tx.Model(&Request{}).Where("decided_by = ? OR previous_decided_by = ?", a.ID, a.ID), "decided request"},
-		{tx.Model(&Report{}).Where("created_by = ?", stored.Email), "report"},
-		{tx.Model(&ScheduledReport{}).Where("created_by = ?", stored.Email), "scheduled report"},
-		{tx.Model(&BuildingTemplate{}).Where("created_by = ?", stored.Email), "template"},
-	} {
-		n, err := count(h.q)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			history = append(history, Plural(n, h.thing))
-		}
+	history, err := a.history(tx, stored.Email)
+	if err != nil {
+		return err
 	}
 	if len(history) > 0 {
 		return fmt.Errorf("%w: %s has history (%s): deactivate it instead, which keeps who did what", ErrConflict, stored.Label(), strings.Join(history, ", "))
@@ -212,6 +210,29 @@ func (a *Account) BeforeDelete(tx *gorm.DB) error {
 		return fmt.Errorf("%w: %s holds a project role on %s. Remove their project roles before deleting this account", ErrConflict, stored.Label(), strings.Join(projects, ", "))
 	}
 	return nil
+}
+
+func (a *Account) history(tx *gorm.DB, email string) ([]string, error) {
+	var history []string
+	for _, h := range []struct {
+		q     *gorm.DB
+		thing string
+	}{
+		{tx.Model(&Request{}).Where("account_id = ?", a.ID), "filed request"},
+		{tx.Model(&Request{}).Where("decided_by = ? OR previous_decided_by = ?", a.ID, a.ID), "decided request"},
+		{tx.Model(&Report{}).Where("created_by = ?", email), "report"},
+		{tx.Model(&ScheduledReport{}).Where("created_by = ?", email), "scheduled report"},
+		{tx.Model(&BuildingTemplate{}).Where("created_by = ?", email), "template"},
+	} {
+		n, err := count(h.q)
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			history = append(history, Plural(n, h.thing))
+		}
+	}
+	return history, nil
 }
 
 // ProjectMembership gives an account a role on one project.

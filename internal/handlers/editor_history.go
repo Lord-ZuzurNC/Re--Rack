@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
@@ -66,7 +67,9 @@ func deleteEntity(tx *gorm.DB, r *http.Request, m models.Model, protect bool) (m
 	if err := mayTouch(tx, a, models.ProjectOf(m), "delete "+models.Label(m)); err != nil {
 		return effects, err
 	}
-	if m.Kind() == models.KindProject {
+	// Lock an entity's row first (parent before child, like placement and approval)
+	// so a concurrent write cannot land a child in a container being deleted.
+	if m.Kind() == models.KindProject || slices.ContainsFunc(models.All, func(x any) bool { return x.(models.Model).Kind() == m.Kind() }) {
 		if err := models.Lock(tx, m.Kind(), m.GetID()); err != nil {
 			return effects, err
 		}

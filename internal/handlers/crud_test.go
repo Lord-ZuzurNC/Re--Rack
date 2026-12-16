@@ -97,6 +97,7 @@ func (a *api) as(token, method, path, body string) response {
 	a.t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Origin", "http://example.com")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -1093,5 +1094,26 @@ func TestPutEditsInPlace(t *testing.T) {
 	}
 	if pu, _ := got["power_usage"].(map[string]any); pu["value"] != 350.0 || pu["unit"] != "W" {
 		t.Errorf("power_usage = %v, want 350 W", got["power_usage"])
+	}
+}
+
+func TestProjectReservedInternalTag(t *testing.T) {
+	a := newAPI(t)
+	const path = "/api/v1/projects"
+	const message = `invalid: project tag "internal" is reserved for items with no project`
+	for _, body := range []string{
+		`{"project_code":"A","project_name":" InTeRnAl ","color":"red"}`,
+		`{"project_code":"A","project_name":"A","tag":"INTERNAL","color":"red"}`,
+	} {
+		if r := a.must(422, "POST", path, body); r.json["error"] != message {
+			t.Fatalf("reserved tag = %s", r.body)
+		}
+	}
+	p := a.create("projects", `{"project_code":"A","project_name":"A","color":"red"}`)
+	if r := a.must(422, "PUT", fmt.Sprintf("%s/%d", path, p), `{"project_code":"A","project_name":"Internal","tag":"a","color":"red"}`); r.json["error"] != message {
+		t.Fatalf("rename to reserved tag = %s", r.body)
+	}
+	if r := a.must(201, "POST", path, `{"project_code":"B","project_name":"Internal","tag":"internal-lab","color":"red"}`); r.json["tag"] != "internal-lab" {
+		t.Fatalf("nonreserved override = %s", r.body)
 	}
 }

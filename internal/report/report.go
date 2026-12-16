@@ -19,10 +19,11 @@ import (
 )
 
 // Window is the alert history a scheduled report bundles: the Last n alerts,
-// or with Last 0 those fired from From's day to To's.
+// or with Last 0 those fired within a date range or an exact run window.
 type Window struct {
-	Last     int
-	From, To time.Time
+	Last          int
+	From, To      time.Time
+	SincePrevious bool
 }
 
 // inventory is everything a report reads.
@@ -346,6 +347,10 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 	t := pdf.Table{Title: "Last " + models.Plural(int64(w.Last), "alert"), Header: []string{"Fired", "Alert", "Description", "Project"}, Empty: "No alert."}
 	if w.Last > 0 {
 		q = q.Limit(w.Last)
+	} else if w.SincePrevious {
+		from, to := w.From.UTC(), w.To.UTC()
+		q = q.Where("fired_at > ? AND fired_at <= ?", from, to)
+		t.Title = fmt.Sprintf("Alerts from %s to %s", from.Format(time.RFC3339Nano), to.Format(time.RFC3339Nano))
 	} else {
 		from, to := w.From.UTC().Truncate(day), w.To.UTC().Truncate(day).Add(day)
 		q = q.Where("fired_at >= ? AND fired_at < ?", from, to)

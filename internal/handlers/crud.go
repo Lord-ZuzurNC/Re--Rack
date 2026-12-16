@@ -148,7 +148,7 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		return http.StatusOK, v, annotate(db, account(r), v)
 	}))
 
-	mux.Handle("PUT "+base+"/{id}", serve(func(r *http.Request) (int, any, error) {
+	update := serve(func(r *http.Request) (int, any, error) {
 		id, err := pathID(r)
 		if err != nil {
 			return 0, nil, err
@@ -205,7 +205,10 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			}
 			return annotate(tx, account(r), v)
 		})
-	}))
+	})
+	if P(new(T)).Kind() != models.KindPowerCable {
+		mux.Handle("PUT "+base+"/{id}", update)
+	}
 
 	mux.Handle("DELETE "+base+"/{id}", serve(func(r *http.Request) (int, any, error) {
 		id, err := pathID(r)
@@ -562,9 +565,6 @@ func checkLanding(tx *gorm.DB, a models.Account, project uint, m models.Model) e
 		errForbidden, models.Label(dest), where, models.Label(m), item.ProjectName, item.ProjectName, models.TagInternal, models.RelationTag(models.KindRack, item.Tag))
 }
 
-// ponytail: validation and write share a transaction but no row lock, so two
-// concurrent requests can still race (e.g. two racks into one rack-space).
-// Add SELECT ... FOR UPDATE on the parent row if that ever matters.
 func validate(tx *gorm.DB, m models.Model) error {
 	if err := m.Validate(); err != nil {
 		return err
@@ -594,7 +594,7 @@ func find(tx *gorm.DB, v any, id uint) error {
 	return err
 }
 
-// decode reads the JSON body into v, refusing unknown fields. A project_id
+// decode reads exactly one JSON value into v, refusing unknown fields. A project_id
 // sent to an entity without one is a container told to own something (SPEC
 // §3): invalid, not just malformed.
 func decode(r *http.Request, v any) error {
@@ -606,6 +606,9 @@ func decode(r *http.Request, v any) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %v", errBadRequest, err)
+	}
+	if dec.Decode(new(json.RawMessage)) != io.EOF {
+		return fmt.Errorf("%w: unexpected data after JSON value", errBadRequest)
 	}
 	return nil
 }

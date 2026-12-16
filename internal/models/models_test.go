@@ -2,6 +2,7 @@ package models
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -559,5 +560,37 @@ func TestMigrateAccounts(t *testing.T) {
 	var a Account
 	if err := gdb.First(&a, 1).Error; err != nil || a.Email != "a@b.c" || !a.MuteMail {
 		t.Errorf("migrated = %+v, %v", a, err)
+	}
+}
+
+func TestValidateParentLocksRackParents(t *testing.T) {
+	gdb := testDB(t)
+	var locked []Kind
+	if err := gdb.Callback().Query().Before("gorm:query").Register("test:locks", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Clauses["FOR"]; ok {
+			locked = append(locked, tx.Statement.Model.(Model).Kind())
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	room := &Room{Base: named("R")}
+	gdb.Create(room)
+	rs := &RackSpace{Base: named("A1"), InRoom: InRoom{room.ID}}
+	gdb.Create(rs)
+	rack := &Rack{Base: named("R1"), Parent: Parent{KindRackSpace, rs.ID}, Height: 42, Shape: "4-posts"}
+	gdb.Create(rack)
+	for _, c := range []struct {
+		m    Model
+		want []Kind
+	}{
+		{&RackSpace{Base: named("A2"), InRoom: InRoom{room.ID}}, nil},
+		{&Rack{Base: named("R2"), Parent: Parent{KindRackSpace, rs.ID}, Height: 42, Shape: "4-posts"}, []Kind{KindRackSpace}},
+		{&Server{Base: named("S"), Parent: Parent{KindRack, rack.ID}, Size: 1, Depth: "half"}, []Kind{KindRack}},
+	} {
+		locked = nil
+		_ = ValidateParent(gdb, c.m)
+		if !slices.Equal(locked, c.want) {
+			t.Errorf("%s: locked %v, want %v", c.m.Kind(), locked, c.want)
+		}
 	}
 }
