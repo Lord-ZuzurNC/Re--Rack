@@ -20,7 +20,7 @@
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { canPlan, type Membership } from '#lib/roles';
-	import { formatDate, formatRange, localDay } from '#lib/dates';
+	import { formatDate, formatRange, utcDay } from '#lib/dates';
 	import type { Milestone } from '#lib/milestones';
 	import { projectMilestoneState, projectsQuery, rankProjects, upcomingMilestones } from '#lib/project-milestones';
 	import { ask, dismissForm, say } from '#lib/notice.svelte';
@@ -100,7 +100,7 @@
 	let loaded = $state(false);
 	let entries = $state<Entry[]>([]);
 	const usingCode = (code: string, except?: number) => projects.find((p) => p.project_code === code && p.id !== except);
-	const today = localDay();
+	const today = utcDay();
 	const footprintOf = (id: number) => {
 		const s = scope(entries, projects, readFilter(new URLSearchParams({ project: String(id) })), today);
 		const owned = entries.filter((e) => inScope(e, s));

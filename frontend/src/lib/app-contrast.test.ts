@@ -35,6 +35,8 @@ it.each(['latte', 'frappe', 'macchiato', 'mocha'])('%s meets the contrast floors
 	for (const fill of ['surface', 'surface-2']) check('muted', fill);
 	for (const fill of ['surface', 'surface-2', 'accent-soft']) check('accent-text', fill);
 	for (const status of ['danger', 'success', 'warning']) check(`${status}-text`, `${status}-soft`);
+	check('on-accent', 'accent');
+	check('muted', 'accent-soft');
 	check('border-strong', 'surface', 3);
 	for (const fill of ['surface', 'accent-soft']) {
 		check('event-line', fill, 3);

@@ -2145,17 +2145,13 @@
 		gap: var(--space-2) var(--space-4);
 	}
 
-	/* After a template is used: what it made, in the info hue, until dismissed. */
+	/* After a template is used: what it made, the standard Status callout, until dismissed. */
 	.landed {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-3);
 		margin: var(--space-2) 0;
-		padding: var(--space-2) var(--space-3);
-		border-left: 3px solid var(--info);
-		border-radius: var(--radius);
-		background: var(--surface-2);
 	}
 	.ribbon {
 		grid-area: ribbon;
@@ -2207,7 +2203,7 @@
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius);
 		padding: var(--space-2);
-		box-shadow: var(--shadow);
+		box-shadow: var(--shadow-lg);
 	}
 	.building-actions > .bar {
 		right: 0;
@@ -2333,7 +2329,7 @@
 		align-items: center;
 		gap: var(--space-2);
 		height: calc(var(--control) - 8px); /* inside the group's padding and border */
-		padding: 0 0.75rem;
+		padding: 0 var(--space-3);
 	}
 	/* The tool picker: each radio covers its label, invisible. */
 	.tools legend {
@@ -2400,7 +2396,7 @@
 	.zoom > button {
 		justify-content: center;
 		min-width: 2rem;
-		padding: 0 0.5rem;
+		padding: 0 var(--space-2);
 	}
 	.zoom > button.tabular {
 		min-width: 3.5rem;
@@ -2597,7 +2593,7 @@
 			border: 1px solid var(--border-strong);
 			border-radius: var(--radius);
 			padding: var(--space-2);
-			box-shadow: var(--shadow);
+			box-shadow: var(--shadow-lg);
 		}
 		.floor-picker .floors {
 			left: var(--space-1);

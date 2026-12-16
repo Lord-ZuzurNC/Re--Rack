@@ -75,26 +75,9 @@
 			align-items: center;
 		}
 	}
-	.row button,
-	.button {
+	.row button {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-2);
-	}
-	/* A link, as a real button: it goes to the request form, it does not act here. */
-	.button {
-		padding: 0.5rem 0.9rem;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: var(--surface);
-		box-shadow: var(--shadow-sm);
-		color: var(--text);
-		font-weight: 550;
-		line-height: 1.2;
-		text-decoration: none;
-		white-space: nowrap;
-	}
-	.button:hover {
-		background: var(--surface-2);
 	}
 </style>

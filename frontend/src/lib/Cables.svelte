@@ -366,4 +366,10 @@
 		padding: 0.2rem 0.5rem;
 		font-size: 0.92em;
 	}
+	@media (pointer: coarse) {
+		.draw input,
+		.draw select {
+			min-height: 44px;
+		}
+	}
 </style>

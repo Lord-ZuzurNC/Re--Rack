@@ -199,7 +199,7 @@
 	<a class="skip" href="#content" inert={drawer}>Skip to content</a>
 	<div class="shell" class:phone>
 		<header class="phonebar" inert={drawer}>
-			<button type="button" class="menu" bind:this={menuButton} aria-expanded={drawer} aria-controls="drawer" aria-haspopup="dialog" onclick={openDrawer}>
+			<button type="button" class="menu" bind:this={menuButton} aria-expanded={drawer} aria-controls="drawer" aria-haspopup="dialog" title="Menu" onclick={openDrawer}>
 				<Icon name="menu" /><span class="sr-only">Menu</span>
 			</button>
 			<a class="phonebrand" href="/"><span class="logo"><Logo /></span><span class="mono">Re<span class="sep">::</span>Rack</span></a>

@@ -15,7 +15,7 @@
 	import RackKey from '#lib/RackKey.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
-	import { formatDate } from '#lib/dates';
+	import { formatDate, utcDay } from '#lib/dates';
 	import CreateObject from '#lib/CreateObject.svelte';
 	import { formatURange, mountSlot, pendingAt, pendingWarning } from '#lib/rack-planning';
 	import { vmHosts, type Owned, type Project } from '#lib/ownership';
@@ -75,7 +75,7 @@
 	let events = $state<Milestone[]>([]);
 	let error = $state('');
 	// The faces (SPEC §7, free U in their caption): today's milestones, pending requests dashed, a click on a gap offers to mount there.
-	const today = new Date().toISOString().slice(0, 10);
+	const today = utcDay();
 	const live = $derived(events.filter((ev) => covers(ev, today)));
 	const on = $derived(breathing(events, today));
 	const pending = $derived(pendingSlots(requests, id));
@@ -495,9 +495,9 @@
 		{#snippet slots(title: string, list: Placed[], stubs = false)}
 			<section class="slot" aria-label={title}>
 				<h3>{title}</h3>
-				<!-- One card per item: its name and kind first, Move off to the side; then where it
+				<!-- One row per item: its name and kind first, Move off to the side; then where it
 				     sits and its size; then its project (when not the rack's), tags and power. A
-				     full-depth item has its card under Front only: a line holds its place under Rear. -->
+				     full-depth item has its row under Front only: a line holds its place under Rear. -->
 				<ul class="entries">
 					{#each list as p (key(p))}
 						{@const hosts = vmHosts((p.item as unknown as Owned).tags ?? [], projects)}
@@ -554,7 +554,7 @@
 						{/if}
 					{/if}
 					{#if reserveSlot}<a class="button" href={reserveSlot} onclick={reserve}>{gap ? 'Reserve' : 'Reserve a slot'}</a>{/if}
-					{#if gap}<button type="button" aria-label="Clear picked position" onclick={() => (gap = null)}>×</button>{/if}
+					{#if gap}<button type="button" aria-label="Clear picked position" title="Clear picked position" onclick={() => (gap = null)}>×</button>{/if}
 				</div>
 			{/snippet}
 			<div class="faces">
@@ -685,7 +685,7 @@
 		background: var(--surface);
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius);
-		box-shadow: var(--shadow-sm);
+		box-shadow: var(--shadow-lg);
 	}
 	.pick.above { transform: translateY(-100%); }
 	.pick.rear { left: auto; right: 0; }
@@ -698,7 +698,7 @@
 		.drawing { width: 100%; }
 		.pick, .pick.above { position: sticky; top: auto; bottom: 0; transform: none; }
 		.move-preview { width: 100%; max-height: 45vh; }
-		.entry, .slot, form.card { padding: var(--space-2); }
+		.slot, form.card { padding: var(--space-2); }
 	}
 
 	.card > h2,
@@ -730,7 +730,6 @@
 		padding: var(--space-4);
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
-		background: var(--surface-2);
 	}
 	/* minmax(0, 1fr): a long select or cable label is cut to the card, not widening the slot. */
 	.entries,
@@ -738,28 +737,32 @@
 	.details {
 		grid-template-columns: minmax(0, 1fr);
 	}
+	/* Rows of one list divided by a quiet border (DESIGN.md Tables): no card in the card. */
 	.entries {
 		display: grid;
-		gap: var(--space-3);
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.entries > li {
+		padding-block: var(--space-3);
+	}
+	.entries > li + li {
+		border-top: 1px solid var(--border);
+	}
+	.entries > li:first-child {
+		padding-top: 0;
+	}
+	.entries > li:last-child {
+		padding-bottom: 0;
 	}
 	.entry {
 		display: grid;
 		gap: var(--space-2);
 		min-width: 0;
-		padding: var(--space-3) var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow-sm);
 	}
-	/* A full-depth item under Rear: one muted line at its place, its card is under Front. */
+	/* A full-depth item under Rear: one muted line at its place, its row is under Front. */
 	.stub {
-		padding: var(--space-2) var(--space-4);
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius);
 		color: var(--muted);
 		font-size: 0.9em;
 		overflow-wrap: anywhere;
@@ -789,7 +792,7 @@
 		color: var(--muted);
 		font-size: 0.9em;
 	}
-	.overload { color: var(--danger); background: var(--danger-soft); }
+	.overload { color: var(--danger-text); background: var(--danger-soft); border-color: var(--danger-line); }
 	.aside { scroll-margin-block: calc(var(--bar-h, 0px) + var(--space-3)); }
 	.details {
 		display: grid;

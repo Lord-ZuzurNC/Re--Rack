@@ -48,12 +48,13 @@
 		stroke: var(--muted);
 		stroke-width: 1;
 	}
+	/* Neutral ink, not Mauve (One Accent Rule): a full rack is filled, an empty one outlined. */
 	.rack {
 		fill: none;
-		stroke: var(--accent);
+		stroke: var(--text);
 		stroke-width: 1;
 	}
 	.rack.full {
-		fill: var(--accent);
+		fill: var(--muted);
 	}
 </style>

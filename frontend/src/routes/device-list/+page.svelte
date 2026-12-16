@@ -22,7 +22,7 @@
 	import { breathes } from '#lib/milestones';
 	import { plural } from '#lib/text';
 	import { exportColumns, inDeviceList, selectRows, selectionRange } from '#lib/device-export';
-	import { formatDate } from '#lib/dates';
+	import { formatDate, utcDay } from '#lib/dates';
 
 
 	const TITLES: Record<Column, string> = {
@@ -105,7 +105,7 @@
 		activated = true;
 		for (const row of rows) checked ? ticked.add(row.key) : ticked.delete(row.key);
 	}
-	const filename = (format: string) => `rerack-${(kindTitle(kind) || 'device-list').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${new Date().toISOString().slice(0, 10)}.${format}`;
+	const filename = (format: string) => `rerack-${(kindTitle(kind) || 'device-list').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${utcDay()}.${format}`;
 	function download(blob: Blob, format: string) {
 		const a = document.createElement('a');
 		a.href = URL.createObjectURL(blob);
@@ -156,7 +156,7 @@
 			? Math.max(best, scope.free.get(e.item.id) ?? 0) : best, -1)}
 		{@const live = milestones.filter(event => [...projectsByRow.values()].includes(event.project_id))}
 		{#each live as event (event.id)}
-			<p class="hint">◆ {projects.find(project => project.id === event.project_id)?.tag} · {event.name} · until {formatDate(event.to)}</p>
+			<p class="hint">◆ {projects.find(project => project.id === event.project_id)?.tag} · {event.name} · until <span class="tabular">{formatDate(event.to)}</span></p>
 		{/each}
 		{#if canCreate && (kind === OBJECT_KINDS.rack || kind === OBJECT_KINDS.rackable || kind === OBJECT_KINDS.notRackable)}
 			{@const racks = entries.filter((e) => e.kind === 'rack').map((e) => e.item)}
