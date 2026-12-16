@@ -7,6 +7,30 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.27b',
+		date: '2026-12-16',
+		summary: 'Safer logins, reports that no longer repeat or lose alerts, stricter checks on racks, tags and closed projects, and a design pass on every flavour.',
+		changes: {
+			new: [
+				'Opening a login link while signed in as someone else asks whether to switch accounts, and lets you stay signed in.',
+				'Re::Rack describes itself to AI tools at /llms.txt.'
+			],
+			changed: [
+				'Your two most recent login links both work; links are limited per address and per network.',
+				'A project cannot use the tag internal, and admin tag changes that would touch a closed project are refused.',
+				'An account with history keeps its email address.',
+				'A power cable cannot be edited: unplug it and plug in a new one.'
+			],
+			fixed: [
+				'Deactivated accounts no longer receive report or alert mails.',
+				'Reports since the previous one no longer repeat alerts, and a failed run no longer drops them.',
+				'Two people saving at the same moment can no longer place two racks in one space or overlap U.',
+				'Dates near midnight show the same day everywhere.',
+				'Rack, calendar, login and settings layouts fixed in all four flavours, with better contrast in Frappé.'
+			]
+		}
+	},
+	{
 		version: '0.9.26b',
 		date: '2026-12-15',
 		summary: 'Focus returns to Edit after editing an item, and logging out always says so.',
