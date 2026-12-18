@@ -102,7 +102,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   of `internal`-tagged shared infrastructure as used by a project without being owned by
   it:
   - `<project_tag>::srv` on an `internal`-tagged **rack**: that project's physical hardware
-    (server/equipment/power-supply) may be placed there.
+    (server/equipment/power-supply) may be placed there. The system drops the tag
+    when the rack holds no item of that project and has no approved rack-position
+    request from it.
   - `<project_tag>::vm` on an `internal`-tagged **server**: purely declarative — that
     shared server hosts VMs belonging to that project. No VM entity exists; nothing is
     physically placed through this relation.
@@ -192,8 +194,9 @@ any item in stock:             stock-area (own project or internal, no inheritan
   other requests (§9).
 - Request a **reservation window on an existing object** of the filer's own project (an
   `internal` object, which has no project, is not one): nothing is placed or created;
-  approving it sets the request's window on that object, refused if the object already
-  carries one (at filing and again at approval). It is filed from the object's own page,
+  approving it sets the request's window on that object. An existing window blocks
+  filing and approval through its release day in UTC. A new approval can replace it
+  starting the following day. It is filed from the object's own page,
   which names the object, not picked in the request modal. A `project manager`
   overriding its approval clears the window again, unless it was changed since; a
   rejection leaves the object as it was. It relates nothing.
@@ -201,9 +204,10 @@ any item in stock:             stock-area (own project or internal, no inheritan
   carry it yet: an approved rack-position request into an `internal` rack adds
   `<project tag>::srv` to that rack (into the project's own rack, nothing); an approved
   VM-hosting request adds `<project tag>::vm` to the server. A rack-space request relates
-  nothing. A `project manager` overriding an approval into a rejection drops the tag again,
-  unless another approved request of the same project still targets that rack or server;
-  deleting a request undoes nothing, its relation included.
+  nothing. An override or deletion of a rack-position approval can remove the rack
+  relation if the project has no remaining approval or hardware in the rack (§4).
+  An override of a VM approval removes the server relation if the project has no other
+  approval on that server. Deleting a VM request leaves the relation in place.
 - A request names who filed it (**requester**) and who approved or rejected it
   (**approver**). After an override, it also records and shows the system engineer's
   original decision, decider and time. Both decisions belong to the same request (§1).
@@ -228,7 +232,8 @@ Removing or reassigning these references clears the block.
   changed (a change of case alone is no change). A deactivated account gets no alert, by
   mail or in-app, and no scheduled-report mail.
 - Each account may set its own optional **display name** (Settings): the app names the
-  account by it, by its email when unset.
+  account by it, by its email when unset. Editing the display name through the API
+  preserves both alert preferences unless the update supplies new values.
 - Creating an account takes a 6-digit code mailed to its address, which the new user gives
   the admin to confirm: nothing is created before. The initial MagicLink is then sent at
   account creation. The admin can resume an unexpired invitation from People or revoke
@@ -572,9 +577,10 @@ from an *Edit* button there, nowhere else.
   hands it to the placeholder item it creates. A **VM-hosting** request creates no item, so
   its window stays on the request: it is the time during which the project's
   `<project tag>::vm` hosting on that server is meant to be in use. Once the request is
-  approved, its window raises the same reservation alerts as an item's (§11), on the
-  request itself. As for an item, the end of the window removes nothing: the `::vm` tag
-  stays until a `project manager` overrides the approval or the request is deleted.
+  approved, its window appears in the calendar and raises reservation alerts on the
+  request itself (§11) while its server carries the project's `::vm` tag. *Stop
+  hosting* removes the tag and ends both. The end of the window alone leaves the
+  tag in place.
 - An **item-reservation** request asks for a window on an existing object (§5):
   approving it sets that window on the object itself.
 - Requests are filed from one *File request* modal above the request list. The
@@ -583,7 +589,7 @@ from an *Edit* button there, nowhere else.
   Rack space when there are no empty rack-spaces and explains that on the tile. The rack picker offers
   racks owned by the filer's projects and internal racks. An object (server,
   equipment, power-supply, non-rack-equipment) whose
-  reservation is `none` links to it from its own page, opened on an item-reservation
+  reservation is `none` or `expired` links to it from its own page, opened on an item-reservation
   request for that very object: no type picker, the object named, its project
   pre-picked, only the window left to fill (the release date required). That type is not
   in the picker: choosing the object from a list there would be worse than starting from
@@ -872,7 +878,8 @@ neutral.
   remembers it was sent).
 - **account**: creation, OTP, report, alert — by mail.
 - **reservation-alert**: near-expiration, expired — by push, mail; on an item's
-  window, and on an approved VM-hosting request's (§9). "Near-
+  window, and on an approved VM-hosting request's while the server still carries
+  the hosting tag (§9). "Near-
   expiration" is a fixed lead time before `reservation_to` (a named constant in code,
   not a per-reservation setting) — a tunable per-user/global setting would belong on the
   M11 Settings page, not built here.

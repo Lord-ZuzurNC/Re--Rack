@@ -24,6 +24,14 @@ type Reservation struct {
 // read its window.
 func (r *Reservation) Window() *Reservation { return r }
 
+// BlocksRenewal reports whether an existing window still holds the item.
+func (r *Reservation) BlocksRenewal(now time.Time) bool {
+	if r.ReservationTo == nil {
+		return r.ReservationFrom != nil
+	}
+	return !r.ReservationTo.Before(now.UTC().Truncate(24 * time.Hour))
+}
+
 func (r *Reservation) validateReservation() error {
 	if r.ReservationFrom == nil {
 		return nil
@@ -260,4 +268,11 @@ func (r *Request) AfterDelete(tx *gorm.DB) error {
 		return nil
 	}
 	return ForgetAlerts(tx, KindRequest, r.ID)
+}
+
+// VMHostingTag matches the hosting relation of the outer query's VM request.
+func VMHostingTag(tx *gorm.DB) *gorm.DB {
+	return tx.Session(&gorm.Session{NewDB: true}).Model(&Tag{}).Select("1").
+		Joins("JOIN projects ON projects.id = requests.project_id").
+		Where("tags.kind = ? AND tags.item_id = requests.server_id AND tags.tag = projects.tag || ?", KindServer, "::vm")
 }

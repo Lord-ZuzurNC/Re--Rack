@@ -28,11 +28,14 @@ func TestMeSettings(t *testing.T) {
 	if r := a.asUser(tech, 200, "GET", "/api/v1/me", ""); r.json["mute_mail"] != true {
 		t.Errorf("GET /me = %s", r.body)
 	}
-	// Everything left out is cleared: the body is the whole of the settings.
-	a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_mail":true}`)
+	r = a.asUser(tech, 200, "PUT", "/api/v1/me", `{"display_name":"Night shift"}`)
+	if r.json["mute_mail"] != true || r.json["mute_in_app"] != true {
+		t.Errorf("display name edit changed mute settings: %s", r.body)
+	}
+	r = a.asUser(tech, 200, "PUT", "/api/v1/me", `{"mute_in_app":false}`)
 	a.gdb.First(&got, tech.acc.ID)
-	if !got.MuteMail || got.MuteInApp {
-		t.Errorf("after a partial body = %+v", got)
+	if !got.MuteMail || got.MuteInApp || r.json["mute_in_app"] != false {
+		t.Errorf("after unmuting only in-app: %+v, response %s", got, r.body)
 	}
 
 	// Role and email are not settings.

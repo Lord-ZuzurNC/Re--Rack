@@ -179,6 +179,17 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			if _, ok := sent["project_id"]; !ok {
 				models.KeepProject(old, v)
 			}
+			source, destination := models.RackOf(old), models.RackOf(v)
+			if source != 0 && source != destination {
+				// Lock both racks in ID order when moving between them.
+				for _, rackID := range []uint{min(source, destination), max(source, destination)} {
+					if rackID != 0 {
+						if err := models.Lock(tx, models.KindRack, rackID); err != nil {
+							return err
+						}
+					}
+				}
+			}
 			if err := validate(tx, v); err != nil {
 				return err
 			}
@@ -202,6 +213,11 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 			}
 			if err := models.WriteTags(tx, v); err != nil {
 				return err
+			}
+			if source != destination || models.ProjectOf(old) != models.ProjectOf(v) {
+				if err := models.PruneRackRelation(tx, source, models.ProjectOf(old)); err != nil {
+					return err
+				}
 			}
 			return annotate(tx, account(r), v)
 		})

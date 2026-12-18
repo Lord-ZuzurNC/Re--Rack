@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { putFresh } from '#lib/put-fresh';
 	// A consumer's power (SPEC §8), one fact a row: its input and declared draw, on a
 	// power-supply its maximum draw (Edit opens its form), load, outlets and what it feeds,
 	// then its cables and a plug icon opening a picker to plug one more. An object plugs into
@@ -8,7 +9,7 @@
 	import { tick } from 'svelte';
 	import { api } from '#lib/api';
 	import Icon from '#lib/Icon.svelte';
-	import { drawText, feeds, inputText, maxCables, outletsFull, pluggedInto, POWER_UNITS, powerFields, preview, providers, supplyGroups, type Cable, type Power, type PowerItem, type Unit } from '#lib/power';
+	import { drawText, feeds, inputText, maxCables, outletsFull, pluggedInto, POWER_UNITS, preview, providers, supplyGroups, type Cable, type Power, type PowerItem, type Unit } from '#lib/power';
 	import { objectHref, type ObjKind } from '#lib/scope';
 	import { say } from './notice.svelte';
 	import Panel from './Panel.svelte';
@@ -124,7 +125,7 @@
 	function setDraw(e: SubmitEvent) {
 		e.preventDefault();
 		run(async () => {
-			await api('PUT', `power-supplies/${item.id}`, { ...item, ...powerFields('power-supply', item.power_mode ?? 'single', draw, drawUnit) });
+			await putFresh<PowerItem>(`power-supplies/${item.id}`, { maximum_draw: draw ? { value: draw, unit: drawUnit } : null });
 			drawing = false;
 			await reload();
 			say(`Maximum draw of ${item.name} saved.`);

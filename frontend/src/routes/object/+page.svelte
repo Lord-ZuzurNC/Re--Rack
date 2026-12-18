@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { putFresh } from '#lib/put-fresh';
 	import { tick, untrack } from 'svelte';
 	import Load from '#lib/Load.svelte';
 	import { loadSection, loadTask } from '#lib/load.svelte';
@@ -97,6 +98,7 @@
 	});
 	let editing = $state<'details' | 'power' | null>(null);
 	let ed = $state({ name: '', mount: newMountForm(), powerMode: 'single', powerValue: null as number | null, powerUnit: 'W' as Unit });
+	let originalEdit: typeof ed;
 	let moved = $state<{ previous: Obj; from: string; to: string } | null>(null);
 	let moving = $state(false);
 
@@ -187,6 +189,7 @@
 		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
 		const declared = kind === 'power-supply' ? it.maximum_draw : it.power_usage;
 		ed = { name: it.name, mount, powerMode: it.power_mode ?? 'single', powerValue: declared?.value ?? null, powerUnit: declared?.unit ?? 'W' };
+		originalEdit = $state.snapshot(ed);
 		invalidEdit = '';
 	}
 
@@ -198,7 +201,6 @@
 		untrack(() => { void run(load); });
 	});
 
-	// The whole object as it is, with the edited fields over it: PUT replaces it in place.
 	function save(e: SubmitEvent) {
 		e.preventDefault();
 		const form = e.currentTarget as HTMLFormElement;
@@ -208,20 +210,29 @@
 			invalid.focus();
 			return;
 		}
-		const placed = item?.parent_type === 'rack' && item.u_position != null;
-		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, placed);
-		// A new depth or height stays where it is only if nothing else is there (the server holds this too).
-		if (editing === 'details' && placed && kind !== 'power-supply' && kind !== 'non-rack-equipment') {
-			const blocker = slotBlocker(
-				{ u: item!.u_position!, size: ed.mount.size, rails: ed.mount.depth === 'full' ? ['front', 'rear'] : [ed.mount.rail as Rail] },
-				mounted.filter((p) => p.item.u_position != null && keyOf(p as Entry) !== `${kind}:${id}`)
-			);
-			if (blocker) return void (error = `${blocker.item.name} is in the way at this position. Use Move to pick a free one.`);
-		}
+		const details = editing === 'details';
+		const edited = $state.snapshot(ed);
+		const original = originalEdit;
 		run(async () => {
-			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, {
-				...item,
-				...(editing === 'details' ? { name: ed.name, ...mount } : powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit))
+			await putFresh<Obj>(`${OBJ_PATHS[kind]}/${id}`, (fresh) => {
+				const placed = fresh.parent_type === 'rack' && fresh.u_position != null;
+				const fields = (values: typeof ed): Record<string, unknown> => details
+					? { name: values.name, ...(kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, values.mount, placed)) }
+					: powerFields(kind, values.powerMode, values.powerValue, values.powerUnit);
+				const before = fields(original);
+				const change = Object.fromEntries(Object.entries(fields(edited)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+				// Changing depth to half at the current position also needs the selected rail.
+				if (placed && change.depth === 'half') change.rail = edited.mount.rail;
+				if (placed && fresh.parent_id === item?.parent_id && kind !== 'power-supply' && kind !== 'non-rack-equipment' &&
+					('size' in change || 'size_u' in change || 'depth' in change || 'rail' in change)) {
+					const next = { ...fresh, ...change };
+					const blocker = slotBlocker(
+						{ u: fresh.u_position!, size: heightU({ kind, item: next } as Placed), rails: next.depth === 'full' ? ['front', 'rear'] : [next.rail as Rail] },
+						mounted.filter((p) => p.item.u_position != null && keyOf(p as Entry) !== `${kind}:${id}`)
+					);
+					if (blocker) throw new Error(`${blocker.item.name} is in the way at this position. Use Move to pick a free one.`);
+				}
+				return change;
 			});
 			await load();
 			await stopEdit();
@@ -240,13 +251,16 @@
 	function move(e: SubmitEvent) {
 		e.preventDefault();
 		if (!item || moving || (stakes && !moveConfirmation?.validate())) return;
-		const previous = $state.snapshot(item);
+		let previous = $state.snapshot(item);
 		const [parent_type, pid] = moveTo.split(':');
 		const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, parent_type === 'rack' ? mv : null);
 		void run(async () => {
 			moving = true;
 			try {
-				const saved = await api<Obj>('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...previous, parent_type, parent_id: Number(pid), ...mount });
+				const saved = await putFresh<Obj>(`${OBJ_PATHS[kind]}/${id}`, (fresh) => {
+					previous = fresh;
+					return { parent_type, parent_id: Number(pid), ...mount };
+				});
 				moved = { previous, from: position(previous), to: position(saved) };
 				await load();
 				open = null;
@@ -265,7 +279,7 @@
 			moving = true;
 			try {
 				const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, previous.parent_type === 'rack' ? mountFormOf({ kind, item: previous } as Placed) : null);
-				const restored = await api<Obj>('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, parent_type: previous.parent_type, parent_id: previous.parent_id, ...mount });
+				const restored = await putFresh<Obj>(`${OBJ_PATHS[kind]}/${id}`, { parent_type: previous.parent_type, parent_id: previous.parent_id, ...mount });
 				moved = null;
 				await load();
 				say(`${restored.name} moved back to ${from}.`);

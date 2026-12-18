@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { putFresh } from '#lib/put-fresh';
 	import Load from '#lib/Load.svelte';
 	import { loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
@@ -287,9 +288,9 @@
 		moveForm?.scrollIntoView({ block: 'start' });
 	}
 
-	async function saveMove<T>(path: string, fields: object) {
+	async function saveMove<T extends object>(path: string, fields: Partial<T>) {
 		try {
-			return await api<T>('PUT', path, fields);
+			return await putFresh<T>(path, fields);
 		} catch (err) {
 			// A conflict can mean the destination changed after this form loaded.
 			if (err instanceof ApiError && err.status === 409) await load().catch(() => undefined);
@@ -307,7 +308,7 @@
 		const stakes = moveStakes(item.kind, item.item, requests, events, projects.find((p) => p.id === item.item.project_id)?.project_name ?? 'Its project', today);
 		if (stakes.length && !(await ask(`Move ${moved}?`, stakes.join(' '), 'Move anyway', 'default'))) return;
 		run(async () => {
-			await saveMove(`${PATHS[item.kind]}/${item.item.id}`, { ...item.item, parent_type, parent_id: Number(pid), ...mount });
+			await saveMove(`${PATHS[item.kind]}/${item.item.id}`, { parent_type, parent_id: Number(pid), ...mount });
 			moving = null;
 			await load();
 			say(`${moved} moved.`);
@@ -336,7 +337,7 @@
 		const target = (parent_type === 'rack-space' ? rackSpaces : stockAreas).find((place) => place.id === Number(pid));
 		if (!target || !(await ask(`Move ${named('Rack', rack.name)} to ${target.name}?`, [contents.length ? 'All mounted items move with the rack.' : '', rackStakes()].filter(Boolean).join('\n'), 'Move rack', 'default'))) return;
 		run(async () => {
-			rack = await saveMove<Rack>(`racks/${id}`, { ...rack, parent_type, parent_id: Number(pid) });
+			rack = await saveMove<Rack>(`racks/${id}`, { parent_type, parent_id: Number(pid) });
 			[rackTo, open] = ['', null];
 			await load();
 			say(`${named('Rack', rack.name)} moved.`);

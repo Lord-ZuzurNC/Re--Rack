@@ -235,7 +235,7 @@ func Current(tx *gorm.DB, now time.Time) ([]Alert, error) {
 		ReservationTo time.Time
 	}
 	if err := tx.Model(&models.Request{}).Where("type = ? AND status = ? AND reservation_to IS NOT NULL", models.RequestVM, models.StatusApproved).
-		Order("id").Find(&vms).Error; err != nil {
+		Where("EXISTS (?)", models.VMHostingTag(tx)).Order("id").Find(&vms).Error; err != nil {
 		return nil, err
 	}
 	for _, r := range vms {

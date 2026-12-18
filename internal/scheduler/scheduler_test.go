@@ -465,6 +465,12 @@ func TestPowerAndMilestone(t *testing.T) {
 func TestVMReservation(t *testing.T) {
 	w := newWorld(t)
 	host := w.server("host", nil, nil, nil)
+	if err := models.AddRelation(w.db, models.KindServer, host.ID, "a::vm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.AddRelation(w.db, models.KindServer, host.ID, "b::vm"); err != nil {
+		t.Fatal(err)
+	}
 	vm := func(status string, to time.Time) *models.Request {
 		r := &models.Request{AccountID: 2, ProjectID: w.pa, Type: models.RequestVM, Status: status, ServerID: &host.ID,
 			Reservation: models.Reservation{ReservationTo: &to}}
@@ -488,6 +494,15 @@ func TestVMReservation(t *testing.T) {
 	w.mustTick()
 	if got := w.inbox()[2]; !slices.Contains(got, fmt.Sprintf("reservation-expired request:%d", approved.ID)) {
 		t.Errorf("after its end = %v, want it expired", got)
+	}
+	if err := models.DropRelation(w.db, models.KindServer, host.ID, "a::vm"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Current(w.db, days(4)); err != nil || len(got) != 0 {
+		t.Errorf("after stopping A's hosting: alerts = %v, error = %v", got, err)
+	}
+	if err := models.AddRelation(w.db, models.KindServer, host.ID, "a::vm"); err != nil {
+		t.Fatal(err)
 	}
 	if err := w.db.Delete(approved).Error; err != nil {
 		t.Fatal(err)

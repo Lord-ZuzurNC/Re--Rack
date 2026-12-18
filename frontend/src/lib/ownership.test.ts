@@ -72,15 +72,19 @@ describe('vmHosts', () => {
 describe('dropVmHost', () => {
 	afterEach(() => vi.unstubAllGlobals());
 	it('PUTs the server as it is, minus only that project\'s ::vm', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+		const server = { id: 7, name: 's', project_id: null, tags: ['internal', 'acme::vm'] };
+		const fresh = { ...server, u_position: 20, reservation_to: '2099-01-20', tags: [...server.tags, 'beta::vm', 'acme', 'acme::srv'] };
+		const fetchMock = vi.fn()
+			.mockResolvedValueOnce(new Response(JSON.stringify(fresh)))
+			.mockResolvedValueOnce(new Response('{}'));
 		vi.stubGlobal('fetch', fetchMock);
 		vi.stubGlobal('document', { cookie: '' });
-		const server = { id: 7, name: 's', project_id: null, tags: ['internal', 'acme::vm', 'beta::vm', 'acme', 'acme::srv'] };
 		await dropVmHost(server, projects[0]);
-		const [url, init] = fetchMock.mock.calls[0];
+		expect(fetchMock.mock.calls[0][1].method).toBe('GET');
+		const [url, init] = fetchMock.mock.calls[1];
 		expect(url).toBe('/api/v1/servers/7');
 		expect(init.method).toBe('PUT');
-		expect(JSON.parse(init.body)).toEqual({ ...server, tags: ['internal', 'beta::vm', 'acme', 'acme::srv'] });
+		expect(JSON.parse(init.body)).toEqual({ ...fresh, tags: ['internal', 'beta::vm', 'acme', 'acme::srv'] });
 		expect(server.tags).toContain('acme::vm'); // the item itself is left as it is
 	});
 });
