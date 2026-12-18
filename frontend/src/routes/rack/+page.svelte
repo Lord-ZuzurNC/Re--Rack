@@ -4,15 +4,16 @@
 	import { loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	// Rack detail (SPEC §7): rack faces, contents, and move and reservation shortcuts.
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
+	import { connectedSupplies, fedItems, itemsAt, projectRows } from '#lib/detail-inventory';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { columns, defaultStockArea, fitsSlot, heightU, mountFormOf, nearestSlot, newMountForm, PATHS, placeFields, railsOf, slotBlocker, type Item, type Kind, type MountForm, type Placed, type Rail, type RackSlot } from '#lib/rack';
 	import MountFields from '#lib/MountFields.svelte';
-	import { COLORS, freeRuns, KIND_LABELS, locate, objectHref, placeHref, type Obj, type ObjKind, type Place, type Places } from '#lib/scope';
+	import { COLORS, freeRuns, KIND_LABELS, locate, objectHref, placeHref, type Obj, type ObjKind, type Entry, type Place, type Places } from '#lib/scope';
 	import RackKey from '#lib/RackKey.svelte';
 	import RackFaces from '#lib/RackFaces.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
@@ -21,7 +22,7 @@
 	import { formatURange, mountSlot, pendingAt, pendingWarning } from '#lib/rack-planning';
 	import { vmHosts, type Owned, type Project } from '#lib/ownership';
 	import Ownership from '#lib/Ownership.svelte';
-	import { racksInRoom, rackPower, type Cable } from '#lib/power';
+	import { racksInRoom, rackPower, type Cable, type PowerItem } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
 	import { pendingSlots, requestWindow, slotOf, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, named, plural } from '#lib/text';
@@ -62,13 +63,13 @@
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let rack = $state<Rack | null>(null);
 	let racks = $state<Rack[]>([]);
-	const contents = $derived(inventory.filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id));
+	let contents = $state<Placed[]>([]);
 	let rackSpaces = $state<InRoom[]>([]);
 	let stockAreas = $state<StockArea[]>([]);
 	let sockets = $state<Socket[]>([]);
-	let supplies = $state<Item[]>([]); // every power-supply, wherever it sits
+	let remoteSupplies = $state<PowerItem[]>([]);
 	let cables = $state<Cable[]>([]);
-	let loose = $state<Item[]>([]); // non-rack-equipment: a power-supply may feed some
+	let remoteFed = $state<Entry[]>([]);
 	let upward = $state<Record<string, Place[]>>({}); // rooms, floors, buildings: where the rack's place is on a plan
 	let projects = $state<Project[]>([]);
 	let fileable = $state<Project[]>([]);
@@ -130,7 +131,7 @@
 	}
 	const creationPlaces = $derived({ ...upward, 'stock-area': stockAreas, 'rack-space': rackSpaces, 'power-socket': sockets } as Places);
 	async function created(kind: ObjKind, item: { id: number }) {
-		await Promise.allSettled([serverLoad.run(), equipmentLoad.run(), supplyLoad.run()]);
+		await contentsLoad.run();
 		gap = null;
 		const mounted = contents.find((p) => p.kind === kind && p.item.id === item.id);
 		if (mounted) gapRail = railsOf(mounted)[0] ?? 'front';
@@ -174,11 +175,16 @@
 	// The rack's power at a glance (K8): its power-supplies' load together, and which are over.
 	const feeders = $derived(contents.filter((p) => p.kind === 'power-supply').map((p) => p.item));
 	const power = $derived(rackPower(feeders));
-	const fedObjects = $derived([...inventory, ...loose.map((item) => ({ kind: 'non-rack-equipment', item }))]);
+	const fedObjects = $derived([...contents, ...remoteFed]);
+	const supplies = $derived([...feeders, ...remoteSupplies]);
 	const key = (p: Placed) => `${p.kind}:${p.item.id}`;
 	const selected = $derived(contents.find((p) => key(p) === moving));
 	const moveRack = $derived(moveTo === `rack:${id}` ? rack : racks.find((r) => `rack:${r.id}` === moveTo));
-	const atDestination = $derived(inventory.filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === moveRack?.id && key(p) !== moving));
+	let destination = $state<Placed[]>([]);
+	const destinationBusy = $derived(moveRack?.id === id ? contentsUnavailable
+		: !!moveRack && (destinationLoad.loading || !!destinationLoad.error));
+	const atDestination = $derived((moveRack?.id === id ? contents : moveRack ? destination : [])
+		.filter((p) => key(p) !== moving));
 
 	function moveSlot(p: Placed, u: number, rail: Rail) {
 		const item = { ...p.item, u_position: u, rail };
@@ -189,7 +195,7 @@
 	const slotFits = (slot: NonNullable<typeof proposedMove>) =>
 		!!moveRack && !(moveRack.shape === '2-posts' && slot.rails.includes('rear')) && fitsSlot(slot, moveRack.height, atDestination);
 	const missingRail = $derived(moveRack?.shape === '2-posts' && proposedMove?.rails.includes('rear'));
-	const blocked = $derived(!!moveRack && !!proposedMove && !slotFits(proposedMove));
+	const blocked = $derived(!destinationBusy && !!moveRack && !!proposedMove && !slotFits(proposedMove));
 	const blocker = $derived(blocked && proposedMove ? slotBlocker(proposedMove, atDestination) : undefined);
 	const suggestedU = $derived(blocked && moveRack && proposedMove && !missingRail ? nearestSlot(proposedMove, moveRack.height, atDestination) : undefined);
 	let gapError = $state('');
@@ -243,32 +249,46 @@
 		}
 	}, (value) => { rack = value; missing = value === null; });
 	const racksLoad = task(() => all<Rack>('racks'), (value) => { racks = value; });
-	let servers = $state<Item[]>([]);
-	let equipment = $state<Item[]>([]);
-	const inventory = $derived([
-		...servers.map((item) => ({ kind: 'server' as const, item })),
-		...equipment.map((item) => ({ kind: 'equipment' as const, item })),
-		...supplies.map((item) => ({ kind: 'power-supply' as const, item }))
-	]);
-	const serverLoad = task(() => all<Item>('servers'), (value) => { servers = value; });
-	const equipmentLoad = task(() => all<Item>('equipment'), (value) => { equipment = value; });
-	const supplyLoad = task(() => all<Item>('power-supplies'), (value) => { supplies = value; });
+	const rackItems = (rackID: number) => itemsAt(['server', 'equipment', 'power-supply'], { parent_type: 'rack', parent_id: rackID }) as Promise<Placed[]>;
+	const contentsLoad = task(() => rackItems(id), (value) => { contents = value; });
+	const destinationLoad = task(() => rackItems(moveRack!.id), (value) => { destination = value; });
+	const loadSupplies = () => all<PowerItem>('power-supplies');
 	const spaceLoad = task(() => all<InRoom>('rack-spaces'), (value) => { rackSpaces = value; });
 	const stockLoad = task(() => all<StockArea>('stock-areas'), (value) => { stockAreas = value; });
 	const socketLoad = task(() => all<Socket>('power-sockets'), (value) => { sockets = value; });
 	const projectLoad = task(() => all<Project>('projects'), (value) => { projects = value; });
 	const cableLoad = task(() => all<Cable>('power-cables'), (value) => { cables = value; });
-	const looseLoad = task(() => all<Item>('non-rack-equipment'), (value) => { loose = value; });
+	const powerLoad = task(() => {
+		const supplyIDs = new Set(feeders.map((item) => item.id));
+		const known = new Set(contents.map(key));
+		return Promise.all([fedItems(cables, supplyIDs, known), connectedSupplies(cables, known, supplyIDs)]);
+	}, ([fed, providers]) => { remoteFed = fed; remoteSupplies = providers; });
 	const roomLoad = task(() => all<Place>('rooms'), (value) => { upward.room = value; });
 	const floorLoad = task(() => all<Place>('floors'), (value) => { upward.floor = value; });
 	const buildingLoad = task(() => all<Place>('buildings'), (value) => { upward.building = value; });
-	const memberLoad = task(() => all<Membership>('project-memberships'), (value) => { memberships = value; });
+	const projectIDs = $derived([rack?.project_id, ...contents.map(({ item }) => (item as Owned).project_id)]);
+	const memberLoad = task(() => projectRows<Membership>('project-memberships', projectIDs), (value) => { memberships = value; });
 	const requestLoad = task(() => all<Request>('requests'), (value) => { requests = value; });
-	const eventLoad = task(() => all<Milestone>('milestone-events'), (value) => { events = value; });
+	const eventLoad = task(() => projectRows<Milestone>('milestone-events', projectIDs), (value) => { events = value; });
+	$effect(() => {
+		if (rackLoad.loading || contentsLoad.loading) return;
+		void projectIDs;
+		untrack(() => {
+			void eventLoad.run();
+			void memberLoad.run();
+		});
+	});
+	$effect(() => {
+		if (contentsLoad.loading || cableLoad.loading) return;
+		void cables;
+		void contents;
+		untrack(() => { void powerLoad.run(); });
+	});
 	const filingLoad = task(() => all<Project>('me/projects'), (value) => { fileable = value; });
 	const meLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
 	async function load() {
-		await Promise.allSettled([rackLoad.run(), racksLoad.run(), serverLoad.run(), equipmentLoad.run(), supplyLoad.run(), spaceLoad.run(), stockLoad.run(), socketLoad.run(), projectLoad.run(), cableLoad.run(), looseLoad.run(), roomLoad.run(), floorLoad.run(), buildingLoad.run(), memberLoad.run(), requestLoad.run(), eventLoad.run(), filingLoad.run(), meLoad.run()]);
+		await Promise.allSettled([rackLoad.run(), racksLoad.run(), contentsLoad.run(), spaceLoad.run(), stockLoad.run(), socketLoad.run(), projectLoad.run(), cableLoad.run(), roomLoad.run(), floorLoad.run(), buildingLoad.run(), requestLoad.run(), filingLoad.run(), meLoad.run()]);
+		if (moving && moveRack && moveRack.id !== id) await destinationLoad.run();
 		gap = null;
 	}
 
@@ -301,7 +321,7 @@
 	async function moveItem(e: SubmitEvent) {
 		e.preventDefault();
 		const item = selected;
-		if (!item || !moveTo || blocked) return;
+		if (!item || !moveTo || destinationBusy || blocked) return;
 		const [parent_type, pid] = moveTo.split(':');
 		const mount = placeFields(item.kind, parent_type === 'rack' ? mv : null);
 		const moved = item.item.name;
@@ -328,7 +348,7 @@
 		return lines.join('\n');
 	}
 
-	const contentsUnavailable = $derived([serverLoad, equipmentLoad, supplyLoad].some((task) => task.loading || task.error));
+	const contentsUnavailable = $derived(contentsLoad.loading || !!contentsLoad.error);
 
 	async function moveRackTo(e: SubmitEvent) {
 		e.preventDefault();
@@ -372,15 +392,13 @@
 <main>
 	<Load task={rackLoad} label="Rack" />
 	<Load task={racksLoad} label="Racks" />
-	<Load task={serverLoad} label="Servers" />
-	<Load task={equipmentLoad} label="Equipment" />
-	<Load task={supplyLoad} label="Power supplies" />
+	<Load task={contentsLoad} label="Rack contents" />
 	<Load task={spaceLoad} label="Rack spaces" />
 	<Load task={stockLoad} label="Stock areas" />
 	<Load task={socketLoad} label="Power sockets" />
 	<Load task={projectLoad} label="Projects" />
 	<Load task={cableLoad} label="Power cables" />
-	<Load task={looseLoad} label="Non-rack equipment" />
+	<Load task={powerLoad} label="Connected objects" />
 	<Load task={roomLoad} label="Rooms" />
 	<Load task={floorLoad} label="Floors" />
 	<Load task={buildingLoad} label="Buildings" />
@@ -478,10 +496,12 @@
 					</p>
 					{#if suggestedU !== undefined}<button type="button" class="small" onclick={() => useSuggestedU(suggestedU!)}>Use U{suggestedU}</button>{/if}
 				{/if}
-				<button bind:this={moveSubmit} disabled={!moveTo || blocked}>Move</button>
+				<button bind:this={moveSubmit} disabled={!moveTo || destinationBusy || blocked}>Move</button>
 				<button type="button" onclick={() => (moving = null)}>Cancel</button>
 				</div>
-				{#if moveRack}
+				{#if moveRack && moveRack.id !== id && (destinationLoad.loading || destinationLoad.error)}
+					<Load task={destinationLoad} label="Destination rack contents" />
+				{:else if moveRack && !destinationBusy}
 					<div class="move-preview" data-move-preview>
 						<p class="hint">Pick a free U on the destination rack or enter the position.</p>
 						{#if moveRack.shape !== '2-posts'}{@render faceSwitch(moveFace, (rail) => (moveFace = rail))}{/if}
@@ -528,7 +548,7 @@
 							</div>
 							<div class="details">
 								<details><summary>Project and tags</summary>{@render owned(PATHS[p.kind], p.item, rack!.project_id)}</details>
-								<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} brief kind={p.kind} item={p.item} {cables} {supplies} {sockets} {racks} rooms={upward.room} {roomId} nearRacks={racksInRoom(racks, rackSpaces, roomId)} objects={fedObjects} {run} reload={load} />
+								<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} brief kind={p.kind} item={p.item} {cables} {supplies} {loadSupplies} {sockets} {racks} rooms={upward.room} {roomId} nearRacks={racksInRoom(racks, rackSpaces, roomId)} objects={fedObjects} {run} reload={load} />
 							</div>
 							{#if moving === key(p)}{@render moveEditor(p)}{/if}
 						</li>

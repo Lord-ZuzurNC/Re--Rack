@@ -21,8 +21,8 @@ var (
 // Parent is the polymorphic container reference of an item. The allowed
 // parent_type values per item kind are listed in parents.
 type Parent struct {
-	ParentType Kind `gorm:"not null" json:"parent_type"`
-	ParentID   uint `gorm:"not null" json:"parent_id"`
+	ParentType Kind `gorm:"not null;index:,composite:parent,priority:1" json:"parent_type"`
+	ParentID   uint `gorm:"not null;index:,composite:parent,priority:2" json:"parent_id"`
 }
 
 func (p *Parent) ParentRef() (Kind, uint) { return p.ParentType, p.ParentID }

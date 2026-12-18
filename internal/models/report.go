@@ -29,7 +29,7 @@ type Report struct {
 	ID         uint      `gorm:"primaryKey" json:"id"`
 	Type       string    `gorm:"not null" json:"type"`
 	ProjectID  *uint     `gorm:"index" json:"project_id"`
-	ScheduleID *uint     `json:"schedule_id"`
+	ScheduleID *uint     `gorm:"index" json:"schedule_id"`
 	CreatedBy  string    `gorm:"not null" json:"created_by"`
 	CreatedAt  time.Time `json:"created_at"`
 	PDF        []byte    `gorm:"not null" json:"-"`
@@ -126,8 +126,8 @@ func (s *ScheduledReport) Check(tx *gorm.DB) error {
 type FiredAlert struct {
 	ID         uint      `gorm:"primaryKey" json:"id"`
 	Trigger    string    `gorm:"not null" json:"trigger"`
-	ObjectKind Kind      `gorm:"not null" json:"object_kind"`
-	ObjectID   uint      `gorm:"not null" json:"object_id"`
+	ObjectKind Kind      `gorm:"not null;index:,composite:object,priority:1" json:"object_kind"`
+	ObjectID   uint      `gorm:"not null;index:,composite:object,priority:2" json:"object_id"`
 	ProjectID  uint      `gorm:"not null;index" json:"project_id"` // 0: none (internal)
 	Message    string    `gorm:"not null" json:"message"`
 	FiredAt    time.Time `gorm:"not null;index" json:"fired_at"`

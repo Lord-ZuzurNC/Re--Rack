@@ -54,12 +54,12 @@ func (e *MilestoneEvent) Check(tx *gorm.DB) error {
 
 // Notification is one in-app ("push", SPEC §11) alert for one account.
 type Notification struct {
-	ID         uint      `gorm:"primaryKey" json:"id"`
-	AccountID  uint      `gorm:"not null;index" json:"account_id"`
+	ID         uint      `gorm:"primaryKey;index:,composite:inbox,priority:2" json:"id"`
+	AccountID  uint      `gorm:"not null;index:,composite:inbox,priority:1" json:"account_id"`
 	Account    Account   `gorm:"constraint:OnDelete:CASCADE" json:"-"`
 	Trigger    string    `gorm:"not null" json:"trigger"`
-	ObjectKind Kind      `gorm:"not null" json:"object_kind"`
-	ObjectID   uint      `gorm:"not null" json:"object_id"`
+	ObjectKind Kind      `gorm:"not null;index:,composite:object,priority:1" json:"object_kind"`
+	ObjectID   uint      `gorm:"not null;index:,composite:object,priority:2" json:"object_id"`
 	Message    string    `gorm:"not null" json:"message"`
 	Read       bool      `gorm:"not null;default:false" json:"read"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -70,8 +70,8 @@ type Notification struct {
 // condition clears, so a later re-trigger alerts again.
 type AlertLog struct {
 	Trigger    string  `gorm:"primaryKey"`
-	ObjectKind Kind    `gorm:"primaryKey"`
-	ObjectID   uint    `gorm:"primaryKey"`
+	ObjectKind Kind    `gorm:"primaryKey;index:,composite:object,priority:1"`
+	ObjectID   uint    `gorm:"primaryKey;index:,composite:object,priority:2"`
 	AccountID  uint    `gorm:"primaryKey"`
 	Account    Account `gorm:"constraint:OnDelete:CASCADE"`
 }

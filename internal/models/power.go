@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -282,40 +283,47 @@ func Load(max *Power, loads []Consumer) PowerLoad {
 	return l
 }
 
-// load is an object: what a power-supply feeds.
-type load interface {
-	Model
-	usage() *Power
-	displayName() string
-}
-
-func (s *Server) usage() *Power           { return s.PowerUsage }
-func (e *Equipment) usage() *Power        { return e.PowerUsage }
-func (n *NonRackEquipment) usage() *Power { return n.PowerUsage }
-func (b *Base) displayName() string       { return b.Name }
-
-// annotatePower fills the read-only power fields of ms, all of one kind: a
-// power-socket's SharedSocket (every cable on it counts, from an object or a
-// power-supply), a power-supply's PowerLoad. An object cabled straight to a
-// socket is in no load: a socket has no maximum_draw.
-//
-// ponytail: one query per cabled load; batch per kind if racks get big.
+// annotatePower fills the read-only power fields of sockets and supplies.
 func annotatePower(tx *gorm.DB, ms []Model) error {
 	k := ms[0].Kind()
 	if k != KindPowerSocket && k != KindPowerSupply {
 		return nil
 	}
-	ids := make([]uint, len(ms))
-	for i, m := range ms {
-		ids[i] = m.GetID()
-	}
-	var cables []PowerCable
-	if err := tx.Where("provider_kind = ? AND provider_id IN ?", k, ids).Order("id").Find(&cables).Error; err != nil {
-		return err
+	ids := make(map[uint]struct{}, len(ms))
+	for _, m := range ms {
+		ids[m.GetID()] = struct{}{}
 	}
 	to := map[uint][]PowerCable{}
-	for _, c := range cables {
-		to[c.ProviderID] = append(to[c.ProviderID], c)
+	from := map[Kind]map[uint]Consumer{}
+	for batch := range slices.Chunk(slices.Collect(maps.Keys(ids)), QueryBatchSize) {
+		var cables []PowerCable
+		if err := tx.Where("provider_kind = ? AND provider_id IN ?", k, batch).Order("id").Find(&cables).Error; err != nil {
+			return err
+		}
+		for _, c := range cables {
+			to[c.ProviderID] = append(to[c.ProviderID], c)
+			if k == KindPowerSupply {
+				if from[c.ConsumerKind] == nil {
+					from[c.ConsumerKind] = map[uint]Consumer{}
+				}
+				from[c.ConsumerKind][c.ConsumerID] = Consumer{}
+			}
+		}
+	}
+	for kind, consumers := range from {
+		for batch := range slices.Chunk(slices.Collect(maps.Keys(consumers)), QueryBatchSize) {
+			var rows []struct {
+				ID         uint
+				Name       string
+				PowerUsage *Power `gorm:"serializer:json"`
+			}
+			if err := tx.Model(New(kind)).Select("id", "name", "power_usage").Where("id IN ?", batch).Find(&rows).Error; err != nil {
+				return err
+			}
+			for _, row := range rows {
+				consumers[row.ID] = Consumer{Ref{kind, row.ID, row.Name}, row.PowerUsage}
+			}
+		}
 	}
 	for _, m := range ms {
 		switch v := m.(type) {
@@ -324,12 +332,11 @@ func annotatePower(tx *gorm.DB, ms []Model) error {
 		case *PowerSupply:
 			var loads []Consumer
 			for _, c := range to[v.ID] {
-				item := New(c.ConsumerKind)
-				if err := tx.First(item, c.ConsumerID).Error; err != nil {
-					return err
+				consumer := from[c.ConsumerKind][c.ConsumerID]
+				if consumer.Ref.ID == 0 {
+					return gorm.ErrRecordNotFound
 				}
-				l := item.(load)
-				loads = append(loads, Consumer{Ref{c.ConsumerKind, c.ConsumerID, l.displayName()}, l.usage()})
+				loads = append(loads, consumer)
 			}
 			v.PowerLoad = Load(v.MaximumDraw, loads)
 		}

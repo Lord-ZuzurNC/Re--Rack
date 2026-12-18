@@ -84,6 +84,14 @@ list, sharing one filter), reservation requests and the milestone calendar, repo
 settings (alert preferences per channel; account management for admins), the color
 theme (one of the four Catppuccin flavors) and about (version), then the signed-in account's name and role with Log out. SPEC.md describes each.
 
+The notification bell shows the latest 200 alerts, newest first. The JSON API supports
+gzip and optional parent and project filters on supported resource lists. See
+[the API reference](docs/API.md#api) for the query parameters.
+
+The PostgreSQL pool allows 25 open connections, keeps up to 10 idle connections, and
+recycles connections after 30 minutes. SMTP attempts have a 30-second deadline for
+connecting and sending.
+
 ## Development
 
 ```sh

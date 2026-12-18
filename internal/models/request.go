@@ -17,7 +17,7 @@ import (
 // it. To alone is allowed: an item in place now, leaving at To.
 type Reservation struct {
 	ReservationFrom *time.Time `json:"reservation_from"`
-	ReservationTo   *time.Time `json:"reservation_to"`
+	ReservationTo   *time.Time `gorm:"index:,where:reservation_to IS NOT NULL" json:"reservation_to"`
 }
 
 // Window is r itself: lets a caller holding any kind that embeds Reservation
@@ -113,12 +113,12 @@ type Request struct {
 	Type      string `gorm:"not null" json:"type"`
 	Status    string `gorm:"not null;index" json:"status"`
 	Reservation
-	RackSpaceID *uint           `json:"rack_space_id"`
-	RackID      *uint           `json:"rack_id"`
-	ServerID    *uint           `json:"server_id"`
-	ItemKind    Kind            `gorm:"not null;default:''" json:"item_kind"`
+	RackSpaceID *uint           `gorm:"index" json:"rack_space_id"`
+	RackID      *uint           `gorm:"index" json:"rack_id"`
+	ServerID    *uint           `gorm:"index" json:"server_id"`
+	ItemKind    Kind            `gorm:"not null;default:'';index:,composite:item,priority:1" json:"item_kind"`
 	Item        json.RawMessage `gorm:"type:jsonb;serializer:json" json:"item"`
-	ItemID      *uint           `json:"item_id"`
+	ItemID      *uint           `gorm:"index:,composite:item,priority:2" json:"item_id"`
 	DecidedBy   *uint           `json:"decided_by"`
 	DecidedAt   *time.Time      `json:"decided_at"`
 	// DecidedByRole is "" while pending.

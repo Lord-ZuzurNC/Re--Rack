@@ -127,25 +127,34 @@ type PowerLink struct{ RackSpace, Socket uint }
 // in a rack (0U or rack-u), that rack in a rack-space, the power-supply's own
 // cable landing on a socket. A link missing anywhere gives nothing.
 func PowerLinks(objs []Obj, cables []models.PowerCable) []PowerLink {
-	find := func(k, parent models.Kind, id uint) (Obj, bool) {
-		i := slices.IndexFunc(objs, func(o Obj) bool { return o.Kind == k && o.ID == id && o.ParentType == parent })
-		if i < 0 {
-			return Obj{}, false
+	supplies, racks := map[uint]uint{}, map[uint]uint{}
+	for _, o := range objs {
+		switch {
+		case o.Kind == models.KindPowerSupply && o.ParentType == models.KindRack:
+			if _, found := supplies[o.ID]; !found {
+				supplies[o.ID] = o.ParentID
+			}
+		case o.Kind == models.KindRack && o.ParentType == models.KindRackSpace:
+			if _, found := racks[o.ID]; !found {
+				racks[o.ID] = o.ParentID
+			}
 		}
-		return objs[i], true
 	}
 	var out []PowerLink
+	seen := map[PowerLink]bool{}
 	for _, c := range cables {
 		if c.ConsumerKind != models.KindPowerSupply || c.ProviderKind != models.KindPowerSocket {
 			continue
 		}
-		s, ok := find(models.KindPowerSupply, models.KindRack, c.ConsumerID)
+		rack, ok := supplies[c.ConsumerID]
 		if !ok {
 			continue
 		}
-		if r, ok := find(models.KindRack, models.KindRackSpace, s.ParentID); ok {
-			if l := (PowerLink{r.ParentID, c.ProviderID}); !slices.Contains(out, l) {
-				out = append(out, l)
+		if space, ok := racks[rack]; ok {
+			link := PowerLink{space, c.ProviderID}
+			if !seen[link] {
+				seen[link] = true
+				out = append(out, link)
 			}
 		}
 	}
@@ -362,13 +371,24 @@ func FloorPlan(p Plan) Drawing {
 		labels = append(labels, Label{name, c.X - rsW/2 - x0, c.Y - rsW/2 - y0, rsW, rsW, ""})
 	}
 	// Power lines over the rack-spaces, under the sockets they end on.
+	spaces := make(map[uint]models.RackSpace, len(p.RackSpaces))
+	for _, space := range p.RackSpaces {
+		if _, found := spaces[space.ID]; !found {
+			spaces[space.ID] = space
+		}
+	}
+	sockets := make(map[uint]models.PowerSocket, len(p.Sockets))
+	for _, socket := range p.Sockets {
+		if _, found := sockets[socket.ID]; !found {
+			sockets[socket.ID] = socket
+		}
+	}
 	for _, l := range p.Power {
-		r := slices.IndexFunc(p.RackSpaces, func(r models.RackSpace) bool { return r.ID == l.RackSpace })
-		k := slices.IndexFunc(p.Sockets, func(k models.PowerSocket) bool { return k.ID == l.Socket })
-		if r < 0 || k < 0 {
+		rs, rackFound := spaces[l.RackSpace]
+		sk, socketFound := sockets[l.Socket]
+		if !rackFound || !socketFound {
 			continue
 		}
-		rs, sk := p.RackSpaces[r], p.Sockets[k]
 		c, ok := at(rs.RoomID, rs.X, rs.Y)
 		to, ok2 := at(sk.RoomID, sk.X, sk.Y)
 		if !ok || !ok2 {

@@ -121,6 +121,17 @@ func ContentsOf(objs []Obj, id uint) []Obj {
 	return out
 }
 
+// ContentsByRack indexes mounted objects in their original order.
+func ContentsByRack(objs []Obj) map[uint][]Obj {
+	out := map[uint][]Obj{}
+	for _, o := range objs {
+		if o.Kind != models.KindRack && o.ParentType == models.KindRack {
+			out[o.ParentID] = append(out[o.ParentID], o)
+		}
+	}
+	return out
+}
+
 // FreeU of a rack of height: its half-U slots no content covers on any rail,
 // in U, counted in total.
 func FreeU(height int, contents []Obj) float64 {
@@ -277,11 +288,16 @@ type Scope struct {
 
 // ScopeOf is the one in-scope set of objs under f (scope.ts scope).
 func ScopeOf(objs []Obj, projects []Project, f Filter, today string) Scope {
+	return ScopeWithContents(objs, ContentsByRack(objs), projects, f, today)
+}
+
+// ScopeWithContents reuses the inventory's rack index across report scopes.
+func ScopeWithContents(objs []Obj, byRack map[uint][]Obj, projects []Project, f Filter, today string) Scope {
 	s := Scope{Items: map[string]bool{}, Racks: map[uint]bool{}, Free: map[uint]float64{}}
 	largest := map[uint]float64{}
 	for _, o := range objs {
 		if o.Kind == models.KindRack {
-			contents := ContentsOf(objs, o.ID)
+			contents := byRack[o.ID]
 			s.Free[o.ID] = FreeU(o.Height, contents)
 			if validMinimum(f.FreeU) {
 				largest[o.ID] = LargestFreeRun(o.Height, contents)

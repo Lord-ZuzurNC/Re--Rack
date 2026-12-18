@@ -137,6 +137,18 @@ Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas
 (no plain `POST`, see above) and `project-memberships`. `power-cables` has no `PUT`
 (`405`): unplug and replace a cable.
 
+Generic resource lists accept `parent_type` and `parent_id` together, for example
+`GET /api/v1/servers?parent_type=rack&parent_id=3`. The same pair works for entities
+with a fixed parent, such as `GET /api/v1/rooms?parent_type=floor&parent_id=2`.
+On racks, servers, equipment, non-rack equipment, power supplies, milestone events
+and project memberships, `project_id` filters by the stored project ID. The filters
+combine with each other and with `tag` where applicable. IDs are positive integers.
+Incomplete, malformed or unsupported filters return `400`. A valid filter with no
+matches returns `[]`. List permissions and ID order are the same with or without a filter.
+
+Send `Accept-Encoding: gzip` to receive compressed JSON with `Content-Encoding: gzip`.
+JSON responses include `Vary: Accept-Encoding`.
+
 Containers with a single possible parent reference it by id (`building_id`, `floor_id`,
 `room_id`). Anything that can sit in several kinds of container uses `parent_type` +
 `parent_id`, e.g. a server: `{"parent_type": "rack", "parent_id": 3}` or
@@ -524,7 +536,7 @@ nothing. A failed mail is logged, not retried.
 
 | Route | Who |
 | ----- | --- |
-| `GET /api/v1/notifications` | the logged-in account: its own in-app alerts, newest first |
+| `GET /api/v1/notifications` | the logged-in account: its latest 200 in-app alerts, newest first |
 | `POST /api/v1/notifications/{id}/read` | the same, on one of its own (`404` for anyone else's) |
 | `POST /api/v1/notifications/read` | the same: marks all its own unread ones read (`204`) |
 | `DELETE /api/v1/notifications/{id}` | the same: deletes one of its own from its list (`204`; `404` for anyone else's). Each notification has a single recipient, so no one else's list changes |

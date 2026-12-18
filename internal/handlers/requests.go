@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -337,14 +338,18 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 	if err != nil {
 		return err
 	}
-	var ids []uint
+	ids := map[uint]struct{}{}
 	for _, req := range reqs {
-		ids = append(ids, req.ProjectID)
+		ids[req.ProjectID] = struct{}{}
 	}
-	var closedIDs []uint
-	if len(ids) != 0 {
-		if err := tx.Model(&models.Project{}).Where("id IN ? AND closed = ?", ids, true).Pluck("id", &closedIDs).Error; err != nil {
+	closedIDs := map[uint]bool{}
+	for batch := range slices.Chunk(slices.Collect(maps.Keys(ids)), models.QueryBatchSize) {
+		var found []uint
+		if err := tx.Model(&models.Project{}).Where("id IN ? AND closed = ?", batch, true).Pluck("id", &found).Error; err != nil {
 			return err
+		}
+		for _, id := range found {
+			closedIDs[id] = true
 		}
 	}
 	for _, req := range reqs {
@@ -356,7 +361,7 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 				return err
 			}
 		}
-		if slices.Contains(closedIDs, req.ProjectID) {
+		if closedIDs[req.ProjectID] {
 			req.CanApprove, req.CanDelete = false, false
 			req.DecisionReason = "This project is closed. Reopen it before making changes."
 		} else if !req.CanApprove {
@@ -403,23 +408,25 @@ func name(tx *gorm.DB, reqs []*models.Request) error {
 	if len(reqs) == 0 {
 		return nil
 	}
-	var ids []uint
+	ids := map[uint]struct{}{}
 	for _, req := range reqs {
-		ids = append(ids, req.AccountID)
+		ids[req.AccountID] = struct{}{}
 		if req.DecidedBy != nil {
-			ids = append(ids, *req.DecidedBy)
+			ids[*req.DecidedBy] = struct{}{}
 		}
 		if p := req.PreviousDecision; p != nil && p.DecidedBy != nil {
-			ids = append(ids, *p.DecidedBy)
+			ids[*p.DecidedBy] = struct{}{}
 		}
 	}
-	var accs []models.Account
-	if err := tx.Where("id IN ?", ids).Find(&accs).Error; err != nil {
-		return err
-	}
 	labels := map[uint]string{}
-	for i := range accs {
-		labels[accs[i].ID] = accs[i].Label()
+	for batch := range slices.Chunk(slices.Collect(maps.Keys(ids)), models.QueryBatchSize) {
+		var accs []models.Account
+		if err := tx.Where("id IN ?", batch).Find(&accs).Error; err != nil {
+			return err
+		}
+		for i := range accs {
+			labels[accs[i].ID] = accs[i].Label()
+		}
 	}
 	for _, req := range reqs {
 		if k, id := req.Target(); id != 0 {

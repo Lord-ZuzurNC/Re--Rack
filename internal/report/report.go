@@ -28,17 +28,21 @@ type Window struct {
 
 // inventory is everything a report reads.
 type inventory struct {
-	objs       []render.Obj
-	projects   []models.Project
-	scope      []render.Project
-	buildings  []models.Building
-	floors     []models.Floor
-	rooms      []models.Room
-	rackSpaces []models.RackSpace
-	tables     []models.Table
-	stockAreas []models.StockArea
-	sockets    []models.PowerSocket
-	cables     []models.PowerCable
+	objs           []render.Obj
+	rackByID       map[uint]render.Obj
+	contentsByRack map[uint][]render.Obj
+	plan           render.Plan
+	floorByPlace   map[string]uint
+	projects       []models.Project
+	scope          []render.Project
+	buildings      []models.Building
+	floors         []models.Floor
+	rooms          []models.Room
+	rackSpaces     []models.RackSpace
+	tables         []models.Table
+	stockAreas     []models.StockArea
+	sockets        []models.PowerSocket
+	cables         []models.PowerCable
 }
 
 func deref(p *uint) uint {
@@ -122,6 +126,11 @@ func load(tx *gorm.DB) (inventory, error) {
 		return inv, err
 	}
 	inv.objs = slices.Concat(racks, servers, equipment, nre, psus)
+	inv.contentsByRack = render.ContentsByRack(inv.objs)
+	inv.rackByID = make(map[uint]render.Obj, len(racks))
+	for _, rack := range racks {
+		inv.rackByID[rack.ID] = rack
+	}
 
 	for _, q := range []any{&inv.projects, &inv.buildings, &inv.floors, &inv.rooms, &inv.rackSpaces, &inv.tables, &inv.stockAreas, &inv.sockets, &inv.cables} {
 		if err := tx.Order("id").Find(q).Error; err != nil {
@@ -142,28 +151,54 @@ func load(tx *gorm.DB) (inventory, error) {
 	for _, p := range inv.projects {
 		inv.scope = append(inv.scope, render.Project{ID: p.ID, Tag: p.Tag, Tags: p.Tags, Color: p.Color})
 	}
+	inv.preparePlans(racks)
 	return inv, nil
 }
 
-// placed reports whether o is in use (SPEC §12): it, or the rack it is
-// mounted in, sits anywhere but a stock-area.
-func placed(o render.Obj, objs []render.Obj) bool {
-	at := o.ParentType
-	if at == models.KindRack {
-		for _, r := range objs {
-			if r.Kind == models.KindRack && r.ID == o.ParentID {
-				at = r.ParentType
-			}
+func (inv *inventory) preparePlans(racks []render.Obj) {
+	rackIn, rackColor := map[uint]string{}, map[uint]string{}
+	for _, rack := range racks {
+		if rack.ParentType == models.KindRackSpace {
+			rackIn[rack.ParentID] = rack.Name
+			rackColor[rack.ParentID] = render.ColorOf(rack.ProjectID, inv.scope)
 		}
 	}
-	return at != models.KindStockArea
+	inv.plan = render.Plan{RackIn: rackIn, RackColor: rackColor, Tables: inv.tables, StockAreas: inv.stockAreas,
+		RackSpaces: inv.rackSpaces, Sockets: inv.sockets, Power: render.PowerLinks(inv.objs, inv.cables)}
+	rooms := make(map[uint]uint, len(inv.rooms))
+	for _, r := range inv.rooms {
+		rooms[r.ID] = r.FloorID
+	}
+	inv.floorByPlace = map[string]uint{}
+	for _, x := range inv.rackSpaces {
+		inv.floorByPlace[fmt.Sprintf("rack-space:%d", x.ID)] = rooms[x.RoomID]
+	}
+	for _, x := range inv.tables {
+		inv.floorByPlace[fmt.Sprintf("table:%d", x.ID)] = rooms[x.RoomID]
+	}
+	for _, x := range inv.stockAreas {
+		key := fmt.Sprintf("stock-area:%d", x.ID)
+		switch x.ParentType {
+		case models.KindFloor:
+			inv.floorByPlace[key] = x.ParentID
+		case models.KindRoom:
+			inv.floorByPlace[key] = rooms[x.ParentID]
+		}
+	}
+	for _, x := range inv.sockets {
+		inv.floorByPlace[fmt.Sprintf("power-socket:%d", x.ID)] = rooms[x.RoomID]
+	}
 }
 
 // inUse is the projects with an object of their own in use, by id.
-func inUse(objs []render.Obj) map[uint]bool {
+func (inv inventory) inUse() map[uint]bool {
 	use := map[uint]bool{}
-	for _, o := range objs {
-		if o.ProjectID != 0 && placed(o, objs) {
+	for _, o := range inv.objs {
+		at := o.ParentType
+		if at == models.KindRack {
+			at = inv.rackByID[o.ParentID].ParentType
+		}
+		if o.ProjectID != 0 && at != models.KindStockArea {
 			use[o.ProjectID] = true
 		}
 	}
@@ -181,11 +216,13 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 	if err != nil {
 		return pdf.Doc{}, err
 	}
+	names := make(map[uint]string, len(inv.projects))
+	for _, p := range inv.projects {
+		names[p.ID] = p.ProjectName
+	}
 	name := func(id uint) string {
-		for _, p := range inv.projects {
-			if p.ID == id {
-				return p.ProjectName
-			}
+		if name, ok := names[id]; ok {
+			return name
 		}
 		return "Internal"
 	}
@@ -200,7 +237,7 @@ func Build(tx *gorm.DB, now time.Time, project uint, w *Window, by string) (pdf.
 	}
 	d.Lines = []string{fmt.Sprintf("Generated %s UTC by %s.", now.UTC().Format(models.DateTimeLayout), by)}
 
-	use := inUse(inv.objs)
+	use := inv.inUse()
 	usage := pdf.Table{Title: "Projects in use", Header: []string{"Project", "Code", "Status"}, Empty: "No project."}
 	n := 0
 	for _, p := range projects {
@@ -253,7 +290,7 @@ const soonDays = 14
 // ahead, and each rack's free capacity.
 func summary(inv inventory, project uint, events []models.MilestoneEvent, now time.Time, name func(uint) string) ([]string, []pdf.Table) {
 	today, horizon := date(now), date(now.AddDate(0, 0, soonDays))
-	s := render.ScopeOf(inv.objs, inv.scope, render.Filter{Project: project}, today)
+	s := render.ScopeWithContents(inv.objs, inv.contentsByRack, inv.scope, render.Filter{Project: project}, today)
 	where := locator(inv)
 	day := func(t time.Time) string { return t.UTC().Format(models.DateLayout) }
 	type soon struct {
@@ -371,21 +408,15 @@ func history(tx *gorm.DB, project uint, w Window, name func(uint) string) (pdf.T
 // floor holding anything in scope and per pair of racks in scope.
 func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, now time.Time, name func(uint) string) pdf.Chapter {
 	today := date(now)
-	s := render.ScopeOf(inv.objs, inv.scope, render.Filter{Project: p.ID}, today)
+	s := render.ScopeWithContents(inv.objs, inv.contentsByRack, inv.scope, render.Filter{Project: p.ID}, today)
 	ch := pdf.Chapter{Title: p.ProjectName, Code: p.ProjectCode}
-	rackName := map[uint]string{}
-	for _, o := range inv.objs {
-		if o.Kind == models.KindRack {
-			rackName[o.ID] = o.Name
-		}
-	}
 	items := pdf.Table{Title: "Items in scope", Header: []string{"Name", "Kind", "Rack", "Project"}, Empty: "Nothing in scope."}
 	var racks []render.Obj
 	for _, o := range inv.objs {
 		if !s.In(o) {
 			continue
 		}
-		items.Rows = append(items.Rows, []string{o.Name, render.KindLabel(o.Kind), rackName[render.RackOf(o)], name(o.ProjectID)})
+		items.Rows = append(items.Rows, []string{o.Name, render.KindLabel(o.Kind), inv.rackByID[render.RackOf(o)].Name, name(o.ProjectID)})
 		if o.Kind == models.KindRack {
 			racks = append(racks, o)
 		}
@@ -406,9 +437,13 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 	ch.Tables = []pdf.Table{items, ms}
 
 	lit := s.Lit(inv.objs)
+	floors := map[uint]bool{}
+	for place := range lit {
+		floors[inv.floorByPlace[place]] = true
+	}
 	for _, f := range inv.floors {
-		plan, building := floorPlan(inv, s, f)
-		if litOn(inv, lit, plan) {
+		if floors[f.ID] {
+			plan, building := floorPlan(inv, lit, f)
 			ch.Views = append(ch.Views, pdf.View{Title: fmt.Sprintf("%s / %s", building, f.Name), Legend: render.PlanLegend, Drawings: []render.Drawing{render.FloorPlan(plan)}})
 		}
 	}
@@ -416,17 +451,10 @@ func chapter(inv inventory, p models.Project, events []models.MilestoneEvent, no
 	return ch
 }
 
-// floorPlan is floor f's plan under s, and its building's name.
-func floorPlan(inv inventory, s render.Scope, f models.Floor) (render.Plan, string) {
-	rackIn, rackColor := map[uint]string{}, map[uint]string{}
-	for _, o := range inv.objs {
-		if o.Kind == models.KindRack && o.ParentType == models.KindRackSpace {
-			rackIn[o.ParentID] = o.Name
-			rackColor[o.ParentID] = render.ColorOf(o.ProjectID, inv.scope)
-		}
-	}
-	plan := render.Plan{Floor: f.ID, Lit: s.Lit(inv.objs), RackIn: rackIn, RackColor: rackColor, Tables: inv.tables, StockAreas: inv.stockAreas, RackSpaces: inv.rackSpaces, Sockets: inv.sockets,
-		Power: render.PowerLinks(inv.objs, inv.cables)}
+// floorPlan is floor f's plan, and its building's name.
+func floorPlan(inv inventory, lit map[string]bool, f models.Floor) (render.Plan, string) {
+	plan := inv.plan
+	plan.Floor, plan.Lit = f.ID, lit
 	for _, r := range inv.rooms {
 		if r.FloorID == f.ID {
 			plan.Rooms = append(plan.Rooms, r)
@@ -448,7 +476,7 @@ func rackViews(inv inventory, racks []render.Obj, s render.Scope, claims map[uin
 		v := pdf.View{}
 		var names []string
 		for _, r := range pair {
-			contents := render.ContentsOf(inv.objs, r.ID)
+			contents := inv.contentsByRack[r.ID]
 			drawing := render.Rack(r, contents, s, inv.scope)
 			if claims != nil {
 				drawing = render.WithClaims(drawing, r, contents, claims[r.ID])
@@ -460,35 +488,6 @@ func rackViews(inv inventory, racks []render.Obj, s render.Scope, claims map[uin
 		views = append(views, v)
 	}
 	return views
-}
-
-// litOn reports whether a place on plan's floor, in one of its rooms or on the
-// floor itself, is lit.
-func litOn(inv inventory, lit map[string]bool, plan render.Plan) bool {
-	on := map[string]bool{fmt.Sprintf("%s:%d", models.KindFloor, plan.Floor): true}
-	for _, r := range plan.Rooms {
-		on[fmt.Sprintf("%s:%d", models.KindRoom, r.ID)] = true
-	}
-	type place struct {
-		kind  string
-		id    uint
-		where string
-	}
-	var places []place
-	room := func(id uint) string { return fmt.Sprintf("%s:%d", models.KindRoom, id) }
-	for _, x := range inv.rackSpaces {
-		places = append(places, place{"rack-space", x.ID, room(x.RoomID)})
-	}
-	for _, x := range inv.tables {
-		places = append(places, place{"table", x.ID, room(x.RoomID)})
-	}
-	for _, x := range inv.stockAreas {
-		places = append(places, place{"stock-area", x.ID, fmt.Sprintf("%s:%d", x.ParentType, x.ParentID)})
-	}
-	for _, x := range inv.sockets {
-		places = append(places, place{"power-socket", x.ID, room(x.RoomID)})
-	}
-	return slices.ContainsFunc(places, func(p place) bool { return on[p.where] && lit[fmt.Sprintf("%s:%d", p.kind, p.id)] })
 }
 
 // Generate is the PDF of Build.

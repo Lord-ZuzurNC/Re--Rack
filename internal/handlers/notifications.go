@@ -10,7 +10,7 @@ import (
 )
 
 // Notifications registers the in-app alert list (SPEC §11 "push") of the
-// logged-in account: GET /api/v1/notifications, newest first, and
+// logged-in account: GET /api/v1/notifications, latest 200, newest first, and
 // POST /api/v1/notifications/{id}/read, POST /api/v1/notifications/read (all),
 // DELETE /api/v1/notifications/{id} and DELETE /api/v1/notifications/read (all read).
 // An account only ever sees, marks or deletes its own: each row has one recipient,
@@ -18,7 +18,7 @@ import (
 func Notifications(mux *http.ServeMux, db *gorm.DB) {
 	mux.Handle("GET /api/v1/notifications", serve(func(r *http.Request) (int, any, error) {
 		list := []models.Notification{}
-		if err := db.Where("account_id = ?", account(r).ID).Order("id DESC").Find(&list).Error; err != nil {
+		if err := db.Where("account_id = ?", account(r).ID).Order("id DESC").Limit(200).Find(&list).Error; err != nil {
 			return 0, nil, err
 		}
 		type entry struct {

@@ -93,6 +93,14 @@ func Label(m Model) string {
 	return string(m.Kind())
 }
 
+// WithParent filters a child list by one of its supported container kinds.
+func WithParent(tx *gorm.DB, child Model, kind Kind, id uint) (*gorm.DB, bool) {
+	if !slices.Contains(parents[child.Kind()], kind) {
+		return tx, false
+	}
+	return childrenOf(tx, kind, id, child), true
+}
+
 func childrenOf(tx *gorm.DB, k Kind, id uint, child Model) *gorm.DB {
 	if len(parents[child.Kind()]) == 1 {
 		return tx.Model(child).Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id)

@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
@@ -119,46 +119,109 @@ type Alerter struct {
 // reported in the error, not retried: the alert counts as sent.
 func (al Alerter) Tick(ctx context.Context) error {
 	now := al.Now()
-	alerts, err := Current(al.DB, now)
+	type outgoing struct {
+		to, subject, body string
+	}
+	var mails []outgoing
+	err := al.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Serialize the read and write of the deduplication log across ticks.
+		if tx.Dialector.Name() == "postgres" {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", int64(0x52655261636B01)).Error; err != nil {
+				return err
+			}
+		}
+		alerts, err := Current(tx, now)
+		if err != nil {
+			return err
+		}
+		var logs []models.AlertLog
+		if err := tx.Find(&logs).Error; err != nil {
+			return err
+		}
+		sent := make(map[models.AlertLog]bool, len(logs))
+		previous := map[models.AlertLog]bool{}
+		for _, l := range logs {
+			sent[l] = true
+			l.AccountID = 0
+			previous[l] = true
+		}
+
+		const batchSize = 500
+		byProject := map[uint][]models.Account{}
+		active := map[models.AlertLog]bool{}
+		var history []models.FiredAlert
+		var pending []models.AlertLog
+		var notifications []models.Notification
+		for _, a := range alerts {
+			key := models.AlertLog{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID}
+			if !previous[key] && !active[key] {
+				history = append(history, models.FiredAlert{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, ProjectID: a.ProjectID, Message: a.Message, FiredAt: now})
+			}
+			active[key] = true
+			to, ok := byProject[a.ProjectID]
+			if !ok {
+				var err error
+				to, err = recipients(tx, a.ProjectID)
+				if err != nil {
+					return err
+				}
+				byProject[a.ProjectID] = to
+			}
+			for _, acc := range to {
+				l := key
+				l.AccountID = acc.ID
+				if sent[l] {
+					continue
+				}
+				sent[l] = true
+				pending = append(pending, l)
+				if !acc.MuteInApp {
+					notifications = append(notifications, models.Notification{AccountID: acc.ID, Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, Message: a.Message})
+				}
+				if !acc.MuteMail {
+					mails = append(mails, outgoing{acc.Email, "Re::Rack alert: " + a.Trigger, a.Message})
+				}
+			}
+		}
+		if len(history) > 0 {
+			if err := tx.CreateInBatches(&history, batchSize).Error; err != nil {
+				return err
+			}
+		}
+		if len(pending) > 0 {
+			if err := tx.CreateInBatches(&pending, batchSize).Error; err != nil {
+				return err
+			}
+		}
+		if len(notifications) > 0 {
+			if err := tx.CreateInBatches(&notifications, batchSize).Error; err != nil {
+				return err
+			}
+		}
+
+		var expired [][]any
+		for l := range previous {
+			if !active[l] {
+				expired = append(expired, []any{l.Trigger, l.ObjectKind, l.ObjectID})
+			}
+		}
+		for batch := range slices.Chunk(expired, batchSize) {
+			if err := tx.Where("(trigger, object_kind, object_id) IN ?", batch).Delete(&models.AlertLog{}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
 	var errs []error
-	on := map[models.AlertLog]bool{}
-	for _, a := range alerts {
-		key := models.AlertLog{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID}
-		on[key] = true
-		if err := al.record(key, a, now); err != nil {
-			return err
-		}
-		to, err := recipients(al.DB, a.ProjectID)
-		if err != nil {
-			return err
-		}
-		for _, acc := range to {
-			errs = append(errs, al.deliver(ctx, a, acc))
-		}
-	}
-	var logs []models.AlertLog
-	if err := al.DB.Find(&logs).Error; err != nil {
-		return err
-	}
-	for _, l := range logs {
-		if !on[models.AlertLog{Trigger: l.Trigger, ObjectKind: l.ObjectKind, ObjectID: l.ObjectID}] {
-			errs = append(errs, al.DB.Delete(&l).Error)
+	for _, m := range mails {
+		if err := al.Mailer.Send(ctx, m.to, m.subject, m.body); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// record adds a to the alert history when it has just become true: no
-// account has been alerted on it yet (no log row for its key).
-func (al Alerter) record(key models.AlertLog, a Alert, now time.Time) error {
-	var n int64
-	if err := al.DB.Model(&models.AlertLog{}).Where(&key).Count(&n).Error; err != nil || n > 0 {
-		return err
-	}
-	return al.DB.Create(&models.FiredAlert{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, ProjectID: a.ProjectID, Message: a.Message, FiredAt: now}).Error
 }
 
 // recipients are every admin plus every holder of a project role on project
@@ -169,32 +232,6 @@ func recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 		tx.Model(&models.ProjectMembership{}).Select("account_id").Where("project_id = ?", project)).
 		Order("id").Find(&to).Error
 	return to, err
-}
-
-// deliver sends a to acc once: the log row and the in-app notification are
-// written together, then the mail goes out, each channel skipped when acc
-// muted it. The log row is written either way.
-func (al Alerter) deliver(ctx context.Context, a Alert, acc models.Account) error {
-	sent := false
-	err := al.DB.Transaction(func(tx *gorm.DB) error {
-		l := models.AlertLog{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, AccountID: acc.ID}
-		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&l)
-		if res.Error != nil || res.RowsAffected == 0 {
-			return res.Error
-		}
-		sent = true
-		if acc.MuteInApp {
-			return nil
-		}
-		return tx.Create(&models.Notification{AccountID: acc.ID, Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, Message: a.Message}).Error
-	})
-	if err != nil || !sent {
-		return err
-	}
-	if acc.MuteMail {
-		return nil
-	}
-	return al.Mailer.Send(ctx, acc.Email, "Re::Rack alert: "+a.Trigger, a.Message)
 }
 
 // reserved are the kinds with a reservation window (SPEC §9).

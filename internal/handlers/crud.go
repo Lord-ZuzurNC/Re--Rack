@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -116,15 +118,23 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 		}))
 	}
 
-	// ?tag=<tag> lists only the rows carrying that tag.
+	// List filters are combined with AND.
 	mux.Handle("GET "+base, serve(func(r *http.Request) (int, any, error) {
 		list := []T{}
-		q := db.Order("id")
-		if P(new(T)).Kind() == models.KindProject && r.URL.Query().Get("include_closed") != "true" {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			return 0, nil, fmt.Errorf("%w: invalid list query", errBadRequest)
+		}
+		model := P(new(T))
+		q, err := filterList(db.Order("id"), model, query)
+		if err != nil {
+			return 0, nil, err
+		}
+		if model.Kind() == models.KindProject && query.Get("include_closed") != "true" {
 			q = q.Where("closed = ?", false)
 		}
-		if tag := r.URL.Query().Get("tag"); tag != "" {
-			q = q.Where("id IN (?)", db.Model(&models.Tag{}).Select("item_id").Where("kind = ? AND tag = ?", P(new(T)).Kind(), tag))
+		if tag := query.Get("tag"); tag != "" {
+			q = q.Where("id IN (?)", db.Model(&models.Tag{}).Select("item_id").Where("kind = ? AND tag = ?", model.Kind(), tag))
 		}
 		if err := q.Find(&list).Error; err != nil {
 			return 0, nil, err
@@ -629,6 +639,60 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+func filterList(q *gorm.DB, model models.Model, query url.Values) (*gorm.DB, error) {
+	if query.Has("parent_type") || query.Has("parent_id") {
+		kind := models.Kind(query.Get("parent_type"))
+		id, err := listID(query, "parent_id")
+		if err != nil || len(query["parent_type"]) != 1 || kind == "" {
+			return nil, fmt.Errorf("%w: supply parent_type and a positive parent_id together", errBadRequest)
+		}
+		var supported bool
+		q, supported = models.WithParent(q, model, kind, id)
+		if !supported {
+			return nil, fmt.Errorf("%w: %q is not a supported parent_type for %s", errBadRequest, kind, model.Kind())
+		}
+	}
+	if query.Has("project_id") {
+		id, err := listID(query, "project_id")
+		if err != nil {
+			return nil, err
+		}
+		if !models.HasProjectColumn(model) {
+			return nil, fmt.Errorf("%w: project_id is not supported for %s", errBadRequest, model.Kind())
+		}
+		q = q.Where("project_id = ?", id)
+	}
+	return q, nil
+}
+
+func listID(query url.Values, key string) (uint, error) {
+	id, err := strconv.ParseUint(query.Get(key), 10, 63)
+	if err != nil || id == 0 || len(query[key]) != 1 {
+		return 0, fmt.Errorf("%w: %s must be a positive integer", errBadRequest, key)
+	}
+	return uint(id), nil
+}
+
+func acceptsGzip(headers []string) bool {
+	for _, header := range headers {
+		for _, encoding := range strings.Split(header, ",") {
+			name, params, _ := strings.Cut(encoding, ";")
+			if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+				continue
+			}
+			if strings.TrimSpace(params) == "" {
+				return true
+			}
+			key, value, _ := strings.Cut(strings.TrimSpace(params), "=")
+			q, err := strconv.ParseFloat(value, 64)
+			if key == "q" && err == nil && q > 0 && q <= 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func pathID(r *http.Request) (uint, error) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 0)
 	if err != nil {
@@ -671,6 +735,15 @@ func serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Add("Vary", "Accept-Encoding")
+		if r.Method != http.MethodHead && acceptsGzip(r.Header.Values("Accept-Encoding")) {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(code)
+			zip := gzip.NewWriter(w)
+			defer zip.Close()
+			_ = json.NewEncoder(zip).Encode(body)
+			return
+		}
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(body)
 	}

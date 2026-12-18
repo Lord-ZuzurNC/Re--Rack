@@ -866,7 +866,9 @@ neutral.
 - **push** means an **in-app notification** (a bell/list in the UI) — no browser Web
   Push/VAPID, no external push service. The bell sits at the top right of Inventory, the
   views, Calendar, Reports, Requests and Templates: the bell icon alone with a bare count
-  of the unread ones. Its list is a popover that Escape or a click outside closes, headed by
+  of the unread ones among the latest 200 notifications. The list shows those 200 at
+  most, newest first. **Mark all read** and **Delete all read** still act on the
+  account's full inbox. Its list is a popover that Escape or a click outside closes, headed by
   **Mark all read** and **Delete all read**; each notification has a × that deletes it.
   The count appears once the list has loaded. A deletion leaves the list at once and
   offers *Undo* for 15 seconds; the server is told when that time is up or the page is left.
@@ -898,7 +900,9 @@ neutral.
   accounts left out. A reservation/
   power/milestone alert has no other audience — this is simpler than the M10 scheduled-
   report recipient rule (§12), which is a separate, explicitly configured list.
-- **Channels, minimally**: mail uses the account's existing email. Push (in-app) has no
+- **Channels, minimally**: mail uses the account's existing email. Each alert mail is
+  sent individually. An SMTP attempt has up to 30 seconds to connect and send.
+  Push (in-app) has no
   configuration, every account has it. The per-channel opt-outs (mail, in-app) are
   self-service: they only silence a channel. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
   don't build one here, just the plumbing each channel needs to fire at all.
@@ -1188,6 +1192,11 @@ rather than refused after the click; the server still decides every write.
   floor, sort) and shows nothing the view does not, so any account that sees the view may
   export it, a `viewer` included.
 - **Scheduling**: drives scheduled reports (§12) and reservation/milestone alerts (§11).
+- **JSON lists**: generic resource lists can filter by their direct parent and by
+  project where the resource has one. Rack and object details load their local
+  inventory and milestones, then load destination inventory when a rack is chosen
+  and power-supply choices when the power picker opens. JSON supports gzip
+  negotiation through `Accept-Encoding`.
 - **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.

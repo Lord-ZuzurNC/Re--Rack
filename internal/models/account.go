@@ -239,7 +239,7 @@ func (a *Account) history(tx *gorm.DB, email string) ([]string, error) {
 type ProjectMembership struct {
 	ID        uint    `gorm:"primaryKey" json:"id"`
 	AccountID uint    `gorm:"not null;uniqueIndex:idx_membership" json:"account_id"`
-	ProjectID uint    `gorm:"not null;uniqueIndex:idx_membership" json:"project_id"`
+	ProjectID uint    `gorm:"not null;uniqueIndex:idx_membership;index" json:"project_id"`
 	Role      string  `gorm:"not null" json:"role"`
 	Account   Account `json:"-"` // foreign key: refuses deleting a member account or project
 	Project   Project `json:"-"` // foreign key: refuses deleting a member account or project

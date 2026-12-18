@@ -194,3 +194,32 @@ func TestMigrateProjectClosed(t *testing.T) {
 		t.Fatalf("closed states = %v", states)
 	}
 }
+
+func TestConfigurePoolLimits(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	configurePool(pool)
+	var release []func() error
+	for range 12 {
+		conn, err := pool.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = append(release, conn.Close)
+	}
+	for _, close := range release {
+		if err := close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := pool.Stats(); st.MaxOpenConnections != 25 || st.Idle != 10 || st.MaxIdleClosed != 2 {
+		t.Fatalf("unexpected pool stats: %+v", st)
+	}
+}

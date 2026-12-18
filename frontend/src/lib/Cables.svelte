@@ -8,6 +8,8 @@
 	// `brief` (a rack's item cards) leaves out the rows that say the default.
 	import { tick } from 'svelte';
 	import { api } from '#lib/api';
+	import { goto } from '$app/navigation';
+	import { loadTask } from '#lib/load.svelte';
 	import Icon from '#lib/Icon.svelte';
 	import { drawText, feeds, inputText, maxCables, outletsFull, pluggedInto, POWER_UNITS, preview, providers, supplyGroups, type Cable, type Power, type PowerItem, type Unit } from '#lib/power';
 	import { objectHref, type ObjKind } from '#lib/scope';
@@ -20,6 +22,7 @@
 		item,
 		cables,
 		supplies,
+		loadSupplies,
 		sockets,
 		racks = [],
 		rooms = [],
@@ -36,7 +39,8 @@
 		kind: string; // consumer kind, e.g. 'server'
 		item: PowerItem;
 		cables: Cable[]; // every cable
-		supplies: PowerItem[]; // every power-supply
+		supplies: PowerItem[]; // connected supplies, and picker choices when loaded in advance
+		loadSupplies?: () => Promise<PowerItem[]>;
 		sockets: { id: number; name: string; shared_socket: boolean; room_id?: number }[];
 		rooms?: { id: number; name: string }[];
 		roomId?: number;
@@ -60,7 +64,9 @@
 	const mine = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === item.id));
 	const taken = $derived(mine.map((c) => `${c.provider_kind}:${c.provider_id}`));
 	const offers = $derived(providers(kind));
-	const groups = $derived(supplyGroups(supplies, racks, item.parent_type === 'rack' ? item.parent_id : undefined, nearRacks));
+	let pickerSupplies = $state<PowerItem[]>([]);
+	const pickerLoad = loadTask(() => loadSupplies!(), (value) => { pickerSupplies = value; }, () => { void goto('/login/'); });
+	const groups = $derived(supplyGroups(loadSupplies ? pickerSupplies : supplies, racks, item.parent_type === 'rack' ? item.parent_id : undefined, nearRacks));
 	let otherRacks = $state(false);
 	let otherRooms = $state(false);
 	const ownRoom = $derived(rooms.length > 0 && roomId !== undefined && sockets.some((socket) => socket.room_id === roomId));
@@ -107,6 +113,10 @@
 				say(`${item.name} unplugged from ${to} again.`);
 			}));
 		});
+	}
+	function togglePicker() {
+		picking = !picking;
+		if (picking && loadSupplies && offers.includes('power-supply')) void pickerLoad.run();
 	}
 	function close(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || !picking) return;
@@ -199,7 +209,7 @@
 		<span class="row">
 			<span class="tabular" bind:this={cableCount} tabindex="-1" aria-label="{mine.length} of {maxCables(item.power_mode)} cables connected">{mine.length} of {maxCables(item.power_mode)}</span>
 			{#if editable && mine.length < maxCables(item.power_mode)}
-				<button bind:this={toggle} class="icon" aria-label="Plug {me} into…" title="Plug into…" aria-expanded={picking} aria-controls={pickerId} onclick={() => (picking = !picking)} onkeydown={close}>
+				<button bind:this={toggle} class="icon" aria-label="Plug {me} into…" title="Plug into…" aria-expanded={picking} aria-controls={pickerId} onclick={togglePicker} onkeydown={close}>
 					<Icon name="cord" />
 				</button>
 			{/if}
@@ -212,18 +222,25 @@
 				{#if offers.includes('power-supply')}
 					<span class="head">Power supplies</span>
 					{#if skipped}<span class="note">{skipped === 'no declared draw' ? 'This item declares no draw' : 'This item declares its draw in volts'}: it adds nothing to a supply's load.</span>{/if}
-					{#each groups.filter((g) => otherRacks || !g.far) as g (g.label)}
-						<span class="where">{g.label}</span>
-						{#each g.supplies as s (s.id)}
-							{@const full = outletsFull(cables, s)}
-							<button class="small" disabled={full || taken.includes(`power-supply:${s.id}`)} onclick={() => plug('power-supply', s.id)}>
-								{s.name}{full ? ` (all ${s.outlet_count} outlets taken)` : after(s)}
-							</button>
-						{/each}
+					{#if loadSupplies && pickerLoad.loading}
+						<span role="status">Loading power supplies…</span>
+					{:else if loadSupplies && pickerLoad.error}
+						<span role="alert">{pickerLoad.error}</span>
+						<button type="button" class="small" onclick={pickerLoad.run}>Retry power supplies</button>
 					{:else}
-						<span>{groups.length ? 'none in this room' : 'none'}</span>
-					{/each}
-					{#if !otherRacks && groups.some((g) => g.far)}<button type="button" class="small" onclick={() => (otherRacks = true)} data-other-racks>Other racks…</button>{/if}
+						{#each groups.filter((g) => otherRacks || !g.far) as g (g.label)}
+							<span class="where">{g.label}</span>
+							{#each g.supplies as s (s.id)}
+								{@const full = outletsFull(cables, s)}
+								<button class="small" disabled={full || taken.includes(`power-supply:${s.id}`)} onclick={() => plug('power-supply', s.id)}>
+									{s.name}{full ? ` (all ${s.outlet_count} outlets taken)` : after(s)}
+								</button>
+							{/each}
+						{:else}
+							<span>{groups.length ? 'none in this room' : 'none'}</span>
+						{/each}
+						{#if !otherRacks && groups.some((g) => g.far)}<button type="button" class="small" onclick={() => (otherRacks = true)} data-other-racks>Other racks…</button>{/if}
+					{/if}
 				{/if}
 				<span class="head">Power sockets</span>
 				{#if kind !== 'power-supply'}<span class="note">Straight into the wall, counted in no power supply's load.</span>{/if}
