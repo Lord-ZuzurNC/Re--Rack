@@ -95,7 +95,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 	if err != nil {
 		return pdf.Doc{}, render.Drawing{}, err
 	}
-	s := render.ScopeOf(inv.objs, inv.scope, q.Filter, date(now))
+	s := render.ScopeWithContents(inv.objs, inv.contentsByRack, inv.scope, q.Filter, date(now))
 	at := locator(inv)
 	d := pdf.Doc{Lines: []string{fmt.Sprintf("Generated %s UTC.", now.UTC().Format(models.DateTimeLayout)), describe(q.Filter, inv.projects)}}
 	var shown []render.Obj
@@ -111,7 +111,7 @@ func ExportView(tx *gorm.DB, now time.Time, view string, q ViewQuery) (pdf.Doc, 
 		if !ok {
 			return d, render.Drawing{}, fmt.Errorf("%w: no floor to draw", models.ErrInvalid)
 		}
-		plan, building := floorPlan(inv, s, f)
+		plan, building := floorPlan(inv, s.Lit(inv.objs), f)
 		where := fmt.Sprintf("%s / %s", building, f.Name)
 		d.Title = "Global visual: " + where
 		here := pdf.Table{Title: "In scope on " + f.Name, Header: []string{"Kind", "Name", "Holder", "Room"}, Empty: "Nothing in scope on this floor."}
@@ -312,16 +312,22 @@ func locator(inv inventory) func(render.Obj) loc {
 	for _, x := range inv.sockets {
 		add(models.KindPowerSocket, x.ID, x.Name, x.RoomID)
 	}
-	racks := map[uint]render.Obj{}
-	for _, o := range inv.objs {
-		if o.Kind == models.KindRack {
-			racks[o.ID] = o
-		}
+	rooms := make(map[uint]models.Room, len(inv.rooms))
+	for _, r := range inv.rooms {
+		rooms[r.ID] = r
+	}
+	floors := make(map[uint]models.Floor, len(inv.floors))
+	for _, f := range inv.floors {
+		floors[f.ID] = f
+	}
+	buildings := make(map[uint]string, len(inv.buildings))
+	for _, b := range inv.buildings {
+		buildings[b.ID] = b.Name
 	}
 	return func(o render.Obj) loc {
 		var l loc
 		at := o
-		if r, ok := racks[render.RackOf(o)]; ok {
+		if r, ok := inv.rackByID[render.RackOf(o)]; ok {
 			at, l.rack, l.rackName = r, r.ID, r.Name
 		}
 		h, ok := holders[fmt.Sprintf("%s:%d", at.ParentType, at.ParentID)]
@@ -333,20 +339,11 @@ func locator(inv inventory) func(render.Obj) loc {
 			l.rackSpace = h.name
 		}
 		floor := h.floor
-		for _, r := range inv.rooms {
-			if r.ID == h.room {
-				l.roomName, floor = r.Name, r.FloorID
-			}
+		if room, ok := rooms[h.room]; ok {
+			l.roomName, floor = room.Name, room.FloorID
 		}
-		for _, f := range inv.floors {
-			if f.ID == floor {
-				l.floor = f.ID
-				for _, b := range inv.buildings {
-					if b.ID == f.BuildingID {
-						l.buildingName = b.Name
-					}
-				}
-			}
+		if f, ok := floors[floor]; ok {
+			l.floor, l.buildingName = f.ID, buildings[f.BuildingID]
 		}
 		return l
 	}
@@ -377,7 +374,7 @@ func row(o render.Obj, l loc, inv inventory) map[string]string {
 	switch {
 	case o.Kind == models.KindRack:
 		size = fmt.Sprintf("%dU", o.Height)
-		free = fmt.Sprintf("%gU", render.LargestFreeRun(o.Height, render.ContentsOf(inv.objs, o.ID)))
+		free = fmt.Sprintf("%gU", render.LargestFreeRun(o.Height, inv.contentsByRack[o.ID]))
 		l.rackName = ""
 	case l.rack != 0 && o.UPosition == nil:
 		position, size = "frame", fmt.Sprintf("%dU", o.SizeU)
@@ -421,31 +418,33 @@ func pendingClaims(tx *gorm.DB, racks []render.Obj) (map[uint][]render.Obj, erro
 	for i, rack := range racks {
 		ids[i] = rack.ID
 	}
-	var requests []models.Request
-	if err := tx.Where("type = ? AND status = ? AND rack_id IN ?", models.RequestRackPosition, models.StatusPending, ids).Order("id").Find(&requests).Error; err != nil {
-		return nil, err
-	}
-	for _, req := range requests {
-		item, err := req.Placeholder()
-		if err != nil {
-			return nil, fmt.Errorf("pending request #%d: %w", req.ID, err)
+	for batch := range slices.Chunk(ids, models.QueryBatchSize) {
+		var requests []models.Request
+		if err := tx.Where("type = ? AND status = ? AND rack_id IN ?", models.RequestRackPosition, models.StatusPending, batch).Order("id").Find(&requests).Error; err != nil {
+			return nil, err
 		}
-		o := render.Obj{ID: req.ID, Kind: req.ItemKind}
-		var depth string
-		var rail *string
-		switch v := item.(type) {
-		case *models.Server:
-			o.UPosition, o.SizeU, depth, rail = v.UPosition, v.Size, v.Depth, v.Rail
-		case *models.Equipment:
-			o.UPosition, o.SizeU, depth, rail = v.UPosition, v.SizeU, v.Depth, v.Rail
-		case *models.PowerSupply:
-			o.UPosition, o.SizeU = v.UPosition, v.SizeU
+		for _, req := range requests {
+			item, err := req.Placeholder()
+			if err != nil {
+				return nil, fmt.Errorf("pending request #%d: %w", req.ID, err)
+			}
+			o := render.Obj{ID: req.ID, Kind: req.ItemKind}
+			var depth string
+			var rail *string
+			switch v := item.(type) {
+			case *models.Server:
+				o.UPosition, o.SizeU, depth, rail = v.UPosition, v.Size, v.Depth, v.Rail
+			case *models.Equipment:
+				o.UPosition, o.SizeU, depth, rail = v.UPosition, v.SizeU, v.Depth, v.Rail
+			case *models.PowerSupply:
+				o.UPosition, o.SizeU = v.UPosition, v.SizeU
+			}
+			if o.UPosition == nil {
+				continue
+			}
+			o.Rails = render.RailsOf(o.Kind, o.UPosition, depth, rail)
+			claims[*req.RackID] = append(claims[*req.RackID], o)
 		}
-		if o.UPosition == nil {
-			continue
-		}
-		o.Rails = render.RailsOf(o.Kind, o.UPosition, depth, rail)
-		claims[*req.RackID] = append(claims[*req.RackID], o)
 	}
 	return claims, nil
 }

@@ -3,7 +3,7 @@
 // override of a system-engineer's decision included.
 import { mountFields, type Kind, type MountForm, type RackSlot } from './rack';
 import { OBJ_PATHS, type ObjKind } from './scope';
-import { formatDate } from './dates';
+import { formatDate, utcDay } from './dates';
 import { named } from './text';
 
 export interface Request {
@@ -135,8 +135,10 @@ export const reserveHref = (kind: string, id: number): string | null =>
 type ReservationItem = { id: number; project_id?: number | null; reservation_from?: string | null; reservation_to?: string | null };
 
 /** Matches the server's item-reservation ownership and window checks. */
-export const itemReserveHref = (kind: string, item: ReservationItem, fileable: { id: number }[]): string | null =>
-	item.reservation_from == null && item.reservation_to == null && fileable.some((p) => p.id === item.project_id) ? reserveHref(kind, item.id) : null;
+export function itemReserveHref(kind: string, item: ReservationItem, fileable: { id: number }[]): string | null {
+	const available = item.reservation_to == null ? item.reservation_from == null : utcDay(new Date(item.reservation_to)) < utcDay();
+	return available && fileable.some((p) => p.id === item.project_id) ? reserveHref(kind, item.id) : null;
+}
 
 /** Internal racks take every fileable project. Other racks take only their own. */
 export function rackFilingProjects<T extends { id: number }>(rack: ReservationItem & { tags: string[] }, fileable: T[]): T[] {

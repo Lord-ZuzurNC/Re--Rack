@@ -465,6 +465,12 @@ func TestPowerAndMilestone(t *testing.T) {
 func TestVMReservation(t *testing.T) {
 	w := newWorld(t)
 	host := w.server("host", nil, nil, nil)
+	if err := models.AddRelation(w.db, models.KindServer, host.ID, "a::vm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.AddRelation(w.db, models.KindServer, host.ID, "b::vm"); err != nil {
+		t.Fatal(err)
+	}
 	vm := func(status string, to time.Time) *models.Request {
 		r := &models.Request{AccountID: 2, ProjectID: w.pa, Type: models.RequestVM, Status: status, ServerID: &host.ID,
 			Reservation: models.Reservation{ReservationTo: &to}}
@@ -488,6 +494,15 @@ func TestVMReservation(t *testing.T) {
 	w.mustTick()
 	if got := w.inbox()[2]; !slices.Contains(got, fmt.Sprintf("reservation-expired request:%d", approved.ID)) {
 		t.Errorf("after its end = %v, want it expired", got)
+	}
+	if err := models.DropRelation(w.db, models.KindServer, host.ID, "a::vm"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Current(w.db, days(4)); err != nil || len(got) != 0 {
+		t.Errorf("after stopping A's hosting: alerts = %v, error = %v", got, err)
+	}
+	if err := models.AddRelation(w.db, models.KindServer, host.ID, "a::vm"); err != nil {
+		t.Fatal(err)
 	}
 	if err := w.db.Delete(approved).Error; err != nil {
 		t.Fatal(err)
@@ -589,5 +604,50 @@ func TestTickSkipsDeactivatedRecipients(t *testing.T) {
 	}
 	if m := w.mail.sent; len(m) != 1 || m[0].to != "admin@x.io" || m[0].subject != "Re::Rack alert: reservation-expired" {
 		t.Errorf("mail = %+v", m)
+	}
+}
+
+func TestTickBatchesAndAlertsNewRecipients(t *testing.T) {
+	w := newWorld(t)
+	const events = 510
+	servers := make([]models.Server, events)
+	for i := range servers {
+		servers[i] = models.Server{Base: models.Base{Name: fmt.Sprint(i)}, Owned: models.Owned{ProjectID: &w.pa},
+			Parent: models.Parent{ParentType: models.KindStockArea, ParentID: w.stock}, Size: 1, Depth: "half",
+			Reservation: models.Reservation{ReservationTo: ptime(days(-1))}}
+	}
+	if err := w.db.CreateInBatches(&servers, 500).Error; err != nil {
+		t.Fatal(err)
+	}
+	assertCounts := func(recipients int) {
+		t.Helper()
+		for _, model := range []any{&models.AlertLog{}, &models.Notification{}, &models.FiredAlert{}} {
+			want := int64(events * recipients)
+			if _, history := model.(*models.FiredAlert); history {
+				want = events
+			}
+			var got int64
+			if err := w.db.Model(model).Count(&got).Error; err != nil || got != want {
+				t.Fatalf("%T count = %d, %v, want %d", model, got, err, want)
+			}
+		}
+		if got := len(w.mail.sent); got != events*recipients {
+			t.Fatalf("sent %d individual mails, want %d", got, events*recipients)
+		}
+	}
+	w.mustTick()
+	assertCounts(3)
+	w.mustTick()
+	assertCounts(3)
+	w.mustCreate(&models.ProjectMembership{AccountID: 4, ProjectID: w.pa, Role: models.RoleEngineer})
+	w.mustTick()
+	assertCounts(4)
+	if err := w.db.Model(&models.Server{}).Where("project_id = ?", w.pa).Update("reservation_to", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	w.mustTick()
+	var left int64
+	if err := w.db.Model(&models.AlertLog{}).Count(&left).Error; err != nil || left != 0 {
+		t.Fatalf("stale logs = %d, %v", left, err)
 	}
 }

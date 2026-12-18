@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -91,8 +92,14 @@ func Requests(mux *http.ServeMux, db *gorm.DB) {
 				return 0, nil, fmt.Errorf("%w: viewers can change their display name only", errForbidden)
 			}
 		} else {
-			a.MuteMail, a.MuteInApp = in.MuteMail != nil && *in.MuteMail, in.MuteInApp != nil && *in.MuteInApp
-			fields = append(fields, "mute_mail", "mute_in_app")
+			if in.MuteMail != nil {
+				a.MuteMail = *in.MuteMail
+				fields = append(fields, "mute_mail")
+			}
+			if in.MuteInApp != nil {
+				a.MuteInApp = *in.MuteInApp
+				fields = append(fields, "mute_in_app")
+			}
 		}
 		if err := a.Validate(); err != nil {
 			return 0, nil, err
@@ -110,6 +117,16 @@ func (rq requests) withdraw(r *http.Request) (int, any, error) {
 	}
 	return http.StatusNoContent, nil, rq.db.Transaction(func(tx *gorm.DB) error {
 		var req models.Request
+		if err := find(tx, &req, id); err != nil {
+			return err
+		}
+		if req.Type == models.RequestRackPosition {
+			kind, rackID := req.Target()
+			if err := models.Lock(tx, kind, rackID); err != nil {
+				return err
+			}
+		}
+		req = models.Request{}
 		if err := find(tx.Clauses(clause.Locking{Strength: "UPDATE"}), &req, id); err != nil {
 			return err
 		}
@@ -128,7 +145,13 @@ func (rq requests) withdraw(r *http.Request) (int, any, error) {
 		if err := checkOpenProjects(tx, req.ProjectID); err != nil {
 			return err
 		}
-		return tx.Delete(&req).Error
+		if err := tx.Delete(&req).Error; err != nil {
+			return err
+		}
+		if req.Status == models.StatusApproved {
+			return models.PruneRequestRackRelation(tx, &req)
+		}
+		return nil
 	})
 }
 
@@ -172,10 +195,11 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 		if err := checkOpenProjects(tx, req.ProjectID); err != nil {
 			return err
 		}
-		if err := req.Validate(rq.now()); err != nil {
+		now := rq.now()
+		if err := req.Validate(now); err != nil {
 			return err
 		}
-		if _, err := placeholder(tx, &req); err != nil {
+		if _, err := placeholder(tx, &req, now); err != nil {
 			return err
 		}
 		if err := tx.Create(&req).Error; err != nil {
@@ -190,12 +214,12 @@ func (rq requests) file(r *http.Request) (int, any, error) {
 // a rack, the landing rule of a move (mayLand). A vm request has no item
 // (nil): its server must be internal (vmHost). Nor has an item-reservation
 // request: its item must be free to reserve (reservable).
-func placeholder(tx *gorm.DB, req *models.Request) (models.Model, error) {
+func placeholder(tx *gorm.DB, req *models.Request, now time.Time) (models.Model, error) {
 	switch req.Type {
 	case models.RequestVM:
 		return nil, vmHost(tx, req)
 	case models.RequestItemReservation:
-		return nil, reservable(tx, req)
+		return nil, reservable(tx, req, now)
 	}
 	item, err := req.Placeholder()
 	if err != nil {
@@ -228,7 +252,7 @@ func vmHost(tx *gorm.DB, req *models.Request) error {
 // reservable refuses an item-reservation request whose item does not exist,
 // is not of the request's project (an internal one has none), or already
 // carries a window: checked at filing and again at approval, as a slot is.
-func reservable(tx *gorm.DB, req *models.Request) error {
+func reservable(tx *gorm.DB, req *models.Request, now time.Time) error {
 	k, id := req.Target()
 	item := models.New(k)
 	switch err := find(tx, item, id); {
@@ -245,8 +269,8 @@ func reservable(tx *gorm.DB, req *models.Request) error {
 		}
 		return fmt.Errorf("%w: %s is unavailable to %s. Choose an object owned by that project", errForbidden, itemLabel, project)
 	}
-	if w := item.(interface{ Window() *models.Reservation }).Window(); w.ReservationFrom != nil || w.ReservationTo != nil {
-		return fmt.Errorf("%w: %s already has a reservation window. Choose another object or clear its existing window first", models.ErrConflict, itemLabel)
+	if w := item.(interface{ Window() *models.Reservation }).Window(); w.BlocksRenewal(now) {
+		return fmt.Errorf("%w: %s already has a reservation window. Choose another object or wait until its reservation ends", models.ErrConflict, itemLabel)
 	}
 	return nil
 }
@@ -281,7 +305,11 @@ func mayLand(tx *gorm.DB, req *models.Request) error {
 
 func (rq requests) list(r *http.Request) (int, any, error) {
 	list := []models.Request{}
-	if err := rq.db.Order("id").Find(&list).Error; err != nil {
+	query := rq.db.Model(&models.Request{})
+	if r.URL.Query().Get("active_hosting") == "true" {
+		query = query.Where("type <> ? OR status <> ? OR EXISTS (?)", models.RequestVM, models.StatusApproved, models.VMHostingTag(rq.db))
+	}
+	if err := query.Order("id").Find(&list).Error; err != nil {
 		return 0, nil, err
 	}
 	ptrs := make([]*models.Request, len(list))
@@ -310,26 +338,30 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 	if err != nil {
 		return err
 	}
-	var ids []uint
+	ids := map[uint]struct{}{}
 	for _, req := range reqs {
-		ids = append(ids, req.ProjectID)
+		ids[req.ProjectID] = struct{}{}
 	}
-	var closedIDs []uint
-	if len(ids) != 0 {
-		if err := tx.Model(&models.Project{}).Where("id IN ? AND closed = ?", ids, true).Pluck("id", &closedIDs).Error; err != nil {
+	closedIDs := map[uint]bool{}
+	for batch := range slices.Chunk(slices.Collect(maps.Keys(ids)), models.QueryBatchSize) {
+		var found []uint
+		if err := tx.Model(&models.Project{}).Where("id IN ? AND closed = ?", batch, true).Pluck("id", &found).Error; err != nil {
 			return err
+		}
+		for _, id := range found {
+			closedIDs[id] = true
 		}
 	}
 	for _, req := range reqs {
 		req.CanApprove = authz.CanDecide(a, ms, req)
 		req.CanDelete = authz.CanWithdraw(a, ms, req)
 		if req.Status == models.StatusPending {
-			req.BlockedBy, err = blocker(tx, req)
+			req.BlockedBy, err = blocker(tx, req, rq.now())
 			if err != nil {
 				return err
 			}
 		}
-		if slices.Contains(closedIDs, req.ProjectID) {
+		if closedIDs[req.ProjectID] {
 			req.CanApprove, req.CanDelete = false, false
 			req.DecisionReason = "This project is closed. Reopen it before making changes."
 		} else if !req.CanApprove {
@@ -340,7 +372,7 @@ func (rq requests) annotate(tx *gorm.DB, a models.Account, reqs ...*models.Reque
 }
 
 // blocker returns the first approval whose live result occupies the target.
-func blocker(tx *gorm.DB, req *models.Request) (*uint, error) {
+func blocker(tx *gorm.DB, req *models.Request, now time.Time) (*uint, error) {
 	if req.Type == models.RequestVM {
 		return nil, nil
 	}
@@ -358,7 +390,7 @@ func blocker(tx *gorm.DB, req *models.Request) (*uint, error) {
 		return nil, err
 	}
 	for i := range approved {
-		blocks, err := approved[i].Blocks(tx, req)
+		blocks, err := approved[i].Blocks(tx, req, now)
 		if err != nil {
 			return nil, err
 		}
@@ -376,23 +408,25 @@ func name(tx *gorm.DB, reqs []*models.Request) error {
 	if len(reqs) == 0 {
 		return nil
 	}
-	var ids []uint
+	ids := map[uint]struct{}{}
 	for _, req := range reqs {
-		ids = append(ids, req.AccountID)
+		ids[req.AccountID] = struct{}{}
 		if req.DecidedBy != nil {
-			ids = append(ids, *req.DecidedBy)
+			ids[*req.DecidedBy] = struct{}{}
 		}
 		if p := req.PreviousDecision; p != nil && p.DecidedBy != nil {
-			ids = append(ids, *p.DecidedBy)
+			ids[*p.DecidedBy] = struct{}{}
 		}
 	}
-	var accs []models.Account
-	if err := tx.Where("id IN ?", ids).Find(&accs).Error; err != nil {
-		return err
-	}
 	labels := map[uint]string{}
-	for i := range accs {
-		labels[accs[i].ID] = accs[i].Label()
+	for batch := range slices.Chunk(slices.Collect(maps.Keys(ids)), models.QueryBatchSize) {
+		var accs []models.Account
+		if err := tx.Where("id IN ?", batch).Find(&accs).Error; err != nil {
+			return err
+		}
+		for i := range accs {
+			labels[accs[i].ID] = accs[i].Label()
+		}
 	}
 	for _, req := range reqs {
 		if k, id := req.Target(); id != 0 {
@@ -455,17 +489,17 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 		a := account(r)
 		var req models.Request
 		return http.StatusOK, &req, rq.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-			if status == models.StatusApproved {
-				// Serialize approvals before locking any conflicting request rows.
-				if err := find(tx, &req, id); err != nil {
-					return err
-				}
+			if err := find(tx, &req, id); err != nil {
+				return err
+			}
+			if status == models.StatusApproved || req.Type == models.RequestRackPosition {
+				// Lock the rack before its requests when approving or removing a relation.
 				kind, targetID := req.Target()
 				if err := models.Lock(tx, kind, targetID); err != nil {
 					return err
 				}
-				req = models.Request{}
 			}
+			req = models.Request{}
 			locked := tx.Clauses(clause.Locking{Strength: "UPDATE"})
 			if err := find(locked, &req, id); err != nil {
 				return err
@@ -490,7 +524,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			}
 			now := rq.now().UTC()
 			if status == models.StatusApproved {
-				blockedBy, err := blocker(tx, &req)
+				blockedBy, err := blocker(tx, &req, now)
 				if err != nil {
 					return err
 				}
@@ -521,7 +555,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 						return err
 					}
 				}
-				if err := approve(tx, &req); err != nil {
+				if err := approve(tx, &req, now); err != nil {
 					message := strings.TrimPrefix(err.Error(), "conflict: ")
 					if errors.Is(err, models.ErrConflict) {
 						message, _, _ = strings.Cut(message, ". Try ")
@@ -546,6 +580,11 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			req.RejectionReason = strings.TrimSpace(input.Reason)
 			if err := tx.Save(&req).Error; err != nil {
 				return err
+			}
+			if status == models.StatusRejected && req.PreviousDecision != nil && req.PreviousDecision.Status == models.StatusApproved {
+				if err := models.PruneRequestRackRelation(tx, &req); err != nil {
+					return err
+				}
 			}
 			return rq.annotate(tx, a, &req)
 		})
@@ -578,9 +617,9 @@ func decisionRefusal(a models.Account, ms []models.ProjectMembership, req *model
 
 // approve creates the placeholder with its target already locked, then marks
 // an internal target as used by the project (relate).
-func approve(tx *gorm.DB, req *models.Request) error {
+func approve(tx *gorm.DB, req *models.Request, now time.Time) error {
 	kind, id := req.Target()
-	item, err := placeholder(tx, req)
+	item, err := placeholder(tx, req, now)
 	if err != nil {
 		return err
 	}
@@ -602,11 +641,12 @@ func approve(tx *gorm.DB, req *models.Request) error {
 // when that target is internal (SPEC §4, §6): "<tag>::srv" on a rack for a
 // rack-position request, "<tag>::vm" on a server for a vm one; a rack-space
 // request relates nothing, nor does a request into the project's own rack.
-// Approving adds it, if not there yet; overriding an approval drops it unless
-// another approved request of the project still targets the same item.
+// Approving adds it if absent. Overriding a VM approval drops its relation
+// unless another approval still targets the server. Rack relations are
+// pruned after the request and its placed item have been updated.
 func relate(tx *gorm.DB, req *models.Request, add bool) error {
 	k, id := req.Target()
-	if k == models.KindRackSpace {
+	if k == models.KindRackSpace || (k == models.KindRack && !add) {
 		return nil
 	}
 	var p models.Project
@@ -642,8 +682,7 @@ func unreserve(tx *gorm.DB, req *models.Request) error {
 
 // unapprove deletes the placeholder an approval of req created, if any and
 // still there, as a plain DELETE would: refused while it contains anything.
-// Overriding an approval also drops the relation it added (relate) and a vm
-// request's reservation alerts.
+// Overriding a VM approval also checks its relation and clears its alerts.
 func unapprove(tx *gorm.DB, req *models.Request) error {
 	if req.Type == models.RequestItemReservation {
 		return unreserve(tx, req)

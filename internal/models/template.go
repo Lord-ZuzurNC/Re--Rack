@@ -2,6 +2,8 @@ package models
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -84,12 +86,16 @@ func Labels(tx *gorm.DB, emails ...string) (map[string]string, error) {
 	for _, e := range emails {
 		names[e] = e
 	}
-	var accounts []Account
-	err := tx.Where("email IN ?", emails).Find(&accounts).Error
-	for _, a := range accounts {
-		names[a.Email] = a.Label()
+	for batch := range slices.Chunk(slices.Collect(maps.Keys(names)), QueryBatchSize) {
+		var accounts []Account
+		if err := tx.Where("email IN ?", batch).Find(&accounts).Error; err != nil {
+			return names, err
+		}
+		for _, a := range accounts {
+			names[a.Email] = a.Label()
+		}
 	}
-	return names, err
+	return names, nil
 }
 
 // BeforeDelete refuses deleting the seeded template.

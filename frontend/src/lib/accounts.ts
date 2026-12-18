@@ -1,9 +1,7 @@
-import { api } from '#lib/api';
+import { putFresh as putResource } from './put-fresh';
 import type { Account } from '#lib/settings';
 
 // Account lists can be stale. Merge the edit into the current server copy.
-export async function putFresh(id: number, change: Partial<Account>) {
-	const path = `accounts/${id}`;
-	const fresh = await api<Account>('GET', path);
-	return api('PUT', path, { ...fresh, ...change });
+export function putFresh(id: number, change: Partial<Account>) {
+	return putResource<Account>(`accounts/${id}`, change);
 }

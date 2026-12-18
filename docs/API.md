@@ -67,7 +67,9 @@ Protected `/api/v1/*` routes require a valid session cookie or
 `Authorization: Bearer <API bearer token>` (`401` without either). `GET /api/v1/me`
 returns the signed-in account. When both credentials are sent, the session cookie takes
 precedence. `PUT /api/v1/me` lets every role set its own `display_name`. A viewer
-sends only that field. Alert preferences remain available to technicians and admins.
+sends only that field. Technicians and admins can also update `mute_mail` and
+`mute_in_app`. Each mute changes only when its field contains a boolean, including
+`false` to unmute.
 
 Cookie-authenticated requests other than `GET`, `HEAD` and `OPTIONS` must echo the
 `rerack_csrf` cookie in `X-CSRF-Token`. They must also send a same-origin `Origin` header
@@ -126,12 +128,26 @@ creation), and only once empty (`409`).
 
 Every entity of SPEC §2 has the same JSON CRUD routes under `/api/v1/<resource>`:
 `POST` (create), `GET` (list), `GET /{id}`, `PUT /{id}` (full replace), `DELETE /{id}`.
+Before replacing an object, the browser fetches its current state and applies the
+edited fields to it.
 
 Resources: `buildings`, `floors`, `rooms`, `rack-spaces`, `tables`, `stock-areas`,
 `power-sockets`, `racks`, `servers`, `equipment`, `non-rack-equipment`, `power-supplies`,
 `projects`, `power-cables`, `milestone-events`, `building-templates`, plus `accounts`
 (no plain `POST`, see above) and `project-memberships`. `power-cables` has no `PUT`
 (`405`): unplug and replace a cable.
+
+Generic resource lists accept `parent_type` and `parent_id` together, for example
+`GET /api/v1/servers?parent_type=rack&parent_id=3`. The same pair works for entities
+with a fixed parent, such as `GET /api/v1/rooms?parent_type=floor&parent_id=2`.
+On racks, servers, equipment, non-rack equipment, power supplies, milestone events
+and project memberships, `project_id` filters by the stored project ID. The filters
+combine with each other and with `tag` where applicable. IDs are positive integers.
+Incomplete, malformed or unsupported filters return `400`. A valid filter with no
+matches returns `[]`. List permissions and ID order are the same with or without a filter.
+
+Send `Accept-Encoding: gzip` to receive compressed JSON with `Content-Encoding: gzip`.
+JSON responses include `Vary: Accept-Encoding`.
 
 Containers with a single possible parent reference it by id (`building_id`, `floor_id`,
 `room_id`). Anything that can sit in several kinds of container uses `parent_type` +
@@ -414,13 +430,14 @@ request's window (`item-reservation` instead puts the window on an existing item
   server, which must be tagged `internal` (`422` otherwise). It creates no item and takes
   no `item_kind`, and an `item` of at most `{"name"}`, what the filer calls the VMs, kept on
   the request (anything else `422`). Its window stays on the request: once approved, the
-  reservation alerts fire on it with `object_kind` `request` and the request's id.
+  reservation alerts fire on it with `object_kind` `request` and the request's id
+  while the server carries the project's `::vm` tag.
 - `item-reservation`: `{"type":"item-reservation","item_kind":"rack|server|equipment|non-rack-equipment|power-supply","item_id"}`
   asks for a window on that existing item. It creates nothing and takes no `item` nor
   other target (`422`), and `reservation_to` is required (`422`). The item must exist
   (`422`), be of the request's project (`403`; an `internal` item has none) and carry no
-  window yet (`409`), at filing and again at approval. Approving sets the request's window
-  on the item; rejecting a pending one changes nothing; a project-manager overriding the
+  window that ends today or later in UTC (`409`), at filing and again at approval.
+  Approving sets or replaces the item's window; rejecting a pending one changes nothing; a project-manager overriding the
   approval clears the item's window unless its `reservation_to` changed since. Deleting
   the item deletes the requests naming it.
 
@@ -431,9 +448,12 @@ the parent, project, window, id or tags: the request does.
 Approving writes the relation tag of the request's project on an `internal` target that
 lacks it: `<project tag>::srv` on the rack of a `rack-position` request,
 `<project tag>::vm` on the server of a `vm` one (nothing for a rack-space request, nor
-into the project's own rack). A project-manager overriding an approval into a rejection removes
-it again unless another approved request of the project still targets that rack or
-server. Deleting a server deletes the `vm` requests targeting it.
+into the project's own rack). A rack loses its project's `::srv` tag when it has
+neither an item owned by that project nor an approved rack-position request from it.
+The check runs in the same transaction when an item leaves, changes owner or is
+deleted, or when an approved request is withdrawn or overridden. Overriding a VM
+approval removes its relation if no other approved request of that project targets
+the server. Deleting a server deletes the `vm` requests targeting it.
 
 | Route | Who |
 | ----- | --- |
@@ -516,7 +536,7 @@ nothing. A failed mail is logged, not retried.
 
 | Route | Who |
 | ----- | --- |
-| `GET /api/v1/notifications` | the logged-in account: its own in-app alerts, newest first |
+| `GET /api/v1/notifications` | the logged-in account: its latest 200 in-app alerts, newest first |
 | `POST /api/v1/notifications/{id}/read` | the same, on one of its own (`404` for anyone else's) |
 | `POST /api/v1/notifications/read` | the same: marks all its own unread ones read (`204`) |
 | `DELETE /api/v1/notifications/{id}` | the same: deletes one of its own from its list (`204`; `404` for anyone else's). Each notification has a single recipient, so no one else's list changes |

@@ -594,3 +594,47 @@ func TestValidateParentLocksRackParents(t *testing.T) {
 		}
 	}
 }
+
+func TestScaleIndexes(t *testing.T) {
+	tx := testDB(t)
+	for _, entry := range []struct {
+		model any
+		name  string
+		cols  []string
+	}{
+		{&Rack{}, "idx_racks_parent", []string{"parent_type", "parent_id"}},
+		{&Server{}, "idx_servers_parent", []string{"parent_type", "parent_id"}},
+		{&Server{}, "idx_servers_reservation_to", []string{"reservation_to"}},
+		{&Equipment{}, "idx_equipment_parent", []string{"parent_type", "parent_id"}},
+		{&PowerSupply{}, "idx_power_supplies_parent", []string{"parent_type", "parent_id"}},
+		{&NonRackEquipment{}, "idx_non_rack_equipments_parent", []string{"parent_type", "parent_id"}},
+		{&StockArea{}, "idx_stock_areas_parent", []string{"parent_type", "parent_id"}},
+		{&Floor{}, "idx_floors_building_id", []string{"building_id"}},
+		{&Room{}, "idx_rooms_floor_id", []string{"floor_id"}},
+		{&RackSpace{}, "idx_rack_spaces_room_id", []string{"room_id"}},
+		{&Table{}, "idx_tables_room_id", []string{"room_id"}},
+		{&PowerSocket{}, "idx_power_sockets_room_id", []string{"room_id"}},
+		{&Request{}, "idx_requests_item", []string{"item_kind", "item_id"}},
+		{&Request{}, "idx_requests_rack_id", []string{"rack_id"}},
+		{&Request{}, "idx_requests_rack_space_id", []string{"rack_space_id"}},
+		{&Request{}, "idx_requests_server_id", []string{"server_id"}},
+		{&Notification{}, "idx_notifications_inbox", []string{"account_id", "id"}},
+		{&Notification{}, "idx_notifications_object", []string{"object_kind", "object_id"}},
+		{&AlertLog{}, "idx_alert_logs_object", []string{"object_kind", "object_id"}},
+		{&FiredAlert{}, "idx_fired_alerts_object", []string{"object_kind", "object_id"}},
+		{&Report{}, "idx_reports_schedule_id", []string{"schedule_id"}},
+		{&ProjectMembership{}, "idx_project_memberships_project_id", []string{"project_id"}},
+	} {
+		if !tx.Migrator().HasIndex(entry.model, entry.name) {
+			t.Errorf("%T is missing %s", entry.model, entry.name)
+			continue
+		}
+		var columns []string
+		if err := tx.Raw(`SELECT name FROM pragma_index_info(?) ORDER BY seqno`, entry.name).Scan(&columns).Error; err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(columns, entry.cols) {
+			t.Errorf("%s = %v, want %v", entry.name, columns, entry.cols)
+		}
+	}
+}

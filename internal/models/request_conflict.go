@@ -42,7 +42,7 @@ func (r *Request) ConflictsWith(other *Request) bool {
 
 // Blocks checks the live result of an approval, since its item may have moved
 // or its reservation may have been cleared.
-func (r *Request) Blocks(tx *gorm.DB, pending *Request) (bool, error) {
+func (r *Request) Blocks(tx *gorm.DB, pending *Request, now time.Time) (bool, error) {
 	if r.Type != pending.Type || r.ItemID == nil {
 		return false, nil
 	}
@@ -59,7 +59,7 @@ func (r *Request) Blocks(tx *gorm.DB, pending *Request) (bool, error) {
 			return false, nil
 		}
 		window := item.(interface{ Window() *Reservation }).Window()
-		return window.ReservationFrom != nil || window.ReservationTo != nil, nil
+		return window.BlocksRenewal(now) && window.ReservationTo != nil && r.ReservationTo != nil && window.ReservationTo.Equal(*r.ReservationTo), nil
 	}
 	if parent, ok := item.(interface{ ParentRef() (Kind, uint) }); ok {
 		k, i := parent.ParentRef()

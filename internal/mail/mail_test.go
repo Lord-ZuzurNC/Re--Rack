@@ -1,13 +1,17 @@
 package mail
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/smtp"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLogMailerSend(t *testing.T) {
@@ -56,11 +60,14 @@ func TestSMTPSend(t *testing.T) {
 	var gotAddr, gotFrom string
 	var gotTo []string
 	var gotMsg string
-	sendMail = func(addr string, _ smtp.Auth, from string, to []string, msg []byte) error {
+	sendMail = func(ctx context.Context, addr string, _ smtp.Auth, from string, to []string, msg []byte) error {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) <= 0 || time.Until(deadline) > sendTimeout {
+			t.Errorf("send deadline = %v, present %v", deadline, ok)
+		}
 		gotAddr, gotFrom, gotTo, gotMsg = addr, from, to, string(msg)
 		return nil
 	}
-	defer func() { sendMail = smtp.SendMail }()
+	defer func() { sendMail = sendSMTP }()
 
 	m := SMTP{Addr: "relay:587", From: "rack@example.com"}
 	var buf strings.Builder
@@ -77,8 +84,85 @@ func TestSMTPSend(t *testing.T) {
 		t.Errorf("a sent mail's own log should name who and the subject, never the body: %q", logged)
 	}
 
-	sendMail = func(string, smtp.Auth, string, []string, []byte) error { return errors.New("refused") }
+	sendMail = func(context.Context, string, smtp.Auth, string, []string, []byte) error { return errors.New("refused") }
 	if err := m.Send(context.Background(), "a@example.com", "Hi", "x"); err == nil || !strings.Contains(err.Error(), "mail to a@example.com: refused") {
 		t.Errorf("failure = %v", err)
+	}
+}
+
+func TestSMTPExchangeTimesOutOnStalledRelay(t *testing.T) {
+	conn, relay := net.Pipe()
+	defer conn.Close()
+	defer relay.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	stalled := make(chan error, 1)
+	go func() {
+		if _, err := fmt.Fprint(relay, "220 test relay\r\n"); err != nil {
+			stalled <- err
+			return
+		}
+		line, err := bufio.NewReader(relay).ReadString('\n')
+		if err == nil && !strings.HasPrefix(line, "EHLO ") {
+			err = fmt.Errorf("expected EHLO, got %q", line)
+		}
+		stalled <- err
+		// Hold the connection open without answering the greeting.
+	}()
+	err := smtpExchange(ctx, conn, "localhost", nil, "sender@example.com", []string{"to@example.com"}, []byte("body"))
+	if e := <-stalled; e != nil {
+		t.Fatal(e)
+	}
+	if err == nil || ctx.Err() == nil && !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("stalled SMTP exchange returned %v", err)
+	}
+}
+
+func TestSMTPExchangeDeliversMessage(t *testing.T) {
+	conn, relay := net.Pipe()
+	defer conn.Close()
+	defer relay.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- func() error {
+			if _, err := fmt.Fprint(relay, "220 test relay\r\n"); err != nil {
+				return err
+			}
+			read := bufio.NewReader(relay)
+			for _, step := range []struct{ want, answer string }{
+				{"EHLO localhost", "250 hello\r\n"},
+				{"MAIL FROM:<sender@example.com>", "250 OK\r\n"},
+				{"RCPT TO:<to@example.com>", "250 OK\r\n"},
+				{"DATA", "354 ready\r\n"},
+				{"..body", ""}, // SMTP dot-stuffs the leading dot.
+				{".", "250 queued\r\n"},
+				{"QUIT", "221 bye\r\n"},
+			} {
+				line, err := read.ReadString('\n')
+				if err != nil {
+					return err
+				}
+				if line != step.want+"\r\n" {
+					return fmt.Errorf("relay read %q, want %q", line, step.want)
+				}
+				if step.answer != "" {
+					if _, err := fmt.Fprint(relay, step.answer); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}()
+	}()
+	err := smtpExchange(ctx, conn, "localhost", nil, "sender@example.com", []string{"to@example.com"}, []byte(".body"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

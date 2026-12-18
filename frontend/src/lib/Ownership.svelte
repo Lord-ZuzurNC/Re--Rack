@@ -48,10 +48,12 @@
 	let editing = $state(false);
 	let confirmation = $state<Stakes>();
 	let projectId = $state('');
+	let originalProject = $state<number | null>(null);
+	let originalTags: string[];
 	let tags = $state<string[]>([]);
 	let globalRole = $state('');
 	const object = $derived(ownsProject(path));
-	const changingProject = $derived((projectId === '' ? null : Number(projectId)) !== (item.project_id ?? null));
+	const changingProject = $derived((projectId === '' ? null : Number(projectId)) !== originalProject);
 	const needsConfirmation = $derived(inlineCard && changingProject && projectStakes);
 	const split = $derived(splitTags(item.tags ?? []));
 	// On the object's card the project line already says Internal: its tag is not repeated.
@@ -61,7 +63,7 @@
 	const refusal = $derived(tagRefusal(path, globalRole, item.tags ?? [], sent, projectId === '' ? null : Number(projectId)));
 
 	$effect(() => {
-		const changed = editing && JSON.stringify(tags) !== JSON.stringify(split.shared);
+		const changed = editing && JSON.stringify(tags) !== JSON.stringify(originalTags);
 		const report = onDirty;
 		if (changed && report) {
 			untrack(() => report(true));
@@ -70,8 +72,10 @@
 	});
 
 	function edit() {
-		projectId = item.project_id == null ? '' : String(item.project_id);
-		tags = [...split.shared];
+		originalProject = item.project_id ?? null;
+		projectId = originalProject == null ? '' : String(originalProject);
+		originalTags = [...split.shared];
+		tags = [...originalTags];
 		editing = true;
 		if (!globalRole)
 			run(async () => {
@@ -82,10 +86,15 @@
 	function save(e: SubmitEvent) {
 		e.preventDefault();
 		if (needsConfirmation && !confirmation?.validate()) return;
-		const body = { ...item, tags: sent, ...(object && { project_id: projectId === '' ? null : Number(projectId) }) };
+		const added = tags.filter((t) => !originalTags.includes(t));
+		const removed = originalTags.filter((t) => !tags.includes(t));
+		const project = object && changingProject ? { project_id: projectId === '' ? null : Number(projectId) } : {};
 		run(async () => {
-			const before = $state.snapshot(item);
-			const saved = await api<Owned>('PUT', `${path}/${item.id}`, body);
+			let before!: Owned;
+			const saved = await putFresh<Owned>(`${path}/${item.id}`, (fresh) => {
+				before = fresh;
+				return { ...project, tags: [...new Set([...fresh.tags.filter((t) => !removed.includes(t)), ...added])] };
+			});
 			onSaved?.(before, saved);
 			editing = false;
 			await reload();

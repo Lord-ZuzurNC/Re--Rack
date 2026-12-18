@@ -3,6 +3,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/url"
 	"time"
@@ -44,7 +45,18 @@ func Connect(ctx context.Context, dsn string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("db: connect: %w", err)
 	}
+	pool, err := gdb.DB()
+	if err != nil {
+		return nil, err
+	}
+	configurePool(pool)
 	return gdb, nil
+}
+
+func configurePool(pool *sql.DB) {
+	pool.SetMaxOpenConns(25)
+	pool.SetMaxIdleConns(10)
+	pool.SetConnMaxLifetime(30 * time.Minute)
 }
 
 // Migrate creates or updates the tables for the given models.

@@ -492,3 +492,57 @@ func TestEmptyRackDropsCables(t *testing.T) {
 		t.Errorf("cables left %v, want [2 4]: those of server 1 and pdu2 dropped", ids)
 	}
 }
+
+func TestAnnotateBeyondSQLiteParameterLimit(t *testing.T) {
+	tx := testDB(t)
+	const total = 33001
+	for _, stmt := range []string{
+		`INSERT INTO servers (id, name, parent_type, parent_id, size, depth, power_usage)
+			SELECT i, 'server', 'rack', 1, 1, 'full', '{"value":1,"unit":"W"}' FROM ids`,
+		`INSERT INTO power_cables (consumer_kind, consumer_id, provider_kind, provider_id)
+			SELECT 'server', i, 'power-supply', 1 FROM ids`,
+		`INSERT INTO tags (kind, item_id, tag)
+			SELECT 'server', i, 'scale' FROM ids`,
+	} {
+		if err := tx.Exec(`WITH RECURSIVE ids (i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i < ?) `+stmt, total).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var servers []Server
+	if err := tx.Order("id").Find(&servers).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != total {
+		t.Fatalf("seeded %d servers, want %d", len(servers), total)
+	}
+	ms := make([]Model, total)
+	for i := range servers {
+		ms[i] = &servers[i]
+	}
+	if err := Annotate(tx, ms...); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range servers {
+		if len(s.Tags) != 1 || s.Tags[0] != "scale" {
+			t.Fatalf("server %d tags = %v", s.ID, s.Tags)
+		}
+	}
+	supplies := make([]PowerSupply, total)
+	for i := range supplies {
+		supplies[i].ID = uint(i + 1)
+		ms[i] = &supplies[i]
+	}
+	queries := 0
+	if err := tx.Callback().Query().Before("gorm:query").Register("count-load-queries", func(*gorm.DB) { queries++ }); err != nil {
+		t.Fatal(err)
+	}
+	if err := Annotate(tx, ms...); err != nil {
+		t.Fatal(err)
+	}
+	if supplies[0].LoadWatts != total || supplies[total-1].LoadWatts != 0 {
+		t.Fatalf("loads = %g W and %g W, want %d W and 0 W", supplies[0].LoadWatts, supplies[total-1].LoadWatts, total)
+	}
+	if queries > 15 {
+		t.Errorf("used %d queries for batched tags, cables and consumers", queries)
+	}
+}

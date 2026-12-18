@@ -692,6 +692,9 @@ func TestMoveGate(t *testing.T) {
 	a.asUser(tech, 200, "PUT", items[2].path, srv("free", bRack, 7, items[2].more)) // an internal server: no landing rule
 	a.must(200, "PUT", items[2].path, at(2, 21))
 	// Inside a foreign rack it landed in legitimately, a new U is no landing.
+	if err := models.AddRelation(a.gdb, models.KindRack, uint(cSrv), "a::srv"); err != nil {
+		t.Fatal(err)
+	}
 	a.asUser(se, 200, "PUT", items[0].path, srv("own", cSrv, 5, items[0].more))
 	a.asUser(se, 200, "PUT", items[0].path, srv("own", cSrv, 9, items[0].more))
 	a.must(200, "PUT", items[0].path, home)
@@ -764,14 +767,13 @@ func TestRequestLanding(t *testing.T) {
 	if got := tags(s.four); got != "[]" {
 		t.Errorf("A's own rack after an approval into it = %s, want no relation", got)
 	}
-	approve(pmA, 200, inA)
+	placedA := approve(pmA, 200, inA).json["item_id"]
 	approve(pmB, 200, inB)
 	if got := tags(s.two); got != "[a::srv b::srv internal]" {
 		t.Errorf("internal rack after A's and B's approvals = %s", got)
 	}
 
-	// Overriding an approval drops the relation it added, unless another
-	// approved request of the project still targets the rack.
+	// Another approval or hardware of the project keeps its relation.
 	seA := a.user("se-a@example.com", models.RoleTech, map[uint]string{A: models.RoleSystemEngineer})
 	inA2 := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(5))).json["id"]
 	approve(seA, 200, inA2)
@@ -787,8 +789,54 @@ func TestRequestLanding(t *testing.T) {
 	inA3 := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(7))).json["id"]
 	approve(seA, 200, inA3)
 	reject(inA3)
+	if got := tags(s.two); got != "[a::srv b::srv internal]" {
+		t.Errorf("A has no approval but still has hardware: %s", got)
+	}
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/servers/%v", placedA), "")
 	if got := tags(s.two); got != "[b::srv internal]" {
-		t.Errorf("after A's last approval is overridden = %s, want a::srv dropped", got)
+		t.Errorf("after deleting A's last item = %s, want only B's relation", got)
+	}
+
+	// Moving a placed item out preserves the relation while its approval remains.
+	moveReq := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(1))).json["id"]
+	moved := approve(pmA, 200, moveReq).json["item_id"]
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%v", moved), fmt.Sprintf(
+		`{"name":"moved","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","rail":"front","u_position":12,"project_id":%d}`, s.four, A))
+	if got := tags(s.two); got != "[a::srv b::srv internal]" {
+		t.Errorf("A's approval still targets the old rack: %s", got)
+	}
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/requests/%v", moveReq), "")
+	if got := tags(s.two); got != "[b::srv internal]" {
+		t.Errorf("after withdrawing the last approval = %s, want only B's relation", got)
+	}
+
+	// Withdrawing first leaves the item. Moving that last item out drops the tag.
+	moveReq = a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(1))).json["id"]
+	moved = approve(pmA, 200, moveReq).json["item_id"]
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/requests/%v", moveReq), "")
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%v", moved), fmt.Sprintf(
+		`{"name":"moved","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","rail":"front","u_position":13,"project_id":%d}`, s.four, A))
+	if got := tags(s.two); got != "[b::srv internal]" {
+		t.Errorf("after moving the last item = %s, want only B's relation", got)
+	}
+
+	// Deleting the placed item also withdraws its approval in the same transaction.
+	deletedReq := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(1))).json["id"]
+	deleted := approve(pmA, 200, deletedReq).json["item_id"]
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/servers/%v", deleted), "")
+	a.must(404, "GET", fmt.Sprintf("/api/v1/requests/%v", deletedReq), "")
+	if got := tags(s.two); got != "[b::srv internal]" {
+		t.Errorf("after deleting the placed item and its approval = %s", got)
+	}
+
+	// Deleting a placed item after a move also checks the original rack.
+	movedReq := a.asUser(engA, 201, "POST", "/api/v1/requests", posReq(s.projA, s.two, at(1))).json["id"]
+	moved = approve(pmA, 200, movedReq).json["item_id"]
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%v", moved), fmt.Sprintf(
+		`{"name":"moved","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","rail":"front","u_position":14,"project_id":%d}`, s.four, A))
+	a.must(204, "DELETE", fmt.Sprintf("/api/v1/servers/%v", moved), "")
+	if got := tags(s.two); got != "[b::srv internal]" {
+		t.Errorf("after deleting an item that moved out = %s, want only B's relation", got)
 	}
 
 	// The rack stopped being internal after filing: the approval is refused,
@@ -1021,11 +1069,39 @@ func TestVMRequest(t *testing.T) {
 	}
 }
 
+func TestCalendarRequestListSkipsStoppedHosting(t *testing.T) {
+	a := newAPI(t)
+	s := a.site()
+	pm := a.user("pm-a@example.com", models.RoleTech, map[uint]string{uint(s.projA): models.RoleProjectManager})
+	host := a.create("servers", fmt.Sprintf(`{"name":"host","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":1,"rail":"front","tags":["internal"]}`, s.two))
+	body := fmt.Sprintf(`{"type":"vm","project_id":%d,"server_id":%d,%s}`, s.projA, host, window)
+	id := a.asUser(pm, 201, "POST", "/api/v1/requests", body).json["id"]
+	a.asUser(pm, 200, "POST", fmt.Sprintf("/api/v1/requests/%v/approve", id), "")
+	a.asUser(pm, 201, "POST", "/api/v1/requests", body)
+
+	check := func(query string, count int) {
+		t.Helper()
+		var rows []models.Request
+		result := a.must(200, "GET", "/api/v1/requests"+query, "")
+		if err := json.Unmarshal([]byte(result.body), &rows); err != nil || len(rows) != count {
+			t.Fatalf("list %s = %s, want %d requests (decode: %v)", query, result.body, count, err)
+		}
+		if count == 1 && rows[0].Status != models.StatusPending {
+			t.Errorf("calendar should keep the pending request: %s", result.body)
+		}
+	}
+	check("?active_hosting=true", 2)
+	a.must(200, "PUT", fmt.Sprintf("/api/v1/servers/%d", host), fmt.Sprintf(
+		`{"name":"host","parent_type":"rack","parent_id":%d,"size":1,"depth":"half","u_position":1,"rail":"front","tags":["internal"]}`, s.two))
+	check("?active_hosting=true", 1)
+	check("", 2)
+}
+
 // TestItemReservationRequest: an item-reservation request names an existing
 // item of its project and, once approved, sets its own window on that item,
 // creating nothing; rejecting it leaves the item alone, overriding the approval
-// clears the window again. An item already carrying a window is refused at
-// filing and, reserved since, at approval.
+// clears the window again. An item's existing window holds through its
+// last UTC day, and a later approval can replace it.
 func TestItemReservationRequest(t *testing.T) {
 	a := newAPI(t)
 	s := a.site()
@@ -1111,6 +1187,33 @@ func TestItemReservationRequest(t *testing.T) {
 	if n := a.count(&models.Server{}, "id = ?", free); n != 1 {
 		t.Errorf("overriding deleted the server")
 	}
+	// An approved reservation ending yesterday can be replaced even though
+	// its approval is still recorded. A window ending today still holds.
+	endingToday := time.Now().UTC().Truncate(24 * time.Hour)
+	yesterday := endingToday.AddDate(0, 0, -1)
+	if err := a.gdb.Model(&models.Server{}).Where("id = ?", free).Update("reservation_to", endingToday).Error; err != nil {
+		t.Fatal(err)
+	}
+	a.asUser(engA, 409, "POST", "/api/v1/requests", res(s.projA, "server", free))
+	if err := a.gdb.Model(&models.Server{}).Where("id = ?", free).Update("reservation_to", yesterday).Error; err != nil {
+		t.Fatal(err)
+	}
+	freeID := uint(free)
+	prior := models.Request{AccountID: engA.acc.ID, ProjectID: A, Type: models.RequestItemReservation,
+		Status: models.StatusApproved, ItemKind: models.KindServer, ItemID: &freeID,
+		Reservation: models.Reservation{ReservationTo: &yesterday}}
+	if err := a.gdb.Create(&prior).Error; err != nil {
+		t.Fatal(err)
+	}
+	renewal := a.asUser(engA, 201, "POST", "/api/v1/requests", res(s.projA, "server", free)).json
+	if renewal["blocked_by"] != nil {
+		t.Errorf("expired approval blocks renewal: %v", renewal)
+	}
+	decide(seA, 200, renewal["id"], "approve")
+	if got := srvWindow(free); got != "2099-01-01T00:00:00Z 2099-02-01T00:00:00Z" {
+		t.Errorf("window after renewal = %s", got)
+	}
+
 	// Deleting the item forgets the requests reserving it.
 	a.must(204, "DELETE", fmt.Sprint("/api/v1/servers/", free), "")
 	if n := a.count(&models.Request{}, "item_kind = ? AND item_id = ?", models.KindServer, free); n != 0 {

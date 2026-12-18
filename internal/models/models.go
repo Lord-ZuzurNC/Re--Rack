@@ -21,6 +21,9 @@ var (
 // Kind names an entity type. It is the value stored in parent_type.
 type Kind string
 
+// QueryBatchSize bounds the number of IDs expanded into one SQL statement.
+const QueryBatchSize = 10_000
+
 // Entity kinds, as listed in SPEC §2.
 const (
 	KindBuilding    Kind = "building"
@@ -170,7 +173,7 @@ func (p *Position) validatePosition() error {
 
 type Floor struct {
 	Base
-	BuildingID uint `gorm:"not null" json:"building_id"`
+	BuildingID uint `gorm:"not null;index" json:"building_id"`
 }
 
 func (*Floor) Kind() Kind                { return KindFloor }
@@ -179,7 +182,7 @@ func (f *Floor) ParentRef() (Kind, uint) { return KindBuilding, f.BuildingID }
 type Room struct {
 	Base
 	Shape
-	FloorID uint `gorm:"not null" json:"floor_id"`
+	FloorID uint `gorm:"not null;index" json:"floor_id"`
 }
 
 func (*Room) Kind() Kind                { return KindRoom }
@@ -188,7 +191,7 @@ func (r *Room) ParentRef() (Kind, uint) { return KindFloor, r.FloorID }
 
 // InRoom is the parent reference of the containers that sit in a room.
 type InRoom struct {
-	RoomID uint `gorm:"not null" json:"room_id"`
+	RoomID uint `gorm:"not null;index" json:"room_id"`
 }
 
 func (r *InRoom) ParentRef() (Kind, uint) { return KindRoom, r.RoomID }

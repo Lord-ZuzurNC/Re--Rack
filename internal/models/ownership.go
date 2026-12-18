@@ -42,6 +42,16 @@ type owned interface {
 	owner() *Owned
 }
 
+// HasProjectColumn reports whether the model supports a project_id list filter.
+func HasProjectColumn(m Model) bool {
+	switch m.(type) {
+	case owned, *ProjectMembership, *MilestoneEvent:
+		return true
+	default:
+		return false
+	}
+}
+
 // ProjectOf is m's project, 0 when it has none (an internal object)
 // or cannot have one (a container).
 func ProjectOf(m Model) uint {
@@ -285,7 +295,7 @@ func WriteTags(tx *gorm.DB, m Model) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	return tx.Create(&rows).Error
+	return tx.CreateInBatches(&rows, QueryBatchSize).Error
 }
 
 // DeleteTags drops every tag of item (k, id), once the item is deleted.
@@ -316,12 +326,16 @@ func loadTags(tx *gorm.DB, ms []Model) error {
 		*list = []string{}
 		byID[m.GetID()] = list
 	}
-	var rows []Tag
-	err := tx.Where("kind = ? AND item_id IN ?", ms[0].Kind(), slices.Collect(maps.Keys(byID))).Order("tag").Find(&rows).Error
-	for _, r := range rows {
-		*byID[r.ItemID] = append(*byID[r.ItemID], r.Tag)
+	for ids := range slices.Chunk(slices.Collect(maps.Keys(byID)), QueryBatchSize) {
+		var rows []Tag
+		if err := tx.Where("kind = ? AND item_id IN ?", ms[0].Kind(), ids).Order("tag").Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, row := range rows {
+			*byID[row.ItemID] = append(*byID[row.ItemID], row.Tag)
+		}
 	}
-	return err
+	return nil
 }
 
 // BeforeUpdate renames the relation tags naming p when its tag (resolved by
@@ -374,17 +388,19 @@ func LoadProjectDeleteBlockers(tx *gorm.DB, projects ...*Project) error {
 	refs = append(refs, reference{KindProjectMembership, &ProjectMembership{}}, reference{KindMilestoneEvent, &MilestoneEvent{}},
 		reference{KindRequest, &Request{}}, reference{"report", &Report{}}, reference{KindScheduledReport, &ScheduledReport{}})
 	for _, ref := range refs {
-		var rows []struct {
-			ProjectID uint
-			Count     int64
-		}
-		if err := tx.Model(ref.model).Where("project_id IN ?", ids).
-			Select("project_id, COUNT(*) AS count").Group("project_id").Scan(&rows).Error; err != nil {
-			return err
-		}
-		for _, row := range rows {
-			p := byID[row.ProjectID]
-			p.DeleteBlockers = append(p.DeleteBlockers, ProjectDeleteBlocker{Kind: ref.kind, Count: row.Count})
+		for ids := range slices.Chunk(ids, QueryBatchSize) {
+			var rows []struct {
+				ProjectID uint
+				Count     int64
+			}
+			if err := tx.Model(ref.model).Where("project_id IN ?", ids).
+				Select("project_id, COUNT(*) AS count").Group("project_id").Scan(&rows).Error; err != nil {
+				return err
+			}
+			for _, row := range rows {
+				p := byID[row.ProjectID]
+				p.DeleteBlockers = append(p.DeleteBlockers, ProjectDeleteBlocker{Kind: ref.kind, Count: row.Count})
+			}
 		}
 	}
 	return nil
@@ -565,14 +581,16 @@ func tagChangeBlocks(tx *gorm.DB, items []TagChangeItem, apply bool) ([]string, 
 	if apply {
 		q = q.Clauses(clause.Locking{Strength: "SHARE"})
 	}
-	var projects []Project
-	if err := q.Find(&projects, slices.Compact(slices.Sorted(slices.Values(ids)))).Error; err != nil {
-		return nil, err
-	}
 	var closed []string
-	for _, p := range projects {
-		if p.Closed {
-			closed = append(closed, p.ProjectName)
+	for ids := range slices.Chunk(slices.Compact(slices.Sorted(slices.Values(ids))), QueryBatchSize) {
+		var projects []Project
+		if err := q.Find(&projects, ids).Error; err != nil {
+			return nil, err
+		}
+		for _, p := range projects {
+			if p.Closed {
+				closed = append(closed, p.ProjectName)
+			}
 		}
 	}
 	if apply && len(closed) > 0 {

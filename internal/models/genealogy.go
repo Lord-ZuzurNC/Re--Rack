@@ -93,6 +93,14 @@ func Label(m Model) string {
 	return string(m.Kind())
 }
 
+// WithParent filters a child list by one of its supported container kinds.
+func WithParent(tx *gorm.DB, child Model, kind Kind, id uint) (*gorm.DB, bool) {
+	if !slices.Contains(parents[child.Kind()], kind) {
+		return tx, false
+	}
+	return childrenOf(tx, kind, id, child), true
+}
+
 func childrenOf(tx *gorm.DB, k Kind, id uint, child Model) *gorm.DB {
 	if len(parents[child.Kind()]) == 1 {
 		return tx.Model(child).Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id)
@@ -141,6 +149,49 @@ func (e *ContainerDeleteConflict) Error() string {
 
 func (*ContainerDeleteConflict) Unwrap() error { return ErrConflict }
 
+// RackOf is the direct rack parent of m, or zero when it has none.
+func RackOf(m Model) uint {
+	if child, ok := m.(Child); ok {
+		if kind, id := child.ParentRef(); kind == KindRack {
+			return id
+		}
+	}
+	return 0
+}
+
+// PruneRackRelation drops a project's rack relation once neither its hardware
+// nor an approved rack-position request uses it. The rack lock serializes
+// this check with placements and approvals.
+func PruneRackRelation(tx *gorm.DB, rackID, projectID uint) error {
+	if rackID == 0 || projectID == 0 {
+		return nil
+	}
+	if err := Lock(tx, KindRack, rackID); err != nil {
+		return err
+	}
+	var p Project
+	if err := tx.First(&p, projectID).Error; err != nil {
+		return err
+	}
+	tag := RelationTag(KindRack, p.Tag)
+	q := tx.Where("kind = ? AND item_id = ? AND tag = ?", KindRack, rackID, tag).
+		Where("NOT EXISTS (?)", tx.Model(&Request{}).Select("1").
+			Where("type = ? AND status = ? AND rack_id = ? AND project_id = ?", RequestRackPosition, StatusApproved, rackID, projectID))
+	for _, item := range []Model{&Server{}, &Equipment{}, &PowerSupply{}} {
+		q = q.Where("NOT EXISTS (?)", childrenOf(tx, KindRack, rackID, item).Select("1").Where("project_id = ?", projectID))
+	}
+	return q.Delete(&Tag{}).Error
+}
+
+// PruneRequestRackRelation checks the target of an approval that was removed.
+func PruneRequestRackRelation(tx *gorm.DB, req *Request) error {
+	if req.Type != RequestRackPosition {
+		return nil
+	}
+	_, rackID := req.Target()
+	return PruneRackRelation(tx, rackID, req.ProjectID)
+}
+
 // Delete deletes m, already loaded, its tags and its power cables, refusing
 // while it still contains anything.
 func Delete(tx *gorm.DB, m Model) error {
@@ -181,7 +232,7 @@ func DeleteWithEffects(tx *gorm.DB, m Model) (DeleteEffects, error) {
 	related, err := forgetRelated(tx, m.Kind(), m.GetID())
 	effects.Cables = cables.RowsAffected > 0
 	effects.Related = related
-	return effects, errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), cables.Error, err)
+	return effects, errors.Join(DeleteTags(tx, m.Kind(), m.GetID()), cables.Error, err, PruneRackRelation(tx, RackOf(m), ProjectOf(m)))
 }
 
 // forget drops what still points at the deleted (k, id), id one id or a
@@ -194,7 +245,7 @@ func forget(tx *gorm.DB, k Kind, id any) error {
 
 func forgetRelated(tx *gorm.DB, k Kind, id any) (bool, error) {
 	requests := func() *gorm.DB {
-		q := tx.Session(&gorm.Session{NewDB: true}).Model(&Request{}).Where("item_kind = ? AND item_id IN (?)", k, id)
+		q := tx.Session(&gorm.Session{NewDB: true}).Where("item_kind = ? AND item_id IN (?)", k, id)
 		switch k {
 		case KindRack:
 			q = q.Or("rack_id IN (?)", id)
@@ -203,14 +254,35 @@ func forgetRelated(tx *gorm.DB, k Kind, id any) (bool, error) {
 		case KindServer:
 			q = q.Or("server_id IN (?)", id)
 		}
-		return q
+		return tx.Model(&Request{}).Where(q)
+	}
+	// A placed item may have moved since approval. Also check the original rack
+	// when deleting the request that placed it.
+	var approvals []Request
+	if err := requests().Where("type = ? AND status = ?", RequestRackPosition, StatusApproved).
+		Order("rack_id, id").Find(&approvals).Error; err != nil {
+		return false, err
+	}
+	for i := range approvals {
+		_, rackID := approvals[i].Target()
+		if err := Lock(tx, KindRack, rackID); err != nil {
+			return false, err
+		}
 	}
 	// A vm request's own reservation alerts go with it (Request.AfterDelete
 	// does not see the ids of a bulk delete).
 	onObject, err := removeAlerts(tx, k, id)
 	onRequest, alertErr := removeAlerts(tx, KindRequest, requests().Select("id"))
 	removed := requests().Delete(&Request{})
-	return onObject || onRequest || removed.RowsAffected > 0, errors.Join(err, alertErr, removed.Error)
+	if err := errors.Join(err, alertErr, removed.Error); err != nil {
+		return false, err
+	}
+	for i := range approvals {
+		if err := PruneRequestRackRelation(tx, &approvals[i]); err != nil {
+			return false, err
+		}
+	}
+	return onObject || onRequest || removed.RowsAffected > 0, nil
 }
 
 // ForgetAlerts drops the alerts on (k, id), id one id or a subquery of them:

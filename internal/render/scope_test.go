@@ -437,3 +437,16 @@ func TestLargestFreeRun(t *testing.T) {
 		t.Errorf("FreeU = %v, want 5", got)
 	}
 }
+
+func TestContentsByRackPreservesInventoryOrder(t *testing.T) {
+	rack := Obj{ID: 8, Kind: models.KindRack}
+	rear := Obj{ID: 21, Kind: models.KindPowerSupply, ParentType: models.KindRack, ParentID: rack.ID}
+	front := Obj{ID: 3, Kind: models.KindServer, ParentType: models.KindRack, ParentID: rack.ID}
+	inStock := Obj{ID: 5, Kind: models.KindServer, ParentType: models.KindStockArea, ParentID: rack.ID}
+	elsewhere := Obj{ID: 6, Kind: models.KindEquipment, ParentType: models.KindRack, ParentID: 9}
+	got := ContentsByRack([]Obj{rear, rack, inStock, elsewhere, front})
+	if len(got) != 2 || len(got[rack.ID]) != 2 || got[rack.ID][0].ID != rear.ID || got[rack.ID][1].ID != front.ID ||
+		len(got[9]) != 1 || got[9][0].ID != elsewhere.ID {
+		t.Fatalf("unexpected contents: %+v", got)
+	}
+}

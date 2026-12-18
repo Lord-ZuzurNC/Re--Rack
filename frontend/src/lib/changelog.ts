@@ -7,6 +7,25 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.9.28b',
+		date: '2026-12-18',
+		summary: 'Edits from an old tab no longer undo newer changes, expired reservations can be renewed, and large sites load and report much faster.',
+		changes: {
+			changed: [
+				'Rack and item pages load only what they show, and the power socket list loads when you open it.',
+				'Reports, exports and lists stay fast on sites with tens of thousands of items.',
+				'The notification bell shows your 200 most recent notifications.'
+			],
+			fixed: [
+				'Saving from a tab left open no longer undoes a move or a reservation made elsewhere in the meantime.',
+				'An item whose reservation has ended can be reserved again.',
+				'A project no longer stays linked to a rack after its last item leaves it.',
+				'Stopped VM hosting no longer raises alerts or shows on the calendar.',
+				'Changing one notification setting no longer unmutes the other.'
+			]
+		}
+	},
+	{
 		version: '0.9.27b',
 		date: '2026-12-16',
 		summary: 'Safer logins, reports that no longer repeat or lose alerts, stricter checks on racks, tags and closed projects, and a design pass on every flavour.',

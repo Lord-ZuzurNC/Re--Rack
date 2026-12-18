@@ -105,7 +105,7 @@
 				[events, projects, requests, objs] = await Promise.all([
 					api<Milestone[]>('GET', 'milestone-events'),
 					api<Project[]>('GET', 'projects?include_closed=true'),
-					api<Request[]>('GET', 'requests'),
+					api<Request[]>('GET', 'requests?active_hosting=true'),
 					Promise.all(kinds.map((kind) => api<Obj[]>('GET', OBJ_PATHS[kind]).then((l) => l.map((item) => ({ kind, item })))))
 				]);
 				entries = objs.flat();

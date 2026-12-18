@@ -1,4 +1,4 @@
-import { api } from './api';
+import { putFresh } from './put-fresh';
 
 // Ownership and tags as the API returns them (SPEC §3-4): an object's one project, kept
 // apart from the shared and relation tags. Only an object has a project; a container
@@ -61,7 +61,7 @@ export const vmHosts = (tags: string[], projects: Project[]): Project[] => proje
  * (SPEC §4, the one relation tag dropped by hand, by that project's leads or an admin).
  */
 export const dropVmHost = (server: Owned, project: Project): Promise<unknown> =>
-	api('PUT', `servers/${server.id}`, { ...server, tags: server.tags.filter((t) => t !== `${project.tag}::vm`) });
+	putFresh<Owned>(`servers/${server.id}`, (fresh) => ({ tags: fresh.tags.filter((t) => t !== `${project.tag}::vm`) }));
 
 /** One line of the Tags page: a tag word, how many servers carry `<word>::vm`, racks `<word>::srv`. */
 export interface TagRow {

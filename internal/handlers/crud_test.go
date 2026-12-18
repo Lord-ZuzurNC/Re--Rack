@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1115,5 +1117,108 @@ func TestProjectReservedInternalTag(t *testing.T) {
 	}
 	if r := a.must(201, "POST", path, `{"project_code":"B","project_name":"Internal","tag":"internal-lab","color":"red"}`); r.json["tag"] != "internal-lab" {
 		t.Fatalf("nonreserved override = %s", r.body)
+	}
+}
+
+func TestGenericListFilters(t *testing.T) {
+	a := newAPI(t)
+	p1 := models.Project{ProjectName: "A", ProjectCode: "A", Color: "red"}
+	p2 := models.Project{ProjectName: "B", ProjectCode: "B", Color: "blue"}
+	for _, p := range []*models.Project{&p1, &p2} {
+		if err := a.gdb.Create(p).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, setup := range []struct {
+		parent  models.Kind
+		id      uint
+		project uint
+		tag     string
+	}{
+		{models.KindRack, 1, p1.ID, "chosen"},
+		{models.KindStockArea, 1, p1.ID, "chosen"},
+		{models.KindRack, 1, p2.ID, "chosen"},
+		{models.KindRack, 2, p1.ID, "chosen"},
+		{models.KindRack, 1, p1.ID, "other"},
+	} {
+		s := models.Server{Base: models.Base{Name: fmt.Sprint(i + 1)}, Owned: models.Owned{ProjectID: &setup.project},
+			Parent: models.Parent{ParentType: setup.parent, ParentID: setup.id}, Size: 1, Depth: "full"}
+		if err := a.gdb.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := a.gdb.Create(&models.Tag{Kind: models.KindServer, ItemID: s.ID, Tag: setup.tag}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := "/api/v1/servers"
+	query := fmt.Sprintf("?parent_type=rack&parent_id=1&project_id=%d&tag=chosen", p1.ID)
+	viewer := a.session("viewer@example.com", models.RoleViewer)
+	r := a.as(viewer, "GET", base+query, "")
+	rows := r.jsonList()
+	if r.code != 200 || len(rows) != 1 || rows[0]["name"] != "1" {
+		t.Fatalf("viewer got %d %s", r.code, r.body)
+	}
+	if r := a.as("", "GET", base+query, ""); r.code != 401 {
+		t.Fatalf("anonymous got %d", r.code)
+	}
+	if r := a.must(200, "GET", base+"?parent_type=rack&parent_id=999", ""); r.body != "[]\n" {
+		t.Fatalf("nonexistent parent got %q", r.body)
+	}
+	for _, path := range []string{
+		base + "?parent_type=rack", base + "?parent_id=1", base + "?parent_id=1&parent_type=",
+		base + "?parent_type=table&parent_id=1", base + "?parent_type=rack&parent_id=0",
+		base + "?parent_type=rack&parent_id=-1", base + "?parent_type=rack&parent_id=1&parent_id=2",
+		base + "?project_id=", base + "?project_id=%zz", base + "?project_id=0", base + "?project_id=9223372036854775808",
+		"/api/v1/buildings?project_id=1", "/api/v1/accounts?parent_type=room&parent_id=1",
+	} {
+		a.must(400, "GET", path, "")
+	}
+	building := a.create("buildings", `{"name":"HQ"}`)
+	a.create("buildings", `{"name":"DC"}`)
+	a.create("floors", fmt.Sprintf(`{"name":"Floor","building_id":%d}`, building))
+	a.create("floors", fmt.Sprintf(`{"name":"Other","building_id":%d}`, building+1))
+	r = a.must(200, "GET", fmt.Sprintf("/api/v1/floors?parent_type=building&parent_id=%d", building), "")
+	rows = r.jsonList()
+	if len(rows) != 1 || rows[0]["name"] != "Floor" {
+		t.Fatalf("building filter got %s", r.body)
+	}
+}
+
+func TestJSONGzipNegotiation(t *testing.T) {
+	a := newAPI(t)
+	a.create("buildings", `{"name":"HQ"}`)
+	path := "/api/v1/buildings"
+	want := a.must(200, "GET", path, "").body
+	for _, tc := range []struct {
+		encoding string
+		gzip     bool
+	}{
+		{"", false}, {"br", false}, {"*", false}, {"gzip;q=0,*;q=1", false},
+		{"gzip;q=2", false}, {"gzip;q=broken", false}, {"gzip", true}, {"br, GZip; q=0.5", true},
+	} {
+		t.Run(tc.encoding, func(t *testing.T) {
+			req := httptest.NewRequest("GET", path, nil)
+			req.Header.Set("Authorization", "Bearer "+a.token)
+			req.Header.Set("Accept-Encoding", tc.encoding)
+			resp := httptest.NewRecorder()
+			a.h.ServeHTTP(resp, req)
+			h := resp.Header()
+			if resp.Code != 200 || h.Get("Content-Type") != "application/json" || h.Get("Vary") != "Accept-Encoding" || (h.Get("Content-Encoding") == "gzip") != tc.gzip {
+				t.Fatalf("status %d, headers %v", resp.Code, h)
+			}
+			var body io.Reader = resp.Body
+			if tc.gzip {
+				reader, err := gzip.NewReader(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer reader.Close()
+				body = reader
+			}
+			got, err := io.ReadAll(body)
+			if err != nil || string(got) != want {
+				t.Fatalf("got %q, %v, want %q", got, err, want)
+			}
+		})
 	}
 }

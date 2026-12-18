@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { putFresh } from '#lib/put-fresh';
 	import { tick, untrack } from 'svelte';
 	import Load from '#lib/Load.svelte';
 	import { loadSection, loadTask } from '#lib/load.svelte';
@@ -6,6 +7,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api';
+	import { connectedSupplies, fedItems, itemsAt, projectRows } from '#lib/detail-inventory';
 	import PageHead from '#lib/PageHead.svelte';
 	import { returnTo } from '#lib/nav';
 	import { itemReserveHref, slotReserveHref } from '#lib/requests';
@@ -97,6 +99,7 @@
 	});
 	let editing = $state<'details' | 'power' | null>(null);
 	let ed = $state({ name: '', mount: newMountForm(), powerMode: 'single', powerValue: null as number | null, powerUnit: 'W' as Unit });
+	let originalEdit: typeof ed;
 	let moved = $state<{ previous: Obj; from: string; to: string } | null>(null);
 	let moving = $state(false);
 
@@ -127,18 +130,21 @@
 		}
 	}, (value) => {
 		missing = value === null;
-		if (value) setItem(value);
-		else item = null;
+		if (value) {
+			setItem(value);
+			return nearbyLoad.run();
+		}
+		item = null;
 	});
 	const rackLoad = task(() => api<Obj[]>('GET', 'racks'), (value) => { racks = value; });
 	const projectLoad = task(() => api<Project[]>('GET', 'projects?include_closed=true'), (value) => { projects = value; });
-	const supplyLoad = task(() => api<PowerItem[]>('GET', 'power-supplies'), (value) => { supplies = value; });
+	const loadSupplies = () => api<PowerItem[]>('GET', 'power-supplies');
 	const cableLoad = task(() => api<Cable[]>('GET', 'power-cables'), (value) => { cables = value; });
 	const requestLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
-	const eventLoad = task(() => api<Milestone[]>('GET', 'milestone-events'), (value) => { events = value; });
+	const eventLoad = task(() => projectRows<Milestone>('milestone-events', [item?.project_id, inRack?.project_id, ...mounted.map(({ item }) => (item as Owned).project_id)]), (value) => { events = value; });
 	const retryStakes = loadSection({ requestLoad, eventLoad, cableLoad, projectLoad }).run;
 	const peopleLoad = task(() => api<typeof people>('GET', 'people'), (value) => { people = value; });
-	const memberLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
+	const memberLoad = task(() => projectRows<Membership>('project-memberships', [item?.project_id, ...hosts.map((p) => p.id)]), (value) => { memberships = value; });
 	const fileableLoad = task(() => api<Project[]>('GET', 'me/projects'), (value) => { fileable = value; });
 	const meLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
 
@@ -147,19 +153,53 @@
 		task: task(() => api<Places[string]>('GET', path), (value) => { places[name] = value; })
 	}));
 	let peers = $state<Entry[]>([]);
-	const peerLoads = (['server', 'equipment', 'non-rack-equipment'] as const).map((peerKind) => ({
-		peerKind,
-		task: task(() => api<Obj[]>('GET', OBJ_PATHS[peerKind]), (value) => {
-			peers = [...peers.filter((entry) => entry.kind !== peerKind), ...value.map((item) => ({ kind: peerKind, item }))];
-		})
-	}));
-	const inventory = $derived([...peers, ...supplies.map((item) => ({ kind: 'power-supply' as const, item: item as Obj }))]);
-	const nearby = $derived(item ? inventory.filter(({ item: other }) =>
+	const nearbyLoad = task(() => {
+		if (!item) return Promise.resolve([]);
+		return itemsAt(item.parent_type === 'rack' ? ['server', 'equipment', 'power-supply'] : [kind], item);
+	}, (value) => { peers = value; });
+	const nearby = $derived(item ? peers.filter(({ item: other }) =>
 		other.parent_type === item?.parent_type && other.parent_id === item?.parent_id) : []);
 	const mounted = $derived(item?.parent_type === 'rack' ? nearby as Placed[] : []);
 	const around = $derived(item?.parent_type === 'rack' ? nearby : nearby.filter((e) => e.kind === kind));
-	const fedObjects = $derived(peers);
-	const destinationContents = $derived(inventory.filter((e) => e.item.parent_type === 'rack' && e.item.parent_id === moveRack?.id && keyOf(e) !== `${kind}:${id}`) as Placed[]);
+	let fedObjects = $state<Entry[]>([]);
+	const powerLoad = task(() => Promise.all([
+		fedItems(cables, new Set(kind === 'power-supply' ? [id] : []), new Set()),
+		connectedSupplies(cables, new Set([`${kind}:${id}`]), new Set())
+	]), ([fed, providers]) => { fedObjects = fed; supplies = providers; });
+	let destination = $state<Entry[]>([]);
+	const destinationLoad = task(() => itemsAt(['server', 'equipment', 'power-supply'], { parent_type: 'rack', parent_id: moveRack!.id }),
+		(value) => { destination = value; });
+	const sameRack = $derived(!!moveRack && moveRack.id === inRack?.id);
+	const destinationBusy = $derived(!!moveRack && (sameRack
+		? nearbyLoad.loading || !!nearbyLoad.error
+		: destinationLoad.loading || !!destinationLoad.error));
+	const destinationContents = $derived((sameRack ? mounted : destination)
+		.filter((e) => keyOf(e as Entry) !== `${kind}:${id}`) as Placed[]);
+	$effect(() => {
+		if (!item || itemLoad.loading || rackLoad.loading || nearbyLoad.loading) return;
+		void item.project_id;
+		void mounted;
+		void inRack;
+		untrack(() => { void eventLoad.run(); });
+	});
+	$effect(() => {
+		if (!item || itemLoad.loading || projectLoad.loading) return;
+		void item.project_id;
+		void hosts;
+		untrack(() => { void memberLoad.run(); });
+	});
+	$effect(() => {
+		if (!item || itemLoad.loading || cableLoad.loading) return;
+		void cables;
+		untrack(() => { void powerLoad.run(); });
+	});
+
+	function pickMoveTarget(target: string) {
+		moveTo = target;
+		mv.uPosition = null as unknown as number;
+		destination = [];
+		if (moveRack && !sameRack) void destinationLoad.run();
+	}
 	const pending = $derived(moveRack ? pendingSlots(requests, moveRack.id) : []);
 	const openRuns = $derived.by(() => {
 		if (!moveRack || (kind === 'power-supply' && (mv.mountMode === '0u' || moveRack.shape === '2-posts'))) return [];
@@ -173,7 +213,7 @@
 		[...new Set((kind === 'power-supply' ? ['rear'] as const : mv.depth === 'full' ? ['front', 'rear'] as const : [mv.rail as 'front' | 'rear'])
 			.flatMap((rail) => pendingAt(pending, mv.uPosition, rail, mv.size)))]);
 	async function load() {
-		await Promise.allSettled([itemLoad.run(), rackLoad.run(), projectLoad.run(), supplyLoad.run(), cableLoad.run(), requestLoad.run(), eventLoad.run(), memberLoad.run(), fileableLoad.run(), meLoad.run(), peopleLoad.run(), ...placeLoads.map(({ task }) => task.run()), ...peerLoads.map(({ task }) => task.run())]);
+		await Promise.allSettled([itemLoad.run(), rackLoad.run(), projectLoad.run(), cableLoad.run(), requestLoad.run(), fileableLoad.run(), meLoad.run(), peopleLoad.run(), ...placeLoads.map(({ task }) => task.run())]);
 	}
 
 	function setItem(it: Obj) {
@@ -187,6 +227,7 @@
 		const mount = kind === 'non-rack-equipment' ? newMountForm() : mountFormOf({ kind, item: it } as Placed);
 		const declared = kind === 'power-supply' ? it.maximum_draw : it.power_usage;
 		ed = { name: it.name, mount, powerMode: it.power_mode ?? 'single', powerValue: declared?.value ?? null, powerUnit: declared?.unit ?? 'W' };
+		originalEdit = $state.snapshot(ed);
 		invalidEdit = '';
 	}
 
@@ -198,7 +239,6 @@
 		untrack(() => { void run(load); });
 	});
 
-	// The whole object as it is, with the edited fields over it: PUT replaces it in place.
 	function save(e: SubmitEvent) {
 		e.preventDefault();
 		const form = e.currentTarget as HTMLFormElement;
@@ -208,20 +248,29 @@
 			invalid.focus();
 			return;
 		}
-		const placed = item?.parent_type === 'rack' && item.u_position != null;
-		const mount = kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, ed.mount, placed);
-		// A new depth or height stays where it is only if nothing else is there (the server holds this too).
-		if (editing === 'details' && placed && kind !== 'power-supply' && kind !== 'non-rack-equipment') {
-			const blocker = slotBlocker(
-				{ u: item!.u_position!, size: ed.mount.size, rails: ed.mount.depth === 'full' ? ['front', 'rear'] : [ed.mount.rail as Rail] },
-				mounted.filter((p) => p.item.u_position != null && keyOf(p as Entry) !== `${kind}:${id}`)
-			);
-			if (blocker) return void (error = `${blocker.item.name} is in the way at this position. Use Move to pick a free one.`);
-		}
+		const details = editing === 'details';
+		const edited = $state.snapshot(ed);
+		const original = originalEdit;
 		run(async () => {
-			await api('PUT', `${OBJ_PATHS[kind]}/${id}`, {
-				...item,
-				...(editing === 'details' ? { name: ed.name, ...mount } : powerFields(kind, ed.powerMode, ed.powerValue, ed.powerUnit))
+			await putFresh<Obj>(`${OBJ_PATHS[kind]}/${id}`, (fresh) => {
+				const placed = fresh.parent_type === 'rack' && fresh.u_position != null;
+				const fields = (values: typeof ed): Record<string, unknown> => details
+					? { name: values.name, ...(kind === 'non-rack-equipment' ? {} : editMountFields(kind as Kind, values.mount, placed)) }
+					: powerFields(kind, values.powerMode, values.powerValue, values.powerUnit);
+				const before = fields(original);
+				const change = Object.fromEntries(Object.entries(fields(edited)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+				// Changing depth to half at the current position also needs the selected rail.
+				if (placed && change.depth === 'half') change.rail = edited.mount.rail;
+				if (placed && fresh.parent_id === item?.parent_id && kind !== 'power-supply' && kind !== 'non-rack-equipment' &&
+					('size' in change || 'size_u' in change || 'depth' in change || 'rail' in change)) {
+					const next = { ...fresh, ...change };
+					const blocker = slotBlocker(
+						{ u: fresh.u_position!, size: heightU({ kind, item: next } as Placed), rails: next.depth === 'full' ? ['front', 'rear'] : [next.rail as Rail] },
+						mounted.filter((p) => p.item.u_position != null && keyOf(p as Entry) !== `${kind}:${id}`)
+					);
+					if (blocker) throw new Error(`${blocker.item.name} is in the way at this position. Use Move to pick a free one.`);
+				}
+				return change;
 			});
 			await load();
 			await stopEdit();
@@ -239,14 +288,17 @@
 
 	function move(e: SubmitEvent) {
 		e.preventDefault();
-		if (!item || moving || (stakes && !moveConfirmation?.validate())) return;
-		const previous = $state.snapshot(item);
+		if (!item || moving || destinationBusy || (stakes && !moveConfirmation?.validate())) return;
+		let previous = $state.snapshot(item);
 		const [parent_type, pid] = moveTo.split(':');
 		const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, parent_type === 'rack' ? mv : null);
 		void run(async () => {
 			moving = true;
 			try {
-				const saved = await api<Obj>('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...previous, parent_type, parent_id: Number(pid), ...mount });
+				const saved = await putFresh<Obj>(`${OBJ_PATHS[kind]}/${id}`, (fresh) => {
+					previous = fresh;
+					return { parent_type, parent_id: Number(pid), ...mount };
+				});
 				moved = { previous, from: position(previous), to: position(saved) };
 				await load();
 				open = null;
@@ -265,7 +317,7 @@
 			moving = true;
 			try {
 				const mount = kind === 'non-rack-equipment' ? {} : placeFields(kind as Kind, previous.parent_type === 'rack' ? mountFormOf({ kind, item: previous } as Placed) : null);
-				const restored = await api<Obj>('PUT', `${OBJ_PATHS[kind]}/${id}`, { ...item, parent_type: previous.parent_type, parent_id: previous.parent_id, ...mount });
+				const restored = await putFresh<Obj>(`${OBJ_PATHS[kind]}/${id}`, { parent_type: previous.parent_type, parent_id: previous.parent_id, ...mount });
 				moved = null;
 				await load();
 				say(`${restored.name} moved back to ${from}.`);
@@ -339,11 +391,11 @@
 			</p>
 		</PageHead>
 		<Load quiet label="Object details" tasks={{
-			Object: itemLoad, Racks: rackLoad, Projects: projectLoad, 'Power supplies': supplyLoad,
+			Object: itemLoad, Racks: rackLoad, Projects: projectLoad,
 			'Power cables': cableLoad, Requests: requestLoad, Milestones: eventLoad, People: peopleLoad,
 			'Project roles': memberLoad, 'Available projects': fileableLoad, 'Object permissions': meLoad,
 			...Object.fromEntries(placeLoads.map(({ path, task }) => [path.replaceAll('-', ' '), task])),
-			...Object.fromEntries(peerLoads.map(({ peerKind, task }) => [KIND_LABELS[peerKind], task]))
+			'Nearby items': nearbyLoad, 'Connected objects': powerLoad
 		}} />
 		{#if requestLoad.loading || eventLoad.loading}
 			<p class="muted" aria-busy="true">Checking holds…</p>
@@ -376,7 +428,7 @@
 				<label>Filter targets <input type="search" placeholder="building, room or name" bind:value={moveFilter} /></label>
 				<label>
 					Move to
-					<select required aria-label="Move to" bind:value={moveTo} onchange={() => { mv.uPosition = null as unknown as number; }}>
+					<select required aria-label="Move to" bind:value={() => moveTo, pickMoveTarget}>
 						<option value="" disabled>{targets.length ? 'pick a target' : 'no target matches'}</option>
 						{#each targets as group (group.label)}
 							<optgroup label={group.label}>
@@ -387,18 +439,22 @@
 				</label>
 				{#if moveRack}
 					<MountFields kind={kind as Kind} bind:form={mv} rack={moveRack as { height: number; shape: string }} placeOnly />
-					<div class="destination">
-						<RackFaces rack={moveRack} contents={destinationContents} {projects} compact preview proposed={pending} {openRuns}
-							onrun={(u, rail) => { mv.uPosition = u; if (kind !== 'power-supply' && mv.depth !== 'full') mv.rail = rail; }} />
-						{#if pendingMove.length}<p class="hint">Overlaps pending {pendingMove.join(', ')}.</p>{/if}
-					</div>
+					{#if destinationBusy}
+						<Load task={sameRack ? nearbyLoad : destinationLoad} label="Destination rack contents" />
+					{:else}
+						<div class="destination">
+							<RackFaces rack={moveRack} contents={destinationContents} {projects} compact preview proposed={pending} {openRuns}
+								onrun={(u, rail) => { mv.uPosition = u; if (kind !== 'power-supply' && mv.depth !== 'full') mv.rail = rail; }} />
+							{#if pendingMove.length}<p class="hint">Overlaps pending {pendingMove.join(', ')}.</p>{/if}
+						</div>
+					{/if}
 				{/if}
 				{#if stakes}
 					{#key JSON.stringify([moveTo, mv, stakes])}
 						<Stakes data={stakes} bind:this={moveConfirmation} />
 					{/key}
 				{/if}
-				<button class="primary" disabled={moving}>Move {item.name}</button>
+				<button class="primary" disabled={moving || destinationBusy}>Move {item.name}</button>
 				<button type="button" onclick={() => (open = null)}>Cancel</button>
 			</form></Panel>
 		{/if}
@@ -456,10 +512,10 @@
 						</div>
 						<p class="row"><button class="primary">Save</button><button type="button" onclick={stopEdit}>Cancel</button></p>
 					</form></Panel>
-				{:else if cableLoad.loading || supplyLoad.loading || peerLoads.some(({ task }) => task.loading) || placeLoads.some(({ path, task }) => path === PLACE_PATHS['power-socket'] && task.loading)}
+				{:else if cableLoad.loading || powerLoad.loading || placeLoads.some(({ path, task }) => path === PLACE_PATHS['power-socket'] && task.loading)}
 					<p class="muted" aria-busy="true">Loading power connections…</p>
 				{:else}
-					<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} cardPower {editable} {kind} {item} {cables} {supplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean; room_id?: number }[]}
+					<Cables capacityUnknown={!!cableLoad.error || cableLoad.loading} cardPower {editable} {kind} {item} {cables} {supplies} {loadSupplies} {racks} objects={fedObjects} sockets={(places['power-socket'] ?? []) as unknown as { id: number; name: string; shared_socket: boolean; room_id?: number }[]}
 						rooms={loc.room ? places.room ?? [] : []} roomId={loc.room?.id} nearRacks={racksInRoom(racks, places['rack-space'] ?? [], loc.room?.id)} {run} reload={load} />
 				{/if}
 			</section>

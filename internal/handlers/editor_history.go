@@ -67,6 +67,11 @@ func deleteEntity(tx *gorm.DB, r *http.Request, m models.Model, protect bool) (m
 	if err := mayTouch(tx, a, models.ProjectOf(m), "delete "+models.Label(m)); err != nil {
 		return effects, err
 	}
+	if rackID := models.RackOf(m); rackID != 0 {
+		if err := models.Lock(tx, models.KindRack, rackID); err != nil {
+			return effects, err
+		}
+	}
 	// Lock an entity's row first (parent before child, like placement and approval)
 	// so a concurrent write cannot land a child in a container being deleted.
 	if m.Kind() == models.KindProject || slices.ContainsFunc(models.All, func(x any) bool { return x.(models.Model).Kind() == m.Kind() }) {

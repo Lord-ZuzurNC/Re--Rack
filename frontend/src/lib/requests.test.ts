@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { approvalChoice, remainingSelection, decisionCards, batchConflict, runBatch, approvalConflicts, itemReserveHref, clash, conflicts, pendingSlots, decisions, slotOf, itemReservationRequest, rackProject, releaseOn, rackPositionRequest, rackSpaceRequest, pickedId, reserveHref, slotReserveHref, splitRequests, targetOf, toTimestamp, typeOf, TYPES, vmRequest, filterRequests, filingProject, requestPage, requestWindow, type Request } from './requests';
 
 const filing = { projectId: 3, name: 'n', from: '2099-01-01', to: '2099-02-01' };
@@ -307,14 +307,23 @@ describe('pendingSlots', () => {
 	});
 });
 
-it('only offers item reservations on unreserved objects of a fileable project', () => {
+it('offers item reservations on free or expired objects of a fileable project', () => {
 	const item = { id: 4, project_id: 7 };
 	const fileable = [{ id: 7 }, { id: 8 }];
 	expect(itemReserveHref('equipment', item, fileable)).toBe('/requests/?type=item-reservation&kind=equipment&id=4');
 	expect(itemReserveHref('equipment', item, [{ id: 8 }])).toBeNull();
 	expect(itemReserveHref('equipment', { ...item, project_id: null }, fileable)).toBeNull();
 	expect(itemReserveHref('equipment', { ...item, reservation_from: '2020-01-01' }, fileable)).toBeNull();
-	expect(itemReserveHref('equipment', { ...item, reservation_to: '2020-01-01' }, fileable)).toBeNull();
+	vi.useFakeTimers();
+	try {
+		vi.setSystemTime(new Date('2026-12-18T12:00:00Z'));
+		expect(itemReserveHref('equipment', { ...item, reservation_to: '2026-12-17T23:59:59Z' }, fileable)).toBe('/requests/?type=item-reservation&kind=equipment&id=4');
+		expect(itemReserveHref('equipment', { ...item, reservation_to: '2026-12-18T00:00:00Z' }, fileable)).toBeNull();
+		expect(itemReserveHref('equipment', { ...item, reservation_to: '2026-12-17T23:30:00-01:00' }, fileable)).toBeNull();
+		expect(itemReserveHref('equipment', { ...item, reservation_to: '2026-12-19' }, fileable)).toBeNull();
+	} finally {
+		vi.useRealTimers();
+	}
 	expect(itemReserveHref('table', item, fileable)).toBeNull();
 });
 
