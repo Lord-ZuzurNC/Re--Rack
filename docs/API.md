@@ -39,7 +39,7 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
   same origin. `"client":"api"` skips that check; any other `client` value is `400`.
 - A JSON request body with anything after its JSON value is refused (`400`).
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  `Content-Security-Policy: frame-ancestors 'none'` and `Referrer-Policy: same-origin`.
+  `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'` and `Referrer-Policy: same-origin`.
 - `POST /api/v1/auth/logout` revokes the presented session and clears both cookies (`204`).
   Cookie-authenticated logout requires the same CSRF checks as other writes.
 - A deactivated account cannot verify a token (`401`) and its sessions stop working.

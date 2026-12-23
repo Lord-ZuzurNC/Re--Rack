@@ -30,7 +30,7 @@ func TestSecurityHeaders(t *testing.T) {
 		for key, want := range map[string]string{
 			"X-Content-Type-Options":  "nosniff",
 			"X-Frame-Options":         "DENY",
-			"Content-Security-Policy": "frame-ancestors 'none'",
+			"Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
 			"Referrer-Policy":         "same-origin",
 		} {
 			if got := rec.Result().Header.Values(key); len(got) != 1 || got[0] != want {
