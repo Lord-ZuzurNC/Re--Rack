@@ -18,7 +18,7 @@
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^24.19.5",
     "svelte": "^5.59.2",
     "svelte-check": "^4.8.2",
