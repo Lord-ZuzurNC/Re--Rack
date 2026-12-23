@@ -452,6 +452,10 @@ func TestPowerAndMilestone(t *testing.T) {
 		t.Errorf("power re-trigger: %v", got)
 	}
 	// Once the milestone has started the message says so with 0 days, never negative.
+	w.al.Now = func() time.Time { return days(4) } // first day: under way, not "starts today"
+	if a, _ := Current(w.al.DB, w.al.Now()); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, ", under way") }) {
+		t.Errorf("alerts on the first day = %+v", a)
+	}
 	w.al.Now = func() time.Time { return days(5) }
 	if a, _ := Current(w.al.DB, w.al.Now()); !slices.ContainsFunc(a, func(a Alert) bool { return strings.HasSuffix(a.Message, "under way") }) {
 		t.Errorf("alerts on the last day = %+v", a)
@@ -649,5 +653,55 @@ func TestTickBatchesAndAlertsNewRecipients(t *testing.T) {
 	var left int64
 	if err := w.db.Model(&models.AlertLog{}).Count(&left).Error; err != nil || left != 0 {
 		t.Fatalf("stale logs = %d, %v", left, err)
+	}
+}
+
+// TestTickPurgesExpiredAuth: a tick deletes the sessions and login tokens
+// expired at now (expiry included) and keeps live ones, invitations, accounts,
+// reports and assets.
+func TestTickPurgesExpiredAuth(t *testing.T) {
+	w := newWorld(t)
+	for i, at := range []time.Time{now.Add(-time.Hour), now, now.Add(time.Second)} {
+		w.mustCreate(&models.Session{TokenHash: fmt.Sprint("s", i), AccountID: 1, ExpiresAt: at},
+			&models.LoginToken{TokenHash: fmt.Sprint("l", i), AccountID: 2, ExpiresAt: at})
+	}
+	w.mustCreate(&models.PendingAccount{Email: "old@x.io", GlobalRole: models.RoleTech, CodeHash: "c", ExpiresAt: now.Add(-time.Hour)},
+		&models.Report{Type: "full", CreatedBy: "admin@x.io", PDF: []byte("%PDF")})
+	w.server("kept", pid(w.pa), nil, nil)
+	w.mustTick()
+	for _, c := range []struct {
+		m    any
+		want int64
+	}{{&models.Session{}, 1}, {&models.LoginToken{}, 1}, {&models.PendingAccount{}, 1},
+		{&models.Account{}, 6}, {&models.Report{}, 1}, {&models.Server{}, 1}} {
+		var n int64
+		if err := w.db.Model(c.m).Count(&n).Error; err != nil || n != c.want {
+			t.Errorf("%T: %d rows (%v), want %d", c.m, n, err, c.want)
+		}
+	}
+	var s models.Session
+	if w.db.First(&s); s.TokenHash != "s2" {
+		t.Errorf("kept session %q, want the live s2", s.TokenHash)
+	}
+	var l models.LoginToken
+	if w.db.First(&l); l.TokenHash != "l2" {
+		t.Errorf("kept login token %q, want the live l2", l.TokenHash)
+	}
+}
+
+// TestPurgeExpiredAuthErrors: a failed purge is reported, even when the alerts pass.
+func TestPurgeExpiredAuthErrors(t *testing.T) {
+	w := newWorld(t)
+	if err := w.db.Migrator().DropTable(&models.LoginToken{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.tick(); err == nil || !strings.Contains(err.Error(), "login_tokens") {
+		t.Errorf("Tick error = %v, want the login_tokens failure", err)
+	}
+	if err := w.db.Migrator().DropTable(&models.Session{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := PurgeExpiredAuth(w.db, now); err == nil || !strings.Contains(err.Error(), "sessions") {
+		t.Errorf("purge error = %v, want the sessions failure", err)
 	}
 }

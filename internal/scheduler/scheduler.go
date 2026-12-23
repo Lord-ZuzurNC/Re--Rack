@@ -119,6 +119,20 @@ type Alerter struct {
 // reported in the error, not retried: the alert counts as sent.
 func (al Alerter) Tick(ctx context.Context) error {
 	now := al.Now()
+	return errors.Join(al.alert(ctx, now), PurgeExpiredAuth(al.DB.WithContext(ctx), now))
+}
+
+// PurgeExpiredAuth deletes the sessions and login tokens expired at now: every
+// auth read already requires expires_at > now, so they are dead rows.
+// Invitations (models.PendingAccount) are kept.
+func PurgeExpiredAuth(tx *gorm.DB, now time.Time) error {
+	return errors.Join(
+		tx.Where("expires_at <= ?", now).Delete(&models.Session{}).Error,
+		tx.Where("expires_at <= ?", now).Delete(&models.LoginToken{}).Error,
+	)
+}
+
+func (al Alerter) alert(ctx context.Context, now time.Time) error {
 	type outgoing struct {
 		to, subject, body string
 	}
@@ -183,20 +197,14 @@ func (al Alerter) Tick(ctx context.Context) error {
 				}
 			}
 		}
-		if len(history) > 0 {
-			if err := tx.CreateInBatches(&history, batchSize).Error; err != nil {
-				return err
-			}
+		if err := tx.CreateInBatches(&history, batchSize).Error; err != nil {
+			return err
 		}
-		if len(pending) > 0 {
-			if err := tx.CreateInBatches(&pending, batchSize).Error; err != nil {
-				return err
-			}
+		if err := tx.CreateInBatches(&pending, batchSize).Error; err != nil {
+			return err
 		}
-		if len(notifications) > 0 {
-			if err := tx.CreateInBatches(&notifications, batchSize).Error; err != nil {
-				return err
-			}
+		if err := tx.CreateInBatches(&notifications, batchSize).Error; err != nil {
+			return err
 		}
 
 		var expired [][]any
