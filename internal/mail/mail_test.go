@@ -86,9 +86,15 @@ func TestSMTPSend(t *testing.T) {
 	if err := m.Send(context.Background(), "a@example.com", "Hi", "line 1\nline 2"); err != nil {
 		t.Fatal(err)
 	}
-	want := "From: <rack@example.com>\r\nTo: <a@example.com>\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nline 1\r\nline 2\r\n"
-	if gotAddr != "relay:587" || gotFrom != "rack@example.com" || len(gotTo) != 1 || gotTo[0] != "a@example.com" || gotMsg != want {
-		t.Errorf("sent %q %q %q %q", gotAddr, gotFrom, gotTo, gotMsg)
+	want := "From: <rack@example.com>\r\nTo: undisclosed-recipients:;\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nline 1\r\nline 2\r\n"
+	if gotAddr != "relay:587" || gotFrom != "rack@example.com" || gotMsg != want {
+		t.Errorf("sent %q %q %q", gotAddr, gotFrom, gotMsg)
+	}
+	if len(gotTo) != 1 || gotTo[0] != "a@example.com" {
+		t.Errorf("envelope recipients = %q, want exactly a@example.com", gotTo)
+	}
+	if strings.Contains(gotMsg, "a@example.com") {
+		t.Errorf("raw message discloses the recipient: %q", gotMsg)
 	}
 	if logged := buf.String(); !strings.Contains(logged, "a@example.com") || !strings.Contains(logged, "Hi") || strings.Contains(logged, "line 1") {
 		t.Errorf("a sent mail's own log should name who and the subject, never the body: %q", logged)
@@ -117,7 +123,7 @@ func TestSMTPSendNeutralizesHeaderInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, body, _ := strings.Cut(gotMsg, "\r\n\r\n")
-	want := "From: <rack@example.com>\r\nTo: <a@example.com>\r\nSubject: =?utf-8?q?Hi=0D=0ABcc:_evil@example.com?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8"
+	want := "From: <rack@example.com>\r\nTo: undisclosed-recipients:;\r\nSubject: =?utf-8?q?Hi=0D=0ABcc:_evil@example.com?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8"
 	if head != want {
 		t.Errorf("headers = %q, want %q", head, want)
 	}
@@ -160,7 +166,7 @@ func TestSMTPSendAcceptsBareAddresses(t *testing.T) {
 	err := SMTP{Addr: "relay:587", From: "no-reply+rack@mail.example.com"}.Send(context.Background(), "first.last+tag@sub.example.org", "Hi", "x")
 	head, _, _ := strings.Cut(gotMsg, "\r\nSubject:")
 	if err != nil || gotFrom != "no-reply+rack@mail.example.com" || len(gotTo) != 1 || gotTo[0] != "first.last+tag@sub.example.org" ||
-		head != "From: <no-reply+rack@mail.example.com>\r\nTo: <first.last+tag@sub.example.org>" {
+		head != "From: <no-reply+rack@mail.example.com>\r\nTo: undisclosed-recipients:;" || strings.Contains(gotMsg, "first.last") {
 		t.Errorf("sent %v from %q to %q, headers %q", err, gotFrom, gotTo, head)
 	}
 }
