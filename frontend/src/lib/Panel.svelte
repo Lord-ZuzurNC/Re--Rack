@@ -32,7 +32,4 @@
 	.panel-wrap {
 		display: contents;
 	}
-	.panel-wrap :global(form:focus) {
-		outline: none;
-	}
 </style>

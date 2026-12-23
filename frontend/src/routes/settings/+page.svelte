@@ -321,7 +321,7 @@
 				</div>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard scrolling.) -->
 				<div class="table-wrap" role="region" aria-labelledby="accounts-title" tabindex="0"><table class="stack" aria-labelledby="accounts-title">
-					<thead><tr><th scope="col" aria-sort={descending ? 'descending' : 'ascending'}><button type="button" onclick={() => (descending = !descending)}><span class="arrow" aria-hidden="true">{descending ? '▼' : '▲'}</span> Name</button></th><th scope="col">Global role</th><th scope="col">Project roles</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+					<thead><tr><th scope="col" aria-label="Name" aria-sort={descending ? 'descending' : 'ascending'}><button type="button" onclick={() => (descending = !descending)}><span class="arrow" aria-hidden="true">{descending ? '▼' : '▲'}</span> Name</button></th><th scope="col">Global role</th><th scope="col">Project roles</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 					<tbody>
 						{#if peopleSection.loading || peopleSection.error}
 							<tr><td colspan="5"><Load task={peopleSection} label="People" /></td></tr>
