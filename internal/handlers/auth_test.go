@@ -321,6 +321,42 @@ func TestBrowserSession(t *testing.T) {
 	call(get(), 401)
 }
 
+func TestSetSessionCookies(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		https     bool
+		raw, csrf string
+		maxAge    int
+	}{
+		{"issue over https", true, "s1", "c1", 3600},
+		{"issue over http", false, "s2", "c2", 60},
+		{"clear", true, "", "", -1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "http://rerack.example/", nil)
+			if tt.https {
+				r.Header.Set("X-Forwarded-Proto", "https")
+			}
+			rec := httptest.NewRecorder()
+			setSessionCookies(rec, r, tt.raw, tt.csrf, tt.maxAge)
+			got := rec.Result().Cookies()
+			if len(got) != 2 || got[0].Name != sessionCookie || got[1].Name != csrfCookie {
+				t.Fatalf("want session then CSRF cookie, got %v", got)
+			}
+			for i, want := range []struct {
+				value    string
+				httpOnly bool
+			}{{tt.raw, true}, {tt.csrf, false}} {
+				c := got[i]
+				if c.Value != want.value || c.HttpOnly != want.httpOnly || c.Secure != tt.https ||
+					c.Path != "/" || c.SameSite != http.SameSiteLaxMode || c.MaxAge != tt.maxAge || c.Domain != "" {
+					t.Errorf("cookie %s = %+v", c.Name, c)
+				}
+			}
+		})
+	}
+}
+
 func TestSessionCookiesOverHTTP(t *testing.T) {
 	a := newAPI(t)
 	resetLinkLimit()

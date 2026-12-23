@@ -101,11 +101,25 @@ func WithParent(tx *gorm.DB, child Model, kind Kind, id uint) (*gorm.DB, bool) {
 	return childrenOf(tx, kind, id, child), true
 }
 
+// childrenOf expects k already allowed for child (see parents).
 func childrenOf(tx *gorm.DB, k Kind, id uint, child Model) *gorm.DB {
-	if len(parents[child.Kind()]) == 1 {
-		return tx.Model(child).Where(strings.ReplaceAll(string(k), "-", "_")+"_id = ?", id)
+	if allowed := parents[child.Kind()]; len(allowed) == 1 {
+		return tx.Model(child).Where(clause.Eq{Column: clause.Column{Name: parentColumn(allowed[0])}, Value: id})
 	}
 	return tx.Model(child).Where("parent_type = ? AND parent_id = ?", k, id)
+}
+
+// parentColumn names the fixed <parent>_id column of a single-parent kind.
+func parentColumn(parent Kind) string {
+	switch parent {
+	case KindBuilding:
+		return "building_id"
+	case KindFloor:
+		return "floor_id"
+	case KindRoom:
+		return "room_id"
+	}
+	panic("models: no parent column for kind " + string(parent))
 }
 
 // FirstChild returns the kind of one row contained in the container (k, id),

@@ -251,6 +251,58 @@ func TestValidateParentAndFirstChild(t *testing.T) {
 	}
 }
 
+func TestWithParent(t *testing.T) {
+	gdb := testDB(t)
+	room := &Room{Base: named("R")}
+	other := &Room{Base: named("O")}
+	gdb.Create(room)
+	gdb.Create(other)
+	gdb.Create(&Table{Base: named("T"), InRoom: InRoom{room.ID}})
+	gdb.Create(&StockArea{Base: named("in-room"), Parent: Parent{KindRoom, room.ID}})
+	// Same id under another parent kind must not match.
+	gdb.Create(&StockArea{Base: named("on-floor"), Parent: Parent{KindFloor, room.ID}})
+
+	names := func(child Model, k Kind, id uint) ([]string, bool) {
+		q, ok := WithParent(gdb, child, k, id)
+		var got []string
+		if err := q.Order("id").Pluck("name", &got).Error; err != nil {
+			t.Fatalf("WithParent(%s, %s, %d): %v", child.Kind(), k, id, err)
+		}
+		return got, ok
+	}
+	if got, ok := names(&Table{}, KindRoom, room.ID); !ok || !slices.Equal(got, []string{"T"}) {
+		t.Errorf("tables in room = %v, %v", got, ok)
+	}
+	if got, _ := names(&Table{}, KindRoom, other.ID); len(got) != 0 {
+		t.Errorf("tables in other room = %v, want none", got)
+	}
+	if got, ok := names(&StockArea{}, KindRoom, room.ID); !ok || !slices.Equal(got, []string{"in-room"}) {
+		t.Errorf("stock-areas in room = %v, %v", got, ok)
+	}
+	if got, ok := names(&StockArea{}, KindFloor, room.ID); !ok || !slices.Equal(got, []string{"on-floor"}) {
+		t.Errorf("stock-areas on floor = %v, %v", got, ok)
+	}
+	for _, k := range []Kind{KindFloor, Kind("room_id = 0 OR 1=1 --"), ""} {
+		if q, ok := WithParent(gdb, &Table{}, k, room.ID); ok || q != gdb {
+			t.Errorf("table in %q: ok = %v, want refused and query untouched", k, ok)
+		}
+	}
+}
+
+func TestParentColumn(t *testing.T) {
+	for child, allowed := range parents {
+		if len(allowed) == 1 && parentColumn(allowed[0]) != strings.ReplaceAll(string(allowed[0]), "-", "_")+"_id" {
+			t.Errorf("%s: parentColumn(%s) = %q", child, allowed[0], parentColumn(allowed[0]))
+		}
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("parentColumn(rack): want panic")
+		}
+	}()
+	parentColumn(KindRack)
+}
+
 func TestPolymorphicParents(t *testing.T) {
 	gdb := testDB(t)
 	room := &Room{Base: named("R")}

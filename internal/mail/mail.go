@@ -4,8 +4,11 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"log"
+	"mime"
 	"net"
 	"net/smtp"
 	"strings"
@@ -40,8 +43,17 @@ const sendTimeout = 30 * time.Second
 // sendMail is replaced in tests that check message formatting.
 var sendMail = sendSMTP
 
-// SMTP sends through a relay at Addr (host:port), with STARTTLS when the relay
-// offers it, authenticating with Auth when set.
+// rootCAs verifies the relay certificate; nil means the system roots. Tests
+// swap in their own CA.
+var rootCAs *x509.CertPool
+
+// errNoSTARTTLS refuses a cleartext session with a relay that is not on
+// loopback, before any credentials or message content leave the process.
+var errNoSTARTTLS = errors.New("SMTP relay does not offer STARTTLS; cleartext is only allowed on loopback")
+
+// SMTP sends through a relay at Addr (host:port), authenticating with Auth when
+// set. The session must upgrade to STARTTLS with a verified certificate,
+// unless the connected peer is a loopback address.
 //
 // ponytail: no implicit-TLS (port 465) support, net/smtp only does STARTTLS;
 // add a tls.Dial path if a relay offers 465 alone.
@@ -50,9 +62,21 @@ type SMTP struct {
 	Auth       smtp.Auth
 }
 
+// errHeaderBreak refuses an address that would end its header line and start
+// another (CR/LF header injection); the value itself is not echoed.
+var errHeaderBreak = errors.New("mail address contains a line break")
+
+// crlf turns CRLF, lone CR and lone LF into the CRLF SMTP requires.
+var crlf = strings.NewReplacer("\r\n", "\r\n", "\r", "\r\n", "\n", "\r\n")
+
 func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
+	if strings.ContainsAny(m.From+to, "\r\n") {
+		return errHeaderBreak
+	}
+	// Q-encoding leaves plain ASCII as is and turns CR, LF and non-ASCII into
+	// an RFC 2047 encoded word, so the subject stays on one header line.
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		m.From, to, subject, strings.ReplaceAll(body, "\n", "\r\n"))
+		m.From, to, mime.QEncoding.Encode("utf-8", subject), crlf.Replace(body))
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := sendMail(ctx, m.Addr, m.Auth, m.From, []string{to}, []byte(msg)); err != nil {
@@ -83,10 +107,17 @@ func sendSMTP(ctx context.Context, addr string, auth smtp.Auth, from string, to 
 		return err
 	}
 	defer conn.Close()
-	return smtpExchange(ctx, conn, host, auth, from, to, msg)
+	return smtpExchange(ctx, conn, host, loopback(conn.RemoteAddr()), auth, from, to, msg)
 }
 
-func smtpExchange(ctx context.Context, conn net.Conn, host string, auth smtp.Auth, from string, to []string, msg []byte) error {
+// loopback reports whether the dialed peer, not the configured name, is a
+// loopback IP, so a hostname resolving elsewhere never gets cleartext.
+func loopback(addr net.Addr) bool {
+	tcp, ok := addr.(*net.TCPAddr)
+	return ok && tcp.IP.IsLoopback()
+}
+
+func smtpExchange(ctx context.Context, conn net.Conn, host string, cleartextOK bool, auth smtp.Auth, from string, to []string, msg []byte) error {
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetDeadline(deadline); err != nil {
 			return err
@@ -100,10 +131,16 @@ func smtpExchange(ctx context.Context, conn net.Conn, host string, auth smtp.Aut
 		return err
 	}
 	defer client.Close()
+	// Greet first: Extension hides a failed EHLO (a timeout) as "not offered".
+	if err := client.Hello("localhost"); err != nil {
+		return err
+	}
 	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
+		if err := client.StartTLS(&tls.Config{ServerName: host, RootCAs: rootCAs}); err != nil {
 			return err
 		}
+	} else if !cleartextOK {
+		return errNoSTARTTLS
 	}
 	if auth != nil {
 		if ok, _ := client.Extension("AUTH"); !ok {
