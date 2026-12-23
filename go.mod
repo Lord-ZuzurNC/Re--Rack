@@ -6,7 +6,7 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/gpdf-dev/gpdf v1.0.20
 	github.com/robfig/cron/v3 v3.0.1
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 )
