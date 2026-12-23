@@ -1,8 +1,13 @@
 name: CI
 
+# main and v* tags run this through docker-publish.yml (workflow_call), which
+# publishes only after it passes on the same commit; a branch filter alone also
+# keeps tag pushes from triggering a second copy here.
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -10,6 +15,23 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    # Throwaway CI-only database for the PostgreSQL concurrency tests.
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: rerack
+          POSTGRES_PASSWORD: rerack
+          POSTGRES_DB: rerack_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rerack -d rerack_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RERACK_TEST_POSTGRES: postgres://rerack:rerack@localhost:5432/rerack_test?sslmode=disable
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
@@ -18,6 +40,13 @@ jobs:
       # pdftoppm/pdftotext: internal/pdf measures a rendered report (skipped without them).
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: make test
+      # The PostgreSQL tests skip silently without a DSN; fail if they skipped or matched nothing.
+      - name: Assert PostgreSQL tests ran
+        shell: bash
+        run: |
+          go test ./internal/handlers -run '^TestPostgres' -count=1 -v 2>&1 | tee postgres-tests.log
+          if grep -q -- '--- SKIP' postgres-tests.log; then echo "::error::PostgreSQL tests skipped"; exit 1; fi
+          grep -q -- '--- PASS: TestPostgres' postgres-tests.log
       # Gremlins' runtime grew too slow for every push (ran past 30-40 minutes,
       # some runs hung outright) — it moved to its own manually-triggered
       # workflow, mutation.yml. Run `make tools test-mutation` locally before
