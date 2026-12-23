@@ -26,6 +26,7 @@
 	import { dismissOutside } from '#lib/dismiss.svelte';
 	import { plural } from '#lib/text';
 	import { canPlan, type Me, type Membership } from '#lib/roles';
+	import { focusAfterRemove } from '#lib/focus';
 
 	const today = utcDay();
 	const phone = new MediaQuery('(max-width: 45rem)');
@@ -35,11 +36,11 @@
 	const grid = $derived(monthGrid(Number(month.slice(0, 4)), Number(month.slice(5, 7))));
 	// This page's URL with `set` written in (an empty value dropped), everything else kept.
 	const link = (set: Record<string, string>) => {
-		const q = new URLSearchParams(page.url.searchParams);
+		const q = new URLSearchParams(page.url.search);
 		for (const [k, v] of Object.entries(set)) (v ? q.set(k, v) : q.delete(k));
 		return `?${q}`;
 	};
-	const stay = { keepFocus: true, noScroll: true };
+	const stay = { reset: false }; // Kit 3: keeps both scroll and focus
 
 	let events = $state<Milestone[]>([]);
 	let projects = $state<Project[]>([]);
@@ -188,11 +189,14 @@
 			(msg) => (newError = msg)
 		);
 	};
-	async function remove(ev: Milestone) {
+	async function remove(ev: Milestone, button: HTMLButtonElement) {
 		if (!(await ask(`Delete milestone ${ev.name}?`, `${name(ev.project_id)}'s items are no longer flagged around it, and its alerts stop.`))) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-milestone-action]'));
 		run(async () => {
 			await api('DELETE', `milestone-events/${ev.id}`);
 			events = events.filter((x) => x.id !== ev.id);
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById('milestones-title'));
 			say(`Milestone ${ev.name} deleted.`);
 		});
 	}
@@ -275,8 +279,8 @@
 					<td data-label="Actions">
 						{#if plans(ev.project_id)}
 							<span class="row">
-								<button type="button" onclick={() => edit(ev)} aria-label="Edit milestone {ev.name}">Edit</button>
-								<button type="button" class="danger icon" onclick={() => remove(ev)} aria-label="Delete milestone {ev.name}" title="Delete"><Icon name="trash" /></button>
+								<button type="button" data-milestone-action onclick={() => edit(ev)} aria-label="Edit milestone {ev.name}">Edit</button>
+								<button type="button" class="danger icon" data-milestone-action onclick={(e) => remove(ev, e.currentTarget)} aria-label="Delete milestone {ev.name}" title="Delete"><Icon name="trash" /></button>
 							</span>
 						{/if}
 					</td>
@@ -435,7 +439,7 @@
 	</div>
 
 	<section class="card milestone-card">
-	<h2>Milestones</h2>
+	<h2 id="milestones-title" tabindex="-1">Milestones</h2>
 	{#if plannable.length}<p><button type="button" class="primary" data-new onclick={() => edit(null)}><Icon name="plus" size={16} /> New milestone</button></p>{/if}
 	{#if scope.shown.length}
 		{@render table(scope.shown)}

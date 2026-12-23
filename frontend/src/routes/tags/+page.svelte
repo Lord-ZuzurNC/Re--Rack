@@ -30,10 +30,10 @@
 	const search = $derived(page.url.searchParams.get('q') ?? '');
 	const sort = $derived(page.url.searchParams.get('sort') === 'devices' ? 'devices' : 'tag');
 	function setQuery(key: string, value: string) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		if (value) url.searchParams.set(key, value);
 		else url.searchParams.delete(key);
-		return goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		return goto(url, { replace: true, reset: false });
 	}
 	let action = $state<TagAction>('rename');
 	// The row a change just landed on, and the word saying which change.

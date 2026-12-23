@@ -90,10 +90,10 @@
 	});
 
 	function setSince(version: string) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.set('since', version);
 		url.hash = '';
-		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(url, { replace: true, reset: false });
 	}
 
 	async function copyRelease(version: string) {

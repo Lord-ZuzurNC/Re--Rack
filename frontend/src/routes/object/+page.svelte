@@ -5,7 +5,7 @@
 	import { loadSection, loadTask } from '#lib/load.svelte';
 	const task = <T,>(get: () => Promise<T>, apply: (data: T) => void) => loadTask(get, apply, () => { void goto('/login/'); });
 	import { afterNavigate, goto } from '$app/navigation';
-	import { page } from '$app/state';
+	import { page, type ReadonlyURL } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import { connectedSupplies, fedItems, itemsAt, projectRows } from '#lib/detail-inventory';
 	import PageHead from '#lib/PageHead.svelte';
@@ -33,6 +33,7 @@
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, canPlan, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
+	import { focusAfterRemove } from '#lib/focus';
 
 	const today = utcDay();
 
@@ -54,7 +55,7 @@
 	let memberships = $state<Membership[]>([]);
 	let people = $state<{ id: number; display_name: string; email: string }[]>([]);
 	// The page this one was opened from, where deleting the object returns (nav.ts returnTo).
-	let origin: URL | undefined;
+	let origin: ReadonlyURL | undefined;
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 
 	let open = $state<'move' | null>(null);
@@ -71,10 +72,10 @@
 	const editable = $derived(!!me && !!item && !editingProject?.closed && canMove(me, memberships, item.project_id));
 	const connected = $derived(cables.filter((c) => c.consumer_kind === kind && c.consumer_id === id).length);
 	const fed = $derived(kind === 'power-supply' ? cables.filter((c) => c.provider_kind === kind && c.provider_id === id).length : 0);
-	const hostNames = $derived(hosts.map((p) => p.project_name));
+	const hostNames = $derived.by(() => hosts.map((p) => p.project_name));
 	const powerAlerts = $derived(item ? overloads(kind, item as PowerItem, cables, supplies) : []);
-	const holds = $derived(item ? objectHolds(kind, item, requests, events, today, hosts) : []);
-	const holdReady = $derived(!requestLoad.loading && !eventLoad.loading && !projectLoad.loading && !requestLoad.error && !eventLoad.error && !projectLoad.error);
+	const holds = $derived.by(() => item ? objectHolds(kind, item, requests, events, today, hosts) : []);
+	const holdReady = $derived.by(() => !requestLoad.loading && !eventLoad.loading && !projectLoad.loading && !requestLoad.error && !eventLoad.error && !projectLoad.error);
 	const pendingReservation = $derived(requests.find((r) => r.status === 'pending' && r.type === 'item-reservation' && r.item_kind === kind && r.item_id === id));
 	const pendingVM = $derived(requests.find((r) => r.status === 'pending' && r.type === 'vm' && r.server_id === id && kind === 'server'));
 	const leads = $derived(memberships.filter((m) => m.account_id !== me?.id &&
@@ -84,7 +85,7 @@
 		const person = people.find((p) => p.id === m.account_id);
 		return person?.display_name || person?.email || `Account #${m.account_id}`;
 	}));
-	const unknown = $derived(unknownStakes(!!requestLoad.error, !!eventLoad.error, !!cableLoad.error));
+	const unknown = $derived.by(() => unknownStakes(!!requestLoad.error, !!eventLoad.error, !!cableLoad.error));
 	const stakes = $derived.by(() => {
 		const lines = [...unknown];
 		if (requestLoad.loading || eventLoad.loading || projectLoad.loading || cableLoad.loading) lines.push('Holds or power connections are still loading.');
@@ -107,7 +108,7 @@
 	const loc = $derived(entry ? locate(entry, [...racks.map((r): Entry => ({ kind: 'rack', item: r })), entry], places) : {});
 	const hosts = $derived(item ? vmHosts(item.tags, projects) : []);
 	const inRack = $derived(item?.parent_type === 'rack' ? racks.find((r) => r.id === item!.parent_id) : undefined);
-	const near = $derived(neighbours(around, `${kind}:${id}`));
+	const near = $derived.by(() => neighbours(around, `${kind}:${id}`));
 
 	const moveRack = $derived(moveTo.startsWith('rack:') ? racks.find((r) => `rack:${r.id}` === moveTo) : undefined);
 
@@ -141,7 +142,7 @@
 	const loadSupplies = () => api<PowerItem[]>('GET', 'power-supplies');
 	const cableLoad = task(() => api<Cable[]>('GET', 'power-cables'), (value) => { cables = value; });
 	const requestLoad = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; });
-	const eventLoad = task(() => projectRows<Milestone>('milestone-events', [item?.project_id, inRack?.project_id, ...mounted.map(({ item }) => (item as Owned).project_id)]), (value) => { events = value; });
+	const eventLoad = task(() => projectRows<Milestone>('milestone-events', [item?.project_id, inRack?.project_id, ...mounted.map(({ item }) => item.project_id)]), (value) => { events = value; });
 	const retryStakes = loadSection({ requestLoad, eventLoad, cableLoad, projectLoad }).run;
 	const peopleLoad = task(() => api<typeof people>('GET', 'people'), (value) => { people = value; });
 	const memberLoad = task(() => projectRows<Membership>('project-memberships', [item?.project_id, ...hosts.map((p) => p.id)]), (value) => { memberships = value; });
@@ -344,11 +345,14 @@
 		say('Name copied.');
 	});
 
-	async function stopHosting(p: Project) {
+	async function stopHosting(p: Project, button: HTMLButtonElement) {
 		if (!(await ask(`Stop hosting VMs for ${p.project_name}?`, `${item!.name} loses its ${p.tag}::vm relation. Hosting again takes a new approved request.`, 'Stop hosting'))) return;
+		const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-stop-hosting]'));
 		run(async () => {
 			await dropVmHost(item as Owned, p);
 			await load();
+			await tick();
+			focusAfterRemove(actions, button, document.getElementById('object-title'));
 			say(`${item!.name} no longer hosts VMs for ${p.project_name}.`);
 		});
 	}
@@ -380,10 +384,10 @@
 		<PageHead {open} may={editable} onmove={() => (open = open === 'move' ? null : 'move')} ondelete={remove}
 			reserve={!pendingVM && slotReserveHref(kind, item, fileable) ? filingReturn(slotReserveHref(kind, item, fileable)!) : null} reserveLabel="VM hosting reservation">
 			{#snippet moreActions()}
-				{@const reserve = pendingReservation ? null : itemReserveHref(kind, item, fileable)}
+				{@const reserve = pendingReservation || !item ? null : itemReserveHref(kind, item, fileable)}
 				{#if reserve}<a class="button" href={filingReturn(reserve)} data-reserve><Icon name="calendar" /> Make a reservation</a>{/if}
 			{/snippet}
-			<h1 class="mono">{item.name}</h1>
+			<h1 class="mono" id="object-title" tabindex="-1">{item.name}</h1>
 			<p class="row muted">
 				<span class="badge" data-kind>{KIND_LABELS[kind]}</span>
 				<span><span class="swatch" style="background: {projectColor(item.project_id, projects)}"></span> {projectName === 'Its project' ? ownerLabel(item.project_id ?? null, projects) : projectName}</span>
@@ -494,7 +498,7 @@
 								{#each holds.filter((hold) => hold.label.startsWith(`VM hosting for ${p.project_name} · `)) as hold (hold.href)}
 									<span class="tabular">{hold.window} · <a href={hold.href}>{hold.label.split(' · ')[1]}</a></span>
 								{/each}
-								{#if me && !p.closed && !editingProject?.closed && canPlan(me, memberships, p.id)}<button class="small" onclick={() => stopHosting(p)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>{/if}
+								{#if me && !p.closed && !editingProject?.closed && canPlan(me, memberships, p.id)}<button class="small" data-stop-hosting onclick={(e) => stopHosting(p, e.currentTarget)} aria-label="Stop hosting VMs for {p.project_name}">Stop hosting</button>{/if}
 							</li>
 						{/each}
 					</ul>

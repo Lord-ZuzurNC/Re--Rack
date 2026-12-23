@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, EMAIL_KEY, nextDestination, login, logout, rememberNext, requestLink, takeExpired, takeNext } from './api';
 
 const KEY = 'rerack.session';
@@ -71,7 +71,7 @@ describe('api', () => {
 		document.cookie = 'theme=latte; rerack_csrf=csrf-token; other=ok';
 		fetchMock.mockResolvedValue(reply(422, { error: 'invalid: corners must be exactly 4 points' }));
 		const err = await api('PUT', 'rooms/1', {}).catch((e) => e);
-		expect(err).toBeInstanceOf(ApiError);
+		assert(err instanceof ApiError);
 		expect(err.status).toBe(422);
 		expect(err.message).toBe('invalid: corners must be exactly 4 points');
 		expect(takeExpired()).toBe(false);

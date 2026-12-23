@@ -63,31 +63,6 @@
 	const today = utcDay();
 	const t = $derived(todayCounts(requests, entries, today, me?.id ?? 0));
 	const planning = $derived(todayMilestones(milestones, entries, today));
-	const hardwareStatus = $derived({
-		loading: inventoryLoads.some(({ task }) => task.loading),
-		error: inventoryLoads.some(({ task }) => task.error)
-	});
-	// A figure is shown only once every list it is counted from has loaded: no false zero.
-	const ready = (...tasks: LoadTask[]) => tasks.every((task) => !task.loading && !task.error);
-	const freeLoads = () => [floorsLoad, roomsLoad, spacesLoad, ...inventoryLoads.map(({ task }) => task)];
-	const known = $derived({
-		floors: ready(floorsLoad),
-		rooms: ready(floorsLoad, roomsLoad),
-		stock: ready(floorsLoad, roomsLoad, stockLoad),
-		racks: ready(floorsLoad, roomsLoad, spacesLoad, inventoryLoads.find(({ kind }) => kind === 'rack')!.task),
-		free: freeLoads().some((task) => task.loading) ? 'loading' : freeLoads().some((task) => task.error) ? 'error' : 'ok'
-	});
-	const requestsReady = $derived(!requestsLoad.loading && !requestsLoad.error);
-	const inventoryReady = $derived(!hardwareStatus.loading && !hardwareStatus.error);
-	const quiet = $derived.by(() => {
-		const lines: string[] = [];
-		if (requestsReady && (lead || admin) && !t.approve) lines.push('no requests to decide');
-		if (requestsReady && me && !t.mine) lines.push('no pending requests of yours');
-		if (requestsReady && inventoryReady && !t.expiring) lines.push('no reservations ending soon');
-		if (inventoryReady && !t.power) lines.push('no power alerts');
-		if (inventoryReady && !milestonesLoad.loading && !milestonesLoad.error && !planning.freezes.length) lines.push('no milestone freezes');
-		return lines.join(' · ');
-	});
 	const projectName = (id: number) => projects.find((project) => project.id === id)?.project_name ?? `Project #${id}`;
 	let name = $state('');
 	let admin = $state(false);
@@ -139,6 +114,31 @@
 			entries = [...entries.filter((entry) => entry.kind !== kind), ...value.map((item) => ({ kind, item }))];
 		})
 	}));
+	const hardwareStatus = $derived({
+		loading: inventoryLoads.some(({ task }) => task.loading),
+		error: inventoryLoads.some(({ task }) => task.error)
+	});
+	// A figure is shown only once every list it is counted from has loaded: no false zero.
+	const ready = (...tasks: LoadTask[]) => tasks.every((task) => !task.loading && !task.error);
+	const freeLoads = () => [floorsLoad, roomsLoad, spacesLoad, ...inventoryLoads.map(({ task }) => task)];
+	const known = $derived({
+		floors: ready(floorsLoad),
+		rooms: ready(floorsLoad, roomsLoad),
+		stock: ready(floorsLoad, roomsLoad, stockLoad),
+		racks: ready(floorsLoad, roomsLoad, spacesLoad, inventoryLoads.find(({ kind }) => kind === 'rack')!.task),
+		free: freeLoads().some((task) => task.loading) ? 'loading' : freeLoads().some((task) => task.error) ? 'error' : 'ok'
+	});
+	const requestsReady = $derived(!requestsLoad.loading && !requestsLoad.error);
+	const inventoryReady = $derived(!hardwareStatus.loading && !hardwareStatus.error);
+	const quiet = $derived.by(() => {
+		const lines: string[] = [];
+		if (requestsReady && (lead || admin) && !t.approve) lines.push('no requests to decide');
+		if (requestsReady && me && !t.mine) lines.push('no pending requests of yours');
+		if (requestsReady && inventoryReady && !t.expiring) lines.push('no reservations ending soon');
+		if (inventoryReady && !t.power) lines.push('no power alerts');
+		if (inventoryReady && !milestonesLoad.loading && !milestonesLoad.error && !planning.freezes.length) lines.push('no milestone freezes');
+		return lines.join(' · ');
+	});
 	onMount(() => { void Promise.allSettled([buildingsLoad.run(), floorsLoad.run(), roomsLoad.run(), stockLoad.run(), spacesLoad.run(), requestsLoad.run(), milestonesLoad.run(), projectsLoad.run(), membershipLoad.run(), accountLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
 
 	// The asked template, else the one already picked, else the only one. A draft left by

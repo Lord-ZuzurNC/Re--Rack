@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { freeColor, ownerFields, ownerLabel, ownsProject, PROJECT_COLORS, dropVmHost, splitTags, nearTag, tagOf, tagRefusal, tagRows, takeTags, vmHosts } from './ownership';
 
 const projects = [
-	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' },
-	{ id: 2, project_name: 'Internal IT', tag: 'internal_it', color: 'brown' }
+	{ id: 1, project_name: 'Acme', tag: 'acme', color: 'red' as const },
+	{ id: 2, project_name: 'Internal IT', tag: 'internal_it', color: 'brown' as const }
 ];
 
 describe('ownerLabel', () => {

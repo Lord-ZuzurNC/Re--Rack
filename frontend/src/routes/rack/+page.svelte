@@ -6,7 +6,7 @@
 	// Rack detail (SPEC §7): rack faces, contents, and move and reservation shortcuts.
 	import { onMount, tick, untrack } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
-	import { page } from '$app/state';
+	import { page, type ReadonlyURL } from '$app/state';
 	import { api, ApiError } from '#lib/api';
 	import { connectedSupplies, fedItems, itemsAt, projectRows } from '#lib/detail-inventory';
 	import PageHead from '#lib/PageHead.svelte';
@@ -59,7 +59,7 @@
 
 	const id = Number(page.url.searchParams.get('id'));
 	// The page this one was opened from, where deleting its object returns (nav.ts returnTo).
-	let origin: URL | undefined;
+	let origin: ReadonlyURL | undefined;
 	afterNavigate(({ from }) => (origin ??= from?.url ?? page.url));
 	let rack = $state<Rack | null>(null);
 	let racks = $state<Rack[]>([]);
@@ -92,7 +92,7 @@
 	const pendingIds = $derived(gap ? pendingAt(pending, gap.u, gap.rail, pickedSize) : []);
 	const pendingRequests = $derived(requests.filter((r) => r.status === 'pending' && r.type === 'rack-position' && r.rack_id === id));
 	const reserveSlot = $derived(rack && slotReserveHref('rack', rack, fileable, gap ?? undefined));
-	const mountAllowed = $derived(rack && !contentsUnavailable && !requestLoad.loading && !requestLoad.error && may(rack.project_id) && (!pendingIds.length || me?.global_role === 'admin'));
+	const mountAllowed = $derived.by(() => rack && !contentsUnavailable && !requestLoad.loading && !requestLoad.error && may(rack.project_id) && (!pendingIds.length || me?.global_role === 'admin'));
 	function pickGap(u: number, rail: Rail) {
 		anchor = null;
 		gapRail = rail;
@@ -181,7 +181,7 @@
 	const selected = $derived(contents.find((p) => key(p) === moving));
 	const moveRack = $derived(moveTo === `rack:${id}` ? rack : racks.find((r) => `rack:${r.id}` === moveTo));
 	let destination = $state<Placed[]>([]);
-	const destinationBusy = $derived(moveRack?.id === id ? contentsUnavailable
+	const destinationBusy = $derived.by(() => moveRack?.id === id ? contentsUnavailable
 		: !!moveRack && (destinationLoad.loading || !!destinationLoad.error));
 	const atDestination = $derived((moveRack?.id === id ? contents : moveRack ? destination : [])
 		.filter((p) => key(p) !== moving));
@@ -266,7 +266,7 @@
 	const roomLoad = task(() => all<Place>('rooms'), (value) => { upward.room = value; });
 	const floorLoad = task(() => all<Place>('floors'), (value) => { upward.floor = value; });
 	const buildingLoad = task(() => all<Place>('buildings'), (value) => { upward.building = value; });
-	const projectIDs = $derived([rack?.project_id, ...contents.map(({ item }) => (item as Owned).project_id)]);
+	const projectIDs = $derived([rack?.project_id, ...contents.map(({ item }) => item.project_id)]);
 	const memberLoad = task(() => projectRows<Membership>('project-memberships', projectIDs), (value) => { memberships = value; });
 	const requestLoad = task(() => all<Request>('requests'), (value) => { requests = value; });
 	const eventLoad = task(() => projectRows<Milestone>('milestone-events', projectIDs), (value) => { events = value; });
@@ -466,7 +466,7 @@
 					<select required aria-label="To" bind:value={() => moveTo, pickMoveTarget}>
 						<option value="" disabled>pick a target</option>
 						<optgroup label="Racks">
-							<option value="rack:{id}">This rack ({rack.name})</option>
+							<option value="rack:{id}">This rack ({rack?.name})</option>
 							{#each racks.filter((r) => r.id !== id) as r (r.id)}<option value="rack:{r.id}">{named('rack', r.name)} ({r.height}U, {r.shape.replace('posts', 'post')})</option>{/each}
 						</optgroup>
 						<optgroup label="Stock areas">
@@ -568,7 +568,7 @@
 						{#if mountAllowed}
 							<CreateObject kinds={['server', 'equipment', 'power-supply']} label="rackable object" trigger="Mount"
 								racks={[rack as unknown as Obj]} places={creationPlaces} {projects} preset={{ where: `rack:${id}`, ...gap }} {checkPlacement} oncreated={created} />
-						{:else if !may(rack.project_id) && !reserveSlot}
+						{:else if rack && !may(rack.project_id) && !reserveSlot}
 							<span>You can view this rack only. Ask a project lead to mount or reserve here.</span>
 						{:else if pendingIds.length && me?.global_role !== 'admin'}
 							<span>Only an admin can mount here.</span>

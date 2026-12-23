@@ -65,7 +65,8 @@ it('records a whole socket line as one create and redoes it after undo', () => {
 });
 
 it('recreates a deleted object only when replaying backward and keeps an explanation when restoration is refused', () => {
-	const step = lifecycle('rooms', 'delete', 'delete Room 2', [{ id: 4, name: 'Room 2', floor_id: 2 }], 'Related records were removed.');
+	const room = { id: 4, name: 'Room 2', floor_id: 2 };
+	const step = lifecycle('rooms', 'delete', 'delete Room 2', [room], 'Related records were removed.');
 	expect(step.before).toEqual({ entries: [{ id: 4, body: { id: 4, name: 'Room 2', floor_id: 2 } }] });
 	expect(step.after).toEqual({});
 	expect(step.label).toBe('delete Room 2');

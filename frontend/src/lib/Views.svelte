@@ -2,8 +2,9 @@
 	// The shell of the three views (SPEC §10): loads every object and container once,
 	// shows the shared filter bar and hands the view the in-scope set from scope(). The
 	// filter lives in the URL, so it carries over from one view to the next.
-	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { onDestroy, onMount, tick, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { focusAfterRemove } from './focus';
 	import { formatDate, utcDay } from './dates';
 	import { OBJECT_KINDS } from '#lib/nav';
 	import { page } from '$app/state';
@@ -150,11 +151,21 @@
 		apply(form, false, true);
 	};
 	const without = (key: string) => {
-		const q = new URLSearchParams(page.url.searchParams);
+		const q = new URLSearchParams(page.url.search);
 		q.delete(key);
 		if (key === 'project') q.delete('milestone');
 		return q.size ? `?${q}` : './';
 	};
+	// A removed chip takes its link with it: focus the next chip, else the name field, else Filters.
+	async function removeChip(e: MouseEvent) {
+		if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		const link = e.currentTarget as HTMLAnchorElement;
+		const actions = Array.from(document.querySelectorAll<HTMLElement>('[data-remove-chip]'));
+		await goto(link.href, { reset: false });
+		await tick();
+		focusAfterRemove(actions, link, nameField?.offsetParent ? nameField : document.querySelector<HTMLElement>('.phone-filter-toggle'));
+	}
 </script>
 
 <svelte:window onkeydown={focusName} />
@@ -217,10 +228,10 @@
 			{#if showKind || active.length}
 				<ul class="chips" aria-label="Active filters">
 					{#if showKind}
-						<li data-kinds>Kind: {kinds.map(kindLabel).join(', ')} <a href={without('kind')} aria-label="Remove kind filter" title="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+						<li data-kinds>Kind: {kinds.map(kindLabel).join(', ')} <a href={without('kind')} data-remove-chip onclick={removeChip} aria-label="Remove kind filter" title="Remove kind filter" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/if}
 					{#each active as c (c.key)}
-						<li data-chip={c.key}>{c.label} <a href={without(c.key)} aria-label="Remove filter {c.label}" title="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
+						<li data-chip={c.key}>{c.label} <a href={without(c.key)} data-remove-chip onclick={removeChip} aria-label="Remove filter {c.label}" title="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/each}
 				</ul>
 			{/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { loadSection, type LoadTask } from './load.svelte';
 
-	let { task, tasks, label, quiet = false }: { label: string; quiet?: boolean } & (
+	const { task, tasks, label, quiet = false }: { label: string; quiet?: boolean } & (
 		{ task: LoadTask; tasks?: never } | { tasks: Record<string, LoadTask>; task?: never }
 	) = $props();
 	const state = $derived(tasks ? loadSection(tasks) : task);

@@ -86,21 +86,18 @@
 	const visible = $derived(projects.filter((p) => (!p.closed || showClosed || linkedId === p.id)
 		&& (!linkedId || p.id === linkedId)
 		&& `${p.project_name} ${p.project_code} ${p.tag} ${p.tags.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())));
+	const today = utcDay();
 	const shown = $derived(sort === 'rank' ? rankProjects(visible, milestones, today)
 		: [...visible].sort((a, b) => sort === 'code' ? a.project_code.localeCompare(b.project_code) : a.project_name.localeCompare(b.project_name)));
-	// Counts are only said once every list they are counted from has loaded: no false zero.
-	const inventory = $derived(inventoryLoads.some(({ task }) => task.loading) ? 'loading' : inventoryLoads.some(({ task }) => task.error) ? 'error' : 'ok');
 	let grantErrors = $state<Record<number, string[]>>({});
 	const canCreate = $derived(me?.global_role === 'admin' || me?.global_role === 'tech');
 	const colorUsers = (color: ProjectColor, except?: number) =>
 		projects.filter((p) => p.color === color && p.id !== except).map((p) => p.project_name);
 	const paletteUsed = $derived(PROJECT_COLORS.every((color) => projects.some((p) => p.color === color)));
 	let error = $state('');
-	const loading = $derived(projectLoad.loading);
 	let loaded = $state(false);
 	let entries = $state<Entry[]>([]);
 	const usingCode = (code: string, except?: number) => projects.find((p) => p.project_code === code && p.id !== except);
-	const today = utcDay();
 	const footprintOf = (id: number) => {
 		const s = scope(entries, projects, readFilter(new URLSearchParams({ project: String(id) })), today);
 		const owned = entries.filter((e) => inScope(e, s));
@@ -109,7 +106,7 @@
 		return { ...footprint(owned, today), reservedUntil };
 	};
 
-	async function run(fn: () => Promise<void>, fail = (msg: string) => (error = msg)) {
+	async function run(fn: () => Promise<void>, fail: (msg: string) => void = (msg) => (error = msg)) {
 		try {
 			fail('');
 			await fn();
@@ -130,6 +127,7 @@
 			document.getElementById(`project-${linkedId}`)?.focus();
 		}
 	});
+	const loading = $derived(projectLoad.loading);
 	const accountLoad = task(() => api<{ id: number; global_role: string }>('GET', 'me'), (value) => { me = value; });
 	const peopleLoad = task(() => api<Person[]>('GET', 'people'), (value) => { people = value; });
 	const teamsLoad = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
@@ -140,6 +138,8 @@
 			entries = [...entries.filter((entry) => entry.kind !== kind), ...value.map((item) => ({ kind, item }))];
 		})
 	}));
+	// Counts are only said once every list they are counted from has loaded: no false zero.
+	const inventory = $derived(inventoryLoads.some(({ task }) => task.loading) ? 'loading' : inventoryLoads.some(({ task }) => task.error) ? 'error' : 'ok');
 	onMount(() => { void Promise.allSettled([projectLoad.run(), accountLoad.run(), peopleLoad.run(), teamsLoad.run(), milestonesLoad.run(), ...inventoryLoads.map(({ task }) => task.run())]); });
 
 	let dialog: HTMLDialogElement;

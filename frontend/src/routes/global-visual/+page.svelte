@@ -58,7 +58,7 @@
 	});
 
 	const tab = (key: string, id: number) => {
-		const q = new URLSearchParams(page.url.searchParams);
+		const q = new URLSearchParams(page.url.search);
 		q.set(key, String(id));
 		if (key === 'building') q.delete('floor');
 		return `?${q}`;

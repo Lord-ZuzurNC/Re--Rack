@@ -7,8 +7,9 @@
 	// the reader's role and the chosen project (tagRefusal). A container has no project:
 	// neither line nor field. `inherited` (a rack's item cards) is the project not worth
 	// repeating: the line shows only for an item whose project differs from it.
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { api } from '#lib/api';
+	import { putFresh } from '#lib/put-fresh';
 	import { projectColor } from '#lib/scope';
 	import { ownerLabel, ownsProject, splitTags, tagRefusal, type Owned, type Project } from '#lib/ownership';
 	import TagInput from '#lib/TagInput.svelte';
@@ -98,13 +99,23 @@
 			onSaved?.(before, saved);
 			editing = false;
 			await reload();
+			await focusEdit();
 			say(object ? 'Project and tags saved.' : 'Tags saved.');
 		});
+	}
+	// In the card, Edit is re-created on close (and the page remounts it on reload): find the new one.
+	async function focusEdit() {
+		await tick();
+		if (inlineCard) document.querySelector<HTMLElement>('[data-edit="ownership"]')?.focus();
+	}
+	function close() {
+		editing = false;
+		void focusEdit();
 	}
 </script>
 
 {#if inlineCard}
-	<div class="card-head"><h2>Project and tags</h2>{#if editable && !editing}<button type="button" class="small" onclick={edit}>Edit</button>{/if}</div>
+	<div class="card-head"><h2>Project and tags</h2>{#if editable && !editing}<button type="button" class="small" data-edit="ownership" onclick={edit}>Edit</button>{/if}</div>
 {/if}
 {#if !inlineCard || !editing}
 <span class="owner-line">
@@ -116,7 +127,7 @@
 </span>
 {/if}
 {#if editing}
-	<Panel onclose={() => (editing = false)}><form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership" class:inlineCard>
+	<Panel onclose={close}><form onsubmit={save} aria-label={object ? 'Project and tags' : 'Tags'} class="ownership" class:inlineCard>
 		{#if object}
 			<label>
 				Project
@@ -134,7 +145,7 @@
 		{/if}
 		<span class="row" class:foot={inlineCard}>
 			<button class="primary" class:small={!inlineCard} disabled={refusal !== ''}>Save</button>
-			<button type="button" class:small={!inlineCard} onclick={() => (editing = false)}>Cancel</button>
+			<button type="button" class:small={!inlineCard} onclick={close}>Cancel</button>
 		</span>
 		{#if refusal}<span class="warning" id="tag-refusal-{item.id}" role="status">{refusal}</span>{/if}
 	</form></Panel>

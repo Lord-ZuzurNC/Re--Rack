@@ -25,16 +25,13 @@
 	import { errorText } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, dismissForm, say, type AskFields } from '#lib/notice.svelte';
+	import RequestDecision, { actionLabels, statuses, type Action } from './RequestDecision.svelte';
 
 	type Choice = number | '';
 	type Rack = Obj & { height: number; shape: string };
 	type NamedPlace = { id: number; name: string };
-	type Action = 'approve' | 'reject' | 'withdraw' | 'delete';
 
 	const scopes = { toDecide: 'To decide', mine: 'Mine', all: 'All requests' } as const;
-	const statuses = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' } as const;
-	const actionLabels = { approve: 'Approve', reject: 'Reject', withdraw: 'Withdraw', delete: 'Delete' } as const;
-	const actionProgress = { approve: 'Approving…', reject: 'Rejecting…', withdraw: 'Withdrawing…', delete: 'Deleting…' } as const;
 	const typeLabels: Record<Request['type'], string> = {
 		'rack-space': 'Rack space reservation',
 		'rack-position': 'Rack position reservation',
@@ -44,7 +41,6 @@
 	const typeIcons: Record<(typeof TYPES)[number], IconName> = { 'rack-space': 'rack', 'rack-position': 'server', vm: 'vm' };
 
 	let me = $state(0);
-	const leadsProjects = $derived(!!account && leadsAny(account, memberships));
 	let requests = $state<Request[]>([]);
 	let projects = $state<Project[]>([]);
 	let fileable = $state<Project[]>([]);
@@ -284,6 +280,7 @@
 
 	let account = $state<Me>();
 	let memberships = $state<Membership[]>([]);
+	const leadsProjects = $derived(!!account && leadsAny(account, memberships));
 	const meList = task(() => api<Me>('GET', 'me'), (value) => { account = value; me = value.id; });
 	const roleList = task(() => api<Membership[]>('GET', 'project-memberships'), (value) => { memberships = value; });
 	const requestList = task(() => api<Request[]>('GET', 'requests'), (value) => { requests = value; loaded = true; });
@@ -635,7 +632,6 @@
 								{@const slot = slotOf(r)}
 								{@const destination = requestTarget(r)}
 								{@const action = rowActions[r.id]}
-								{@const remove = r.status === 'pending' ? 'withdraw' : 'delete'}
 								<div id="request-{r.id}" class="request-record" aria-busy={!!action}>
 									<div class="request-summary">
 										{#if r.status === 'pending' && r.can_approve}
@@ -660,36 +656,8 @@
 										<p class="muted tabular window">{requestWindow(r)}</p>
 									</div>
 									<div class="request-decision">
-										<p><span class="badge" data-status={r.status}>{statuses[r.status]}</span></p>
-										{#if r.blocked_by}
-											<p class="clash">Blocked by approved <a href="/requests/?request={r.blocked_by}">#{r.blocked_by}</a></p>
-										{:else if clashes.has(r.id)}
-											<p class="clash" data-conflicts>Conflicts with {#each clashes.get(r.id)! as id, i (id)}{i ? ', ' : ''}<a href={rows.some((row) => row.id === id) ? `#request-${id}` : `/requests/?request=${id}`}>#{id}</a>{/each}</p>
-										{/if}
-										{#if r.rejection_reason}<p>Rejected: {r.rejection_reason}</p>{/if}
-										{#if r.approver}
-											<p data-approver>{statuses[r.status]} by {r.approver}{#if r.decided_at}<span class="muted tabular">{' · '}{formatDate(r.decided_at)}</span>{/if}{' '}<span class="muted">({r.decided_by_role.replaceAll('-', ' ')})</span></p>
-										{/if}
-										{#if r.previous_decision}
-											<p class="muted" data-previous-decision>Previously {r.previous_decision.status} by {r.previous_decision.approver} (system engineer){#if r.previous_decision.decided_at}<span class="tabular"> · {formatDate(r.previous_decision.decided_at)}</span>{/if}</p>
-										{/if}
-										{#if !r.can_approve && r.decision_reason}<p class="muted">{r.decision_reason}</p>{/if}
-										{#if r.can_approve || r.can_delete}
-											<div class="row-actions">
-												{#each decisions(r) as verb (verb)}
-													{@const label = r.status === 'pending' ? actionLabels[verb] : `Override and ${verb}`}
-													<button type="button" class:danger={verb === 'reject'} class:small={verb === 'reject'} aria-disabled={!!action || bulkBusy} data-request-action={verb} aria-label={`${action === verb ? actionProgress[verb] : label} request #${r.id}`} onclick={(e) => { if (!bulkBusy) void decide(r, verb, e.currentTarget); }}>
-														{action === verb ? actionProgress[verb] : label}
-													</button>
-												{/each}
-												{#if r.can_delete}
-													<button type="button" class="danger small" aria-disabled={!!action || bulkBusy} data-request-action="remove" aria-label={`${action === remove ? actionProgress[remove] : actionLabels[remove]} request #${r.id}`} onclick={(e) => { if (!bulkBusy) void withdraw(r, e.currentTarget); }}>
-														{action === remove ? actionProgress[remove] : actionLabels[remove]}
-													</button>
-												{/if}
-											</div>
-										{/if}
-										{#if rowErrors[r.id]}<p class="row-error" role="alert">{rowErrors[r.id]}</p>{/if}
+										<RequestDecision {r} {action} {bulkBusy} {clashes} {rows} error={rowErrors[r.id]}
+											ondecide={(verb, button) => void decide(r, verb, button)} onwithdraw={(button) => void withdraw(r, button)} />
 									</div>
 									{#if r.type === 'rack-position' && r.rack_id && racks.find((candidate) => candidate.id === r.rack_id)}
 										{#if expanded[r.id]}
@@ -884,8 +852,6 @@
 </main>
 
 <style>
-	.row-actions { gap: max(8px, var(--space-2)); }
-	[data-approver] { overflow-wrap: anywhere; }
 	.queue {
 		container-type: inline-size;
 	}
@@ -937,8 +903,7 @@
 		margin: 0;
 	}
 	.request-record p + p,
-	.request-title + p,
-	.row-actions {
+	.request-title + p {
 		margin-block-start: var(--space-1);
 	}
 	[data-item] {
@@ -949,7 +914,6 @@
 	.window {
 		white-space: nowrap;
 	}
-	.row-actions,
 	.pagination,
 	.queue-empty {
 		display: flex;
@@ -971,9 +935,6 @@
 	}
 	.row-error {
 		color: var(--danger-text);
-	}
-	.request-record .row-error {
-		margin-block-start: var(--space-2);
 	}
 	@container (max-width: 40rem) {
 		.request-record {

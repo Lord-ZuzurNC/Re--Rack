@@ -23,7 +23,6 @@
 	let me = $state<Me>();
 	const writable = $derived(me && canWriteTemplates(me.global_role));
 	let error = $state('');
-	const loading = $derived(templateLoad.loading);
 	let loaded = $state(false); // the first load came back: an empty list is truly empty
 	let search = $state('');
 	let order = $state<'name' | 'recent'>('name');
@@ -72,6 +71,7 @@
 	}
 
 	const templateLoad = task(() => api<BuildingTemplate[]>('GET', 'building-templates'), (value) => { templates = value; loaded = true; });
+	const loading = $derived(templateLoad.loading);
 	const accountLoad = task(() => api<Me>('GET', 'me'), (value) => { me = value; });
 	onMount(() => {
 		void accountLoad.run();
@@ -355,7 +355,7 @@
 	.keeps { max-width: 50ch; }
 	article { min-width: 0; overflow-wrap: anywhere; }
 	h2 .badge { margin-inline-start: var(--space-1); }
-	h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	h2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 	/* One small plan per floor, side by side: a template stays one short card. */
 	.floors {
 		display: flex;
