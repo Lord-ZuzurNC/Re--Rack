@@ -10,6 +10,7 @@ import (
 	"log"
 	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -69,24 +70,48 @@ var errHeaderBreak = errors.New("mail address contains a line break")
 // crlf turns CRLF, lone CR and lone LF into the CRLF SMTP requires.
 var crlf = strings.NewReplacer("\r\n", "\r\n", "\r", "\r\n", "\n", "\r\n")
 
-func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
-	if strings.ContainsAny(m.From+to, "\r\n") {
-		return errHeaderBreak
+// errBadAddress refuses anything but one bare address (no display name,
+// comment, group, list or quoting) that net/mail parses back to itself: the
+// account email contract of models.Account.Validate. The value is not echoed.
+var errBadAddress = errors.New("mail address is not a single bare address")
+
+// bareAddress parses s as exactly one bare address.
+func bareAddress(s string) (*mail.Address, error) {
+	if strings.ContainsAny(s, "\r\n") {
+		return nil, errHeaderBreak
 	}
+	addr, err := mail.ParseAddress(s)
+	if err != nil || addr.Address != s {
+		return nil, errBadAddress
+	}
+	return addr, nil
+}
+
+func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
+	from, err := bareAddress(m.From)
+	if err != nil {
+		return fmt.Errorf("SMTP_FROM: %w", err)
+	}
+	rcpt, err := bareAddress(to)
+	if err != nil {
+		return fmt.Errorf("mail recipient: %w", err)
+	}
+	// Headers carry only the re-serialized parsed addresses, the envelope
+	// only the verified mailboxes, never the caller's raw strings.
 	// Q-encoding leaves plain ASCII as is and turns CR, LF and non-ASCII into
 	// an RFC 2047 encoded word, so the subject stays on one header line.
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		m.From, to, mime.QEncoding.Encode("utf-8", subject), crlf.Replace(body))
+		from.String(), rcpt.String(), mime.QEncoding.Encode("utf-8", subject), crlf.Replace(body))
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	if err := sendMail(ctx, m.Addr, m.Auth, m.From, []string{to}, []byte(msg)); err != nil {
-		return fmt.Errorf("mail to %s: %w", to, err)
+	if err := sendMail(ctx, m.Addr, m.Auth, from.Address, []string{rcpt.Address}, []byte(msg)); err != nil {
+		return fmt.Errorf("mail to %s: %w", rcpt.Address, err)
 	}
 	// The body (a login-link mail's token, an alert's detail) never appears
 	// here, on purpose: a real mail was actually delivered, so unlike
 	// LogMailer there's no need to keep the secret around for a developer to
 	// read back, and no reason to let it sit in this process's own logs too.
-	log.Printf("mail sent to=%s subject=%q", to, subject)
+	log.Printf("mail sent to=%s subject=%q", rcpt.Address, subject)
 	return nil
 }
 
@@ -173,7 +198,7 @@ func smtpExchange(ctx context.Context, conn net.Conn, host string, cleartextOK b
 
 // FromEnv is SMTP when SMTP_HOST is set (SMTP_PORT, 587 by default; SMTP_FROM,
 // required; SMTP_USERNAME and SMTP_PASSWORD, PLAIN auth when the username is
-// set), else LogMailer.
+// set), else LogMailer. SMTP_FROM must be one bare address.
 func FromEnv(getenv func(string) string) (Mailer, error) {
 	host := getenv("SMTP_HOST")
 	if host == "" {
@@ -182,6 +207,9 @@ func FromEnv(getenv func(string) string) (Mailer, error) {
 	from := getenv("SMTP_FROM")
 	if from == "" {
 		return nil, fmt.Errorf("SMTP_FROM is required with SMTP_HOST")
+	}
+	if _, err := bareAddress(from); err != nil {
+		return nil, fmt.Errorf("SMTP_FROM: %w", err)
 	}
 	port := getenv("SMTP_PORT")
 	if port == "" {
