@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -666,8 +667,9 @@ func filterList(q *gorm.DB, model models.Model, query url.Values) (*gorm.DB, err
 }
 
 func listID(query url.Values, key string) (uint, error) {
-	id, err := strconv.ParseUint(query.Get(key), 10, 63)
-	if err != nil || id == 0 || len(query[key]) != 1 {
+	// Bit size 0 parses at uint width so 32-bit builds cannot wrap; the cap keeps IDs within signed 64 bits.
+	id, err := strconv.ParseUint(query.Get(key), 10, 0)
+	if err != nil || id == 0 || id > math.MaxInt64 || len(query[key]) != 1 {
 		return 0, fmt.Errorf("%w: %s must be a positive integer", errBadRequest, key)
 	}
 	return uint(id), nil

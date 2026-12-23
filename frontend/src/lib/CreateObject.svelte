@@ -121,7 +121,8 @@
 
 <button type="button" data-new data-mount={trigger ? true : undefined} onclick={show}>{#if trigger}{trigger}{:else}<Icon name="plus" size={16} /> New {label}{/if}</button>
 
-<dialog bind:this={dialog} aria-labelledby="new-object-title">
+<!-- Escape waits for the POST: its answer still navigates or reports into this dialog. -->
+<dialog bind:this={dialog} aria-labelledby="new-object-title" aria-busy={busy} oncancel={(e) => { if (busy) e.preventDefault(); }}>
 	<form onsubmit={create} aria-label="New {label}">
 		<h2 id="new-object-title">{#if trigger}Mount in {rack?.name} {position}{:else}New {label}{/if}</h2>
 		{#if kinds.length > 1}
@@ -189,8 +190,8 @@
 			<button type="button" onclick={() => (m.uPosition = placement!.suggestedU!)}>Use U{placement.suggestedU}</button>{/if}
 		<Callout bind:text={error} />
 		<p class="row actions">
-			<button disabled={busy || placement?.blocked}>Create</button>
-			<button type="button" onclick={() => dialog.close()}>Cancel</button>
+			<button disabled={busy || placement?.blocked}>{busy ? 'Creating…' : 'Create'}</button>
+			<button type="button" disabled={busy} onclick={() => dialog.close()}>Cancel</button>
 		</p>
 	</form>
 </dialog>

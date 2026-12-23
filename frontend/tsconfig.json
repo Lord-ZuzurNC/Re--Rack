@@ -3,6 +3,14 @@
   "include": ["src", "*"],
   "exclude": ["src/service-worker"],
   "compilerOptions": {
-    "strict": true
+    "strict": true,
+    // node: vite.config.ts and the node:fs/node:vm tests run under Node (CI uses Node 24).
+    "types": ["$app/types", "node"],
+    // Mirrors package.json "imports": SvelteKit 3 emits no paths for it and TypeScript does not
+    // add extensions to "imports" targets, so #lib/* would not resolve for svelte-check.
+    "paths": {
+      "#lib": ["./src/lib"],
+      "#lib/*": ["./src/lib/*"]
+    }
   }
 }

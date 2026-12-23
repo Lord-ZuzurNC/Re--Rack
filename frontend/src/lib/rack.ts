@@ -1,5 +1,7 @@
 // Rack contents as the rack page lists them (SPEC §7). The placement rules themselves
 // are the server's; this only sorts what is already there.
+import type { ReadonlyURLSearchParams } from '$app/state';
+import type { Owned } from './ownership';
 import type { PowerItem } from './power';
 import { named } from './text';
 
@@ -8,13 +10,13 @@ export type Rail = 'front' | 'rear';
 export type RackSlot = { u: number; rail: Rail };
 
 /** A rack-face shortcut's selection, with the same defaults as a blank mount form. */
-export function slotFromQuery(q: URLSearchParams): RackSlot {
+export function slotFromQuery(q: ReadonlyURLSearchParams): RackSlot {
 	const u = Number(q.get('u'));
 	return { u: u > 0.5 && u % 0.5 === 0 ? u : 1, rail: q.get('rail') === 'rear' ? 'rear' : 'front' };
 }
 
-/** A server, equipment or power-supply as the API returns it. */
-export interface Item extends PowerItem {
+/** A server, equipment or power-supply as the API returns it, with its project and tags. */
+export interface Item extends PowerItem, Owned {
 	parent_type: string;
 	parent_id: number;
 	u_position: number | null;

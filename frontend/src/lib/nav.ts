@@ -3,6 +3,7 @@
 // then, pinned to its foot, Account: Settings, the theme picker, About and who is signed in
 // with Log out, so every page is reachable from it. Buildings are data, so the
 // groups are built from the list the layout loads.
+import type { ReadonlyURL } from '$app/state';
 import type { IconName } from './icons';
 
 export interface NavItem {
@@ -75,26 +76,26 @@ export const navGroups = (buildings: { id: number; name: string }[]): NavGroup[]
 // its own (not loaded yet) belongs to the home page, a rack's page to the Racks list, any
 // other object's page to the list of its kind (Rackable or Not-Rackable).
 const list = (kinds: string) => `/device-list/?kind=${kinds}`;
-const PARENT: Record<string, (url: URL) => string> = {
+const PARENT: Record<string, (url: ReadonlyURL) => string> = {
 	'/building/': () => '/',
 	'/rack/': () => list(OBJECT_KINDS.rack),
 	'/object/': (url) => list(url.searchParams.get('kind') === OBJECT_KINDS.notRackable ? OBJECT_KINDS.notRackable : OBJECT_KINDS.rackable)
 };
 
-const pathOf = (url: URL) => (url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`);
+const pathOf = (url: ReadonlyURL) => (url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`);
 
 /** The page `url` was drilled into from (its Back link, Back.svelte), '' for a page with none. */
-export const parentOf = (url: URL): string => PARENT[pathOf(url)]?.(url) ?? '';
+export const parentOf = (url: ReadonlyURL): string => PARENT[pathOf(url)]?.(url) ?? '';
 
 /**
  * The sidebar link `url` belongs to, '' for none (the login page): the one on its path whose
  * query parameters `url` all carries, the most specific first (Racks over Device list).
  */
-export function current(url: URL, groups: NavGroup[]): string {
+export function current(url: ReadonlyURL, groups: NavGroup[]): string {
 	const path = pathOf(url);
 	const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
 	const score = (href: string) => {
-		const h = new URL(href, url);
+		const h = new URL(href, url.href);
 		if (h.pathname !== path) return -1;
 		const params = [...h.searchParams];
 		return params.every(([k, v]) => url.searchParams.get(k) === v) ? params.length : -1;
@@ -110,5 +111,5 @@ export function current(url: URL, groups: NavGroup[]): string {
  * the first navigation into it), else its parent. A `from` on the same path is a step
  * within the page itself (a building's floor tabs), not where the user came from.
  */
-export const returnTo = (from: URL | undefined, url: URL): string =>
+export const returnTo = (from: ReadonlyURL | undefined, url: ReadonlyURL): string =>
 	from && pathOf(from) !== pathOf(url) ? from.pathname + from.search : parentOf(url);

@@ -273,13 +273,16 @@ func isHTTPS(r *http.Request) bool {
 }
 
 func setSessionCookies(w http.ResponseWriter, r *http.Request, raw, csrf string, maxAge int) {
-	c := http.Cookie{
+	secure := isHTTPS(r)
+	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: raw, Path: "/", MaxAge: maxAge,
-		SameSite: http.SameSiteLaxMode, Secure: isHTTPS(r), HttpOnly: true,
-	}
-	http.SetCookie(w, &c)
-	c.Name, c.Value, c.HttpOnly = csrfCookie, csrf, false
-	http.SetCookie(w, &c)
+		SameSite: http.SameSiteLaxMode, Secure: secure, HttpOnly: true,
+	})
+	// The CSRF cookie must stay readable so the client can echo it in X-CSRF-Token.
+	http.SetCookie(w, &http.Cookie{
+		Name: csrfCookie, Value: csrf, Path: "/", MaxAge: maxAge,
+		SameSite: http.SameSiteLaxMode, Secure: secure, HttpOnly: false,
+	})
 }
 
 // Browser session credentials and API bearer credentials use different hash inputs.

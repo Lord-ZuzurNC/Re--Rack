@@ -3,10 +3,14 @@ package mail
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
+	"net/http/httptest"
 	"net/smtp"
 	"os"
 	"strings"
@@ -90,6 +94,51 @@ func TestSMTPSend(t *testing.T) {
 	}
 }
 
+func TestSMTPSendNeutralizesHeaderInjection(t *testing.T) {
+	var gotMsg string
+	sent := 0
+	sendMail = func(_ context.Context, _ string, _ smtp.Auth, _ string, _ []string, msg []byte) error {
+		sent++
+		gotMsg = string(msg)
+		return nil
+	}
+	defer func() { sendMail = sendSMTP }()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+
+	m := SMTP{Addr: "relay:587", From: "rack@example.com"}
+	if err := m.Send(context.Background(), "a@example.com", "Hi\r\nBcc: evil@example.com", "a\r\nb\rc\nd"); err != nil {
+		t.Fatal(err)
+	}
+	head, body, _ := strings.Cut(gotMsg, "\r\n\r\n")
+	want := "From: rack@example.com\r\nTo: a@example.com\r\nSubject: =?utf-8?q?Hi=0D=0ABcc:_evil@example.com?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8"
+	if head != want {
+		t.Errorf("headers = %q, want %q", head, want)
+	}
+	if body != "a\r\nb\r\nc\r\nd\r\n" {
+		t.Errorf("body line endings = %q, want CRLF only, lines kept", body)
+	}
+
+	if err := m.Send(context.Background(), "a@example.com", "Été", "x"); err != nil || !strings.Contains(gotMsg, "\r\nSubject: =?utf-8?q?=C3=89t=C3=A9?=\r\n") {
+		t.Errorf("non-ASCII subject = %v, %q", err, gotMsg)
+	}
+
+	sent = 0
+	for _, tc := range []struct{ from, to string }{
+		{"rack@example.com", "a@example.com\r\nBcc: evil@example.com"},
+		{"rack@example.com", "a@example.com\nBcc: evil@example.com"},
+		{"rack@example.com\rX: y", "a@example.com"},
+	} {
+		err := SMTP{Addr: "relay:587", From: tc.from}.Send(context.Background(), tc.to, "Hi", "x")
+		if !errors.Is(err, errHeaderBreak) {
+			t.Errorf("from %q to %q = %v, want errHeaderBreak", tc.from, tc.to, err)
+		}
+	}
+	if sent != 0 {
+		t.Errorf("%d injected messages reached the relay", sent)
+	}
+}
+
 func TestSMTPExchangeTimesOutOnStalledRelay(t *testing.T) {
 	conn, relay := net.Pipe()
 	defer conn.Close()
@@ -110,11 +159,11 @@ func TestSMTPExchangeTimesOutOnStalledRelay(t *testing.T) {
 		stalled <- err
 		// Hold the connection open without answering the greeting.
 	}()
-	err := smtpExchange(ctx, conn, "localhost", nil, "sender@example.com", []string{"to@example.com"}, []byte("body"))
+	err := smtpExchange(ctx, conn, "localhost", false, nil, "sender@example.com", []string{"to@example.com"}, []byte("body"))
 	if e := <-stalled; e != nil {
 		t.Fatal(e)
 	}
-	if err == nil || ctx.Err() == nil && !strings.Contains(err.Error(), "timeout") {
+	if err == nil || errors.Is(err, errNoSTARTTLS) || ctx.Err() == nil && !strings.Contains(err.Error(), "timeout") {
 		t.Fatalf("stalled SMTP exchange returned %v", err)
 	}
 }
@@ -158,8 +207,162 @@ func TestSMTPExchangeDeliversMessage(t *testing.T) {
 			return nil
 		}()
 	}()
-	err := smtpExchange(ctx, conn, "localhost", nil, "sender@example.com", []string{"to@example.com"}, []byte(".body"))
+	err := smtpExchange(ctx, conn, "localhost", true, nil, "sender@example.com", []string{"to@example.com"}, []byte(".body"))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// relay greets, then reads one line per step and answers it; after the
+// STARTTLS step it continues over TLS with cfg.
+func relay(conn net.Conn, cfg *tls.Config, steps [][2]string) error {
+	if _, err := fmt.Fprint(conn, "220 test relay\r\n"); err != nil {
+		return err
+	}
+	rw := conn
+	read := bufio.NewReader(rw)
+	for _, step := range steps {
+		line, err := read.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if line != step[0]+"\r\n" {
+			return fmt.Errorf("relay read %q, want %q", line, step[0])
+		}
+		if _, err := fmt.Fprint(rw, step[1]); err != nil {
+			return err
+		}
+		if step[0] == "STARTTLS" {
+			upgraded := tls.Server(conn, cfg)
+			if err := upgraded.Handshake(); err != nil {
+				return err
+			}
+			rw, read = upgraded, bufio.NewReader(upgraded)
+		}
+	}
+	return nil
+}
+
+// relayTLS returns a server certificate for example.com and a pool trusting it.
+func relayTLS(t *testing.T) (*tls.Config, *x509.CertPool) {
+	srv := httptest.NewTLSServer(nil)
+	t.Cleanup(srv.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	return &tls.Config{Certificates: srv.TLS.Certificates}, pool
+}
+
+func exchange(cleartextOK bool, auth smtp.Auth, cfg *tls.Config, steps [][2]string) (client, server error) {
+	conn, peer := net.Pipe()
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		err := relay(peer, cfg, steps)
+		_, _ = io.Copy(io.Discard, peer) // Drain the client's TLS close alert on the synchronous pipe.
+		done <- err
+	}()
+	client = smtpExchange(ctx, conn, "example.com", cleartextOK, auth, "sender@example.com", []string{"to@example.com"}, []byte("secret body"))
+	_ = conn.Close()
+	return client, <-done
+}
+
+func TestSMTPExchangeRefusesCleartextToRemoteRelay(t *testing.T) {
+	client, server := exchange(false, smtp.PlainAuth("", "u", "p", "example.com"), nil, [][2]string{
+		{"EHLO localhost", "250-hello\r\n250 AUTH PLAIN\r\n"},
+		{"nothing more: no AUTH, MAIL or DATA", ""},
+	})
+	if !errors.Is(client, errNoSTARTTLS) {
+		t.Errorf("client error = %v, want errNoSTARTTLS", client)
+	}
+	if !errors.Is(server, io.EOF) {
+		t.Errorf("relay saw %v after the refusal, want the connection closed", server)
+	}
+}
+
+func TestSMTPExchangeSendsOverVerifiedSTARTTLS(t *testing.T) {
+	cfg, pool := relayTLS(t)
+	rootCAs = pool
+	defer func() { rootCAs = nil }()
+	client, server := exchange(false, smtp.PlainAuth("", "u", "p", "example.com"), cfg, [][2]string{
+		{"EHLO localhost", "250-hello\r\n250 STARTTLS\r\n"},
+		{"STARTTLS", "220 go ahead\r\n"},
+		{"EHLO localhost", "250-hello\r\n250 AUTH PLAIN\r\n"},
+		{"AUTH PLAIN AHUAcA==", "235 ok\r\n"},
+		{"MAIL FROM:<sender@example.com>", "250 OK\r\n"},
+		{"RCPT TO:<to@example.com>", "250 OK\r\n"},
+		{"DATA", "354 ready\r\n"},
+		{"secret body", ""},
+		{".", "250 queued\r\n"},
+		{"QUIT", "221 bye\r\n"},
+	})
+	if client != nil || server != nil {
+		t.Fatalf("client %v, relay %v", client, server)
+	}
+}
+
+func TestSMTPExchangeRejectsUnverifiedCertificate(t *testing.T) {
+	cfg, _ := relayTLS(t) // rootCAs stays nil: the system roots don't trust this CA.
+	client, server := exchange(false, smtp.PlainAuth("", "u", "p", "example.com"), cfg, [][2]string{
+		{"EHLO localhost", "250-hello\r\n250 STARTTLS\r\n"},
+		{"STARTTLS", "220 go ahead\r\n"},
+	})
+	var unknown x509.UnknownAuthorityError
+	if !errors.As(client, &unknown) {
+		t.Errorf("client error = %v, want an unknown authority", client)
+	}
+	if server == nil {
+		t.Error("relay completed a handshake the client should have aborted")
+	}
+}
+
+func TestLoopback(t *testing.T) {
+	pipe, other := net.Pipe()
+	defer pipe.Close()
+	defer other.Close()
+	for addr, want := range map[net.Addr]bool{
+		&net.TCPAddr{IP: net.ParseIP("127.0.0.1")}: true,
+		&net.TCPAddr{IP: net.ParseIP("::1")}:       true,
+		&net.TCPAddr{IP: net.ParseIP("10.0.0.1")}:  false,
+		pipe.RemoteAddr():                          false,
+	} {
+		if got := loopback(addr); got != want {
+			t.Errorf("loopback(%v) = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+func TestSendSMTPAllowsCleartextOnLoopback(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	done := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer conn.Close()
+		done <- relay(conn, nil, [][2]string{
+			{"EHLO localhost", "250 hello\r\n"},
+			{"MAIL FROM:<sender@example.com>", "250 OK\r\n"},
+			{"RCPT TO:<to@example.com>", "250 OK\r\n"},
+			{"DATA", "354 ready\r\n"},
+			{"body", ""},
+			{".", "250 queued\r\n"},
+			{"QUIT", "221 bye\r\n"},
+		})
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := sendSMTP(ctx, ln.Addr().String(), nil, "sender@example.com", []string{"to@example.com"}, []byte("body")); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; err != nil {

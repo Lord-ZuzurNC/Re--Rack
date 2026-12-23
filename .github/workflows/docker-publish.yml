@@ -8,8 +8,17 @@ on:
 env:
   REGISTRY: ghcr.io
 
+permissions: {}
+
 jobs:
+  # Same commit, same event: nothing is pushed unless CI passes first.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build-and-push:
+    needs: ci
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,11 +48,14 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # latest tracks every push to main; a pushed "vX" tag becomes that exact image tag.
+      # latest=false: the default (auto) would also tag pre-release vX.Y.Zb pushes as latest.
       - name: Compute image tags
         id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
@@ -86,7 +98,24 @@ jobs:
             echo "RELEASE_EOF"
           } >> "$GITHUB_OUTPUT"
 
+      # Historical vX.Y.Zb tags and SemVer pre-releases (a "-" before any "+build") are
+      # GitHub pre-releases and never become the latest release. Docker latest is unaffected.
+      - name: Detect pre-release
+        id: kind
+        shell: bash
+        run: |
+          core="${GITHUB_REF_NAME%%+*}"
+          if [[ "$core" =~ ^v[0-9]+\.[0-9]+\.[0-9]+b$ || "$core" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           body: ${{ steps.changelog.outputs.body }}
+          prerelease: ${{ steps.kind.outputs.prerelease }}
+          make_latest: ${{ steps.kind.outputs.make_latest }}

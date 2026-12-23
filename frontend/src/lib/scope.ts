@@ -2,6 +2,7 @@
 // and device-list all read their in-scope set from scope() here, so one filter selection
 // means the same racks and items on every view. Placement and power stay the server's:
 // this only reads what the API returns (u_position, load_watts...).
+import type { ReadonlyURLSearchParams } from '$app/state';
 import { heightU, PATHS, railsOf, type Item, type Kind, type Placed, type Rail } from './rack';
 import type { Owned, Project, ProjectColor } from './ownership';
 import { watts, type Cable } from './power';
@@ -80,7 +81,7 @@ const KEYS: [keyof Filter, string][] = [
 const freeThreshold = (value: number | null): number | null =>
 	Number.isFinite(value) && (value as number) >= 0 ? value : null;
 
-export function readFilter(q: URLSearchParams): Filter {
+export function readFilter(q: ReadonlyURLSearchParams): Filter {
 	const num = (k: string) => {
 		const v = Number(q.get(k) || NaN);
 		return Number.isNaN(v) ? null : v;
@@ -97,8 +98,8 @@ export function readFilter(q: URLSearchParams): Filter {
 }
 
 /** `q` with `f` written in, empty fields dropped; any other parameter (building, floor) kept. */
-export function withFilter(q: URLSearchParams, f: Filter): URLSearchParams {
-	const out = new URLSearchParams(q);
+export function withFilter(q: ReadonlyURLSearchParams, f: Filter): URLSearchParams {
+	const out = new URLSearchParams(q.toString());
 	for (const [field, key] of KEYS) {
 		const v = f[field];
 		if (v === '' || v === null) out.delete(key);
@@ -428,14 +429,14 @@ export function varying(rows: Row[], cols: readonly Column[]): { cols: Column[];
 }
 
 /** device-list's sort, in its URL: `sort` when it is one of `columns` (else the name), `desc=1`. */
-export function readSort(q: URLSearchParams, columns: readonly Column[]): { col: Column; desc: boolean } {
+export function readSort(q: ReadonlyURLSearchParams, columns: readonly Column[]): { col: Column; desc: boolean } {
 	const col = q.get('sort') as Column;
 	return { col: columns.includes(col) ? col : 'name', desc: q.get('desc') === '1' };
 }
 
 /** `q` after a click on column `col`: descending resets to the default, another sorts ascending; name ascending, the default, writes nothing. */
-export function withSort(q: URLSearchParams, col: Column, now: { col: Column; desc: boolean }): URLSearchParams {
-	const out = new URLSearchParams(q);
+export function withSort(q: ReadonlyURLSearchParams, col: Column, now: { col: Column; desc: boolean }): URLSearchParams {
+	const out = new URLSearchParams(q.toString());
 	out.delete('sort');
 	out.delete('desc');
 	if (col === now.col && now.desc) return out;
@@ -556,7 +557,7 @@ export const gridRow = (height: number, u: number, h: number): string => `${2 * 
  * building and floor of `q` when they are ids (global-visual's; anything else is the
  * first, as on screen), then `extra` (device-list's sort) and the format.
  */
-export function exportQuery(q: URLSearchParams, f: Filter, format: 'pdf' | 'svg', extra: Record<string, string> = {}): URLSearchParams {
+export function exportQuery(q: ReadonlyURLSearchParams, f: Filter, format: 'pdf' | 'svg', extra: Record<string, string> = {}): URLSearchParams {
 	const out = withFilter(new URLSearchParams(), f);
 	for (const k of ['building', 'floor']) {
 		const v = q.get(k);

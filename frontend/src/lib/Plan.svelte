@@ -4,7 +4,7 @@
 	// rack-space hover). Every coordinate is in millimetres; whatever sits in a room is drawn
 	// in a Group placed at the room's origin, so it moves with the room.
 	import { untrack } from 'svelte';
-	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text } from 'svelte-konva';
+	import { Stage, Layer, Line, Circle, Group, Rect, Shape, Text, type KonvaDragTransformEvent } from 'svelte-konva';
 	import type { Stage as KonvaStage } from 'konva/lib/Stage';
 	import type { KonvaEventObject, Node } from 'konva/lib/Node';
 	import { GRID_SIZE_MM, snapToGrid, type Point } from '#lib/geometry/grid';
@@ -118,18 +118,18 @@
 		onstagedown?: (e: Ev) => void; // a press anywhere on the plan
 		onstageup?: (e: Ev) => void; // its release over the plan
 		ongesturecancel?: () => void; // roll back an interrupted edit
-		oncornermove?: (item: { corners: Polygon | null }, i: number, e: Ev<DragEvent>) => void;
-		onsidemove?: (item: { corners: Polygon | null }, side: number, e: Ev<DragEvent>) => void; // a side's midpoint handle dragged: adds a corner there
+		oncornermove?: (item: { corners: Polygon | null }, i: number, e: KonvaDragTransformEvent) => void;
+		onsidemove?: (item: { corners: Polygon | null }, side: number, e: KonvaDragTransformEvent) => void; // a side's midpoint handle dragged: adds a corner there
 		onshapeend?: (path: string, item: { id: number; name: string }) => void;
 		onshapeclick?: (kind: string, id: number) => void;
-		onbodymove?: (item: { corners: Polygon | null }, e: Ev<DragEvent>) => void;
-		onrackmove?: (r: RackSpace, e: Ev<DragEvent>) => void;
+		onbodymove?: (item: { corners: Polygon | null }, e: KonvaDragTransformEvent) => void;
+		onrackmove?: (r: RackSpace, e: KonvaDragTransformEvent) => void;
 		onrackrotate?: (r: RackSpace, angle: number) => void;
-		onrackend?: (r: RackSpace, e: Ev<DragEvent>) => void;
+		onrackend?: (r: RackSpace, e: KonvaDragTransformEvent) => void;
 		onrackclick?: (r: RackSpace, e: Ev<PointerEvent>, source: HTMLElement) => void;
 		onrackhover?: (r: RackSpace | null, e: Ev) => void;
-		onsocketmove?: (s: Socket, e: Ev<DragEvent>) => void;
-		onsocketend?: (s: Socket, e: Ev<DragEvent>) => void;
+		onsocketmove?: (s: Socket, e: KonvaDragTransformEvent) => void;
+		onsocketend?: (s: Socket, e: KonvaDragTransformEvent) => void;
 		onsocketclick?: (s: Socket) => void;
 	} = $props();
 
@@ -168,11 +168,6 @@
 	// Where the plan's origin is on the stage, in px.
 	const pan = $derived(inset ? { x: inset.x - scroll.x, y: inset.y - scroll.y } : { x: 0, y: 0 });
 	const view = $derived(viewOf(pan, width, height, scale));
-	const occupied = $derived(contents.flatMap(({ room, origin, racks }) => [
-		...room.corners,
-		...racks.flatMap((rack) => rackQuad(rack).map((p) => offset(p, origin)))
-	]));
-	const focusPoints = $derived(floorPoints(occupied, floorStock.flatMap((s) => s.corners ?? []), walls));
 	function zoomAnchor(): Point {
 		const centre = { x: width / 2, y: height / 2 };
 		if (!viewOnly || !focusPoints.length) return centre;
@@ -415,6 +410,11 @@
 		racks: racksByRoom.get(room.id) ?? [],
 		sockets: socketsByRoom.get(room.id) ?? []
 	})));
+	const occupied = $derived(contents.flatMap(({ room, origin, racks }) => [
+		...room.corners,
+		...racks.flatMap((rack) => rackQuad(rack).map((p) => offset(p, origin)))
+	]));
+	const focusPoints = $derived(floorPoints(occupied, floorStock.flatMap((s) => s.corners ?? []), [...walls]));
 	const lines = $derived(powerLines(powerLinks, rackSpaces, sockets, placedRooms));
 	// An empty rack-space is free space, in every scope: never dimmed.
 	const opacity = (kind: string, id: number) => (lit && !lit.has(`${kind}:${id}`) && !(kind === 'rack-space' && free?.has(id)) ? 0.25 : 1);

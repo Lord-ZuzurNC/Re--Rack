@@ -16,6 +16,7 @@
 	import { page } from '$app/state';
 	import type { KonvaEventObject } from 'konva/lib/Node';
 	import type Konva from 'konva';
+	import type { KonvaDragTransformEvent } from 'svelte-konva';
 	import { api, ApiError, type ContainerBlocker } from '#lib/api';
 	import Back from '#lib/Back.svelte';
 		import Icon from '#lib/Icon.svelte';
@@ -36,7 +37,8 @@
 	import { powerLinks, type Cable, type PowerItem } from '#lib/power';
 	import { canWriteTemplates, type Me } from '#lib/roles';
 	import { captureLayout, contentsText, TEMPLATE_NAME_MAX, type BuildingTemplate, type Rack, type Supply } from '#lib/templates';
-	import { OBJ_PATHS, objectHref, rackColors, type ObjKind } from '#lib/scope';
+	import { rackColors } from '#lib/scope';
+	import DeleteIssue from './DeleteIssue.svelte';
 	import { errorText, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, asking, notice, say } from '#lib/notice.svelte';
@@ -228,6 +230,7 @@
 	});
 	let fieldDirty = $state(false);
 	let dirtyTags = $state<string[]>([]);
+	let placing = $state(false);
 	const unsaved = $derived(wallsDirty || fieldDirty || !!dirtyTags.length || !!floorName.trim() || !!templateName.trim() ||
 		!!lineStart || !!rectStart || !!measure || writing || placing);
 	let leaving = false;
@@ -939,7 +942,6 @@
 		};
 	});
 	const [click, Click] = touch ? ['tap', 'Tap'] : ['click', 'Click'];
-	let placing = $state(false);
 	function place(fn: (epoch: number) => Promise<void>) {
 		if (writing || placing) return;
 		const epoch = buildingEpoch;
@@ -1062,8 +1064,9 @@
 	// `socketCount` sockets go evenly along it. Released off the plan, it is dropped.
 	const pointer = (e: KonvaEventObject<MouseEvent>) => (e.target.getStage() as Konva.Stage).getRelativePointerPosition();
 	// Where a pointer at `raw` (on the plan) ends a line in `room`: snapped in its frame and kept in it.
-	const lineEnd = (room: Room & { corners: Polygon }, raw: Point) =>
-		clampPolygonPoint(localOutline(room.corners), snapToGrid(toRoom(raw, roomOrigin(room.corners))));
+	function lineEnd(room: Room & { corners: Polygon }, raw: Point) {
+		return clampPolygonPoint(localOutline(room.corners), snapToGrid(toRoom(raw, roomOrigin(room.corners))));
+	}
 	function onLineDown(e: KonvaEventObject<MouseEvent>) {
 		const raw = pointer(e);
 		if (e.evt.button === 0 && raw) lineDown(raw);
@@ -1127,7 +1130,7 @@
 		const bounded = holdAround(from, to, extent(shapesIn(id).flatMap((shape) => shape.quad)), true);
 		return clampShape(from, bounded, (shape) => !leavesContents(id, shape, from));
 	}
-	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaEventObject<DragEvent>) {
+	function onCornerMove(item: { corners: Polygon | null }, i: number, e: KonvaDragTransformEvent) {
 		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		const wanted = snapAll(dragCorner(dragStart, i, e.target.position(), modifierOf(e.evt)));
@@ -1141,7 +1144,7 @@
 	// Dragging a side's midpoint handle adds a corner on that side and drags it, freely
 	// (SPEC §6). dragStart keeps the shape without it, so a refused drop takes it back out.
 	// The handle stays on the middle of the new side, the new corner's own handle follows the pointer.
-	function onSideMove(item: { corners: Polygon | null }, side: number, e: KonvaEventObject<DragEvent>) {
+	function onSideMove(item: { corners: Polygon | null }, side: number, e: KonvaDragTransformEvent) {
 		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		// The new corner starts on the middle of its side, where its handle was.
@@ -1193,7 +1196,7 @@
 	// Dragging a shape's body moves the whole shape by a grid-snapped delta. The Line is
 	// put back at 0,0 each step, its points carry the move; Konva keeps reporting the
 	// position as the total delta since the drag started.
-	function onBodyMove(item: { corners: Polygon | null }, e: KonvaEventObject<DragEvent>) {
+	function onBodyMove(item: { corners: Polygon | null }, e: KonvaDragTransformEvent) {
 		draggedShape = item;
 		dragStart ??= item.corners!.map((p) => ({ ...p }));
 		bodyDrag = true;
@@ -1211,7 +1214,7 @@
 
 	// A rack-space or power-socket snaps to the grid of its room frame and stays in its room,
 	// while dragged and where it lands.
-	function onPointMove(r: InRoom, e: KonvaEventObject<DragEvent>) {
+	function onPointMove(r: InRoom, e: KonvaDragTransformEvent) {
 		const wanted = snapToGrid(e.target.position());
 		const bounded = clampPoint(wanted, boxOf(r));
 		const original = r as RackSpace | Socket;
@@ -1230,7 +1233,7 @@
 		} else measuring(r, [p], [wanted], `${Math.round(p.x)}, ${Math.round(p.y)} mm`);
 		e.target.position(p);
 	}
-	function onRackEnd(r: RackSpace, e: KonvaEventObject<DragEvent>) {
+	function onRackEnd(r: RackSpace, e: KonvaDragTransformEvent) {
 		const note = dropNote();
 		const p = e.target.position();
 		const quad = rackQuad({ ...p, orientation: r.orientation });
@@ -1245,7 +1248,7 @@
 		r.y = p.y;
 		save('rack-spaces', r, note);
 	}
-	function onSocketEnd(s: Socket, e: KonvaEventObject<DragEvent>) {
+	function onSocketEnd(s: Socket, e: KonvaDragTransformEvent) {
 		const note = dropNote();
 		const p = e.target.position();
 		const boundary = outlineOf(s);
@@ -1653,7 +1656,7 @@
 				<span>{landed} Its racks are <code>internal</code> until handed to a project, on each rack's page.</span>
 				<button type="button" class="small" onclick={() => {
 					landed = '';
-					const u = new URL(page.url);
+					const u = new URL(page.url.href);
 					u.searchParams.delete('from');
 					goto(u, { replace: true, reset: false });
 				}}>Dismiss</button>
@@ -1661,21 +1664,7 @@
 		{/if}
 		{#if deleteIssue}
 			<div class="delete-issue">
-				<p role="alert">Cannot delete {deleteIssue.title}. Move or delete its contents first.</p>
-				<ul>
-					{#each deleteIssue.blockers as child (`${child.kind}:${child.id}`)}
-						<li>
-							{#if child.kind === 'floor'}
-								<a href="?id={id}&floor={child.id}">{child.kind} {child.name}</a>
-							{:else if child.kind in OBJ_PATHS}
-								<a href={objectHref({ kind: child.kind as ObjKind, item: child })}>{child.kind} {child.name}</a>
-							{:else}
-								<button type="button" class="small" onclick={() => inspectBlocker(child)}>{child.kind} {child.name}</button>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-				<button type="button" class="small" onclick={() => (deleteIssue = null)}>Dismiss</button>
+				<DeleteIssue issue={deleteIssue} buildingId={id} oninspect={inspectBlocker} ondismiss={() => (deleteIssue = null)} />
 			</div>
 		{/if}
 		<div class="toolbar">
@@ -2091,16 +2080,6 @@
 	.delete-issue {
 		padding: 0 var(--space-3) var(--space-2);
 	}
-	.delete-issue ul {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-1) var(--space-3);
-		max-height: 7rem;
-		overflow: auto;
-		margin: var(--space-2) 0;
-		padding: 0;
-		list-style: none;
-	}
 	/* Keep the usable canvas clear of the ribbon, status bar and open details. */
 	main {
 		display: grid;
@@ -2360,6 +2339,7 @@
 	}
 	.tools label:has(:focus-visible) {
 		box-shadow: var(--ring);
+		outline: 2px solid transparent; /* shown in forced colors, which drop the ring */
 	}
 	.tools label:has(:disabled) {
 		border-style: dashed;

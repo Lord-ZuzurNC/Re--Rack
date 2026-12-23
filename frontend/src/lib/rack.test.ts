@@ -7,6 +7,7 @@ const item = (id: number, fields: Partial<Item>): Item => ({
 	parent_type: 'rack',
 	parent_id: 1,
 	u_position: null,
+	tags: [],
 	...fields
 });
 const p = (kind: Kind, i: Item): Placed => ({ kind, item: i });

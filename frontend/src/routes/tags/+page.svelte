@@ -30,10 +30,10 @@
 	const search = $derived(page.url.searchParams.get('q') ?? '');
 	const sort = $derived(page.url.searchParams.get('sort') === 'devices' ? 'devices' : 'tag');
 	function setQuery(key: string, value: string) {
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		if (value) url.searchParams.set(key, value);
 		else url.searchParams.delete(key);
-		return goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+		return goto(url, { replace: true, reset: false });
 	}
 	let action = $state<TagAction>('rename');
 	// The row a change just landed on, and the word saying which change.
@@ -223,9 +223,9 @@
 				<caption id="tag-inventory">Tag inventory</caption>
 				<thead>
 					<tr>
-						<th scope="col" aria-sort={sort === 'tag' ? 'ascending' : 'none'}><button type="button" onclick={() => void setQuery('sort', '')}><span class="arrow" aria-hidden="true">{sort === 'tag' ? '▲' : '↕'}</span> Tag</button></th>
+						<th scope="col" aria-label="Tag" aria-sort={sort === 'tag' ? 'ascending' : 'none'}><button type="button" onclick={() => void setQuery('sort', '')}><span class="arrow" aria-hidden="true">{sort === 'tag' ? '▲' : '↕'}</span> Tag</button></th>
 						<th scope="col">Tagged directly <small>Stored on the item</small></th>
-						<th scope="col" class="num" aria-sort={sort === 'devices' ? 'descending' : 'none'}><button type="button" onclick={() => void setQuery('sort', 'devices')}><span class="arrow" aria-hidden="true">{sort === 'devices' ? '▼' : '↕'}</span> Matching devices</button><small>Own, project and relation tags</small></th>
+						<th scope="col" class="num" aria-label="Matching devices, own, project and relation tags" aria-sort={sort === 'devices' ? 'descending' : 'none'}><button type="button" onclick={() => void setQuery('sort', 'devices')}><span class="arrow" aria-hidden="true">{sort === 'devices' ? '▼' : '↕'}</span> Matching devices</button><small>Own, project and relation tags</small></th>
 						<th scope="col">Via relation <small>VM hosts and shared racks</small></th>
 						<th scope="col">Projects</th>
 						{#if acting}<th scope="col">Actions</th>{/if}
@@ -455,9 +455,6 @@
 	}
 	.preview {
 		overflow-wrap: anywhere;
-	}
-	.preview:focus {
-		outline: none;
 	}
 	.preview p {
 		margin: 0 0 var(--space-2);

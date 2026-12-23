@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1220,5 +1222,36 @@ func TestJSONGzipNegotiation(t *testing.T) {
 				t.Fatalf("got %q, %v, want %q", got, err, want)
 			}
 		})
+	}
+}
+
+func TestListIDBounds(t *testing.T) {
+	is64 := strconv.IntSize == 64
+	for _, tt := range []struct {
+		raw  []string
+		want uint64
+		ok   bool
+	}{
+		{[]string{"1"}, 1, true},
+		{[]string{"4294967295"}, 4294967295, true},
+		{[]string{"4294967296"}, 4294967296, is64},
+		{[]string{"9223372036854775807"}, 9223372036854775807, is64},
+		{[]string{"9223372036854775808"}, 0, false},
+		{[]string{"18446744073709551615"}, 0, false},
+		{[]string{"0"}, 0, false},
+		{[]string{"-1"}, 0, false},
+		{[]string{"+1"}, 0, false},
+		{[]string{""}, 0, false},
+		{[]string{"x"}, 0, false},
+		{nil, 0, false},
+		{[]string{"1", "2"}, 0, false},
+	} {
+		got, err := listID(url.Values{"id": tt.raw}, "id")
+		if tt.ok && (err != nil || uint64(got) != tt.want) {
+			t.Errorf("listID(%q) = %d, %v; want %d", tt.raw, got, err, tt.want)
+		}
+		if !tt.ok && (err == nil || !errors.Is(err, errBadRequest) || got != 0) {
+			t.Errorf("listID(%q) = %d, %v; want bad request", tt.raw, got, err)
+		}
 	}
 }

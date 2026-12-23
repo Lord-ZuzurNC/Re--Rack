@@ -3,14 +3,22 @@
 	// the page is scrolled). It stays until dismissed or replaced: an error is never read on a
 	// timer. Put it last in main, as `<Callout bind:text={error} />`.
 	import Icon from './Icon.svelte';
+	import { restoreFocus } from './focus';
 
 	let { text = $bindable('') }: { text?: string } = $props();
+	let from: HTMLElement | null = null; // where focus came from before Dismiss, given back once it is gone
+	function dismiss(e: MouseEvent & { currentTarget: HTMLButtonElement }) {
+		const heading = e.currentTarget.closest('dialog, main')?.querySelector<HTMLElement>('h1, h2') ?? null;
+		text = '';
+		if (!from?.isConnected && heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+		restoreFocus(from, heading);
+	}
 </script>
 
 {#if text}
 	<p role="alert" class="callout">
 		<span>{text}</span>
-		<button type="button" class="icon" aria-label="Dismiss this message" title="Dismiss" onclick={() => (text = '')}><Icon name="close" /></button>
+		<button type="button" class="icon" aria-label="Dismiss this message" title="Dismiss" onfocus={(e) => (from = e.relatedTarget as HTMLElement | null)} onclick={dismiss}><Icon name="close" /></button>
 	</p>
 {/if}
 

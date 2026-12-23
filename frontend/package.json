@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "node node_modules/vite/bin/vite.js build",
+    "check": "node node_modules/@sveltejs/kit/src/cli.js sync && node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json",
     "test": "node node_modules/vitest/vitest.mjs run",
     "test:mutation": "node node_modules/@stryker-mutator/core/bin/stryker.js run"
   },
@@ -18,7 +19,9 @@
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.4.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@types/node": "^24.19.5",
     "svelte": "^5.59.2",
+    "svelte-check": "^4.8.2",
     "typescript": "^6.0.3",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
