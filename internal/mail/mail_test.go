@@ -54,6 +54,12 @@ func TestFromEnv(t *testing.T) {
 	if s, ok := m.(SMTP); err != nil || !ok || s.Addr != "relay:587" || s.From != "rack@example.com" || s.Auth != nil {
 		t.Errorf("default port, no auth = %#v, %v", m, err)
 	}
+	for _, from := range []string{"Re::Rack <rack@example.com>", "<rack@example.com>", "rack@example.com, b@example.com", "rack@example.com\r\nBcc: evil@example.com"} {
+		m, err := FromEnv(env(map[string]string{"SMTP_HOST": "relay", "SMTP_FROM": from}))
+		if m != nil || err == nil || !strings.HasPrefix(err.Error(), "SMTP_FROM: ") || strings.Contains(err.Error(), "example.com") {
+			t.Errorf("SMTP_FROM %q = %#v, %v, want a refusal not echoing it", from, m, err)
+		}
+	}
 	m, _ = FromEnv(env(map[string]string{"SMTP_HOST": "relay", "SMTP_PORT": "25", "SMTP_FROM": "f@example.com", "SMTP_USERNAME": "u", "SMTP_PASSWORD": "p"}))
 	if s := m.(SMTP); s.Addr != "relay:25" || s.Auth == nil {
 		t.Errorf("port and auth = %#v", s)
@@ -80,7 +86,7 @@ func TestSMTPSend(t *testing.T) {
 	if err := m.Send(context.Background(), "a@example.com", "Hi", "line 1\nline 2"); err != nil {
 		t.Fatal(err)
 	}
-	want := "From: rack@example.com\r\nTo: a@example.com\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nline 1\r\nline 2\r\n"
+	want := "From: <rack@example.com>\r\nTo: <a@example.com>\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nline 1\r\nline 2\r\n"
 	if gotAddr != "relay:587" || gotFrom != "rack@example.com" || len(gotTo) != 1 || gotTo[0] != "a@example.com" || gotMsg != want {
 		t.Errorf("sent %q %q %q %q", gotAddr, gotFrom, gotTo, gotMsg)
 	}
@@ -111,7 +117,7 @@ func TestSMTPSendNeutralizesHeaderInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, body, _ := strings.Cut(gotMsg, "\r\n\r\n")
-	want := "From: rack@example.com\r\nTo: a@example.com\r\nSubject: =?utf-8?q?Hi=0D=0ABcc:_evil@example.com?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8"
+	want := "From: <rack@example.com>\r\nTo: <a@example.com>\r\nSubject: =?utf-8?q?Hi=0D=0ABcc:_evil@example.com?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8"
 	if head != want {
 		t.Errorf("headers = %q, want %q", head, want)
 	}
@@ -136,6 +142,63 @@ func TestSMTPSendNeutralizesHeaderInjection(t *testing.T) {
 	}
 	if sent != 0 {
 		t.Errorf("%d injected messages reached the relay", sent)
+	}
+}
+
+func TestSMTPSendAcceptsBareAddresses(t *testing.T) {
+	var gotFrom string
+	var gotTo []string
+	var gotMsg string
+	sendMail = func(_ context.Context, _ string, _ smtp.Auth, from string, to []string, msg []byte) error {
+		gotFrom, gotTo, gotMsg = from, to, string(msg)
+		return nil
+	}
+	defer func() { sendMail = sendSMTP }()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+
+	err := SMTP{Addr: "relay:587", From: "no-reply+rack@mail.example.com"}.Send(context.Background(), "first.last+tag@sub.example.org", "Hi", "x")
+	head, _, _ := strings.Cut(gotMsg, "\r\nSubject:")
+	if err != nil || gotFrom != "no-reply+rack@mail.example.com" || len(gotTo) != 1 || gotTo[0] != "first.last+tag@sub.example.org" ||
+		head != "From: <no-reply+rack@mail.example.com>\r\nTo: <first.last+tag@sub.example.org>" {
+		t.Errorf("sent %v from %q to %q, headers %q", err, gotFrom, gotTo, head)
+	}
+}
+
+func TestSMTPSendRefusesAmbiguousAddresses(t *testing.T) {
+	sent := 0
+	sendMail = func(context.Context, string, smtp.Auth, string, []string, []byte) error {
+		sent++
+		return nil
+	}
+	defer func() { sendMail = sendSMTP }()
+
+	for _, bad := range []string{
+		"",
+		"not-an-address",
+		"Bob <a@example.com>",
+		"<a@example.com>",
+		" a@example.com",
+		"a@example.com ",
+		"a@example.com (comment)",
+		"a@example.com, evil@example.com",
+		"a@example.com,evil@example.com",
+		"group: a@example.com;",
+		`"a b"@example.com`,
+		`"evil@example.com" <a@example.com>`,
+		"=?utf-8?q?evil?= <a@example.com>",
+	} {
+		err := SMTP{Addr: "relay:587", From: "rack@example.com"}.Send(context.Background(), bad, "Hi", "x")
+		if !errors.Is(err, errBadAddress) || !strings.HasPrefix(err.Error(), "mail recipient: ") || bad != "" && strings.Contains(err.Error(), bad) {
+			t.Errorf("recipient %q = %v, want errBadAddress, value not echoed", bad, err)
+		}
+		err = SMTP{Addr: "relay:587", From: bad}.Send(context.Background(), "a@example.com", "Hi", "x")
+		if !errors.Is(err, errBadAddress) || !strings.HasPrefix(err.Error(), "SMTP_FROM: ") {
+			t.Errorf("from %q = %v, want errBadAddress", bad, err)
+		}
+	}
+	if sent != 0 {
+		t.Errorf("%d messages with an ambiguous address reached the relay", sent)
 	}
 }
 
