@@ -231,7 +231,8 @@ body {
 	opacity: 1;
 }
 :where(input, select, textarea):focus-visible {
-	outline: none;
+	/* Transparent, not none: forced colors drop the ring (box-shadow) and paint this outline. */
+	outline-color: transparent;
 	border-color: var(--accent);
 	box-shadow: var(--ring);
 }
@@ -797,6 +798,11 @@ td a, th[scope="row"] a, .anchor {
 		height: 1px;
 		overflow: hidden;
 		clip-path: inset(50%);
+	}
+	/* A clipped sort button would still take an invisible Tab stop; pages sort through visible
+	   phone controls, and each sortable th keeps its name through aria-label. */
+	.stack th[aria-sort] button {
+		display: none;
 	}
 	/* Each row reads as one block: its cells as label–value lines, rows divided by one border. */
 	.stack caption {

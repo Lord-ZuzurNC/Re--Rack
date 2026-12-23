@@ -220,7 +220,7 @@
 						/>
 					</th>
 					{#each shown as c (c)}
-						<th class:num={NUMERIC.has(c)} class:identifier={c === 'name'} aria-sort={sorted.col === c ? (sorted.desc ? 'descending' : 'ascending') : 'none'}>
+						<th class:num={NUMERIC.has(c)} class:identifier={c === 'name'} aria-label={TITLES[c]} aria-sort={sorted.col === c ? (sorted.desc ? 'descending' : 'ascending') : 'none'}>
 							<!-- The arrow shows the sort state and aria-sort announces it. -->
 							<button type="button" title={COLUMN_HELP[c]} aria-describedby={COLUMN_HELP[c] ? `inventory-help-${c}` : undefined} onclick={() => sort(c)}><span class="arrow" aria-hidden="true">{sorted.col === c ? (sorted.desc ? '▼' : '▲') : '↕'}</span> {TITLES[c]}</button>{#if COLUMN_HELP[c]}<span id="inventory-help-{c}" hidden>{COLUMN_HELP[c]}</span>{/if}
 						</th>

@@ -266,7 +266,7 @@
 				<thead>
 					<tr>
 						{#each COLS as [c, label] (c)}
-							<th class:num={c !== 'name' && c !== 'free'} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
+							<th class:num={c !== 'name' && c !== 'free'} aria-label={label} aria-sort={sortCol === c ? (desc ? 'descending' : 'ascending') : 'none'}>
 								<button type="button" onclick={() => sort(c)}><span class="arrow" aria-hidden="true">{sortCol === c ? (desc ? '▼' : '▲') : '↕'}</span> {label}</button>
 							</th>
 						{/each}

@@ -1068,6 +1068,8 @@
 	}
 	.types label:has(:focus-visible) {
 		box-shadow: inset var(--ring);
+		outline: 2px solid transparent; /* shown in forced colors, which drop the ring */
+		outline-offset: -2px;
 	}
 	.types input {
 		position: absolute;

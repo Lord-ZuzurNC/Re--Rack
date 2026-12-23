@@ -2360,6 +2360,7 @@
 	}
 	.tools label:has(:focus-visible) {
 		box-shadow: var(--ring);
+		outline: 2px solid transparent; /* shown in forced colors, which drop the ring */
 	}
 	.tools label:has(:disabled) {
 		border-style: dashed;

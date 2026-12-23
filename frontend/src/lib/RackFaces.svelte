@@ -505,6 +505,11 @@
 		outline-offset: 0;
 		z-index: 1;
 	}
+	/* The freeze ring above would otherwise also be the focus ring: focus keeps its own colour and gap. */
+	.item.ringed:not(.roomy):focus-visible {
+		outline-color: var(--focus-on-paper);
+		outline-offset: 2px;
+	}
 	/* Draw the border inside the cell so a 12px row has room for 11px type. */
 	.face .item, .ghost {
 		position: relative;
