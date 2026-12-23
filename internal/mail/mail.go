@@ -96,12 +96,13 @@ func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("mail recipient: %w", err)
 	}
-	// Headers carry only the re-serialized parsed addresses, the envelope
-	// only the verified mailboxes, never the caller's raw strings.
+	// The recipient lives only in the SMTP envelope: the message carries a
+	// static RFC 5322 empty group as To, so no account address reaches the
+	// headers. From is the re-serialized parsed sender, never the raw string.
 	// Q-encoding leaves plain ASCII as is and turns CR, LF and non-ASCII into
 	// an RFC 2047 encoded word, so the subject stays on one header line.
-	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
-		from.String(), rcpt.String(), mime.QEncoding.Encode("utf-8", subject), crlf.Replace(body))
+	msg := fmt.Sprintf("From: %s\r\nTo: undisclosed-recipients:;\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n",
+		from.String(), mime.QEncoding.Encode("utf-8", subject), crlf.Replace(body))
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := sendMail(ctx, m.Addr, m.Auth, from.Address, []string{rcpt.Address}, []byte(msg)); err != nil {

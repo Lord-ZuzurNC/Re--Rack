@@ -86,7 +86,7 @@ app. Only `POSTGRES_PASSWORD` is required.
 | `PUBLIC_URL` | none | Address people open the app at, e.g. `https://rerack.example.com`. Login mails then link to `<PUBLIC_URL>/login/?token=…`. Unset, they carry only the token. It is never taken from the request host. Requests from it count as same-origin for login and CSRF checks. |
 | `SMTP_HOST` | none | SMTP relay for login tokens, alerts and reports. **Unset, mail goes to the app log, login tokens included.** Fine on a trusted test box only. |
 | `SMTP_PORT` | `587` | Relay port. STARTTLS with a certificate valid for `SMTP_HOST` is required: a relay that does not offer it is refused before any login or message is sent. Cleartext is allowed only when the connected address is loopback (`127.0.0.1`, `::1`), for local development. A relay on another container or host needs STARTTLS. No implicit TLS on 465. |
-| `SMTP_FROM` | none | Sender address. Required with `SMTP_HOST`. |
+| `SMTP_FROM` | none | Sender address. Required with `SMTP_HOST`. One bare address such as `rack@example.com`, no display name or angle brackets. Messages carry the generic header `To: undisclosed-recipients:;`; the recipient's address goes only in the SMTP envelope. |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | none | PLAIN auth, used when the username is set. |
 | `ALERT_INTERVAL` | `5m` | How often reservation, power and milestone alerts run (Go duration). |
 | `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC` | `@daily`, `@weekly`, `@monthly` | Cron specs (UTC) for scheduled reports. |
