@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in Re::Rack does not work as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems must not be reported here. Use the private advisory form instead:
+        https://github.com/Lord-ZuzurNC/Re--Rack/security/advisories/new
+  - type: checkboxes
+    id: not-security
+    attributes:
+      label: Scope
+      options:
+        - label: This is not a security vulnerability, and this report contains no secrets, credentials or personal data.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown on the About page, or the image tag you run.
+      placeholder: v0.9.10b
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Firefox 140, Linux
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove tokens, cookies, emails and hostnames first.
+      render: text

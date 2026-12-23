@@ -1,0 +1,17 @@
+name: Idea
+description: Share an early idea that is not yet a concrete request.
+title: "[Idea]: "
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: Describe it in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: The problem or opportunity behind it.

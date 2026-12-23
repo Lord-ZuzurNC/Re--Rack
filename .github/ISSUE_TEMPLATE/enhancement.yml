@@ -1,0 +1,31 @@
+name: Enhancement
+description: Improve something Re::Rack already does.
+title: "[Enhancement]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: area
+    attributes:
+      label: Area
+      description: The screen or feature to improve.
+      placeholder: Rack view, reservations, approval requests...
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current behaviour
+      description: How it works today and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots or examples. Remove personal data first.
