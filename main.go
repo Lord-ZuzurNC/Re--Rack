@@ -101,7 +101,9 @@ func main() {
 	if port == "" {
 		port = "2463"
 	}
-	srv := &http.Server{Addr: ":" + port, Handler: handlers.SecurityHeaders(handlers.RequireSession(gdb, mux)), ReadHeaderTimeout: 10 * time.Second}
+	// No WriteTimeout: it would cut long PDF/CSV exports. Bodies are capped at 1 MiB, so 30s read is ample.
+	srv := &http.Server{Addr: ":" + port, Handler: handlers.SecurityHeaders(handlers.RequireSession(gdb, mux)),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second}
 	log.Printf("listening on %s, serving %s", srv.Addr, staticDir)
 	log.Fatal(srv.ListenAndServe())
 }
