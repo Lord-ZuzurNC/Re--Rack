@@ -917,6 +917,12 @@ neutral.
   configuration, every account has it. The per-channel opt-outs (mail, in-app) are
   self-service: they only silence a channel. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
   don't build one here, just the plumbing each channel needs to fire at all.
+- **SNMP (optional, off by default)**: when configured, each alert (trigger and object)
+  is also an episode announced to one operator receiver by an SNMPv3 Inform when it
+  opens and when it clears, with ids and codes only. Not per recipient, unaffected by
+  mutes, queued and retried like alert mail, at most 6 attempts, then abandoned: neither
+  delay nor delivery is guaranteed, and a repeat is possible. Re::Rack is not an SNMP agent
+  and cannot be polled. Contract and limits: README, Supervision.
 
 ## 12. Reports
 
@@ -1210,6 +1216,9 @@ rather than refused after the click; the server still decides every write.
   negotiation through `Accept-Encoding`.
 - **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts. Required at startup:
   without `SMTP_HOST` the server only starts with `MAIL_DEV_LOG=true` (isolated test stack).
+- **Supervision** (optional, each off until configured): Prometheus `/metrics` behind a
+  dedicated Bearer token, app logs forwarded to syslog over TLS (RFC 5425), SNMPv3 Informs
+  for alerts (§11). An invalid setting stops the server at startup, naming the variable.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.
 

@@ -101,6 +101,8 @@ main.go             server entry point
   - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_ALLOW_PLAINTEXT_LAN`, `MAIL_DEV_LOG`
   - `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC`
+  - `METRICS_TOKEN`, `SYSLOG_ADDR`, `SYSLOG_CA_FILE`
+  - `SNMP_ADDR`, `SNMP_USERNAME`, `SNMP_AUTH_PASSWORD`, `SNMP_PRIV_PASSWORD`, `SNMP_OID_PREFIX`
   - Build time: `RERACK_VERSION`, `RERACK_COMMIT`, `RERACK_BUILT` (`frontend/vite.config.ts`)
   - Tests: `RERACK_TEST_POSTGRES`
 - Use a separate Compose file without fixed container names, a unique project (`-p`),

@@ -95,6 +95,10 @@ before touching the database.
 | `MAIL_DEV_LOG` | `false` | `true` only with `SMTP_HOST` unset (else the app refuses to start). Writes each mail's subject and body, login tokens included, in plain text to stderr, without the recipient. Anything else than `true` or `false` refuses to start. **For an isolated test stack only. Never on a stack whose logs reach a collector or SIEM: anyone reading them can log in as any account.** |
 | `ALERT_INTERVAL` | `5m` | How often reservation, power and milestone alerts run (Go duration). |
 | `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC` | `@daily`, `@weekly`, `@monthly` | Cron specs (UTC) for scheduled reports. |
+| `METRICS_TOKEN` | none (off) | Enables `GET /metrics` for this Bearer token: at least 32 bytes, no whitespace. See [Supervision](#supervision). |
+| `SYSLOG_ADDR` | none (off) | `host:port` of a syslog collector over TLS (RFC 5425, usually `6514`). Refused with `MAIL_DEV_LOG=true`. |
+| `SYSLOG_CA_FILE` | none | PEM file of an internal CA added to the system roots, mounted read-only. Requires `SYSLOG_ADDR`. |
+| `SNMP_ADDR`, `SNMP_USERNAME`, `SNMP_AUTH_PASSWORD`, `SNMP_PRIV_PASSWORD`, `SNMP_OID_PREFIX` | none (off) | SNMPv3 Informs for alert episodes. All five or none: receiver `host:port`, USM user (≤ 32 bytes), two passphrases (≥ 8 bytes, spaces kept as typed), enterprise OID prefix under `1.3.6.1.4.1.`. |
 
 Outside Compose, the binary reads the same variables, plus:
 
@@ -193,6 +197,121 @@ sent, dropped or abandoned. Log retention is up to your collector.
 your existing collector. Keep `MAIL_DEV_LOG` at `false` on any stack whose logs leave the
 host. Monitor `/healthz` from another machine, and alert on `alert mail abandoned` and
 repeated `will retry` lines.
+
+## Supervision
+
+Metrics, syslog and SNMP are optional and off by default: each starts only when its
+variables are set in `.env` (listed in `.env.example`, passed by `docker-compose.yml`).
+A partial or invalid setting stops the app before the database is touched, with
+`startup failed`, step `observability settings`, and an error naming the variable, never
+its value. Fix the variable and start again.
+
+### Metrics
+
+1. Generate a token used for nothing else, e.g. `openssl rand -hex 32`, and set
+   `METRICS_TOKEN`. It is not a user session or an API bearer token, and neither of those
+   opens `/metrics`. Changing it takes a restart.
+2. `/metrics` is served on `PORT`, the same plain-HTTP listener as the app. Scrape it
+   only through your HTTPS reverse proxy (see [Exposing it](#exposing-it)): over plain
+   HTTP the token crosses the network in clear.
+3. Check: `curl -H "Authorization: Bearer <token>" https://rerack.example.com/metrics`
+   returns Prometheus text with `rerack_db_up 1`. Without the token: `401`. With
+   `METRICS_TOKEN` unset: `404`. Any method but `GET` and `HEAD`: `405`, token or not.
+
+Prometheus can read the token from a file (`authorization: { credentials_file: … }`).
+Each scrape pings the database and counts the alert queues, bounded to 2 seconds. Series:
+Go runtime and process start, `rerack_http_requests_total{code}` by status class and
+`rerack_http_request_duration_seconds`, `rerack_scheduler_last_success_timestamp_seconds`
+and `rerack_scheduler_tick_failures_total`, `rerack_db_up` and pool stats,
+`rerack_alert_mail_pending`, `rerack_alert_snmp_pending` and `rerack_alert_queue_up`, and
+`rerack_log_dropped_total` when syslog is on. No label carries a name, route or error text.
+
+### Syslog
+
+1. Set `SYSLOG_ADDR` to the collector's TLS port, e.g. `syslog.example.com:6514`. The app
+   verifies its certificate (TLS 1.2 or later) against that host name, using the image's
+   system roots. No client certificate is sent.
+2. For an internal CA, mount its PEM file read-only and point `SYSLOG_CA_FILE` at it (the
+   commented `volumes` lines in `docker-compose.yml`). The container runs as a non-root
+   user, so the file must be world-readable. It is read once at startup.
+3. Check: the collector receives RFC 5424 messages with app name `re-rack`, facility
+   `user`, severity from the log level, and the same JSON line as stdout as the message.
+   On failure, test the chain from the host with `openssl s_client -connect
+   syslog.example.com:6514 -CAfile syslog-ca.pem`.
+
+What it covers: only this app's own log lines, from the moment syslog starts, still also
+written to stdout. PostgreSQL and every other container are not forwarded: collect them,
+and the app's stdout if you want everything, with your external collector or a Docker
+logging driver. `MAIL_DEV_LOG=true` with `SYSLOG_ADDR` refuses to start, since dev mail
+prints login tokens.
+
+Limits: lines wait in an in-memory queue of 1024. When the collector is slow or down and
+the queue is full, new lines are dropped and counted in `rerack_log_dropped_total`; the
+app never blocks on syslog. It reconnects after 1 second, doubling up to 30 seconds, with
+10-second connect and write deadlines, and resends the line that failed. The queue is lost
+on restart or crash, and TLS syslog has no acknowledgement, so lines written just before
+a connection breaks can be lost or, rarely, sent twice. Keep stdout collection if you need
+every line.
+
+### SNMP Informs
+
+Re::Rack sends SNMPv3 InformRequests (RFC 3416 §4.2.7) to one receiver, `authPriv` with
+SHA-256 authentication and AES-128 privacy, over UDP. An Inform counts as delivered only
+when the receiver answers with an error-free Response PDU.
+
+1. On the receiver, create a USM user for Informs (`authPriv`) with SHA-256
+   authentication, AES-128 privacy and both passphrases, as your receiver's documentation
+   describes. The user name is at most 32 bytes; each passphrase at least 8 bytes, used
+   byte for byte (leading, trailing and inner spaces included), so enter it identically
+   on both sides.
+2. Set all five `SNMP_*` variables. `SNMP_OID_PREFIX` is a subtree of your organisation's
+   own IANA enterprise number (`1.3.6.1.4.1.<enterprise>…`, each arc at most 2^32 − 1);
+   `32473` in `.env.example` is the documentation example (RFC 5612).
+3. Check: when an alert becomes true (see the triggers in
+   [API.md](docs/API.md#milestones-and-alerts-spec-11)), an Inform is queued at the next
+   scheduler tick and, with an idle queue and a reachable receiver, usually arrives within
+   `ALERT_INTERVAL` plus 30 seconds; `rerack_alert_snmp_pending` then returns to 0. A busy
+   queue or a receiver outage delays it. Failures log `snmp trap failed, will retry` or
+   `snmp trap abandoned`, by ids and error kind only.
+
+Every OID is relative to `SNMP_OID_PREFIX`:
+
+| OID | Name | Type | Value |
+| --- | ---- | ---- | ----- |
+| `<prefix>.0.1` | `reRackAlert` | notification | value of `snmpTrapOID.0` |
+| `<prefix>.1.1` | `eventID` | Gauge32 | episode id, the same in its open and close |
+| `<prefix>.1.2` | `trigger` | OctetString | trigger code, e.g. `power-alert` |
+| `<prefix>.1.3` | `kind` | OctetString | object kind code, e.g. `server`, `power-supply`, `request` |
+| `<prefix>.1.4` | `objectID` | Gauge32 | object id |
+| `<prefix>.1.5` | `state` | Integer | `1` open, `2` cleared |
+
+Only ids and codes are sent, never names, emails or notes. Each Inform starts with
+`sysUpTime.0` (TimeTicks: hundredths of a second since the app started, wrapping at
+2^32) then `snmpTrapOID.0`. `eventID` and `objectID` are Gauge32: an id above 2^32 − 1
+cannot be sent, so its Inform fails each attempt and is abandoned.
+
+**Episodes.** An episode opens at the first scheduler tick where an alert (trigger and
+object) is true, and closes at the first tick where it is not, its object deleted
+included. Each sends one Inform: `state` 1, then 2 with the same `eventID`. Recipients,
+mutes and mail play no part. Episodes are stored in the database, so a restart neither
+re-announces nor forgets them. They are tracked only while SNMP is set: after it was off,
+the first tick closes the episodes that ended meanwhile and opens one for each alert
+true without one, and Informs still queued from before are sent then.
+
+**Delivery.** Informs go through a database queue, checked every 30 seconds, apart from
+the alert tick, oldest first. One attempt waits 2 seconds for the Response and resends
+once (30 seconds at most). A failed attempt becomes due again 5, 10, 20, 40 and 80
+minutes later; it is sent at the first check after that, behind any older queued Informs,
+so a busy queue or a long outage pushes it later. After the sixth failed attempt the
+Inform is abandoned with an error log: delivery is not guaranteed. The first failure ends
+that round. A close is never sent before its open; if the open is abandoned, the close is
+still sent. An Inform can also arrive twice (a lost Response or a crash mid-send repeats
+it), so deduplicate on `eventID` and `state`.
+
+**No polling.** Re::Rack is not an SNMP agent: it answers no Get, Walk or Set, and there
+is no table of open episodes to read. A receiver knows the current state only from the
+Informs it acknowledged. An abandoned open is never repeated; watch `snmp trap abandoned`
+and `rerack_alert_snmp_pending`.
 
 ## Backup and restore
 
@@ -298,6 +417,8 @@ npm run test:mutation   # Stryker on src/lib/**/*.ts, fails below 100%
 - SMTP attempts have a 30-second deadline to connect and send. Alert mails get at most
   6 attempts.
 - `GET /api/v1/audit` returns at most 200 events per page.
+- Syslog queues at most 1024 lines in memory. SNMP Informs get at most 6 attempts; a
+  metrics scrape's database probes are bounded to 2 seconds.
 
 ## License
 

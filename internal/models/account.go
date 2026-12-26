@@ -316,7 +316,7 @@ type Session struct {
 func Tables() []any {
 	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &PendingAccount{}, &Session{}, &Request{},
 		&MilestoneEvent{}, &Notification{}, &AlertLog{}, &Report{}, &ScheduledReport{}, &FiredAlert{},
-		&BuildingTemplate{}, &AuditEvent{}, &AlertMail{})
+		&BuildingTemplate{}, &AuditEvent{}, &AlertMail{}, &SNMPEpisode{}, &SNMPTrap{})
 }
 
 // BootstrapAdmin creates an admin account for email when no account exists

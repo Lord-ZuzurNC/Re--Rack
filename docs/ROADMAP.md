@@ -4,7 +4,7 @@
 >
 > - **v0.10.0-beta.1 — Operations** `[~]` (in progress locally): JSON logging, sensitive
 >   data protection, admin audit API, durable alert email retries.
-> - **v0.10.0-beta.2 — Supervision** `[ ]` (planned): syslog
+> - **v0.10.0-beta.2 — Supervision** `[~]` (in progress locally, not published): syslog
 >   over TLS, Bearer-protected Prometheus metrics, outbound SNMPv3 Informs, all off by default.
 > - **v0.10.0-beta.3 — Integrations** `[ ]`.
 > - **v0.10.0-beta.4 — Capacity planning** `[ ]`.

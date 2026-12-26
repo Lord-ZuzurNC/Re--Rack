@@ -112,6 +112,8 @@ type Alerter struct {
 	DB     *gorm.DB
 	Mailer mail.Mailer
 	Now    func() time.Time
+	// SNMP sends one episode notification (see RunSNMP); nil disables SNMP.
+	SNMP func(ctx context.Context, episodeID uint, trigger, kind string, objectID uint, active bool) error
 }
 
 // Tick runs one check: every alert true now that has just become true goes to
@@ -289,6 +291,12 @@ func (al Alerter) alert(ctx context.Context, now time.Time) error {
 		}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&mails, batchSize).Error; err != nil {
 			return err
+		}
+
+		if al.SNMP != nil {
+			if err := snmpEpisodes(tx, active, now); err != nil {
+				return err
+			}
 		}
 
 		var expired [][]any

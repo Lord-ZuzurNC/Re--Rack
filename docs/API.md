@@ -639,6 +639,29 @@ business change events, newest first.
 - No filter, export or purge endpoint. The server never deletes events; `actor_id` and
   `target_id` have no foreign key and survive deletion.
 
+### Metrics
+
+`GET /metrics` (and `HEAD`) is outside `/api/v1` and outside sessions. It exists only when
+`METRICS_TOKEN` is set: otherwise `404`, never the SPA.
+
+- Any other method (`POST` included) is `405` with `Allow: GET, HEAD`, before any token
+  check: with or without a token, and even when `METRICS_TOKEN` is unset.
+- It requires `Authorization: Bearer <METRICS_TOKEN>`, a dedicated token compared in
+  constant time. Session cookies and API bearer tokens are not accepted. A missing or
+  wrong token is `401` with `WWW-Authenticate: Bearer realm="metrics"`.
+- `200` body: Prometheus text format 0.0.4, `Cache-Control: no-store`. Series and labels
+  are listed in the README (Supervision); labels hold only fixed values (status classes).
+- Each scrape pings the database and counts the alert queues within 2 seconds.
+- The listener is plain HTTP: serve it through HTTPS (README, Exposing it).
+
+### SNMP notifications
+
+With the five `SNMP_*` variables set, the server sends SNMPv3 InformRequests (RFC 3416
+§4.2.7), `authPriv`, SHA-256 and AES-128, for alert episodes (the triggers above). The OID
+table, episode lifecycle, retry schedule and limits are in the README (Supervision). Only
+ids and codes are carried: `eventID`, `trigger`, `kind`, `objectID`, `state` (`1` open,
+`2` cleared). The server is not an SNMP agent and answers no requests.
+
 ### View export (SPEC §14)
 
 `GET /api/v1/views/{view}/export?format=...` exports a view as the account sees it, so

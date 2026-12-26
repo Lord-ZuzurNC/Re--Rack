@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,9 +17,12 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/handlers"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/metrics"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/notify"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/scheduler"
+	"gorm.io/gorm"
 )
 
 // fatal logs a failed startup step by error kind only: a database error may
@@ -45,6 +50,14 @@ func main() {
 	}
 	if mail.DevLog(mailer) {
 		slog.Warn("MAIL_DEV_LOG=true: mail, login tokens included, goes to stderr in plain text; development only")
+	}
+	sys, snmp, met, err := observability(os.Getenv, mailer)
+	if err != nil {
+		fatalConfig("observability settings", err)
+	}
+	if sys != nil {
+		go sys.Run(ctx)
+		logging.Setup(io.MultiWriter(os.Stdout, sys))
 	}
 
 	gdb, err := db.Connect(ctx, db.DSN(os.Getenv))
@@ -101,7 +114,18 @@ func main() {
 		os.Exit(1)
 	}
 	alerter := scheduler.Alerter{DB: gdb, Mailer: mailer, Now: time.Now}
-	go scheduler.Run(ctx, interval, alerter.Tick)
+	if snmp != nil {
+		alerter.SNMP = snmp.Send // before alerter.Tick below copies alerter
+		go alerter.RunSNMP(ctx)
+	}
+	go scheduler.Run(ctx, interval, observeTick(alerter.Tick, met.ObserveTick))
+	if met != nil {
+		var dropped func() uint64
+		if sys != nil {
+			dropped = sys.Dropped
+		}
+		met.SetSources(sqlDB, dropped, func(ctx context.Context) (int64, int64, error) { return scheduler.Pending(ctx, gdb) })
+	}
 	if u := strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"); u != "" {
 		// The value is not echoed: it could carry user:password@.
 		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
@@ -126,9 +150,52 @@ func main() {
 		port = "2463"
 	}
 	// No WriteTimeout: it would cut long PDF/CSV exports. Bodies are capped at 1 MiB, so 30s read is ample.
-	srv := &http.Server{Addr: ":" + port, Handler: logging.HTTP(mux, handlers.SecurityHeaders(handlers.RequireSession(gdb, mux))),
+	srv := &http.Server{Addr: ":" + port, Handler: serverHandler(gdb, mux, met),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second,
 		ErrorLog: logging.ServerErrorLog()}
 	slog.Info("listening", "addr", srv.Addr, "static_dir", staticDir)
 	fatal("listen", srv.ListenAndServe())
+}
+
+// errDevLogSyslog: MAIL_DEV_LOG prints login tokens; forwarding logs off the
+// host must not sit next to it.
+var errDevLogSyslog = errors.New("MAIL_DEV_LOG=true cannot be combined with SYSLOG_ADDR")
+
+// observability reads the optional syslog sink, SNMP sender and metrics, each
+// nil when off. Their errors name variables, never values.
+func observability(getenv func(string) string, mailer mail.Mailer) (*logging.Syslog, *notify.Sender, *metrics.Metrics, error) {
+	if mail.DevLog(mailer) && getenv("SYSLOG_ADDR") != "" {
+		return nil, nil, nil, errDevLogSyslog
+	}
+	sys, err := logging.SyslogFromEnv(getenv)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	snmp, err := notify.FromEnv(getenv)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	met, err := metrics.FromEnv(getenv)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return sys, snmp, met, nil
+}
+
+// observeTick reports each tick's end time and outcome to observe.
+func observeTick(tick func(context.Context) error, observe func(time.Time, error)) func(context.Context) error {
+	return func(ctx context.Context) error {
+		err := tick(ctx)
+		observe(time.Now(), err)
+		return err
+	}
+}
+
+// serverHandler serves /metrics ahead of the session gate (met checks its own
+// Bearer token; nil answers 404, never the SPA) and the rest through it, all
+// behind the security headers and the request log.
+func serverHandler(gdb *gorm.DB, mux *http.ServeMux, met *metrics.Metrics) http.Handler {
+	// GET only: "/metrics" for all methods conflicts with "GET /"; the mux answers 405 to the rest.
+	mux.Handle("GET /metrics", met)
+	return logging.HTTPObserved(mux, handlers.SecurityHeaders(handlers.RequireSession(gdb, mux)), met.ObserveHTTP)
 }

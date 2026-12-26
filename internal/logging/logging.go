@@ -89,7 +89,11 @@ func RequestID(ctx context.Context) string {
 // HTTP logs one line per request: method, the route pattern mux matches
 // (never the URL or its query), status, duration and a fresh request id, also
 // sent back as X-Request-ID. A client-sent id is ignored: it is untrusted.
-func HTTP(mux *http.ServeMux, next http.Handler) http.Handler {
+func HTTP(mux *http.ServeMux, next http.Handler) http.Handler { return HTTPObserved(mux, next, nil) }
+
+// HTTPObserved is HTTP that also passes each status and duration to observe,
+// when not nil.
+func HTTPObserved(mux *http.ServeMux, next http.Handler, observe func(status int, elapsed time.Duration)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		b := make([]byte, 8)
@@ -110,9 +114,13 @@ func HTTP(mux *http.ServeMux, next http.Handler) http.Handler {
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 		ctx := context.WithValue(r.Context(), requestIDKey{}, id)
 		next.ServeHTTP(rec, r.WithContext(ctx))
+		elapsed := time.Since(start)
+		if observe != nil {
+			observe(rec.status, elapsed)
+		}
 		slog.LogAttrs(ctx, slog.LevelInfo, "http request",
 			slog.String("request_id", id), slog.String("method", method), slog.String("route", route),
-			slog.Int("status", rec.status), slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000))
+			slog.Int("status", rec.status), slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000))
 	})
 }
 

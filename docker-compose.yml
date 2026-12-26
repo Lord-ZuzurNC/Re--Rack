@@ -26,6 +26,18 @@ services:
       REPORT_DAILY_SPEC: ${REPORT_DAILY_SPEC:-}
       REPORT_WEEKLY_SPEC: ${REPORT_WEEKLY_SPEC:-}
       REPORT_MONTHLY_SPEC: ${REPORT_MONTHLY_SPEC:-}
+      # Supervision, all optional and off when empty (README, "Supervision").
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      SYSLOG_ADDR: ${SYSLOG_ADDR:-}
+      SYSLOG_CA_FILE: ${SYSLOG_CA_FILE:-}
+      SNMP_ADDR: ${SNMP_ADDR:-}
+      SNMP_USERNAME: ${SNMP_USERNAME:-}
+      SNMP_AUTH_PASSWORD: ${SNMP_AUTH_PASSWORD:-}
+      SNMP_PRIV_PASSWORD: ${SNMP_PRIV_PASSWORD:-}
+      SNMP_OID_PREFIX: ${SNMP_OID_PREFIX:-}
+    # With SYSLOG_CA_FILE, mount the internal CA read-only and point the variable at it:
+    # volumes:
+    #   - ./syslog-ca.pem:/etc/rerack/syslog-ca.pem:ro
     depends_on:
       re-rack-db:
         condition: service_healthy

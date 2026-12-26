@@ -26,10 +26,10 @@ func (s *slowMailer) Send(ctx context.Context, to, subject, body string) error {
 	return s.fakeMailer.Send(ctx, to, subject, body)
 }
 
-// TestPostgresConcurrentDelivery: two instances draining the same outbox send
-// each mail exactly once (SKIP LOCKED claim), on the PostgreSQL named by
-// RERACK_TEST_POSTGRES, in a fresh schema.
-func TestPostgresConcurrentDelivery(t *testing.T) {
+// pgDB is a fresh migrated schema on the PostgreSQL named by
+// RERACK_TEST_POSTGRES; the test is skipped when it is unset.
+func pgDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("RERACK_TEST_POSTGRES")
 	if dsn == "" {
 		t.Skip("RERACK_TEST_POSTGRES is unset")
@@ -60,7 +60,13 @@ func TestPostgresConcurrentDelivery(t *testing.T) {
 	if err := gdb.AutoMigrate(models.Tables()...); err != nil {
 		t.Fatal(err)
 	}
+	return gdb
+}
 
+// TestPostgresConcurrentDelivery: two instances draining the same outbox send
+// each mail exactly once (SKIP LOCKED claim), in a fresh schema.
+func TestPostgresConcurrentDelivery(t *testing.T) {
+	gdb := pgDB(t)
 	const n = 40
 	for i := range n {
 		acc := models.Account{Email: fmt.Sprintf("admin%d@example.com", i), GlobalRole: models.RoleAdmin}
@@ -102,6 +108,61 @@ func TestPostgresConcurrentDelivery(t *testing.T) {
 	for to, c := range seen {
 		if c != 1 {
 			t.Errorf("%s mailed %d times", to, c)
+		}
+	}
+}
+
+// TestPostgresConcurrentSNMP: two workers draining the same trap queue send
+// each trap exactly once, and an episode's close never before its open.
+func TestPostgresConcurrentSNMP(t *testing.T) {
+	gdb := pgDB(t)
+	const n = 40
+	for i := range uint(n) {
+		for _, active := range []bool{true, false} {
+			tr := models.SNMPTrap{EpisodeID: i + 1, Active: active, Trigger: Expired, ObjectKind: models.KindServer, ObjectID: i + 1, NextAttemptAt: now}
+			if err := gdb.Create(&tr).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rec := &snmpRecorder{}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Go(func() {
+			al := &Alerter{DB: gdb, Now: func() time.Time { return now }, SNMP: rec.send}
+			// A close held back behind an open in flight ends a round early: drain until empty.
+			for range 4 * n {
+				if errs[i] = al.sendSNMP(context.Background()); errs[i] != nil {
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[snmpCall]int{}
+	opened := map[uint]bool{}
+	for _, c := range rec.calls {
+		seen[c]++
+		if c.active {
+			opened[c.episode] = true
+		} else if !opened[c.episode] {
+			t.Errorf("episode %d closed before open", c.episode)
+		}
+	}
+	_, left, err := Pending(context.Background(), gdb)
+	if err != nil || len(seen) != 2*n || left != 0 {
+		t.Fatalf("%d distinct traps, %d left (%v), want %d and 0", len(seen), left, err, 2*n)
+	}
+	for c, k := range seen {
+		if k != 1 {
+			t.Errorf("%+v sent %d times", c, k)
 		}
 	}
 }

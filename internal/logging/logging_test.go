@@ -166,6 +166,26 @@ func TestHTTPDurationMilliseconds(t *testing.T) {
 	})
 }
 
+// observe sees the status the handler wrote and the same duration as the log.
+func TestHTTPObservedStatusAndElapsed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		buf := capture(t)
+		var status int
+		var elapsed time.Duration
+		h := HTTPObserved(http.NewServeMux(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(2 * time.Millisecond)
+			w.WriteHeader(http.StatusTeapot)
+		}), func(s int, d time.Duration) { status, elapsed = s, d })
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+		if status != http.StatusTeapot || elapsed != 2*time.Millisecond {
+			t.Errorf("observed %d %v", status, elapsed)
+		}
+		if got := lines(t, buf); len(got) != 1 || got[0]["status"] != float64(http.StatusTeapot) || got[0]["duration_ms"] != 2.0 {
+			t.Errorf("log = %v", got)
+		}
+	})
+}
+
 func TestHTTPRedirectAndMethodBounded(t *testing.T) {
 	buf := capture(t)
 	mux := http.NewServeMux()
