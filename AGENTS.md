@@ -16,7 +16,8 @@ Run from the root using `Makefile`.
 
 - Run `make tools` to install the pinned Gremlins binary. Put the Go bin directory on PATH.
 - Run `make test` for `go vet ./...` and `go test ./... -cover`.
-- Run `make test-mutation` for Gremlins. Require 100% efficacy.
+- Run `make test-mutation` for Gremlins. It fails below 97% efficacy (see `Makefile`).
+  Still kill every survivor with an observable outcome.
 
 Run from `frontend/` using `frontend/package.json`.
 
@@ -98,7 +99,7 @@ main.go             server entry point
   - `PORT`, `STATIC_DIR`, `PUBLIC_URL`, `ADMIN_BOOTSTRAP_EMAIL`, `ALERT_INTERVAL`
   - `DATABASE_URL`, or `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGSSLMODE`
   - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`
-  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD`
+  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_ALLOW_PLAINTEXT_LAN`, `MAIL_DEV_LOG`
   - `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC`
   - Build time: `RERACK_VERSION`, `RERACK_COMMIT`, `RERACK_BUILT` (`frontend/vite.config.ts`)
   - Tests: `RERACK_TEST_POSTGRES`

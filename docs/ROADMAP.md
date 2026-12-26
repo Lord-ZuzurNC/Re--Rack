@@ -1,5 +1,16 @@
 # Re::Rack — Development Roadmap
 
+> **Next: v0.10 beta steps.** Version numbers are indicative, one per step.
+>
+> - **v0.10.0-beta.1 — Operations** `[~]` (in progress locally): JSON logging, sensitive
+>   data protection, admin audit API, durable alert email retries.
+> - **v0.10.0-beta.2 — Supervision** `[ ]` (planned): syslog
+>   over TLS, Bearer-protected Prometheus metrics, outbound SNMPv3 Informs, all off by default.
+> - **v0.10.0-beta.3 — Integrations** `[ ]`.
+> - **v0.10.0-beta.4 — Capacity planning** `[ ]`.
+> - **v0.10.0-beta.5 — Field work** `[ ]`.
+> - **v0.10.0-beta.6 — Telemetry** `[ ]`.
+
 The completed milestone history: every milestone below, M0 to M11, is done. It was the
 plan derived from `docs/SPEC.md`, kept as written when planned except where noted, and
 `docs/SPEC.md` describes the app as it is now. Each milestone was sequential unless noted

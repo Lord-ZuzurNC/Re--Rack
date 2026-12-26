@@ -5,8 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -104,11 +103,10 @@ func TestInterval(t *testing.T) {
 	}
 }
 
-// TestRun ticks at once, then on every interval, logs a failed tick, and stops with ctx.
+// TestRun ticks at once, then on every interval, logs a failed tick by its
+// kind only, and stops with ctx.
 func TestRun(t *testing.T) {
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	defer log.SetOutput(io.Discard)
+	buf := captureSlog(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	n := 0
 	done := make(chan struct{})
@@ -119,7 +117,7 @@ func TestRun(t *testing.T) {
 				cancel()
 			}
 			if n == 1 {
-				return errors.New("boom")
+				return errors.New("boom SELECT * FROM accounts WHERE email = 'admin@x.io'")
 			}
 			return nil
 		})
@@ -133,8 +131,10 @@ func TestRun(t *testing.T) {
 	if n != 3 {
 		t.Errorf("ticks = %d, want 3", n)
 	}
-	if got := buf.String(); strings.Count(got, "scheduler: boom") != 1 || strings.Count(got, "scheduler:") != 1 {
-		t.Errorf("log = %q, want the one failure", got)
+	if got := buf.String(); strings.Count(got, "scheduler: tick failed") != 1 || strings.Count(got, "scheduler:") != 1 ||
+		!strings.Contains(got, "level=ERROR") || !strings.Contains(got, "error_kind=internal") ||
+		strings.Contains(got, "boom") || strings.Contains(got, "@x.io") {
+		t.Errorf("log = %q, want the one failure, by kind only", got)
 	}
 	// The first tick runs before any interval: a long one still ticks once.
 	ctx, cancel = context.WithCancel(context.Background())
@@ -530,27 +530,224 @@ func TestVMReservation(t *testing.T) {
 	}
 }
 
-// TestChannelFailures: a failed mail is reported by Tick, not retried; the
-// in-app notification is still written.
+// captureSlog sends slog to a buffer for the test.
+func captureSlog(t *testing.T) *bytes.Buffer {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+func (w *world) outbox() int64 {
+	w.t.Helper()
+	var n int64
+	if err := w.db.Model(&models.AlertMail{}).Count(&n).Error; err != nil {
+		w.t.Fatal(err)
+	}
+	return n
+}
+
+func mailedTo(f *fakeMailer) []string {
+	var to []string
+	for _, s := range f.sent {
+		to = append(to, s.to)
+	}
+	slices.Sort(to)
+	return to
+}
+
+func TestRetryDelay(t *testing.T) {
+	for n, want := range map[int]time.Duration{1: 5 * time.Minute, 2: 10 * time.Minute, 3: 20 * time.Minute, 7: 320 * time.Minute, 8: 6 * time.Hour, 30: 6 * time.Hour} {
+		if got := retryDelay(n); got != want {
+			t.Errorf("retryDelay(%d) = %v, want %v", n, got, want)
+		}
+	}
+}
+
+// TestChannelFailures: a failed mail stays in the outbox and is retried once
+// due, by a fresh Alerter as after a restart, without a second notification;
+// the log names ids, never the address or the raw error.
 func TestChannelFailures(t *testing.T) {
+	logs := captureSlog(t)
 	w := newWorld(t)
 	w.server("gone", pid(w.pa), ptime(days(-1)), nil)
-	w.mail.err = errors.New("smtp down")
+	w.mail.err = errors.New("smtp down to admin@x.io")
 	w.mustCreate(&models.ProjectMembership{AccountID: 3, ProjectID: w.pa, Role: models.RoleEngineer})
-	if err := w.tick(); err == nil || !strings.Contains(err.Error(), "smtp down") {
-		t.Errorf("Tick error = %v, want %q in it", err, "smtp down")
-	}
+	w.mustTick()
 	if got := w.inbox(); len(got[1]) != 1 || len(got[2]) != 1 || len(got[3]) != 1 || len(got[5]) != 1 {
 		t.Errorf("in-app = %v, want one each", got)
 	}
-	if err := w.tick(); err != nil {
-		t.Errorf("second tick = %v, want no retry", err)
+	// The first failure ends the tick's delivery: one try, four queued.
+	if len(w.mail.sent) != 1 || w.outbox() != 4 {
+		t.Errorf("tries %d, outbox %d, want 1 and 4", len(w.mail.sent), w.outbox())
+	}
+	var first models.AlertMail
+	w.db.Order("id").First(&first)
+	if first.Attempts != 1 || !first.NextAttemptAt.Equal(now.Add(5*time.Minute)) {
+		t.Errorf("first row = %d attempts, next %v", first.Attempts, first.NextAttemptAt)
+	}
+	got := logs.String()
+	if !strings.Contains(got, "will retry") || !strings.Contains(got, fmt.Sprint("outbox_id=", first.ID)) || strings.Contains(got, "@x.io") || strings.Contains(got, "smtp down") {
+		t.Errorf("log = %q", got)
+	}
+	// Restart once the relay is back: everything due goes, once.
+	w.mail = &fakeMailer{}
+	w.al = Alerter{DB: w.db, Mailer: w.mail, Now: func() time.Time { return now.Add(5 * time.Minute) }}
+	w.mustTick()
+	if got := mailedTo(w.mail); !slices.Equal(got, []string{"admin2@x.io", "admin@x.io", "eng-a@x.io", "pm-b@x.io"}) || w.outbox() != 0 {
+		t.Errorf("after restart mailed %v, outbox %d", got, w.outbox())
+	}
+	if m := w.mail.sent[0]; m.subject != "Re::Rack alert: reservation-expired" || !strings.Contains(m.body, `"gone"`) {
+		t.Errorf("mail = %+v", m)
+	}
+	w.mustTick()
+	var fired int64
+	w.db.Model(&models.FiredAlert{}).Count(&fired)
+	if got := w.inbox(); len(w.mail.sent) != 4 || len(got[1]) != 1 || fired != 1 {
+		t.Errorf("replayed: %d mails, in-app %v, %d fired", len(w.mail.sent), got, fired)
 	}
 	// A database that is gone fails the tick.
 	sqlDB, _ := w.db.DB()
 	sqlDB.Close()
 	if err := w.tick(); err == nil {
 		t.Error("closed db: no error")
+	}
+}
+
+// TestMailAbandoned: a mail failing MaxMailAttempts times, at growing
+// intervals, is dropped and reported once.
+func TestMailAbandoned(t *testing.T) {
+	logs := captureSlog(t)
+	w := newWorld(t)
+	clock := now
+	w.al.Now = func() time.Time { return clock }
+	w.server("internal", nil, ptime(days(-1)), nil) // admins 1 and 5
+	w.mail.err = errors.New("smtp down")
+	for range 60 {
+		w.mustTick()
+		clock = clock.Add(30 * time.Minute)
+	}
+	if len(w.mail.sent) != 2*MaxMailAttempts || w.outbox() != 0 {
+		t.Errorf("tries %d, outbox %d, want %d and 0", len(w.mail.sent), w.outbox(), 2*MaxMailAttempts)
+	}
+	if got := strings.Count(logs.String(), "alert mail abandoned"); got != 2 {
+		t.Errorf("abandoned logged %d times, want 2", got)
+	}
+	// Abandoned stays sent: no replay while the alert lasts.
+	w.mail.err = nil
+	w.mustTick()
+	if len(w.mail.sent) != 2*MaxMailAttempts {
+		t.Errorf("abandoned mail replayed")
+	}
+}
+
+// queue puts one due mail to admin 1 on a live internal alert, at attempts.
+func (w *world) queue(attempts int) models.AlertMail {
+	w.t.Helper()
+	l := models.AlertLog{Trigger: Expired, ObjectKind: models.KindServer, ObjectID: 1, AccountID: 1}
+	if err := w.db.Where(&l).FirstOrCreate(&l).Error; err != nil {
+		w.t.Fatal(err)
+	}
+	m := models.AlertMail{Trigger: Expired, ObjectKind: models.KindServer, ObjectID: 1, AccountID: 1,
+		Subject: "s", Body: "b", Attempts: attempts, NextAttemptAt: now}
+	w.mustCreate(&m)
+	return m
+}
+
+// TestDeliverLeaseFreshClock: the next attempt is counted from the claim's own
+// clock, not the tick's start, so a claim late in a long queue still holds its
+// full lease against a second instance.
+func TestDeliverLeaseFreshClock(t *testing.T) {
+	captureSlog(t)
+	w := newWorld(t)
+	claimed := now.Add(time.Hour) // the tick started an hour ago
+	w.al.Now = func() time.Time { return claimed }
+	w.mail.err = errors.New("smtp down")
+	w.queue(0)
+	if err := w.al.deliver(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	var m models.AlertMail
+	w.db.First(&m)
+	if want := claimed.Add(retryDelay(1)); m.Attempts != 1 || !m.NextAttemptAt.Equal(want) {
+		t.Errorf("row = %d attempts, next %v; want 1, %v", m.Attempts, m.NextAttemptAt, want)
+	}
+}
+
+// TestDeliverExhaustedClaim: a row whose last attempt was claimed but never
+// settled (crash or DB error after the claim) is dropped and reported, never
+// sent again; one attempt short it still goes.
+func TestDeliverExhaustedClaim(t *testing.T) {
+	logs := captureSlog(t)
+	w := newWorld(t)
+	w.queue(MaxMailAttempts)
+	if err := w.al.deliver(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.mail.sent) != 0 || w.outbox() != 0 || strings.Count(logs.String(), "alert mail abandoned") != 1 {
+		t.Errorf("exhausted: %d sent, outbox %d, log %q", len(w.mail.sent), w.outbox(), logs.String())
+	}
+	w.queue(MaxMailAttempts - 1)
+	if err := w.al.deliver(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.mail.sent) != 1 || w.outbox() != 0 {
+		t.Errorf("last attempt: %d sent, outbox %d", len(w.mail.sent), w.outbox())
+	}
+}
+
+// TestDeliverLastFailureAbandons: the final allowed send failing drops the row
+// at once, in the same delivery, without waiting for a later claim.
+func TestDeliverLastFailureAbandons(t *testing.T) {
+	logs := captureSlog(t)
+	w := newWorld(t)
+	w.mail.err = errors.New("smtp down")
+	w.queue(MaxMailAttempts - 1)
+	if err := w.al.deliver(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	got := logs.String()
+	if len(w.mail.sent) != 1 || w.outbox() != 0 || strings.Count(got, "alert mail abandoned") != 1 || strings.Contains(got, "will retry") {
+		t.Errorf("last failure: %d sent, outbox %d, log %q", len(w.mail.sent), w.outbox(), got)
+	}
+}
+
+// TestQueuedMailDropped: a queued mail is dropped unsent when its account is
+// muted, deactivated or loses its role, and with its alert when it ends.
+func TestQueuedMailDropped(t *testing.T) {
+	w := newWorld(t)
+	clock := now
+	w.al.Now = func() time.Time { return clock }
+	w.server("gone", pid(w.pa), ptime(days(-1)), nil)
+	w.mustCreate(&models.ProjectMembership{AccountID: 3, ProjectID: w.pa, Role: models.RoleEngineer})
+	w.mail.err = errors.New("smtp down")
+	w.mustTick() // queues 1, 2, 3, 5; tries 1
+	w.db.Model(&models.Account{}).Where("id = 2").Update("mute_mail", true)
+	w.db.Model(&models.Account{}).Where("id = 5").Update("deactivated", true)
+	w.db.Where("account_id = 3").Delete(&models.ProjectMembership{})
+	w.mail = &fakeMailer{}
+	w.al.Mailer = w.mail
+	clock = clock.Add(time.Hour)
+	w.mustTick()
+	if got := mailedTo(w.mail); !slices.Equal(got, []string{"admin@x.io"}) || w.outbox() != 0 {
+		t.Errorf("mailed %v, outbox %d", got, w.outbox())
+	}
+
+	// The alert ends while its mails wait: they go with it.
+	w.server("gone2", nil, ptime(days(-1)), nil) // admins: 1 only, 5 is deactivated
+	w.mail.err = errors.New("smtp down")
+	w.mustTick()
+	if w.outbox() != 1 {
+		t.Fatalf("outbox %d, want 1", w.outbox())
+	}
+	w.db.Model(&models.Server{}).Where("name = ?", "gone2").Update("reservation_to", nil)
+	w.mail.err = nil
+	clock = clock.Add(time.Hour)
+	before := len(w.mail.sent)
+	w.mustTick()
+	if w.outbox() != 0 || len(w.mail.sent) != before {
+		t.Errorf("ended alert: outbox %d, %d new mails", w.outbox(), len(w.mail.sent)-before)
 	}
 }
 

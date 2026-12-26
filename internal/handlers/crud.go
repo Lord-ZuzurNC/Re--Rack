@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -58,6 +57,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Reports(mux, db, m, time.Now)
 	Views(mux, db, time.Now)
 	Tags(mux, db)
+	mux.Handle("GET /api/v1/audit", auditLog(db))
 
 	au := auth{db, m}
 	mux.Handle("GET /api/v1/auth/mail-mode", serve(func(*http.Request) (int, any, error) {
@@ -230,6 +230,15 @@ func resource[T any, P entity[T]](mux *http.ServeMux, db *gorm.DB, path string, 
 					return err
 				}
 			}
+			action := "update"
+			if models.Moved(old, v) {
+				action = "move"
+			}
+			if action == "move" || len(models.AuditChanges(old, v)) > 0 {
+				if err := audit(tx, account(r).ID, action, old, v); err != nil {
+					return err
+				}
+			}
 			return annotate(tx, account(r), v)
 		})
 	})
@@ -315,10 +324,16 @@ func insert(tx *gorm.DB, a models.Account, m models.Model) error {
 			return err
 		}
 	}
+	if err := audit(tx, a.ID, "create", nil, m); err != nil {
+		return err
+	}
 	if m.Kind() == models.KindProject {
 		if role := authz.CreatorProjectRole(a); role != "" {
 			member := models.ProjectMembership{AccountID: a.ID, ProjectID: m.GetID(), Role: role}
 			if err := tx.Create(&member).Error; err != nil {
+				return err
+			}
+			if err := audit(tx, a.ID, "create", nil, &member); err != nil {
 				return err
 			}
 		}
@@ -354,6 +369,10 @@ func emptyRack(tx *gorm.DB, r *http.Request, rack *models.Rack) error {
 		if err := mayEmpty(tx, account(r), rack); err != nil {
 			return err
 		}
+		if err := models.Audit(tx, account(r).ID, "empty", rack.Kind(), rack.ID, models.ProjectOf(rack),
+			map[string]models.Change{"to_stock_area": {After: u}}); err != nil {
+			return err
+		}
 		return models.EmptyRack(tx, rack.ID, &u)
 	}
 	if cascade == "" {
@@ -363,6 +382,10 @@ func emptyRack(tx *gorm.DB, r *http.Request, rack *models.Rack) error {
 		return fmt.Errorf("%w: cascade must be true, got %q", errBadRequest, cascade)
 	}
 	if err := mayEmpty(tx, account(r), rack); err != nil {
+		return err
+	}
+	if err := models.Audit(tx, account(r).ID, "empty", rack.Kind(), rack.ID, models.ProjectOf(rack),
+		map[string]models.Change{"cascade": {After: true}}); err != nil {
 		return err
 	}
 	return models.EmptyRack(tx, rack.ID, nil)
@@ -715,10 +738,8 @@ func serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
 			// schema): never show its SQLSTATE text.
 			switch {
 			case errors.Is(err, gorm.ErrDuplicatedKey):
-				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 				body = map[string]string{"error": "conflict: this already exists: reload the page to see it"}
 			case errors.Is(err, gorm.ErrForeignKeyViolated):
-				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 				body = map[string]string{"error": "conflict: something else still refers to this, or what it refers to is gone: reload the page and try again"}
 			}
 			if conflict, ok := errors.AsType[*models.ContainerDeleteConflict](err); ok {
@@ -728,7 +749,6 @@ func serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
 				body = map[string]any{"error": err.Error(), "delete_blockers": conflict.Project.DeleteBlockers}
 			}
 			if code == http.StatusInternalServerError {
-				log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 				body = map[string]string{"error": "internal error"}
 			}
 		}

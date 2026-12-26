@@ -729,6 +729,29 @@ func TestNext(t *testing.T) {
 	}
 }
 
+func TestStartLogsFailureWithoutAddresses(t *testing.T) {
+	w := newWorld(t)
+	w.accounts()
+	w.create(&models.ScheduledReport{Cadence: "daily", LastAlerts: 1, CreatedBy: "admin@x.io"})
+	m := &fakeMailer{err: errors.New("550 <admin@x.io> unknown user")}
+	logs := &syncBuf{}
+	log.SetOutput(logs)
+	defer log.SetOutput(os.Stderr)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := Start(ctx, Runner{DB: w.db, Mailer: m, Now: func() time.Time { return now }}, map[string]string{"daily": "@every 1s"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(logs.String(), "report run failed") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if l := logs.String(); !strings.Contains(l, `report run failed cadence=daily error=internal`) || strings.Contains(l, "x.io") {
+		t.Errorf("failure log = %q, want kind only, no address", l)
+	}
+}
+
 func TestStart(t *testing.T) {
 	w := newWorld(t)
 	w.accounts()
@@ -775,10 +798,10 @@ func TestStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline = time.Now().Add(5 * time.Second)
-	for !strings.Contains(logs.String(), "report: daily: ") && time.Now().Before(deadline) {
+	for !strings.Contains(logs.String(), "report run failed cadence=daily") && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if !strings.Contains(logs.String(), "report: daily: ") {
+	if !strings.Contains(logs.String(), "report run failed cadence=daily") {
 		t.Errorf("failure not logged: %q", logs.String())
 	}
 }

@@ -16,7 +16,11 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 - No tracking of the business lifecycle (purchase/configuration/testing/repackaging) — an
   item exists in the app only while physically present in a tracked building.
 - Once an item permanently leaves, it is deleted. Projects can be closed and reopened (§5).
-- No audit trail of changes.
+- A minimal audit trail, admin-readable: placement, ownership, role and decision changes
+  are recorded with the change itself, by ids and whitelisted fields only, never names,
+  emails, notes or reasons. It is not a history: nothing is restored from it, and the app
+  never purges it (retention is the operator's). Coverage and limits are in
+  [API.md](API.md#audit-log).
 
 ## 2. Entities
 
@@ -244,8 +248,10 @@ Removing or reassigning these references clears the block.
   URL the email carries the token alone. Login asks the public mail-mode flag while it
   loads (a failure offers Retry) and learns the mode again from each request's answer, so
   its button works before the flag arrives: *Continue*, then *Get a login link* with mail,
-  *Get a login token* with mail off (setup mode, the token written to the server log for an
-  existing account, the token step naming the address and `docker compose logs re-rack`).
+  *Get a login token* with mail off (`MAIL_DEV_LOG=true` on an isolated test stack, the
+  token written to the server's stderr for an existing account, the token step naming the
+  address and `docker compose logs re-rack`). With neither SMTP nor `MAIL_DEV_LOG=true` the
+  server refuses to start, before any migration, so no form promises an undelivered token.
   One noun per mode (link or token) and one verb (*Get*). Asking again cancels every
   earlier token but the newest unexpired one, so at most two work at a time, each once. An
   address may ask once a minute, and a client IP 30 times a minute (behind a reverse proxy
@@ -902,6 +908,11 @@ neutral.
   report recipient rule (§12), which is a separate, explicitly configured list.
 - **Channels, minimally**: mail uses the account's existing email. Each alert mail is
   sent individually. An SMTP attempt has up to 30 seconds to connect and send.
+  Alert mails are queued in the database with the alert, so a relay outage or restart
+  does not lose them: retried from 5 minutes, doubling up to 6 hours, at most 6 attempts,
+  then abandoned with an error log. A queued mail is dropped once its alert ends or its
+  recipient no longer qualifies. Delivery is not guaranteed past the last attempt, and a
+  crash right after the relay accepts can send a mail twice.
   Push (in-app) has no
   configuration, every account has it. The per-channel opt-outs (mail, in-app) are
   self-service: they only silence a channel. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
@@ -1003,7 +1014,7 @@ viewing one is not enough.
   now** (paused or not), and remove it.
 - **Run state.** A schedule keeps its last run, scheduled or asked for: when, a result,
   and a sentence on it. The result is `sent` (stored and mailed to every recipient),
-  `not-mailed` (stored, nobody mailed: no SMTP is configured, or no recipient yet) or
+  `not-mailed` (stored, nobody mailed: a `MAIL_DEV_LOG` test stack without SMTP, or no recipient yet) or
   `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
   and says so beforehand when the server has no mail set up. Each schedule counts its
   recipients rather than listing them ("Mailed to 13 people (everyone on Orion who has
@@ -1197,7 +1208,8 @@ rather than refused after the click; the server still decides every write.
   inventory and milestones, then load destination inventory when a rack is chosen
   and power-supply choices when the power picker opens. JSON supports gzip
   negotiation through `Accept-Encoding`.
-- **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
+- **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts. Required at startup:
+  without `SMTP_HOST` the server only starts with `MAIL_DEV_LOG=true` (isolated test stack).
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.
 

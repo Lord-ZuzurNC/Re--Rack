@@ -1,7 +1,7 @@
 package db
 
 import (
-	"log"
+	"log/slog"
 	"reflect"
 	"slices"
 
@@ -36,7 +36,7 @@ func RepairTemplateWalls(db *gorm.DB) error {
 			} else if slices.ContainsFunc(t.Layout.Floors, func(f models.TemplateFloor) bool {
 				return slices.ContainsFunc(f.Rooms, func(r models.TemplateRoom) bool { return roomOutside(w, r.Corners) })
 			}) {
-				log.Printf("template %q: walls may be offset from rooms, check it", t.Name)
+				slog.Warn("template walls may be offset from rooms, check it", "template_id", t.ID)
 			}
 		}
 		var buildings []models.Building
@@ -53,7 +53,7 @@ func RepairTemplateWalls(db *gorm.DB) error {
 				return err
 			}
 			if slices.ContainsFunc(rooms, func(r models.Room) bool { return roomOutside(b.Walls, r.Corners) }) {
-				log.Printf("building %q: rooms outside walls, possibly created from a damaged template", b.Name)
+				slog.Warn("building rooms outside walls, possibly created from a damaged template", "building_id", b.ID)
 			}
 		}
 		return nil

@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -195,7 +196,8 @@ func Start(ctx context.Context, r Runner, specs map[string]string) (*cron.Cron, 
 	for cadence, spec := range specs {
 		if _, err := c.AddFunc(spec, func() {
 			if err := r.Run(ctx, cadence); err != nil {
-				log.Printf("report: %s: %v", cadence, err)
+				// The error may carry relay replies naming recipients: kind only.
+				slog.ErrorContext(ctx, "report run failed", "cadence", cadence, "error", logging.ErrorKind(err))
 			}
 		}); err != nil {
 			return nil, fmt.Errorf("report: %s spec %q: %w", cadence, spec, err)

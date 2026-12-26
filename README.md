@@ -30,7 +30,8 @@ Read more:
 You need Docker with Compose. No Go or Node toolchain is required.
 
 ```sh
-cp .env.example .env          # set POSTGRES_PASSWORD and ADMIN_BOOTSTRAP_EMAIL
+cp .env.example .env          # set POSTGRES_PASSWORD, ADMIN_BOOTSTRAP_EMAIL,
+                              # and SMTP_HOST + SMTP_FROM (or MAIL_DEV_LOG=true, isolated test stack only)
 docker compose up -d          # pulls the published image
 curl localhost:2463/healthz   # {"status":"ok","db":"ok"}
 ```
@@ -76,7 +77,9 @@ The app speaks plain HTTP only. Beyond a trusted network:
 ## Configuration
 
 `.env.example` lists every variable. `docker-compose.yml` passes them from `.env` to the
-app. Only `POSTGRES_PASSWORD` is required.
+app. `POSTGRES_PASSWORD` is required, and so is mail: `SMTP_HOST` with `SMTP_FROM`, or
+`MAIL_DEV_LOG=true` on an isolated test stack. With neither, the app refuses to start,
+before touching the database.
 
 | Variable | Default | What it does |
 | -------- | ------- | ------------ |
@@ -84,10 +87,12 @@ app. Only `POSTGRES_PASSWORD` is required.
 | `PORT` | `2463` | Port the app listens on, in the container and on the host. |
 | `ADMIN_BOOTSTRAP_EMAIL` | none | First admin, created only while no account exists. `.env.example` pre-fills `admin@example.com`: replace it. |
 | `PUBLIC_URL` | none | Address people open the app at, e.g. `https://rerack.example.com`. Login mails then link to `<PUBLIC_URL>/login/?token=…`. Unset, they carry only the token. It is never taken from the request host. Requests from it count as same-origin for login and CSRF checks. |
-| `SMTP_HOST` | none | SMTP relay for login tokens, alerts and reports. **Unset, mail goes to the app log, login tokens included.** Fine on a trusted test box only. |
-| `SMTP_PORT` | `587` | Relay port. STARTTLS with a certificate valid for `SMTP_HOST` is required: a relay that does not offer it is refused before any login or message is sent. Cleartext is allowed only when the connected address is loopback (`127.0.0.1`, `::1`), for local development. A relay on another container or host needs STARTTLS. No implicit TLS on 465. |
+| `SMTP_HOST` | none | SMTP relay for login tokens, alerts and reports. Required: unset, the app refuses to start (`startup failed`, step `mail settings`) unless `MAIL_DEV_LOG=true`. |
+| `SMTP_PORT` | `587` | Relay port. Default: STARTTLS with a certificate valid for `SMTP_HOST`, else refused before any login or message. Cleartext only to loopback (`127.0.0.1`, `::1`), or under `SMTP_ALLOW_PLAINTEXT_LAN`. No implicit TLS on 465. |
 | `SMTP_FROM` | none | Sender address. Required with `SMTP_HOST`. One bare address such as `rack@example.com`, no display name or angle brackets. Messages carry the generic header `To: undisclosed-recipients:;`; the recipient's address goes only in the SMTP envelope. |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | none | PLAIN auth, used when the username is set. |
+| `SMTP_ALLOW_PLAINTEXT_LAN` | `false` | Loopback unchanged. `true` skips STARTTLS only if the connected IP is private (RFC 1918, ULA `fc00::/7`), with `SMTP_HOST` set, `SMTP_PORT=25` explicit and no `SMTP_USERNAME` or `SMTP_PASSWORD`. If offered, STARTTLS still runs with a verified certificate, no cleartext fallback. **Risk: login tokens cross the LAN in cleartext.** |
+| `MAIL_DEV_LOG` | `false` | `true` only with `SMTP_HOST` unset (else the app refuses to start). Writes each mail's subject and body, login tokens included, in plain text to stderr, without the recipient. Anything else than `true` or `false` refuses to start. **For an isolated test stack only. Never on a stack whose logs reach a collector or SIEM: anyone reading them can log in as any account.** |
 | `ALERT_INTERVAL` | `5m` | How often reservation, power and milestone alerts run (Go duration). |
 | `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC` | `@daily`, `@weekly`, `@monthly` | Cron specs (UTC) for scheduled reports. |
 
@@ -103,10 +108,29 @@ There are no passwords. Every login uses a single-use token, valid for 15 minute
 session lasts 7 days from its last use.
 
 1. On boot, if no account exists, `ADMIN_BOOTSTRAP_EMAIL` becomes an `admin`.
-2. On the login page, enter that email and click **Get a login link**. Without SMTP the
+2. On the login page, enter that email and click **Get a login link**. Under `MAIL_DEV_LOG=true` the
    button reads **Get a login token**.
-3. Open the mailed link, or paste its token, then click **Log in**. Without SMTP, find the
-   token with `docker compose logs re-rack`.
+3. Open the mailed link, or paste its token, then click **Log in**.
+
+The token only reaches you through one of two paths:
+
+- **SMTP configured** (`SMTP_HOST`, `SMTP_FROM`): the only option for real data.
+- **`MAIL_DEV_LOG=true`**, `SMTP_HOST` unset, on an isolated test stack: read the token in
+  the dev mail block with `docker compose logs re-rack`. Never forward those logs to a
+  collector or SIEM.
+
+With neither, the app refuses to start and logs `startup failed`, step `mail settings`,
+naming both options. It stops before any migration, so the database is untouched.
+
+### Migrating from 0.9.x
+
+Earlier versions wrote every mail, login tokens included, to the app log when `SMTP_HOST`
+was unset. That is gone, and a stack without `SMTP_HOST` no longer starts at all. Before
+upgrading, set `SMTP_HOST` and `SMTP_FROM`, or, on an isolated test stack only,
+`MAIL_DEV_LOG=true`. Otherwise the upgraded container exits at boot (`startup failed`,
+step `mail settings`) without migrating, and starts once either is set. Old log files and anything
+already shipped from them may still hold tokens: they expire after 15 minutes, but purge
+those logs according to your policy.
 
 The admin invites other accounts by email under **Settings**:
 
@@ -128,6 +152,47 @@ The left sidebar reaches every page:
 - the colour theme (one of four Catppuccin flavours), About (version) and Log out.
 
 The notification bell shows the latest 200 alerts, newest first.
+
+## Logs, audit and retention
+
+**Logs.** Application logs are JSON lines with UTC timestamps. Each HTTP request logs its
+method, route pattern (never the URL or query string), status, duration and a request id,
+also returned as `X-Request-ID`; a client-sent id is ignored. Login requests and token
+checks log a `security` event with its outcome and, once known, the account id. Database,
+mail and report errors are logged by kind (`timeout`, `smtp_550`, `database_23505`, …),
+not by message. Logs aim to exclude bodies, cookies, tokens, mail addresses and SQL. `MAIL_DEV_LOG=true` is the one exception: its
+dev mail blocks go to stderr and hold login tokens.
+
+**Audit.** Business changes are recorded in the `audit_events` table, in the same
+transaction as the change: if the audit write fails, the change is rolled back. Admins
+read it with `GET /api/v1/audit` (see the [API reference](docs/API.md#audit-log)). Covered:
+creating, updating, moving and deleting inventory, projects, milestones, accounts and
+project memberships, closing or reopening a project, and deleting, approving or rejecting
+a request. Each event keeps the actor id, action, target kind and id, project id and only
+placement, ownership, role and decision fields before and after. Names, emails, notes,
+reasons and payloads never enter it. Not covered: filing a request, account creation from
+an invitation, templates, tags, reports, settings and logins. Ids are kept after the
+actor or target is deleted.
+
+**Alert mail recovery.** Alert mails go through a database outbox written with the alert
+itself, so a relay outage or restart does not lose them. Each scheduler tick
+(`ALERT_INTERVAL`) sends the due ones; a failure is retried after 5 minutes, doubling up
+to 6 hours, for at most 6 attempts, then abandoned with an error log (`alert mail
+abandoned`). The first failure ends that tick's sending. A mail whose alert ended, or
+whose recipient was deactivated, muted mail or lost the role, is dropped unsent. A crash
+right after the relay accepts can send one mail twice. The in-app notification does not
+depend on mail. Login links and scheduled reports are not retried.
+
+**Retention.** The app never purges `audit_events`: it grows until you remove rows
+yourself, and every dump includes it. Define a retention period, export a copy outside
+the database if your policy needs one, then delete older rows with SQL on `at`.
+Expired sessions and login tokens are purged each tick; outbox rows are deleted once
+sent, dropped or abandoned. Log retention is up to your collector.
+
+**Deployment.** Collect `docker compose logs re-rack` stdout and stderr per service with
+your existing collector. Keep `MAIL_DEV_LOG` at `false` on any stack whose logs leave the
+host. Monitor `/healthz` from another machine, and alert on `alert mail abandoned` and
+repeated `will retry` lines.
 
 ## Backup and restore
 
@@ -198,7 +263,7 @@ major version needs a dump and restore, not just a new tag.
 ```sh
 make test            # go vet + Go unit tests with coverage
 make tools           # installs Gremlins v0.6.0
-make test-mutation   # Gremlins, fails if any covered mutant lives
+make test-mutation   # Gremlins, fails below 97% efficacy
 
 cd frontend
 npm ci
@@ -230,7 +295,9 @@ npm run test:mutation   # Stryker on src/lib/**/*.ts, fails below 100%
 - The JSON API supports gzip, plus optional parent and project filters on supported
   resource lists. See [the API reference](docs/API.md#api).
 - The PostgreSQL pool allows 25 open and 10 idle connections, recycled after 30 minutes.
-- SMTP attempts have a 30-second deadline to connect and send.
+- SMTP attempts have a 30-second deadline to connect and send. Alert mails get at most
+  6 attempts.
+- `GET /api/v1/audit` returns at most 200 events per page.
 
 ## License
 

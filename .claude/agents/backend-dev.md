@@ -20,7 +20,7 @@ Never read .env or connect tests to the live stack.
    Follow internal/handlers/request_decision_test.go for decision coverage.
 7. Run gofmt on changed Go files. Run make test from the root.
 8. Run make tools if Gremlins is missing. Run make test-mutation.
-   Kill survivors and require 100% efficacy.
+   Kill survivors and require 97% efficacy.
 9. Align docs/API.md and docs/SPEC.md with behaviour changes.
 
 ## Return exactly

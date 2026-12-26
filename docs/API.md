@@ -23,7 +23,8 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
 - Public `GET /api/v1/auth/mail-mode` returns only `{"mail":true}` or `{"mail":false}`.
   The flag matches `reports/allowed` and reflects whether SMTP is configured.
 - `request-link` answers `200` `{"status"}` whether or not the email has an account (plus
-  `"delivery":"log"` when no SMTP relay is set), and `429` with `Retry-After` when the same
+  `"delivery":"log"` when the server runs with `MAIL_DEV_LOG=true`: the token is on its
+  stderr, never in the reply), and `429` with `Retry-After` when the same
   address asked less than a minute ago or the same client IP already asked 30 times in the
   last minute. The IP is the connection's: behind a reverse proxy every user shares the
   proxy's IP, and so its 30. While the in-memory limiter is full (4096 recent addresses and
@@ -43,9 +44,12 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
 - `POST /api/v1/auth/logout` revokes the presented session and clears both cookies (`204`).
   Cookie-authenticated logout requires the same CSRF checks as other writes.
 - A deactivated account cannot verify a token (`401`) and its sessions stop working.
-- Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one,
-  messages go to the app log (`docker compose logs re-rack`), login token included: anyone
-  who can read that log can log in as any account that requests a link.
+- Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one, the
+  server refuses to start, before any migration, unless `MAIL_DEV_LOG=true`. On an
+  isolated test stack, that mode sends nothing, sets `mail-mode` to `false`, and
+  prints subject and body, login token included, on stderr: anyone
+  who can read that output can log in as any account that requests a link. Never forward
+  it to a collector or SIEM.
 - **First admin:** on boot, if the `accounts` table is empty and `ADMIN_BOOTSTRAP_EMAIL`
   is set, that email becomes an `admin` account. After that only an admin creates
   accounts, in two steps, and creating one mails its first login token:
@@ -532,7 +536,9 @@ out, once per account: a
 tick that finds the same condition already alerted does not re-send it, and a condition
 that clears and comes back alerts again. Each recipient gets it in-app and by mail, minus the channels the account muted
 (`PUT /api/v1/me`, below). A muted channel still counts as alerted: unmuting replays
-nothing. A failed mail is logged, not retried.
+nothing. Alert mail goes through a database outbox: a failed send is logged and retried
+after 5 minutes, doubling up to 6 hours, at most 6 attempts, then abandoned with an error
+log (README, Alert mail recovery).
 
 | Route | Who |
 | ----- | --- |
@@ -556,7 +562,7 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 | `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by`; a scheduled one carries its alert window (`last_alerts`, or `alerts_from` and `alerts_to`), `since_previous` true when it ran from the schedule's previous run, `alerts_from` then being that moment |
 | `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
 | `DELETE /api/v1/reports/{id}` | narrower: its creator, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` on each listed report says whether the reader may |
-| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set) |
+| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set; `false` only under `MAIL_DEV_LOG=true`) |
 | `GET /api/v1/scheduled-reports` | everyone: the schedules they may view, each with its computed `recipients` and `next_run` |
 | `POST /api/v1/scheduled-reports` `{"project_id", "cadence", "paused"}` plus one of `"since_previous": true`, `"last_alerts"`, or `"alerts_from"` and `"alerts_to"` | an `admin` (any scope, `project_id` null for global), a `system-engineer` / `project-manager` (their project) |
 | `PUT /api/v1/scheduled-reports/{id}` (the same body) | the same as scheduling it: replaces the cadence, the alert window and `paused`; `project_id`, `created_by` and the run state never change |
@@ -593,7 +599,8 @@ Nothing else of the account goes through it (`400` for any other field, from an 
 too). A `viewer` may set its `display_name`, but sending `mute_mail` or `mute_in_app` is
 `403`: no alert ever reaches one. An admin also sees and writes the opt-outs on `accounts`.
 
-Deleting is final (SPEC §1): no soft delete, no archive, no change history.
+Deleting is final (SPEC §1): no soft delete, no archive, no restore. The audit log keeps
+only the event, with the ids and whitelisted fields of the deleted entity.
 
 - An object, a rack with its contents (`?cascade=true`), a container or a milestone-event
   takes along its tags, its power cables, its in-app notifications and alert history,
@@ -608,6 +615,29 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
   `PUT` with `"deactivated": true` to end its logins and keep it named in its history.
   Deleting a fresh account ends its sessions and drops its notifications. Demoting,
   deactivating or deleting the last active admin returns `409`, including concurrent attempts.
+
+### Audit log
+
+`GET /api/v1/audit` (admin only: `403` for other roles, `401` without a session) lists
+business change events, newest first.
+
+- `limit`: 1 to 200, default 50. `before`: an event id, to page backwards. Anything else
+  is `400`.
+- Each event: `id`, `at` (UTC), `actor_id`, `action`, `target_kind`, `target_id`,
+  `project_id` (`null` when none) and `changes`, a map of field to `{"before", "after"}`
+  (`null` on the side where the target did not exist).
+- `action` is `create`, `update`, `move` or `delete`, or for a request decision the new
+  status (`approved`, `rejected`). An update that changes no recorded field writes
+  nothing.
+- Only these fields are recorded: `building_id`, `floor_id`, `room_id`, `parent_type`,
+  `parent_id`, `u_position`, `rail`, `project_id`, `account_id`, `role`, `global_role`,
+  `deactivated`, `status`, `item_kind`, `item_id`, `closed`.
+- Written by the generic resources (inventory, projects, milestones, accounts,
+  memberships), project close and reopen, and request deletion, approval and rejection,
+  in the same transaction: a failed audit write fails the change. Request filing,
+  invitation confirmation, templates, tags, reports, settings and logins are not audited.
+- No filter, export or purge endpoint. The server never deletes events; `actor_id` and
+  `target_id` have no foreign key and survive deletion.
 
 ### View export (SPEC §14)
 

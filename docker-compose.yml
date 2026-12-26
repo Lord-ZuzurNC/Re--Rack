@@ -19,6 +19,9 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_ALLOW_PLAINTEXT_LAN: ${SMTP_ALLOW_PLAINTEXT_LAN:-}
+      # Dev only, never on a stack whose logs reach a collector or SIEM.
+      MAIL_DEV_LOG: ${MAIL_DEV_LOG:-false}
       ALERT_INTERVAL: ${ALERT_INTERVAL:-}
       REPORT_DAILY_SPEC: ${REPORT_DAILY_SPEC:-}
       REPORT_WEEKLY_SPEC: ${REPORT_WEEKLY_SPEC:-}

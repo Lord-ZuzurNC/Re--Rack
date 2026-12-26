@@ -11,7 +11,7 @@ Never read .env or touch re-rack, re-rack-db, port 2463 or live pgdata.
    Cover boundaries, denied actions and persisted outcomes.
 3. Point RERACK_TEST_POSTGRES only at disposable PostgreSQL.
    Check internal/handlers/postgres_test.go for skipped tests.
-4. Run make test and make test-mutation at the root. Require 100% efficacy.
+4. Run make test and make test-mutation at the root. Require 97% efficacy, the Makefile gate.
 5. Run npm test in frontend/. Substitute each changed source path in
    `node node_modules/@stryker-mutator/core/bin/stryker.js run --mutate src/lib/dates.ts`.
    Require 100%. Kill survivors with observable assertions.

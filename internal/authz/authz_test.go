@@ -272,6 +272,7 @@ func TestRouteAllowed(t *testing.T) {
 		{"POST", "/api/v1/accounts", want{false, false, true}},
 		{"PUT", "/api/v1/accounts/1", want{false, false, true}},
 		{"DELETE", "/api/v1/accounts/1", want{false, false, true}},
+		{"GET", "/api/v1/audit", want{false, false, true}},
 		// Roles on a project: judged per project (CanManageProject), routed as any write.
 		{"GET", "/api/v1/project-memberships", want{true, true, true}},
 		{"POST", "/api/v1/project-memberships", want{false, true, true}},
