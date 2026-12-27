@@ -69,6 +69,22 @@ type staticErr string
 func (e staticErr) Error() string   { return string(e) }
 func (e staticErr) LogKind() string { return string(e) }
 
+var (
+	errBadEnvelope error = staticErr("invalid SMTP envelope address")
+	errNoAuth      error = staticErr("SMTP server does not support AUTH")
+)
+
+// IsStaticKind reports whether kind is the exact message of one of this
+// package's staticErr values, the only free text ErrorKind takes from mail.
+func IsStaticKind(kind string) bool {
+	for _, e := range []error{errNoSTARTTLS, errHeaderBreak, errBadAddress, errBadEnvelope, errNoAuth, errNoMail} {
+		if e.Error() == kind {
+			return true
+		}
+	}
+	return false
+}
+
 // SMTP sends through a relay at Addr (host:port), authenticating with Auth when
 // set. The session must upgrade to STARTTLS with a verified certificate,
 // unless the connected peer is a loopback address, or PlaintextLAN is set and
@@ -142,7 +158,7 @@ func sendSMTP(ctx context.Context, addr string, auth smtp.Auth, lan bool, from s
 	}
 	for _, address := range append([]string{from}, to...) {
 		if strings.ContainsAny(address, "\r\n") {
-			return staticErr("invalid SMTP envelope address")
+			return errBadEnvelope
 		}
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
@@ -188,7 +204,7 @@ func smtpExchange(ctx context.Context, conn net.Conn, host string, cleartextOK b
 	}
 	if auth != nil {
 		if ok, _ := client.Extension("AUTH"); !ok {
-			return staticErr("SMTP server does not support AUTH")
+			return errNoAuth
 		}
 		if err := client.Auth(auth); err != nil {
 			return err

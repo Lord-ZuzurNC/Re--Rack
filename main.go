@@ -90,6 +90,7 @@ func main() {
 		{"migrate building origins", func() error { return db.MigrateBuildingOrigins(gdb) }},
 		{"migrate depths", func() error { return models.MigrateDepths(gdb) }},
 		{"migrate accounts", func() error { return models.MigrateAccounts(gdb) }},
+		{"redact report details", func() error { return db.RedactReportDetails(gdb) }},
 	} {
 		if err := m.run(); err != nil {
 			fatal(m.step, err)

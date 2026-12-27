@@ -64,6 +64,19 @@ func TestStaticErrorsAreLoggable(t *testing.T) {
 	}
 }
 
+func TestIsStaticKind(t *testing.T) {
+	for _, e := range []error{errNoSTARTTLS, errHeaderBreak, errBadAddress, errBadEnvelope, errNoAuth, errNoMail} {
+		if !IsStaticKind(logging.ErrorKind(fmt.Errorf("mail: %w", e))) {
+			t.Errorf("IsStaticKind(%q) = false", e)
+		}
+	}
+	for _, s := range []string{"", "internal", "mail address is not a single bare address: ops", "private_token"} {
+		if IsStaticKind(s) {
+			t.Errorf("IsStaticKind(%q) = true", s)
+		}
+	}
+}
+
 func TestFromEnvDevLog(t *testing.T) {
 	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
 	if m, err := FromEnv(env(map[string]string{"MAIL_DEV_LOG": "true"})); err != nil || m != (LogMailer{Dev: os.Stderr}) {
