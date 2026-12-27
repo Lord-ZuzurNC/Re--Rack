@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/textproto"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -510,7 +511,8 @@ func TestFailedGenerationKeepsPreviousWindow(t *testing.T) {
 			if err := w.db.First(&stored, s.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			if stored.LastRunStatus != models.RunFailed || !stored.LastRunAt.Equal(at) || !strings.Contains(stored.LastRunDetail, "no such table: fired_alerts") {
+			// The SQL error is returned, never stored: the UI shows its kind only.
+			if stored.LastRunStatus != models.RunFailed || !stored.LastRunAt.Equal(at) || stored.LastRunDetail != "report not generated (internal)" || s.LastRunDetail != stored.LastRunDetail {
 				t.Fatalf("failed run status = %+v", stored)
 			}
 			if err := w.db.AutoMigrate(&models.FiredAlert{}); err != nil {
@@ -536,11 +538,17 @@ func TestStoredReportAdvancesWindowAfterMailFailure(t *testing.T) {
 	w.accounts()
 	s := models.ScheduledReport{Cadence: "daily", SincePrevious: true, CreatedBy: "admin@x.io", CreatedAt: now.Add(-time.Hour)}
 	w.create(&s)
-	m := &fakeMailer{err: errors.New("smtp down")}
+	// A relay reply names the recipient: returned for the caller, stored as its class only.
+	relay := &textproto.Error{Code: 550, Msg: "5.1.1 <admin@x.io> unknown"}
+	m := &fakeMailer{err: relay}
 	at := now
 	r := Runner{DB: w.db, Mailer: m, Now: func() time.Time { return at }}
-	if err := r.RunOne(context.Background(), &s); err == nil || err.Error() != "report 1 stored, but not mailed to everyone: smtp down" || s.LastRunStatus != models.RunFailed {
-		t.Fatalf("mail failure = %v, status %q", err, s.LastRunStatus)
+	if err := r.RunOne(context.Background(), &s); !errors.Is(err, relay) || !strings.HasPrefix(err.Error(), "report 1 stored, but not mailed to everyone: ") || s.LastRunStatus != models.RunFailed ||
+		s.LastRunDetail != "report 1 stored, but not mailed to everyone (smtp_550)" {
+		t.Fatalf("mail failure = %v, status %q %q", err, s.LastRunStatus, s.LastRunDetail)
+	}
+	if got := runState(w)[0]; strings.Contains(got, "@") || !strings.HasSuffix(got, "failed: report 1 stored, but not mailed to everyone (smtp_550)") {
+		t.Fatalf("stored detail = %q", got)
 	}
 	at = at.Add(time.Hour)
 	m.err = nil
@@ -614,7 +622,7 @@ func TestRun(t *testing.T) {
 	if n := w.db.Find(&[]models.Report{}).RowsAffected; n != 3 || len(m.sent) != 1 {
 		t.Errorf("weekly: %d reports, %d mails: the report stays, the mail was tried", n, len(m.sent))
 	}
-	if got := runState(w)[1]; got != "2 true failed: report 3 stored, but not mailed to everyone: smtp down" {
+	if got := runState(w)[1]; got != "2 true failed: report 3 stored, but not mailed to everyone (internal)" {
 		t.Errorf("failed mail recorded as %q", got)
 	}
 	if err := r.Run(context.Background(), "monthly"); err != nil {
@@ -729,6 +737,56 @@ func TestNext(t *testing.T) {
 	}
 }
 
+func TestStartLogsFailureWithoutAddresses(t *testing.T) {
+	w := newWorld(t)
+	w.accounts()
+	w.create(&models.ScheduledReport{Cadence: "daily", LastAlerts: 1, CreatedBy: "admin@x.io"})
+	m := &fakeMailer{err: errors.New("550 <admin@x.io> unknown user")}
+	logs := &syncBuf{}
+	log.SetOutput(logs)
+	defer log.SetOutput(os.Stderr)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := Start(ctx, Runner{DB: w.db, Mailer: m, Now: func() time.Time { return now }}, map[string]string{"daily": "@every 1s"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(logs.String(), "report run failed") && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if l := logs.String(); !strings.Contains(l, `report run failed cadence=daily error=internal`) || strings.Contains(l, "x.io") {
+		t.Errorf("failure log = %q, want kind only, no address", l)
+	}
+}
+
+// TestParse: startup checks specs with the parser Start runs them with.
+func TestParse(t *testing.T) {
+	s, err := Parse(Specs(func(string) string { return "" }))
+	if err != nil || len(s) != 3 || s["weekly"].Next(now) != time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC) {
+		t.Fatalf("defaults = %v %v", s, err)
+	}
+	if s, err := Parse(map[string]string{"daily": "*/5 * * * *", "weekly": "60 * * * *"}); s != nil || err == nil || !strings.Contains(err.Error(), `weekly spec "60 * * * *"`) {
+		t.Fatalf("bad spec = %v %v", s, err)
+	}
+}
+
+// A stored report whose recipients cannot be read still says it is stored.
+func TestRecipientsFailureKeepsStoredReport(t *testing.T) {
+	w := newWorld(t)
+	w.create(&models.ScheduledReport{Cadence: "daily", LastAlerts: 1, CreatedBy: "admin@x.io"})
+	if err := w.db.Migrator().DropTable(&models.ProjectMembership{}); err != nil {
+		t.Fatal(err)
+	}
+	var s models.ScheduledReport
+	w.db.First(&s)
+	r := Runner{DB: w.db, Mailer: &fakeMailer{}, Now: func() time.Time { return now }}
+	if err := r.RunOne(context.Background(), &s); err == nil || !strings.Contains(err.Error(), "project_memberships") {
+		t.Fatalf("err = %v", err)
+	}
+	want(t, "stored, class only", runState(w), []string{"1 true failed: report 1 stored, but not mailed to everyone (internal)"})
+}
+
 func TestStart(t *testing.T) {
 	w := newWorld(t)
 	w.accounts()
@@ -775,10 +833,10 @@ func TestStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline = time.Now().Add(5 * time.Second)
-	for !strings.Contains(logs.String(), "report: daily: ") && time.Now().Before(deadline) {
+	for !strings.Contains(logs.String(), "report run failed cadence=daily") && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if !strings.Contains(logs.String(), "report: daily: ") {
+	if !strings.Contains(logs.String(), "report run failed cadence=daily") {
 		t.Errorf("failure not logged: %q", logs.String())
 	}
 }

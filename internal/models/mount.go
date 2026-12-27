@@ -238,15 +238,19 @@ func checkMount(tx *gorm.DB, m mounted) error {
 func slotRecovery(rack Rack, existing []placement.Occupant, candidate placement.Occupant) string {
 	height, shape := rack.halfUHeight(), rack.shape()
 	nearest, distance := placement.HalfU(0), height+candidate.Start+placement.U
-	for u := placement.U; u <= height+placement.U-candidate.Span; u++ {
-		d := max(u-candidate.Start, candidate.Start-u)
-		if d >= distance {
+	// CanPlace alone decides the limit: a conflict skips the slot, any other error
+	// (past the top, bad span or shape) ends the scan, so it always terminates.
+	test := candidate
+	for test.Start = placement.U; ; test.Start++ {
+		err := placement.CanPlace(height, shape, existing, test)
+		if _, conflict := errors.AsType[*placement.ConflictError](err); conflict {
 			continue
 		}
-		test := candidate
-		test.Start = u
-		if placement.CanPlace(height, shape, existing, test) == nil {
-			nearest, distance = u, d
+		if err != nil {
+			break
+		}
+		if d := max(test.Start-candidate.Start, candidate.Start-test.Start); d < distance {
+			nearest, distance = test.Start, d
 		}
 	}
 	if nearest == 0 {

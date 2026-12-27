@@ -148,6 +148,9 @@ func (rq requests) withdraw(r *http.Request) (int, any, error) {
 		if err := tx.Delete(&req).Error; err != nil {
 			return err
 		}
+		if err := auditRequest(tx, a.ID, "delete", &req, nil); err != nil {
+			return err
+		}
 		if req.Status == models.StatusApproved {
 			return models.PruneRequestRackRelation(tx, &req)
 		}
@@ -523,6 +526,7 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 				return fmt.Errorf("%w: request #%d is already %s", models.ErrConflict, id, status)
 			}
 			now := rq.now().UTC()
+			was := req
 			if status == models.StatusApproved {
 				blockedBy, err := blocker(tx, &req, now)
 				if err != nil {
@@ -548,10 +552,14 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 					if err := checkOpenProjects(tx, other.ProjectID); err != nil {
 						return err
 					}
+					was := other
 					other.Status, other.DecidedBy, other.DecidedAt = models.StatusRejected, &a.ID, &now
 					other.DecidedByRole = authz.ProjectRole(a, ms, other.ProjectID)
 					other.RejectionReason = fmt.Sprintf("Conflicts with approved #%d", id)
 					if err := tx.Save(&other).Error; err != nil {
+						return err
+					}
+					if err := auditRequest(tx, a.ID, models.StatusRejected, &was, &other); err != nil {
 						return err
 					}
 				}
@@ -579,6 +587,9 @@ func (rq requests) decide(status string) func(*http.Request) (int, any, error) {
 			req.DecidedByRole = authz.ProjectRole(a, ms, req.ProjectID)
 			req.RejectionReason = strings.TrimSpace(input.Reason)
 			if err := tx.Save(&req).Error; err != nil {
+				return err
+			}
+			if err := auditRequest(tx, a.ID, status, &was, &req); err != nil {
 				return err
 			}
 			if status == models.StatusRejected && req.PreviousDecision != nil && req.PreviousDecision.Status == models.StatusApproved {

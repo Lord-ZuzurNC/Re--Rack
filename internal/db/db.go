@@ -4,12 +4,17 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 )
 
 // DSN returns DATABASE_URL when set, otherwise builds a URL from the
@@ -39,7 +44,7 @@ func DSN(getenv func(string) string) string {
 func Connect(ctx context.Context, dsn string) (*gorm.DB, error) {
 	var gdb *gorm.DB
 	err := retry(ctx, 8, 500*time.Millisecond, func() (err error) {
-		gdb, err = gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true})
+		gdb, err = gorm.Open(postgres.Open(dsn), &gorm.Config{TranslateError: true, Logger: Logger{}})
 		return err
 	})
 	if err != nil {
@@ -62,6 +67,36 @@ func configurePool(pool *sql.DB) {
 // Migrate creates or updates the tables for the given models.
 func Migrate(gdb *gorm.DB, models ...any) error {
 	return gdb.AutoMigrate(models...)
+}
+
+// slowQuery is GORM's default slow-query threshold.
+const slowQuery = 200 * time.Millisecond
+
+// Logger is the GORM logger: JSON lines through slog with an error kind and
+// a duration, never the SQL, its values or the driver's raw message.
+type Logger struct{}
+
+func (l Logger) LogMode(gormlogger.LogLevel) gormlogger.Interface { return l }
+
+// Info, Warn and Error get GORM's own format strings, which are data-free;
+// their arguments (paths, DSNs, values) are dropped.
+func (Logger) Info(context.Context, string, ...any) {}
+func (Logger) Warn(ctx context.Context, msg string, _ ...any) {
+	slog.WarnContext(ctx, "db warning", "detail", msg)
+}
+func (Logger) Error(ctx context.Context, msg string, _ ...any) {
+	slog.ErrorContext(ctx, "db error", "detail", msg)
+}
+
+func (Logger) Trace(ctx context.Context, begin time.Time, _ func() (string, int64), err error) {
+	elapsed := time.Since(begin)
+	ms := slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000)
+	switch {
+	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
+		slog.WarnContext(ctx, "db query failed", "error", logging.ErrorKind(err), ms)
+	case elapsed > slowQuery:
+		slog.WarnContext(ctx, "db slow query", ms)
+	}
 }
 
 // retry calls fn up to attempts times, doubling the wait after each failure.

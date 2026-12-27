@@ -24,12 +24,14 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import { racksInRoom, rackPower, type Cable, type PowerItem } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
+	import RackTelemetry from '#lib/RackTelemetry.svelte';
 	import { pendingSlots, requestWindow, slotOf, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, named, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
+	import FieldCheck from '#lib/FieldCheck.svelte';
 	import { moveStakes, objectHolds, unknownStakes } from '#lib/move';
 
 	interface Entity {
@@ -634,7 +636,10 @@
 					{/if}
 					<section class="power">
 					<h3>Power</h3>
-					{#if feeders.length}
+					<RackTelemetry rackId={id} supplies={feeders} contents={contentsLoad.loading ? 'loading' : contentsLoad.error ? 'failed' : 'ready'} />
+					{#if contentsUnavailable}
+						<p class="muted">{contentsLoad.loading ? 'Loading the rack contents…' : 'Power unknown: the rack contents did not load.'}</p>
+					{:else if feeders.length}
 						<p data-rack-power class:overload={power.over.length}>
 							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{' '}across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>{#if feeders.some((p) => p.maximum_watts == null)}{' '}(maximum draw not declared{feeders.length > 1 ? ' for all supplies' : ''}){/if}.
 							{#each feeders.filter((p) => !cables.some((c) => c.consumer_kind === 'power-supply' && c.consumer_id === p.id)) as feeder (feeder.id)}
@@ -659,6 +664,7 @@
 		</div>
 		</section>
 
+		{#key rack.id}<FieldCheck {rack} {contents} where={where ?? ''} ready={!contentsUnavailable} />{/key}
 
 	{:else if missing}
 		<h1>Rack not found</h1>

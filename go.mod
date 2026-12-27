@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/glebarez/sqlite v1.11.0
+	github.com/gosnmp/gosnmp v1.47.0
 	github.com/gpdf-dev/gpdf v1.0.20
 	github.com/robfig/cron/v3 v3.0.1
 	golang.org/x/text v0.45.0

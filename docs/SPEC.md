@@ -16,7 +16,11 @@ documents/files). Its sole purpose: reserve and visualize room/rack space occupa
 - No tracking of the business lifecycle (purchase/configuration/testing/repackaging) — an
   item exists in the app only while physically present in a tracked building.
 - Once an item permanently leaves, it is deleted. Projects can be closed and reopened (§5).
-- No audit trail of changes.
+- A minimal audit trail, admin-readable: placement, ownership, role and decision changes
+  are recorded with the change itself, by ids and whitelisted fields only, never names,
+  emails, notes or reasons. It is not a history: nothing is restored from it, and the app
+  never purges it (retention is the operator's). Coverage and limits are in
+  [API.md](API.md#audit-log).
 
 ## 2. Entities
 
@@ -244,8 +248,10 @@ Removing or reassigning these references clears the block.
   URL the email carries the token alone. Login asks the public mail-mode flag while it
   loads (a failure offers Retry) and learns the mode again from each request's answer, so
   its button works before the flag arrives: *Continue*, then *Get a login link* with mail,
-  *Get a login token* with mail off (setup mode, the token written to the server log for an
-  existing account, the token step naming the address and `docker compose logs re-rack`).
+  *Get a login token* with mail off (`MAIL_DEV_LOG=true` on an isolated test stack, the
+  token written to the server's stderr for an existing account, the token step naming the
+  address and `docker compose logs re-rack`). With neither SMTP nor `MAIL_DEV_LOG=true` the
+  server refuses to start, before any migration, so no form promises an undelivered token.
   One noun per mode (link or token) and one verb (*Get*). Asking again cancels every
   earlier token but the newest unexpired one, so at most two work at a time, each once. An
   address may ask once a minute, and a client IP 30 times a minute (behind a reverse proxy
@@ -542,6 +548,15 @@ settings:
 - A connected item with no `power_usage` adds nothing (missing data is no overload).
 - Values are summed and compared in whole milliwatts, so decimal inputs add up exactly.
 
+**Measured power.** A monitoring tool may push a rack's measured draw through a service
+account with `power:write` (§14), for racks of its own open project only, never `internal`
+racks. Each rack keeps one measurement, the latest: `watts` (0 to 10,000,000), a `source`
+identifier and `measured_at` (UTC, microsecond precision). An identical replay is
+accepted unchanged; an older measurement, or the same instant with different content, is
+refused; one more than 5 minutes in the future is invalid. The measurement is shown
+beside the plan, never mixed into it: loads, `power_alert`, alert thresholds and capacity
+search (§10) still use only declared values. No history, no SNMP polling.
+
 **On the plan.** A rack-space whose rack holds a `power-supply` (0U or rack-u) that is itself
 cabled to a `power-socket` gets a yellow **power line**, on the building editor, on
 global-visual and in their SVG/PDF exports: from the midpoint of the rack-space's side
@@ -628,6 +643,22 @@ from an *Edit* button there, nowhere else.
   blocker. Reject asks for confirmation of finality and an optional reason, shown as
   “Rejected: <reason>”. The project manager override rules still apply. VM hosting
   never conflicts: a server hosts many projects' VMs.
+- **Delay and alternatives.** A pending request other than VM hosting offers **Plan**,
+  carried in the URL as `plan` (and `plan_w` for the power). It is advisory and read-only:
+  nothing is reserved or changed, and approval still checks live occupancy.
+  - *Delay by 7 days* moves both ends of the window 7 days later (an open end stays open)
+    and lists only the **new** conflicts: pending or approved requests that conflict with
+    the delayed window under the rules above and did not with the filed one. A request
+    with no window has nothing to delay.
+  - *Alternative placements*, for a rack-position request with a U position, lists where
+    else it would fit, for the window as filed or delayed: racks its project may file on
+    (its own and internal ones), each free run at least its height on its rails (both for
+    full depth or an unknown rail, the rear for a power-supply; a 2-posts rack takes the
+    front rail only), named by rack and the lowest U range of the run. The period and
+    unknown rules are those of the capacity search (§10). Its own filed slot always counts
+    as held, so every answer is another place. **Power needed (W)** additionally asks that
+    much headroom of the rack, estimated as in the capacity search (§10), with no promise
+    that the item can be cabled there. Racks with an unknown are listed apart, never as a fit.
 - Every date shown as text, in the UI, alert and notification messages and PDF reports,
   reads **day, short English month, year** ("6 Dec 2026", never mistaken for another day;
   a time, where one is shown, follows as HH:MM, UTC); date inputs keep the browser's own
@@ -641,7 +672,7 @@ summary, the requests, reports, Projects, Tags and account-role lists), follows 
 its color, grey for none; a select's options and tooltips stay plain text.
 
 Filtering shared across all 3 views: **project, tag, name, free-U, power-usage, reservation
-status**.
+status**, plus the capacity search below.
 
 **Filter semantics.** Each dimension is judged per object (the five kinds of §3); the set
 dimensions combine with AND. The filter is carried in the URL, so it follows the user from
@@ -660,6 +691,38 @@ one view to the next.
   nor does a value in `V`.
 - **reservation status**: `none` (no window), `upcoming` (before `from`), `active`, or
   `expired` (after `to`), with both ends counted as whole days.
+
+**Capacity search.** Under *More filters*, three more fields turn the views into a search
+for racks with room: **Free from**, **Free until** and **Power headroom at least (W)**,
+carried in the URL as `period_from`, `period_to` and `budget`. With any of them set, only
+racks that pass the other filters themselves stay in scope. It is computed in the browser
+from data the reader already loads, so the SVG and PDF exports ignore these three fields.
+
+- **Period**: whole UTC days, both ends included. An empty start means from now, an empty
+  end means for good. Entered in the form, an end before its start swaps with it, so
+  neither bound is lost; in a URL such an end is dropped. A run is free in the period when
+  no mounted item occupies it and no pending or approved rack-position request whose window
+  shares a day with the period holds it. A window ending on the day before the period, or
+  starting on the day after, holds nothing. A rejected request holds nothing. A mounted
+  item always occupies its U, whatever its own reservation window: an expired reservation
+  is still in the rack. A request with an unknown rail holds both rails. The rack needs a
+  free run of the free-U size, or of half a U when none is set.
+- **Power headroom**: an estimate in watts (§8 conversion, summed in milliwatts), at least
+  the value asked: the sum of the `maximum_draw` of the rack's power-supplies minus the
+  larger of two loads, the declared total (the `power_usage` of the other items mounted in
+  the rack) and the cabled total (the `load_watts` of the rack's power-supplies, which
+  counts everything cabled to them, items in other racks included). An item declaring no
+  `power_usage` adds nothing, as in §8. It is no promise that the item can be cabled: free
+  sockets, phases and breakers are not checked.
+- **Unknown is never free.** A rack is left out and named in the status line, with the
+  reason, when its height is missing, a mounted item has no U position (a 0U power-supply
+  aside), no height or, at half depth, no rail, or a holding request has no position or
+  height. With a headroom asked, so is a rack where no power-supply declares a
+  `maximum_draw`, or where any declared value is in `V` or another unit that does not
+  convert, or where a power-supply lists `incomparable_loads` (a cabled consumer in `V`
+  left out of its `load_watts`, even one in another rack). The requests are fetched only once a search is on; while they load, or if they
+  fail, no rack is shown as fitting and the status line says so, the filters staying
+  available to change or remove.
 
 **In scope**: an object that passes, or a rack holding one. A name search on the device
 list's All view requires each returned object's own name to match, racks included.
@@ -723,6 +786,37 @@ link above its title, to the page it hangs off: the list of its kind for an obje
 Rackable or Not-Rackable), Buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
+
+**Measured power.** The rack page shows the planned load of its cabled items (declared
+`power_usage`, converted as in §8) beside the latest measurement (§8), with its watts,
+source and time. With no measurement it says so. A measurement older than 15 minutes is
+marked stale. A *Refresh* button reloads it; the page never polls.
+
+**Field check.** The rack page ends with a *Field check* card. It reads and writes nothing
+on the server.
+
+- *Rack label* shows a QR code and the rack's name and link (`<origin>/rack/?id=<id>`, never
+  a token, session or other query). The QR code is drawn in the browser when the section
+  first opens. *Print label* prints only the label, on paper colours in every theme.
+  Scanning opens the rack page, which asks for sign-in like any other page; the label
+  grants no access. If the QR code cannot be drawn, the page says so and the link still
+  prints.
+- *Report a difference* takes a note ("What differs", 2,000 characters at most) and the
+  asset IDs seen on site, one per line (20,000 characters, 500 lines read; further
+  non-empty lines are counted as ignored). Asset IDs come from tags of the form
+  `asset-<id>` on the items mounted in this rack, prefix in any case: an item tagged
+  `asset-SN1234` expects `SN1234` on the list. IDs compare without case. Items placed
+  elsewhere never enter the comparison. The list is disabled until the rack contents load.
+- The comparison lists *matched*, *missing* (planned here, not seen), *unexpected* (seen,
+  not planned here), *duplicates* (in the list or in the plan), *invalid lines* (a space
+  or comma, `::`, or longer than the tag limit allows after `asset-`) and items *without
+  an asset tag*.
+- *Download report* (enabled by a note or a comparison) saves a plain-text file
+  `rerack-field-<rack-name>-<UTC day>.txt` holding the rack name and id, its location, the
+  link, the UTC time, the note and the comparison. Nothing is sent: the technician hands
+  the file to support. The file names the rack, its place and the item names and asset IDs
+  it lists, so treat it as internal and share it only through the organization's own
+  support channel.
 
 **Creating objects.** The **Racks**, **Rackable** and **Not-Rackable** lists (§13) each
 have a *New* button opening a modal form: pick the kind (`server`, `equipment` or
@@ -902,10 +996,25 @@ neutral.
   report recipient rule (§12), which is a separate, explicitly configured list.
 - **Channels, minimally**: mail uses the account's existing email. Each alert mail is
   sent individually. An SMTP attempt has up to 30 seconds to connect and send.
+  Alert mails are queued in the database with the alert, so a relay outage or restart
+  does not lose them: retried from 5 minutes, doubling up to 6 hours, at most 6 attempts,
+  then abandoned with an error log. A queued mail is dropped once its alert ends or its
+  recipient no longer qualifies. Delivery is not guaranteed past the last attempt, and a
+  crash right after the relay accepts can send a mail twice.
   Push (in-app) has no
   configuration, every account has it. The per-channel opt-outs (mail, in-app) are
   self-service: they only silence a channel. A real alert-preferences UI (opt in/out per channel) is M11's Settings page —
   don't build one here, just the plumbing each channel needs to fire at all.
+- **SNMP (optional, off by default)**: when configured, each alert (trigger and object)
+  is also an episode announced to one operator receiver by an SNMPv3 Inform when it
+  opens and when it clears, with ids and codes only. Not per recipient, unaffected by
+  mutes, queued and retried like alert mail, at most 6 attempts, then abandoned: neither
+  delay nor delivery is guaranteed, and a repeat is possible. Re::Rack is not an SNMP agent
+  and cannot be polled. Contract and limits: README, Supervision.
+- **Webhook (optional, off by default)**: the same episodes, with their own ids, posted
+  as signed JSON (HMAC-SHA256, timestamped, idempotency key) to one HTTPS endpoint, with
+  ids and codes only and its own queue and retries like SNMP. Contract and limits:
+  README, Integrations.
 
 ## 12. Reports
 
@@ -1003,8 +1112,10 @@ viewing one is not enough.
   now** (paused or not), and remove it.
 - **Run state.** A schedule keeps its last run, scheduled or asked for: when, a result,
   and a sentence on it. The result is `sent` (stored and mailed to every recipient),
-  `not-mailed` (stored, nobody mailed: no SMTP is configured, or no recipient yet) or
-  `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
+  `not-mailed` (stored, nobody mailed: a `MAIL_DEV_LOG` test stack without SMTP, or no recipient yet) or
+  `failed` (not generated, or a mail failed). A failed run's sentence names the error kind
+  only, never database or mail relay text; sentences stored before 0.10.0 are redacted when
+  the server starts. The Reports page shows it as a worded badge,
   and says so beforehand when the server has no mail set up. Each schedule counts its
   recipients rather than listing them ("Mailed to 13 people (everyone on Orion who has
   logged in)", their addresses one disclosure away), worded by what happened: mailed on
@@ -1116,7 +1227,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   then a left-aligned sheet: the running version, the day it was built, the GitHub repo and
   its MIT license, the credits (fonts and palette, each with its license) and support. A
   link that opens a new tab says so. Version string
-  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta, said under it), e.g. `0.1.1b`: the git tag without
+  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta, said under it; none for a stable
+  release such as `0.10.0`), e.g. `0.1.1b`: the git tag without
   its `v`, then `commit <hash>`, the short hash of the commit built, e.g.
   `0.1.1b, commit 0aa8898`. Both are injected at build time, with the build's date (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from
@@ -1197,7 +1309,17 @@ rather than refused after the click; the server still decides every write.
   inventory and milestones, then load destination inventory when a rack is chosen
   and power-supply choices when the power picker opens. JSON supports gzip
   negotiation through `Accept-Encoding`.
-- **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts.
+- **Mail**: SMTP for MagicLink/OTP delivery and mail-channel alerts. Required at startup:
+  without `SMTP_HOST` the server only starts with `MAIL_DEV_LOG=true` (isolated test stack).
+- **Supervision** (optional, each off until configured): Prometheus `/metrics` behind a
+  dedicated Bearer token, app logs forwarded to syslog over TLS (RFC 5425), SNMPv3 Informs
+  for alerts (§11). An invalid setting stops the server at startup, naming the variable.
+- **Integrations** (optional, off until configured): service accounts from
+  `SERVICE_ACCOUNTS`, each one bearer token, one project and scopes, read that project's
+  requests and alerts, link a request to one ITSM ticket (set once, deleted with the
+  request) and push a rack's latest measured power (§8), under `/integrations/v1/`; plus
+  the alert webhook (§11). Contract:
+  `docs/integrations.openapi.yaml`.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.
 

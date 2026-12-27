@@ -655,8 +655,17 @@ func TestRackMounting(t *testing.T) {
 	del(409, four, "")
 	del(400, four, "?cascade=yes")
 	del(400, four, "?to_stock_area=x")
+	del(400, four, "?to_stock_area=9223372036854775808")
 	del(400, four, fmt.Sprintf("?to_stock_area=%d&cascade=true", stock))
 	del(422, four, "?to_stock_area=99")
+	// MaxInt64 is a well-formed id on 64-bit (stock-area absent), out of range on 32-bit.
+	maxCode, maxInvalid := 422, false
+	if strconv.IntSize == 32 {
+		maxCode, maxInvalid = 400, true
+	}
+	if msg, _ := del(maxCode, four, "?to_stock_area=9223372036854775807").json["error"].(string); strings.Contains(msg, "invalid to_stock_area") != maxInvalid {
+		t.Errorf("MaxInt64 to_stock_area error = %q, want invalid=%v", msg, maxInvalid)
+	}
 	if got := get(fmt.Sprintf("racks/%d", four)); !strings.Contains(got, `"id":2`) {
 		t.Errorf("rejected deletes must keep the rack: %s", got)
 	}
@@ -1222,6 +1231,39 @@ func TestJSONGzipNegotiation(t *testing.T) {
 				t.Fatalf("got %q, %v, want %q", got, err, want)
 			}
 		})
+	}
+}
+
+func TestPathIDBounds(t *testing.T) {
+	is64 := strconv.IntSize == 64
+	for _, tt := range []struct {
+		raw  string
+		want uint64
+		ok   bool
+	}{
+		{"0", 0, true},
+		{"1", 1, true},
+		{"4294967295", 4294967295, true},
+		{"4294967296", 4294967296, is64},
+		{"9223372036854775807", 9223372036854775807, is64},
+		{"9223372036854775808", 0, false},
+		{"18446744073709551615", 0, false},
+		{"18446744073709551616", 0, false},
+		{"-1", 0, false},
+		{"+1", 0, false},
+		{"", 0, false},
+		{"x", 0, false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.SetPathValue("id", tt.raw)
+		got, err := pathID(r)
+		if tt.ok && (err != nil || uint64(got) != tt.want) {
+			t.Errorf("pathID(%q) = %d, %v; want %d", tt.raw, got, err, tt.want)
+		}
+		if !tt.ok && (err == nil || !errors.Is(err, errBadRequest) || got != 0 ||
+			err.Error() != fmt.Sprintf("bad request: invalid id %q", tt.raw)) {
+			t.Errorf("pathID(%q) = %d, %v; want bad request invalid id", tt.raw, got, err)
+		}
 	}
 }
 

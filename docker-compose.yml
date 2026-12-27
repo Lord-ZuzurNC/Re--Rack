@@ -19,10 +19,29 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_ALLOW_PLAINTEXT_LAN: ${SMTP_ALLOW_PLAINTEXT_LAN:-}
+      # Dev only, never on a stack whose logs reach a collector or SIEM.
+      MAIL_DEV_LOG: ${MAIL_DEV_LOG:-false}
       ALERT_INTERVAL: ${ALERT_INTERVAL:-}
       REPORT_DAILY_SPEC: ${REPORT_DAILY_SPEC:-}
       REPORT_WEEKLY_SPEC: ${REPORT_WEEKLY_SPEC:-}
       REPORT_MONTHLY_SPEC: ${REPORT_MONTHLY_SPEC:-}
+      # Supervision, all optional and off when empty (README, "Supervision").
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      SYSLOG_ADDR: ${SYSLOG_ADDR:-}
+      SYSLOG_CA_FILE: ${SYSLOG_CA_FILE:-}
+      SNMP_ADDR: ${SNMP_ADDR:-}
+      SNMP_USERNAME: ${SNMP_USERNAME:-}
+      SNMP_AUTH_PASSWORD: ${SNMP_AUTH_PASSWORD:-}
+      SNMP_PRIV_PASSWORD: ${SNMP_PRIV_PASSWORD:-}
+      SNMP_OID_PREFIX: ${SNMP_OID_PREFIX:-}
+      # Integrations, optional and off when empty (README, "Integrations").
+      SERVICE_ACCOUNTS: ${SERVICE_ACCOUNTS:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    # With SYSLOG_CA_FILE, mount the internal CA read-only and point the variable at it:
+    # volumes:
+    #   - ./syslog-ca.pem:/etc/rerack/syslog-ca.pem:ro
     depends_on:
       re-rack-db:
         condition: service_healthy

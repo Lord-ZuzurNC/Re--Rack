@@ -26,6 +26,7 @@
 	import Callout from '#lib/Callout.svelte';
 	import { ask, dismissForm, say, type AskFields } from '#lib/notice.svelte';
 	import RequestDecision, { actionLabels, statuses, type Action } from './RequestDecision.svelte';
+	import RequestPlan from './RequestPlan.svelte';
 
 	type Choice = number | '';
 	type Rack = Obj & { height: number; shape: string };
@@ -61,12 +62,31 @@
 	let rackItems = $state<Record<number, Placed[]>>({});
 	let rackErrors = $state<Record<number, string>>({});
 	let bulkBusy = $state(false);
+	// The capacity plan open on one pending request (SPEC §9), with the power it asks for.
+	let plan = $state(0);
+	let planWatts = $state<number | null>(null);
+	let mounted = $state<Placed[] | null>(null);
+	let mountedError = $state('');
+	let mountedLoad = 0;
+	function refreshMounted() {
+		const load = ++mountedLoad;
+		mountedError = '';
+		mounted = null; // never advise from the contents of before the refresh
+		void loadMounted().then((items) => {
+			if (load === mountedLoad) mounted = items;
+		}).catch((err) => {
+			if (load === mountedLoad) reportError(err, (message) => (mountedError = message));
+		});
+	}
+	$effect(() => {
+		if (plan) untrack(refreshMounted);
+	});
 
 	$effect(() => {
 		if (!urlReady) return;
 		const url = new URL(location.href);
 		url.searchParams.set('scope', scope);
-		for (const [k, v] of Object.entries({ status, project, page: pageNumber > 1 ? pageNumber : '' })) {
+		for (const [k, v] of Object.entries({ status, project, page: pageNumber > 1 ? pageNumber : '', plan, plan_w: plan && planWatts ? planWatts : '' })) {
 			if (v) url.searchParams.set(k, String(v));
 			else url.searchParams.delete(k);
 		}
@@ -189,11 +209,12 @@
 	const varyingProject = $derived(new Set(rows.map((r) => r.project_id)).size > 1);
 	const varyingFiler = $derived(new Set(rows.map((r) => r.requester)).size > 1);
 
-	async function loadRack(id: number) {
+	async function loadMounted(): Promise<Placed[]> {
 		const kinds = ['server', 'equipment', 'power-supply'] as const;
 		const lists = await Promise.all(kinds.map((kind) => api<Item[]>('GET', OBJ_PATHS[kind]).then((items) => items.map((item) => ({ kind, item })))));
-		return lists.flat().filter((p) => p.item.parent_type === 'rack' && p.item.parent_id === id);
+		return lists.flat().filter((p) => p.item.parent_type === 'rack');
 	}
+	const loadRack = async (id: number) => (await loadMounted()).filter((p) => p.item.parent_id === id);
 	async function showRack(r: Request) {
 		const id = r.rack_id!;
 		expanded[r.id] = !expanded[r.id];
@@ -264,6 +285,7 @@
 			const list = await api<Request[]>('GET', 'requests');
 			if (load === requestsLoad) {
 				requests = list;
+				if (plan) refreshMounted();
 				const openRacks = new Set(list.flatMap((r) => expanded[r.id] && r.rack_id ? [r.rack_id] : []));
 				for (const id of openRacks) {
 					void loadRack(id).then((items) => {
@@ -294,6 +316,9 @@
 		status = availableStatuses(scope).includes(wantedStatus) ? wantedStatus : '';
 		project = Number(q.get('project')) || '';
 		pageNumber = Math.max(1, Math.floor(Number(q.get('page')) || 1));
+		plan = Math.max(0, Math.floor(Number(q.get('plan')) || 0));
+		const w = Number(q.get('plan_w'));
+		planWatts = w > 0 && Number.isFinite(w) ? w : null;
 	}
 	afterNavigate(() => { if (urlReady) readQueueUrl(); });
 	async function load() {
@@ -648,6 +673,9 @@
 										{#if r.type === 'rack-position' && r.rack_id && racks.find((candidate) => candidate.id === r.rack_id)}
 											<button type="button" class="small rack-toggle" aria-label={`${expanded[r.id] ? 'Hide' : 'Show'} rack for #${r.id}`} aria-expanded={!!expanded[r.id]} aria-controls={expanded[r.id] ? `rack-for-${r.id}` : undefined} onclick={() => showRack(r)}>{expanded[r.id] ? 'Hide rack' : 'Show rack'}</button>
 										{/if}
+										{#if r.status === 'pending' && r.type !== 'vm'}
+											<button type="button" class="small rack-toggle" aria-label={plan === r.id ? `Hide plan for #${r.id}` : `Plan capacity for #${r.id}`} aria-expanded={plan === r.id} aria-controls={plan === r.id ? `plan-for-${r.id}` : undefined} onclick={() => ((plan = plan === r.id ? 0 : r.id), (planWatts = null))}>{plan === r.id ? 'Hide plan' : 'Plan'}</button>
+										{/if}
 									</div>
 									<div class="request-project">
 										{#if varyingProject}<p><span class="swatch" style="background: {projectColor(r.project_id, projects)}"></span> <strong>{projectName(r.project_id)}</strong></p>{/if}
@@ -669,6 +697,9 @@
 												{:else}<p role="status">Loading rack…</p>{/if}
 											</div>
 										{/if}
+									{/if}
+									{#if plan === r.id && r.status === 'pending' && r.type !== 'vm'}
+										<RequestPlan {r} {requests} racks={racks.filter((candidate) => rackFilingProjects(candidate, [{ id: r.project_id }]).length)} contents={mounted} error={mountedError} bind:watts={planWatts} />
 									{/if}
 								</div>
 							{/each}

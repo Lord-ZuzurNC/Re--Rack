@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/authz"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -153,15 +154,17 @@ var links sync.WaitGroup
 // The reply is the same, and as fast, whether or not the account exists: the
 // lookup and the mail happen after it, and a failure is only logged. One
 // address gets one link per linkGap (429 with Retry-After), whoever asks.
-// "delivery":"log" says no mail server is set up: the link is in the app log.
+// "delivery":"log" says the server runs the MAIL_DEV_LOG developer mailer:
+// the link is on its stderr, never in the JSON log or this reply.
 func (au auth) requestLink(w http.ResponseWriter, r *http.Request) {
-	serve(func(r *http.Request) (int, any, error) {
+	serve(func(r *http.Request) (_ int, _ any, err error) {
 		var in struct {
 			Email string `json:"email"`
 		}
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
+		defer func() { authEvent(r, "login_link_request", err) }()
 		email := models.NormalizeEmail(in.Email)
 		ip, _, err := net.SplitHostPort(r.RemoteAddr)
 		if err != nil {
@@ -173,16 +176,18 @@ func (au auth) requestLink(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, fmt.Errorf("%w: %s: wait %d s before asking for another", errTooMany, reason, secs)
 		}
 		links.Add(1)
+		id := logging.RequestID(r.Context())
 		go func() {
 			defer links.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			if err := au.mailLink(ctx, email); err != nil {
-				log.Printf("login link: %v", err)
+				slog.LogAttrs(ctx, slog.LevelWarn, "security", slog.String("event", "login_link_mail"),
+					slog.String("request_id", id), slog.String("outcome", "failure"), slog.String("reason", logging.ErrorKind(err)))
 			}
 		}()
 		body := map[string]string{"status": "if the account exists, a login link was sent"}
-		if _, ok := au.mailer.(mail.LogMailer); ok {
+		if mail.DevLog(au.mailer) {
 			body["delivery"] = "log"
 		}
 		return http.StatusOK, body, nil
@@ -204,11 +209,23 @@ func (au auth) mailLink(ctx context.Context, email string) error {
 
 // verify consumes a login token and opens a session.
 func (au auth) verify(w http.ResponseWriter, r *http.Request) {
-	serve(func(r *http.Request) (int, any, error) {
+	serve(func(r *http.Request) (_ int, _ any, err error) {
 		var in struct {
 			Token  string `json:"token"`
 			Client string `json:"client"`
 		}
+		var s models.Session
+		defer func() {
+			client := "browser"
+			if in.Client != "" {
+				client = "api" // anything else was refused: never log the raw value
+			}
+			attrs := []slog.Attr{slog.String("client", client)}
+			if s.AccountID != 0 {
+				attrs = append(attrs, slog.Uint64("account_id", uint64(s.AccountID)))
+			}
+			authEvent(r, "login", err, attrs...)
+		}()
 		if err := decode(r, &in); err != nil {
 			return 0, nil, err
 		}
@@ -220,8 +237,8 @@ func (au auth) verify(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, fmt.Errorf("%w: login CSRF requires a same-origin Origin or Referer", errForbidden)
 		}
 		raw, _ := newToken()
-		s := models.Session{TokenHash: sessionHash(raw, browser), ExpiresAt: time.Now().Add(sessionTTL)}
-		err := au.db.Transaction(func(tx *gorm.DB) error {
+		s = models.Session{TokenHash: sessionHash(raw, browser), ExpiresAt: time.Now().Add(sessionTTL)}
+		err = au.db.Transaction(func(tx *gorm.DB) error {
 			var t models.LoginToken
 			err := tx.Where("token_hash = ? AND expires_at > ?", hashToken(in.Token), time.Now()).First(&t).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -347,7 +364,8 @@ func sameOrigin(r *http.Request) bool {
 
 // logout revokes the presented session and clears browser credentials.
 func (au auth) logout(w http.ResponseWriter, r *http.Request) {
-	serve(func(r *http.Request) (int, any, error) {
+	serve(func(r *http.Request) (_ int, _ any, err error) {
+		defer func() { authEvent(r, "logout", err) }()
 		raw, browser := sessionCredential(r)
 		if browser {
 			if err := checkCSRF(r); err != nil {
@@ -387,11 +405,43 @@ func RequireSession(db *gorm.DB, next http.Handler) http.Handler {
 			err = fmt.Errorf("%w: a %s account cannot %s %s", errForbidden, a.GlobalRole, r.Method, p)
 		}
 		if err != nil {
+			var attrs []slog.Attr
+			if a.ID != 0 {
+				attrs = append(attrs, slog.Uint64("account_id", uint64(a.ID)), slog.String("role", string(a.GlobalRole)))
+			}
+			authEvent(r, "access", err, attrs...)
 			serve(func(*http.Request) (int, any, error) { return 0, nil, err })(w, r)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accountKey{}, a)))
 	})
+}
+
+// authEvent logs one security event with its outcome and, on failure, a
+// reason label: never the address, token, cookie, path or raw error.
+func authEvent(r *http.Request, event string, err error, attrs ...slog.Attr) {
+	level, outcome := slog.LevelInfo, "success"
+	if err != nil {
+		level, outcome = slog.LevelWarn, "failure"
+		attrs = append(attrs, slog.String("reason", authReason(err)))
+	}
+	attrs = append(attrs, slog.String("event", event), slog.String("outcome", outcome),
+		slog.String("request_id", logging.RequestID(r.Context())))
+	slog.LogAttrs(r.Context(), level, "security", attrs...)
+}
+
+func authReason(err error) string {
+	switch {
+	case errors.Is(err, errUnauthorized):
+		return "unauthorized"
+	case errors.Is(err, errForbidden):
+		return "forbidden"
+	case errors.Is(err, errTooMany):
+		return "rate_limited"
+	case errors.Is(err, errBadRequest):
+		return "bad_request"
+	}
+	return logging.ErrorKind(err)
 }
 
 type accountKey struct{}

@@ -5,13 +5,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"fmt"
-	"log"
+	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"os"
 	"strings"
 	"time"
 )
@@ -21,15 +22,25 @@ type Mailer interface {
 	Send(ctx context.Context, to, subject, body string) error
 }
 
-// LogMailer "sends" by writing the message to the log, without the recipient
-// address: it is the mailer while SMTP_HOST is unset (local/dev use), and the
-// body of a login-link mail holds a live, usable token — pairing it with the
-// address it's for would turn an ordinary log line into a working credential.
-type LogMailer struct{}
+// LogMailer sends nothing; FromEnv only returns it with Dev. A login
+// mail body holds a live token, so it never reaches the JSON log. Only with
+// Dev set (MAIL_DEV_LOG=true, local development) is the subject and body
+// written there, in plain text, still without the recipient address.
+type LogMailer struct{ Dev io.Writer }
 
-func (LogMailer) Send(_ context.Context, _, subject, body string) error {
-	log.Printf("mail (no SMTP configured, not actually sent) subject=%q body=%q", subject, body)
-	return nil
+func (m LogMailer) Send(ctx context.Context, _, subject, body string) error {
+	if m.Dev == nil {
+		slog.WarnContext(ctx, "mail not sent: no SMTP relay configured")
+		return nil
+	}
+	_, err := fmt.Fprintf(m.Dev, "--- DEV MAIL (not sent) ---\nSubject: %s\n\n%s\n---\n", subject, body)
+	return err
+}
+
+// DevLog reports whether m writes mail to the developer output.
+func DevLog(m Mailer) bool {
+	l, ok := m.(LogMailer)
+	return ok && l.Dev != nil
 }
 
 // On reports whether m really sends: false for the LogMailer of an app
@@ -48,24 +59,48 @@ var sendMail = sendSMTP
 // swap in their own CA.
 var rootCAs *x509.CertPool
 
-// errNoSTARTTLS refuses a cleartext session with a relay that is not on
-// loopback, before any credentials or message content leave the process.
-var errNoSTARTTLS = errors.New("SMTP relay does not offer STARTTLS; cleartext is only allowed on loopback")
+// errNoSTARTTLS refuses a cleartext session with a relay that cleartextPeer
+// does not allow, before any credentials or message content leave the process.
+var errNoSTARTTLS error = staticErr("SMTP relay does not offer STARTTLS; cleartext is only allowed on loopback, or with SMTP_ALLOW_PLAINTEXT_LAN on a private relay at port 25 without auth")
+
+// staticErr is a constant, data-free message that logs may print whole.
+type staticErr string
+
+func (e staticErr) Error() string   { return string(e) }
+func (e staticErr) LogKind() string { return string(e) }
+
+var (
+	errBadEnvelope error = staticErr("invalid SMTP envelope address")
+	errNoAuth      error = staticErr("SMTP server does not support AUTH")
+)
+
+// IsStaticKind reports whether kind is the exact message of one of this
+// package's staticErr values, the only free text ErrorKind takes from mail.
+func IsStaticKind(kind string) bool {
+	for _, e := range []error{errNoSTARTTLS, errHeaderBreak, errBadAddress, errBadEnvelope, errNoAuth, errNoMail} {
+		if e.Error() == kind {
+			return true
+		}
+	}
+	return false
+}
 
 // SMTP sends through a relay at Addr (host:port), authenticating with Auth when
 // set. The session must upgrade to STARTTLS with a verified certificate,
-// unless the connected peer is a loopback address.
+// unless the connected peer is a loopback address, or PlaintextLAN is set and
+// the peer is a private IP on port 25 with no Auth.
 //
 // ponytail: no implicit-TLS (port 465) support, net/smtp only does STARTTLS;
 // add a tls.Dial path if a relay offers 465 alone.
 type SMTP struct {
-	Addr, From string
-	Auth       smtp.Auth
+	Addr, From   string
+	Auth         smtp.Auth
+	PlaintextLAN bool
 }
 
 // errHeaderBreak refuses an address that would end its header line and start
 // another (CR/LF header injection); the value itself is not echoed.
-var errHeaderBreak = errors.New("mail address contains a line break")
+var errHeaderBreak error = staticErr("mail address contains a line break")
 
 // crlf turns CRLF, lone CR and lone LF into the CRLF SMTP requires.
 var crlf = strings.NewReplacer("\r\n", "\r\n", "\r", "\r\n", "\n", "\r\n")
@@ -73,7 +108,7 @@ var crlf = strings.NewReplacer("\r\n", "\r\n", "\r", "\r\n", "\n", "\r\n")
 // errBadAddress refuses anything but one bare address (no display name,
 // comment, group, list or quoting) that net/mail parses back to itself: the
 // account email contract of models.Account.Validate. The value is not echoed.
-var errBadAddress = errors.New("mail address is not a single bare address")
+var errBadAddress error = staticErr("mail address is not a single bare address")
 
 // bareAddress parses s as exactly one bare address.
 func bareAddress(s string) (*mail.Address, error) {
@@ -105,27 +140,25 @@ func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
 		from.String(), mime.QEncoding.Encode("utf-8", subject), crlf.Replace(body))
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	if err := sendMail(ctx, m.Addr, m.Auth, from.Address, []string{rcpt.Address}, []byte(msg)); err != nil {
-		return fmt.Errorf("mail to %s: %w", rcpt.Address, err)
+	if err := sendMail(ctx, m.Addr, m.Auth, m.PlaintextLAN, from.Address, []string{rcpt.Address}, []byte(msg)); err != nil {
+		// No address in the error: callers log it, and logs exclude addresses.
+		return fmt.Errorf("mail: %w", err)
 	}
-	// The body (a login-link mail's token, an alert's detail) never appears
-	// here, on purpose: a real mail was actually delivered, so unlike
-	// LogMailer there's no need to keep the secret around for a developer to
-	// read back, and no reason to let it sit in this process's own logs too.
-	log.Printf("mail sent to=%s subject=%q", rcpt.Address, subject)
+	// Neither the recipient nor the body (a login token, an alert's detail).
+	slog.InfoContext(ctx, "mail sent")
 	return nil
 }
 
 // sendSMTP follows net/smtp's SendMail exchange on a connection with a
 // deadline covering the greeting, STARTTLS, authentication and message.
-func sendSMTP(ctx context.Context, addr string, auth smtp.Auth, from string, to []string, msg []byte) error {
+func sendSMTP(ctx context.Context, addr string, auth smtp.Auth, lan bool, from string, to []string, msg []byte) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
 	for _, address := range append([]string{from}, to...) {
 		if strings.ContainsAny(address, "\r\n") {
-			return fmt.Errorf("invalid SMTP envelope address")
+			return errBadEnvelope
 		}
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
@@ -133,14 +166,15 @@ func sendSMTP(ctx context.Context, addr string, auth smtp.Auth, from string, to 
 		return err
 	}
 	defer conn.Close()
-	return smtpExchange(ctx, conn, host, loopback(conn.RemoteAddr()), auth, from, to, msg)
+	return smtpExchange(ctx, conn, host, cleartextPeer(conn.RemoteAddr(), lan, auth), auth, from, to, msg)
 }
 
-// loopback reports whether the dialed peer, not the configured name, is a
-// loopback IP, so a hostname resolving elsewhere never gets cleartext.
-func loopback(addr net.Addr) bool {
+// cleartextPeer reports whether the dialed peer, not the configured name, may
+// skip STARTTLS: a loopback IP, or with lan a private IP (RFC 1918, ULA) on
+// port 25 with no credentials. A hostname resolving elsewhere never gets it.
+func cleartextPeer(addr net.Addr, lan bool, auth smtp.Auth) bool {
 	tcp, ok := addr.(*net.TCPAddr)
-	return ok && tcp.IP.IsLoopback()
+	return ok && (tcp.IP.IsLoopback() || lan && auth == nil && tcp.Port == 25 && tcp.IP.IsPrivate())
 }
 
 func smtpExchange(ctx context.Context, conn net.Conn, host string, cleartextOK bool, auth smtp.Auth, from string, to []string, msg []byte) error {
@@ -170,7 +204,7 @@ func smtpExchange(ctx context.Context, conn net.Conn, host string, cleartextOK b
 	}
 	if auth != nil {
 		if ok, _ := client.Extension("AUTH"); !ok {
-			return fmt.Errorf("SMTP server does not support AUTH")
+			return errNoAuth
 		}
 		if err := client.Auth(auth); err != nil {
 			return err
@@ -197,13 +231,48 @@ func smtpExchange(ctx context.Context, conn net.Conn, host string, cleartextOK b
 	return client.Quit()
 }
 
+// errNoMail refuses to start with neither a relay nor the developer mailer.
+var errNoMail error = staticErr("SMTP_HOST is unset: set SMTP_HOST and SMTP_FROM to send login links, or MAIL_DEV_LOG=true on an isolated test stack only")
+
 // FromEnv is SMTP when SMTP_HOST is set (SMTP_PORT, 587 by default; SMTP_FROM,
 // required; SMTP_USERNAME and SMTP_PASSWORD, PLAIN auth when the username is
-// set), else LogMailer. SMTP_FROM must be one bare address.
+// set), else the MAIL_DEV_LOG LogMailer, else errNoMail. SMTP_FROM must be one
+// bare address.
+// SMTP_ALLOW_PLAINTEXT_LAN=true (default false) lets a private relay skip
+// STARTTLS; it needs SMTP_HOST, SMTP_PORT=25 and no SMTP_USERNAME/PASSWORD.
+// MAIL_DEV_LOG=true (default false), only without SMTP_HOST, writes mail to
+// stderr in plain text, outside the JSON log on stdout: local login without a
+// relay, for development only.
 func FromEnv(getenv func(string) string) (Mailer, error) {
 	host := getenv("SMTP_HOST")
+	var dev io.Writer
+	switch getenv("MAIL_DEV_LOG") {
+	case "", "false":
+	case "true":
+		if host != "" {
+			return nil, fmt.Errorf("MAIL_DEV_LOG=true needs SMTP_HOST unset")
+		}
+		dev = os.Stderr
+	default:
+		return nil, fmt.Errorf("MAIL_DEV_LOG must be true or false")
+	}
+	lan := false
+	switch getenv("SMTP_ALLOW_PLAINTEXT_LAN") {
+	case "", "false":
+	case "true":
+		if host == "" || getenv("SMTP_PORT") != "25" || getenv("SMTP_USERNAME") != "" || getenv("SMTP_PASSWORD") != "" {
+			return nil, fmt.Errorf("SMTP_ALLOW_PLAINTEXT_LAN=true needs SMTP_HOST, SMTP_PORT=25 and no SMTP_USERNAME or SMTP_PASSWORD")
+		}
+		lan = true
+	default:
+		return nil, fmt.Errorf("SMTP_ALLOW_PLAINTEXT_LAN must be true or false")
+	}
 	if host == "" {
-		return LogMailer{}, nil
+		if dev == nil {
+			// Without a relay the login form would promise tokens nobody receives.
+			return nil, errNoMail
+		}
+		return LogMailer{Dev: dev}, nil
 	}
 	from := getenv("SMTP_FROM")
 	if from == "" {
@@ -216,7 +285,7 @@ func FromEnv(getenv func(string) string) (Mailer, error) {
 	if port == "" {
 		port = "587"
 	}
-	m := SMTP{Addr: net.JoinHostPort(host, port), From: from}
+	m := SMTP{Addr: net.JoinHostPort(host, port), From: from, PlaintextLAN: lan}
 	if user := getenv("SMTP_USERNAME"); user != "" {
 		m.Auth = smtp.PlainAuth("", user, getenv("SMTP_PASSWORD"), host)
 	}

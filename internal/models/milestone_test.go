@@ -24,6 +24,10 @@ func TestMilestoneEventValidate(t *testing.T) {
 		{"no from", func(e *MilestoneEvent) { e.From = time.Time{} }, "from and to are required"},
 		{"no to", func(e *MilestoneEvent) { e.To = time.Time{} }, "from and to are required"},
 		{"to before from", func(e *MilestoneEvent) { e.To = d(9) }, "to must not precede from"},
+		{"from in year 0", func(e *MilestoneEvent) { e.From = *zoned(0, 0) }, "from and to must be in year 1 or later"},
+		{"to past +14:00", func(e *MilestoneEvent) { e.To = *zoned(2027, 14*3600+60) }, "zone offset within ±14:00"},
+		{"from past -14:00", func(e *MilestoneEvent) { e.From = *zoned(2026, -14*3600-60); e.To = *zoned(2027, 0) }, "zone offset within ±14:00"},
+		{"to at +14:00", func(e *MilestoneEvent) { e.To = *zoned(2027, 14*3600) }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := ok

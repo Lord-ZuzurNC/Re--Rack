@@ -29,6 +29,12 @@ func TestReservationRule(t *testing.T) {
 		{"to alone", nil, day(5), ""},
 		{"from without to", day(1), nil, "reservation_to is required once reservation_from is set"},
 		{"to before from", day(5), day(4), "reservation_to must not precede reservation_from"},
+		{"from in year 0", zoned(0, 0), day(5), "reservation dates must be in year 1 or later"},
+		{"to alone in year 0", nil, zoned(0, 0), "reservation dates must be in year 1 or later"},
+		{"to past +14:00", day(1), zoned(2030, 14*3600+60), "zone offset within ±14:00"},
+		{"from past -14:00", zoned(2030, -14*3600-60), day(5), "zone offset within ±14:00"},
+		{"to at +14:00", day(1), zoned(2030, 14*3600), ""},
+		{"from at -14:00", zoned(2030, -14*3600), day(5), ""},
 	}
 	kinds := map[string]func(Reservation) Model{
 		"rack": func(r Reservation) Model {

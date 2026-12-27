@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,18 +21,20 @@ func newerVersion(a, b string) bool {
 	if b == "" {
 		return true
 	}
-	x, y := strings.SplitN(a, ".", 3), strings.SplitN(b, ".", 3)
-	if len(y) < 3 { // not a release: replace it
+	if strings.Count(b, ".") < 2 { // not a release: replace it
 		return true
 	}
-	for i := range 3 {
-		m, _ := strconv.Atoi(strings.TrimRightFunc(x[i], notDigit))
-		n, _ := strconv.Atoi(strings.TrimRightFunc(y[i], notDigit))
-		if m != n {
-			return m > n
-		}
+	return slices.Compare(release(a), release(b)) > 0
+}
+
+// release is a version's major, minor and patch numbers.
+func release(v string) []int {
+	var n []int
+	for _, part := range strings.SplitN(v, ".", 3) {
+		i, _ := strconv.Atoi(strings.TrimRightFunc(part, notDigit))
+		n = append(n, i)
 	}
-	return false
+	return n
 }
 
 func notDigit(r rune) bool { return r < '0' || r > '9' }

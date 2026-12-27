@@ -36,8 +36,14 @@ func setProjectClosed(db *gorm.DB) func(*http.Request) (int, any, error) {
 			if err := manage(tx, a, id, "close or reopen it"); err != nil {
 				return err
 			}
+			was := p
 			if err := tx.Model(&p).UpdateColumn("closed", *in.Closed).Error; err != nil {
 				return err
+			}
+			if was.Closed != p.Closed {
+				if err := audit(tx, a.ID, "update", &was, &p); err != nil {
+					return err
+				}
 			}
 			return annotate(tx, a, &p)
 		})

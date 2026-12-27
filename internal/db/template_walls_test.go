@@ -2,6 +2,7 @@ package db
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"reflect"
 	"strings"
@@ -70,8 +71,11 @@ func TestRepairTemplateWalls(t *testing.T) {
 		if err := tx.First(&got, b.ID).Error; err != nil || !reflect.DeepEqual(got.Walls, b.Walls) {
 			t.Fatal("building changed", err)
 		}
-		if strings.Count(buf.String(), "\n") != 2 || !strings.Contains(buf.String(), `template "Unknown": walls may be offset from rooms, check it`) || !strings.Contains(buf.String(), `building "Derived": rooms outside walls, possibly created from a damaged template`) {
-			t.Fatal(buf.String())
+		out := buf.String()
+		if strings.Count(out, "\n") != 2 || !strings.Contains(out, fmt.Sprintf("walls may be offset from rooms, check it template_id=%d", unknown.ID)) ||
+			!strings.Contains(out, fmt.Sprintf("rooms outside walls, possibly created from a damaged template building_id=%d", b.ID)) ||
+			strings.Contains(out, "Unknown") || strings.Contains(out, "Derived") {
+			t.Fatal(out)
 		}
 	}
 }

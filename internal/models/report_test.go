@@ -29,6 +29,9 @@ func TestScheduledReportValidate(t *testing.T) {
 		{"since and range", ScheduledReport{Cadence: "daily", SincePrevious: true, AlertsFrom: d(1), AlertsTo: d(2)}, "choose one alert window"},
 		{"negative", ScheduledReport{Cadence: "daily", LastAlerts: -1}, "the number of alerts cannot be negative"},
 		{"to before from", ScheduledReport{Cadence: "daily", AlertsFrom: d(2), AlertsTo: d(1)}, "the end date must be on or after the start date"},
+		{"from in year 0", ScheduledReport{Cadence: "daily", AlertsFrom: zoned(0, 0), AlertsTo: d(1)}, "alert dates must be in year 1 or later"},
+		{"to past +14:00", ScheduledReport{Cadence: "daily", AlertsFrom: d(1), AlertsTo: zoned(2027, 14*3600+60)}, "zone offset within ±14:00"},
+		{"to at +14:00", ScheduledReport{Cadence: "daily", AlertsFrom: d(1), AlertsTo: zoned(2027, 14*3600)}, ""},
 		{"bad cadence", ScheduledReport{Cadence: "hourly", LastAlerts: 1}, "frequency must be one of"},
 		{"no cadence", ScheduledReport{LastAlerts: 1}, "frequency must be one of"},
 	} {

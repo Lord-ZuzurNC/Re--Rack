@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
 	"gorm.io/gorm"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -73,8 +74,9 @@ func (r Runner) Run(ctx context.Context, cadence string) error {
 func (r Runner) RunOne(ctx context.Context, s *models.ScheduledReport) error {
 	now := r.Now()
 	status, detail, err := r.one(ctx, *s, now)
-	if err != nil {
-		status, detail = models.RunFailed, err.Error()
+	if err != nil && status == "" {
+		// The detail reaches the UI: error kind only, never SQL or relay replies.
+		status, detail = models.RunFailed, "report not generated ("+logging.ErrorKind(err)+")"
 	}
 	s.LastRunAt, s.LastRunStatus, s.LastRunDetail = &now, status, detail
 	return errors.Join(err, r.DB.Model(&models.ScheduledReport{}).Where("id = ?", s.ID).
@@ -163,9 +165,14 @@ func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time
 	}); err != nil {
 		return "", "", err
 	}
+	// From here the report is stored: a failure says so, with its kind only.
+	notMailed := func(err error) (string, string, error) {
+		return models.RunFailed, fmt.Sprintf("report %d stored, but not mailed to everyone (%s)", rep.ID, logging.ErrorKind(err)),
+			fmt.Errorf("report %d stored, but not mailed to everyone: %w", rep.ID, err)
+	}
 	to, err := Recipients(r.DB, project)
 	if err != nil {
-		return "", "", err
+		return notMailed(err)
 	}
 	// Without a PublicURL there is no address to link to, as for a login mail.
 	where := fmt.Sprintf("report %d on the Reports page", rep.ID)
@@ -179,7 +186,7 @@ func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time
 	}
 	switch err := errors.Join(errs...); {
 	case err != nil:
-		return "", "", fmt.Errorf("report %d stored, but not mailed to everyone: %w", rep.ID, err)
+		return notMailed(err)
 	case !mail.On(r.Mailer):
 		return models.RunNotMailed, fmt.Sprintf("report %d stored; mail is off (SMTP_HOST unset), nobody was mailed", rep.ID), nil
 	case len(to) == 0:
@@ -188,18 +195,35 @@ func (r Runner) one(ctx context.Context, s models.ScheduledReport, now time.Time
 	return models.RunSent, fmt.Sprintf("report %d mailed to %s", rep.ID, models.Plural(int64(len(to)), "recipient")), nil
 }
 
+// Parse reads specs with the parser cron.New uses, so startup can check them
+// before the database; Start runs what it returns.
+func Parse(specs map[string]string) (map[string]cron.Schedule, error) {
+	scheds := make(map[string]cron.Schedule, len(specs))
+	for cadence, spec := range specs {
+		sched, err := cron.ParseStandard(spec)
+		if err != nil {
+			return nil, fmt.Errorf("report: %s spec %q: %w", cadence, spec, err)
+		}
+		scheds[cadence] = sched
+	}
+	return scheds, nil
+}
+
 // Start runs r on each cadence of specs, in UTC, until ctx ends. It sits
 // beside the alert scheduler's ticker: cron owns the calendar cadences.
 func Start(ctx context.Context, r Runner, specs map[string]string) (*cron.Cron, error) {
+	scheds, err := Parse(specs)
+	if err != nil {
+		return nil, err
+	}
 	c := cron.New(cron.WithLocation(time.UTC))
-	for cadence, spec := range specs {
-		if _, err := c.AddFunc(spec, func() {
+	for cadence, sched := range scheds {
+		c.Schedule(sched, cron.FuncJob(func() {
 			if err := r.Run(ctx, cadence); err != nil {
-				log.Printf("report: %s: %v", cadence, err)
+				// The error may carry relay replies naming recipients: kind only.
+				slog.ErrorContext(ctx, "report run failed", "cadence", cadence, "error", logging.ErrorKind(err))
 			}
-		}); err != nil {
-			return nil, fmt.Errorf("report: %s spec %q: %w", cadence, spec, err)
-		}
+		}))
 	}
 	c.Start()
 	go func() {

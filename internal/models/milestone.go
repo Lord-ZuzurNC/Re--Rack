@@ -37,6 +37,9 @@ func (e *MilestoneEvent) Validate() error {
 	if e.From.IsZero() || e.To.IsZero() {
 		errs = append(errs, invalid("from and to are required"))
 	}
+	if !TimeInRange(e.From) || !TimeInRange(e.To) {
+		errs = append(errs, invalid("from and to must be in year 1 or later, with a zone offset within ±14:00"))
+	}
 	if e.To.Before(e.From) {
 		errs = append(errs, invalid("to must not precede from"))
 	}

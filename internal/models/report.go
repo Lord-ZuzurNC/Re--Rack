@@ -105,6 +105,8 @@ func (s *ScheduledReport) Validate() error {
 		errs = append(errs, invalid("choose an alert window; a fixed range needs both dates"))
 	case s.AlertsTo != nil && s.AlertsTo.Before(*s.AlertsFrom):
 		errs = append(errs, invalid("the end date must be on or after the start date"))
+	case s.AlertsFrom != nil && (!TimeInRange(*s.AlertsFrom) || !TimeInRange(*s.AlertsTo)):
+		errs = append(errs, invalid("alert dates must be in year 1 or later, with a zone offset within ±14:00"))
 	}
 	return errors.Join(append(errs, oneOf("frequency", s.Cadence, Cadences))...)
 }

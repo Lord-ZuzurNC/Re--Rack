@@ -175,7 +175,7 @@ func FaceToward(lo, hi, p models.Point) models.Point {
 		}
 		return models.Point{X: cx, Y: hi.Y}
 	}
-	if u < 0 {
+	if math.Signbit(u) { // u is never 0 here: |u| > |v|
 		return models.Point{X: lo.X, Y: cy}
 	}
 	return models.Point{X: hi.X, Y: cy}
@@ -185,11 +185,9 @@ func FaceToward(lo, hi, p models.Point) models.Point {
 // deg clockwise (y down), as Plan.svelte draws it.
 func rackBox(c models.Point, deg float64) (lo, hi models.Point) {
 	sin, cos := math.Sincos(deg * math.Pi / 180)
-	var pts []models.Point
-	for _, k := range []models.Point{{X: -rsW / 2, Y: -rsH / 2}, {X: rsW / 2, Y: -rsH / 2}, {X: rsW / 2, Y: rsH / 2}, {X: -rsW / 2, Y: rsH / 2}} {
-		pts = append(pts, models.Point{X: c.X + k.X*cos - k.Y*sin, Y: c.Y + k.X*sin + k.Y*cos})
-	}
-	return bounds(pts)
+	sin, cos = math.Abs(sin), math.Abs(cos)
+	hx, hy := (rsW*cos+rsH*sin)/2, (rsW*sin+rsH*cos)/2
+	return models.Point{X: c.X - hx, Y: c.Y - hy}, models.Point{X: c.X + hx, Y: c.Y + hy}
 }
 
 // The plan's colors and sizes, those of Plan.svelte.

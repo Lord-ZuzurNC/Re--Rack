@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"slices"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/models"
 )
@@ -64,7 +66,7 @@ func Run(ctx context.Context, interval time.Duration, tick func(context.Context)
 	defer t.Stop()
 	for {
 		if err := tick(ctx); err != nil {
-			log.Printf("scheduler: %v", err)
+			slog.Error("scheduler: tick failed", "error_kind", logging.ErrorKind(err))
 		}
 		select {
 		case <-ctx.Done():
@@ -110,16 +112,102 @@ type Alerter struct {
 	DB     *gorm.DB
 	Mailer mail.Mailer
 	Now    func() time.Time
+	// SNMP sends one episode notification (see RunSNMP); nil disables SNMP.
+	SNMP func(ctx context.Context, episodeID uint, trigger, kind string, objectID uint, active bool) error
+	// Webhook is SNMP's twin with its own episodes and queue (see RunWebhook);
+	// nil disables it.
+	Webhook func(ctx context.Context, episodeID uint, trigger, kind string, objectID uint, active bool) error
 }
 
 // Tick runs one check: every alert true now that has just become true goes to
 // the history (models.FiredAlert), and reaches each recipient that was not
 // already alerted on it, then the log forgets the alerts no longer true,
-// so they alert again if they come back. A failed mail is
-// reported in the error, not retried: the alert counts as sent.
+// so they alert again if they come back. Mails go through the
+// models.AlertMail outbox, then the due ones are delivered.
 func (al Alerter) Tick(ctx context.Context) error {
 	now := al.Now()
-	return errors.Join(al.alert(ctx, now), PurgeExpiredAuth(al.DB.WithContext(ctx), now))
+	return errors.Join(al.alert(ctx, now), al.deliver(ctx, now), PurgeExpiredAuth(al.DB.WithContext(ctx), now))
+}
+
+// MaxMailAttempts bounds the sends of one alert mail before it is abandoned.
+const MaxMailAttempts = 6
+
+// retryDelay is the wait after attempt n (1-based): 5 min doubling, at most
+// 6 h. Its minimum outlasts a send's timeout, so a claimed row is never
+// claimed again while its send is still running.
+func retryDelay(n int) time.Duration {
+	return min(5*time.Minute<<min(n-1, 7), 6*time.Hour) // inner min: no shift overflow
+}
+
+// deliver sends the due outbox mails one at a time. Each row is claimed in its
+// own transaction (attempt counted, next attempt pushed back, SKIP LOCKED) so
+// concurrent instances never send it twice, and a crash mid-send retries it
+// later. A row whose alert ended, or whose account was deactivated, muted mail
+// or lost its role, is dropped unsent. Failures are logged by ids only.
+//
+// shortcut: the first failed send ends this tick's delivery (relay likely down,
+// each send can take 30 s); one bad address delays the queue by a tick. Split
+// by error class if that ever matters.
+// shortcut: a crash after the relay accepted but before the delete resends
+// that mail once (at least once delivery).
+func (al Alerter) deliver(ctx context.Context, now time.Time) error {
+	db := al.DB.WithContext(ctx)
+	for ctx.Err() == nil {
+		var m models.AlertMail
+		found, exhausted := false, false
+		err := db.Transaction(func(tx *gorm.DB) error {
+			res := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+				Where("next_attempt_at <= ?", now).Order("id").Limit(1).Find(&m)
+			if res.Error != nil || res.RowsAffected == 0 {
+				return res.Error
+			}
+			found = true
+			// The last attempt was claimed but never settled (crash, DB error): no extra send.
+			if m.Attempts >= MaxMailAttempts {
+				exhausted = true
+				return tx.Delete(&m).Error
+			}
+			m.Attempts++
+			// A fresh clock: a long queue can outlast the tick's now, and the lease must cover the send.
+			m.NextAttemptAt = al.Now().Add(retryDelay(m.Attempts))
+			return tx.Model(&m).Select("attempts", "next_attempt_at").Updates(&m).Error
+		})
+		if err != nil || !found {
+			return err
+		}
+		attrs := []any{"outbox_id", m.ID, "trigger", m.Trigger, "object_kind", m.ObjectKind, "object_id", m.ObjectID, "attempt", m.Attempts}
+		if exhausted {
+			slog.Error("scheduler: alert mail abandoned", attrs...)
+			continue
+		}
+		var to []models.Account
+		err = recipientsQuery(db, m.ProjectID).Where("id = ? AND NOT mute_mail", m.AccountID).
+			Where("EXISTS (?)", db.Model(&models.AlertLog{}).Select("1").
+				Where("trigger = ? AND object_kind = ? AND object_id = ? AND account_id = ?", m.Trigger, m.ObjectKind, m.ObjectID, m.AccountID)).
+			Limit(1).Find(&to).Error
+		if err != nil {
+			return err
+		}
+		if len(to) == 0 {
+			if err := db.Delete(&m).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		if al.Mailer.Send(ctx, to[0].Email, m.Subject, m.Body) == nil {
+			if err := db.Delete(&m).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		if m.Attempts >= MaxMailAttempts {
+			slog.Error("scheduler: alert mail abandoned", attrs...)
+			return db.Delete(&m).Error
+		}
+		slog.Warn("scheduler: alert mail failed, will retry", append(attrs, "retry_at", m.NextAttemptAt)...)
+		return nil
+	}
+	return nil
 }
 
 // PurgeExpiredAuth deletes the sessions and login tokens expired at now: every
@@ -133,11 +221,7 @@ func PurgeExpiredAuth(tx *gorm.DB, now time.Time) error {
 }
 
 func (al Alerter) alert(ctx context.Context, now time.Time) error {
-	type outgoing struct {
-		to, subject, body string
-	}
-	var mails []outgoing
-	err := al.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return al.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Serialize the read and write of the deduplication log across ticks.
 		if tx.Dialector.Name() == "postgres" {
 			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", int64(0x52655261636B01)).Error; err != nil {
@@ -166,6 +250,7 @@ func (al Alerter) alert(ctx context.Context, now time.Time) error {
 		var history []models.FiredAlert
 		var pending []models.AlertLog
 		var notifications []models.Notification
+		var mails []models.AlertMail
 		for _, a := range alerts {
 			key := models.AlertLog{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID}
 			if !previous[key] && !active[key] {
@@ -193,7 +278,8 @@ func (al Alerter) alert(ctx context.Context, now time.Time) error {
 					notifications = append(notifications, models.Notification{AccountID: acc.ID, Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, Message: a.Message})
 				}
 				if !acc.MuteMail {
-					mails = append(mails, outgoing{acc.Email, "Re::Rack alert: " + a.Trigger, a.Message})
+					mails = append(mails, models.AlertMail{Trigger: a.Trigger, ObjectKind: a.ObjectKind, ObjectID: a.ObjectID, AccountID: acc.ID,
+						ProjectID: a.ProjectID, Subject: "Re::Rack alert: " + a.Trigger, Body: a.Message, NextAttemptAt: now})
 				}
 			}
 		}
@@ -206,6 +292,17 @@ func (al Alerter) alert(ctx context.Context, now time.Time) error {
 		if err := tx.CreateInBatches(&notifications, batchSize).Error; err != nil {
 			return err
 		}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&mails, batchSize).Error; err != nil {
+			return err
+		}
+
+		for _, ch := range []channel{al.snmp(), al.webhook()} {
+			if ch.send != nil {
+				if err := ch.episodes(tx, active, now); err != nil {
+					return err
+				}
+			}
+		}
 
 		var expired [][]any
 		for l := range previous {
@@ -214,32 +311,28 @@ func (al Alerter) alert(ctx context.Context, now time.Time) error {
 			}
 		}
 		for batch := range slices.Chunk(expired, batchSize) {
-			if err := tx.Where("(trigger, object_kind, object_id) IN ?", batch).Delete(&models.AlertLog{}).Error; err != nil {
-				return err
+			// An ended alert's unsent mails go with its log.
+			for _, m := range []any{&models.AlertLog{}, &models.AlertMail{}} {
+				if err := tx.Where("(trigger, object_kind, object_id) IN ?", batch).Delete(m).Error; err != nil {
+					return err
+				}
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, m := range mails {
-		if err := al.Mailer.Send(ctx, m.to, m.subject, m.body); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // recipients are every admin plus every holder of a project role on project
 // (SPEC §11); only the admins when project is 0.
 func recipients(tx *gorm.DB, project uint) ([]models.Account, error) {
 	var to []models.Account
-	err := tx.Where("NOT deactivated").Where("global_role = ? OR (global_role <> ? AND id IN (?))", models.RoleAdmin, models.RoleViewer,
-		tx.Model(&models.ProjectMembership{}).Select("account_id").Where("project_id = ?", project)).
-		Order("id").Find(&to).Error
+	err := recipientsQuery(tx, project).Order("id").Find(&to).Error
 	return to, err
+}
+
+func recipientsQuery(tx *gorm.DB, project uint) *gorm.DB {
+	return tx.Model(&models.Account{}).Where("NOT deactivated").Where("global_role = ? OR (global_role <> ? AND id IN (?))", models.RoleAdmin, models.RoleViewer,
+		tx.Model(&models.ProjectMembership{}).Select("account_id").Where("project_id = ?", project))
 }
 
 // reserved are the kinds with a reservation window (SPEC §9).

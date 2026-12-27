@@ -23,7 +23,8 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
 - Public `GET /api/v1/auth/mail-mode` returns only `{"mail":true}` or `{"mail":false}`.
   The flag matches `reports/allowed` and reflects whether SMTP is configured.
 - `request-link` answers `200` `{"status"}` whether or not the email has an account (plus
-  `"delivery":"log"` when no SMTP relay is set), and `429` with `Retry-After` when the same
+  `"delivery":"log"` when the server runs with `MAIL_DEV_LOG=true`: the token is on its
+  stderr, never in the reply), and `429` with `Retry-After` when the same
   address asked less than a minute ago or the same client IP already asked 30 times in the
   last minute. The IP is the connection's: behind a reverse proxy every user shares the
   proxy's IP, and so its 30. While the in-memory limiter is full (4096 recent addresses and
@@ -38,14 +39,25 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
   when `Origin` is absent (`403` otherwise). An address matching `PUBLIC_URL` counts as the
   same origin. `"client":"api"` skips that check; any other `client` value is `400`.
 - A JSON request body with anything after its JSON value is refused (`400`).
+- A `{id}` path segment must be a decimal integer from 0 to 9223372036854775807
+  (PostgreSQL `bigint`; 4294967295 on a 32-bit build), as must `to_stock_area` on a rack
+  `DELETE`: anything else is `400` (`invalid id`).
+- Past the session check, a path or method no route takes gets Go's router answer in
+  plain text, not the `{"error"}` JSON: an unknown `GET` path `404`, any other method `405`
+  with `Allow` (`GET, HEAD` on an unknown path).
+- Timestamps (reservation windows, milestone `from`/`to`, scheduled-report `alerts_from`/
+  `alerts_to`) must be in year 1 or later with a zone offset within ±14:00, else `422`.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'` and `Referrer-Policy: same-origin`.
 - `POST /api/v1/auth/logout` revokes the presented session and clears both cookies (`204`).
   Cookie-authenticated logout requires the same CSRF checks as other writes.
 - A deactivated account cannot verify a token (`401`) and its sessions stop working.
-- Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one,
-  messages go to the app log (`docker compose logs re-rack`), login token included: anyone
-  who can read that log can log in as any account that requests a link.
+- Mail goes through the SMTP relay set by `SMTP_HOST` (see the README). Without one, the
+  server refuses to start, before any migration, unless `MAIL_DEV_LOG=true`. On an
+  isolated test stack, that mode sends nothing, sets `mail-mode` to `false`, and
+  prints subject and body, login token included, on stderr: anyone
+  who can read that output can log in as any account that requests a link. Never forward
+  it to a collector or SIEM.
 - **First admin:** on boot, if the `accounts` table is empty and `ADMIN_BOOTSTRAP_EMAIL`
   is set, that email becomes an `admin` account. After that only an admin creates
   accounts, in two steps, and creating one mails its first login token:
@@ -56,7 +68,8 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
   - `POST /api/v1/accounts/confirm` `{"id", "code"}`, with the code the new user passes
     on, creates the account (`201`, the account) and mails its first login token. A wrong
     code is `422` and counts an attempt; the fifth wrong one, like expiry, drops the
-    pending account (`404` thereafter): start over.
+    pending account (`404` thereafter): start over. If the account cannot be created or
+    its login mail fails, nothing is kept: the invitation and its code stay as they were.
   - `GET /api/v1/accounts/pending` lists unexpired invitations by email. Each entry
     contains `id`, `email`, `global_role` and `expires_at`.
   - `DELETE /api/v1/accounts/pending/{id}` cancels a live invitation and invalidates its
@@ -291,6 +304,13 @@ Read-only, computed on every read, never refusing a write:
 
 Conversion assumes **230 V single-phase mains, always** (`A` × 230), `VA` = `W`, and treats
 `V` as not convertible: see SPEC §8.
+
+`GET /api/v1/racks/{id}/power` returns the rack's latest measured power, pushed by a
+service account (Integrations API below), to anyone who may read the rack: `200` with
+`{"watts", "source", "measured_at"}` (`measured_at` in UTC), or `200` with `null` when
+the rack's current project pushed none (always so for an `internal` rack; a value pushed
+under a former project is not shown); `404` when the rack does not exist. Read-only, latest value only,
+no history. It changes no planned load, alert or capacity computation.
 
 ```sh
 curl -H "$AUTH" -X POST localhost:2463/api/v1/power-cables \
@@ -532,7 +552,9 @@ out, once per account: a
 tick that finds the same condition already alerted does not re-send it, and a condition
 that clears and comes back alerts again. Each recipient gets it in-app and by mail, minus the channels the account muted
 (`PUT /api/v1/me`, below). A muted channel still counts as alerted: unmuting replays
-nothing. A failed mail is logged, not retried.
+nothing. Alert mail goes through a database outbox: a failed send is logged and retried
+after 5 minutes, doubling up to 6 hours, at most 6 attempts, then abandoned with an error
+log (README, Alert mail recovery).
 
 | Route | Who |
 | ----- | --- |
@@ -556,7 +578,7 @@ vector SVG drawn server-side, with their labels as real, selectable PDF text.
 | `GET /api/v1/reports` | everyone: the reports they may view (same rule), newest first, each with `created_by`; a scheduled one carries its alert window (`last_alerts`, or `alerts_from` and `alerts_to`), `since_previous` true when it ran from the schedule's previous run, `alerts_from` then being that moment |
 | `GET /api/v1/reports/{id}/pdf` | the same rule, else `403` |
 | `DELETE /api/v1/reports/{id}` | narrower: its creator, an `admin`, or a `system-engineer` / `project-manager` of its project; `can_delete` on each listed report says whether the reader may |
-| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set) |
+| `GET /api/v1/reports/allowed` | everyone: the project ids (`0`: global) they may report on and schedule, and `mail`: whether the server can mail (`SMTP_HOST` set; `false` only under `MAIL_DEV_LOG=true`) |
 | `GET /api/v1/scheduled-reports` | everyone: the schedules they may view, each with its computed `recipients` and `next_run` |
 | `POST /api/v1/scheduled-reports` `{"project_id", "cadence", "paused"}` plus one of `"since_previous": true`, `"last_alerts"`, or `"alerts_from"` and `"alerts_to"` | an `admin` (any scope, `project_id` null for global), a `system-engineer` / `project-manager` (their project) |
 | `PUT /api/v1/scheduled-reports/{id}` (the same body) | the same as scheduling it: replaces the cadence, the alert window and `paused`; `project_id`, `created_by` and the run state never change |
@@ -581,7 +603,10 @@ view the report, are not deactivated and have logged in at least once (`last_log
 Each schedule carries its last run: `last_run_at`, `last_run_detail` (a sentence) and
 `last_run_status`: `""` before the first run, `sent` (stored and mailed to every
 recipient), `not-mailed` (stored; mail is off or there is no recipient) or `failed` (not
-generated, or a mail failed).
+generated, or a mail failed). A `failed` detail names the error kind only,
+`report not generated (<kind>)` or `report <id> stored, but not mailed to everyone (<kind>)`,
+never SQL or relay text; a failed detail stored before 0.10.0 is rewritten on boot with
+`redacted` as its kind.
 
 ### Settings and deletion
 
@@ -593,7 +618,8 @@ Nothing else of the account goes through it (`400` for any other field, from an 
 too). A `viewer` may set its `display_name`, but sending `mute_mail` or `mute_in_app` is
 `403`: no alert ever reaches one. An admin also sees and writes the opt-outs on `accounts`.
 
-Deleting is final (SPEC §1): no soft delete, no archive, no change history.
+Deleting is final (SPEC §1): no soft delete, no archive, no restore. The audit log keeps
+only the event, with the ids and whitelisted fields of the deleted entity.
 
 - An object, a rack with its contents (`?cascade=true`), a container or a milestone-event
   takes along its tags, its power cables, its in-app notifications and alert history,
@@ -608,6 +634,120 @@ Deleting is final (SPEC §1): no soft delete, no archive, no change history.
   `PUT` with `"deactivated": true` to end its logins and keep it named in its history.
   Deleting a fresh account ends its sessions and drops its notifications. Demoting,
   deactivating or deleting the last active admin returns `409`, including concurrent attempts.
+
+### Audit log
+
+`GET /api/v1/audit` (admin only: `403` for other roles, `401` without a session) lists
+business change events, newest first.
+
+- `limit`: 1 to 200, default 50. `before`: an event id, to page backwards. Anything else
+  is `400`.
+- Each event: `id`, `at` (UTC), `actor_id`, `action`, `target_kind`, `target_id`,
+  `project_id` (`null` when none) and `changes`, a map of field to `{"before", "after"}`
+  (`null` on the side where the target did not exist).
+- `action` is `create`, `update`, `move` or `delete`, `empty` for a rack `DELETE` that
+  moves or deletes its contents (`changes` then holds only `to_stock_area` or `cascade`,
+  `before` `null`, outside the list below), or for a request decision the new status
+  (`approved`, `rejected`). An update that changes no recorded field writes nothing.
+- Only these fields are recorded: `building_id`, `floor_id`, `room_id`, `parent_type`,
+  `parent_id`, `u_position`, `rail`, `project_id`, `account_id`, `role`, `global_role`,
+  `deactivated`, `status`, `item_kind`, `item_id`, `closed`.
+- Written by the generic resources (inventory, projects, milestones, accounts,
+  memberships), project close and reopen, and request deletion, approval and rejection,
+  in the same transaction: a failed audit write fails the change. An invitation
+  confirmation records the account's `create`, its actor the confirming admin. Request
+  filing, invitations themselves (request, wrong code, cancel), templates, tags, reports,
+  settings and logins are not audited.
+- No filter, export or purge endpoint. The server never deletes events; `actor_id` and
+  `target_id` have no foreign key and survive deletion.
+
+### Metrics
+
+`GET /metrics` (and `HEAD`) is outside `/api/v1` and outside sessions. It exists only when
+`METRICS_TOKEN` is set: otherwise `404`, never the SPA.
+
+- Any other method (`POST` included) is `405` with `Allow: GET, HEAD`, before any token
+  check: with or without a token, and even when `METRICS_TOKEN` is unset.
+- It requires `Authorization: Bearer <METRICS_TOKEN>`, a dedicated token compared in
+  constant time. Session cookies and API bearer tokens are not accepted. A missing or
+  wrong token is `401` with `WWW-Authenticate: Bearer realm="metrics"`.
+- `200` body: Prometheus text format 0.0.4, `Cache-Control: no-store`. Series and labels
+  are listed in the README (Supervision); labels hold only fixed values (status classes).
+- Each scrape pings the database and counts the alert queues within 2 seconds.
+- The listener is plain HTTP: serve it through HTTPS (README, Exposing it).
+
+### SNMP notifications
+
+With the five `SNMP_*` variables set, the server sends SNMPv3 InformRequests (RFC 3416
+§4.2.7), `authPriv`, SHA-256 and AES-128, for alert episodes (the triggers above). The OID
+table, episode lifecycle, retry schedule and limits are in the README (Supervision). Only
+ids and codes are carried: `eventID`, `trigger`, `kind`, `objectID`, `state` (`1` open,
+`2` cleared). The server is not an SNMP agent and answers no requests.
+
+### Integrations API
+
+With `SERVICE_ACCOUNTS` set (README, Integrations), `/integrations/v1/` serves service
+accounts, outside `/api/v1` and outside sessions. Full contract:
+[`integrations.openapi.yaml`](integrations.openapi.yaml).
+
+- Every request authenticates first with `Authorization: Bearer <token>`: missing or
+  unknown is `401` with `WWW-Authenticate: Bearer realm="integrations"`, for any path or
+  method. Session cookies, CSRF tokens and user API tokens play no part.
+- Each account sees only its `project_id`. A route outside its scopes is `403`.
+- Errors are `{"error"}`; every response has `Cache-Control: no-store`.
+- Lists take `limit` (1 to 200, default 50) and `after` (an id, default 0), anything else
+  or a repeated one `400`, and return `{"items": [...]}` by ascending id. Pass the last id
+  as `after`; a short page is the last.
+
+| Route | Scope | Returns |
+| ----- | ----- | ------- |
+| `GET /integrations/v1/requests` | `requests:read` | each request of the project: `id`, `type`, `status`, `item_kind` (`""` for `vm`), `reservation_from`, `reservation_to`, `created_at`, `decided_at`, `ticket` (`null` or `{reference, url, service, linked_at}`) |
+| `GET /integrations/v1/alerts` | `alerts:read` | the project's fired alerts: `id`, `trigger`, `object_kind`, `object_id`, `fired_at`; never `internal` objects |
+| `PUT /integrations/v1/requests/{id}/ticket` | `tickets:write` | `{request_id, ticket}`: `201` linked, `200` the same link already there |
+| `PUT /integrations/v1/racks/{id}/power` | `power:write` | `{watts, source, measured_at}`: `200`, the stored measurement in UTC |
+
+Neither list carries names, emails, notes, reasons, item contents nor alert messages. A
+decision keeps the request's id, so follow status changes by paging again from
+`after=0`.
+
+`PUT .../ticket` takes exactly `{"reference","url"}`, at most 4096 bytes (`400`
+otherwise). `reference`: 1 to 64 of letters, digits and `. _ : # / -`, starting with a
+letter or digit. `url`: `https`, a host, at most 2048 characters, no credentials, query,
+fragment or whitespace. A request outside the project, or a non-numeric id, is `404`;
+a closed project or a different existing link is `409`. One link per request, set once,
+deleted with the request; repeating it from any account of the project returns the
+stored one. Not audited.
+
+`PUT .../power` takes exactly `{"watts","source","measured_at"}`, at most 4096 bytes
+(`400` otherwise). `watts`: a number from 0
+to 10,000,000. `source`: 1 to 64 ASCII characters of letters, digits and `. _ : -`.
+`measured_at`: RFC 3339 with `Z` or an offset within ±14:00 (minutes 00 to 59), year 1 or
+later (`400` otherwise), stored in UTC at microsecond precision
+(PostgreSQL). The rack must belong to the account's project and that project be open: an
+`internal` rack, another project's rack or a non-numeric id is `404`, a closed project
+`409`. One measurement per rack, the latest:
+
+- a later `measured_at` replaces it (`200`);
+- the same `watts`, `source` and `measured_at` again returns it unchanged (`200`, safe to
+  retry);
+- an earlier `measured_at`, or the same instant with another value or source, is `409`;
+- a `measured_at` more than 5 minutes ahead of the server clock is `400`, as is any
+  invalid field.
+
+No history is kept, and nothing reads the value but `GET /api/v1/racks/{id}/power` and the
+rack page: no alert, threshold, report or capacity search uses it.
+
+### Alert webhook
+
+With `WEBHOOK_URL` and `WEBHOOK_SECRET` set, each alert episode transition (the triggers
+above, opened and cleared as for SNMP, with its own episode ids) is one HTTPS `POST` of
+`{"version":1, "event_id", "episode_id", "trigger", "object_kind", "object_id",
+"state"}`, `state` `open` or `cleared`, `event_id` `alert-<episode_id>-<state>`. Headers:
+`Idempotency-Key` (= `event_id`, stable across retries), `X-ReRack-Timestamp` (Unix
+seconds of this attempt) and `X-ReRack-Signature`, `sha256=` + hex HMAC-SHA256(secret,
+timestamp + `.` + body). A `2xx` within 10 seconds acknowledges; anything else, redirects
+included, is retried like SNMP Informs, at most 6 attempts. Receiver checks, TLS and
+limits: README, Integrations.
 
 ### View export (SPEC §14)
 

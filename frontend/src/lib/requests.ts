@@ -182,7 +182,7 @@ export function slotOf({ type, item_kind, item }: Pick<Request, 'type' | 'item_k
 }
 
 /** The rails a request's item would take: a power-supply the rear, a full-depth one both, else its rail; none at 0U. */
-const railsOfItem = (kind: string, item: NonNullable<Request['item']>): string[] =>
+export const railsOfItem = (kind: string, item: NonNullable<Request['item']>): string[] =>
 	item.u_position == null ? [] : kind === 'power-supply' ? ['rear'] : item.depth === 'full' ? ['front', 'rear'] : [item.rail as string];
 
 /** A slot RackFaces outlines: where an item is asked for, on which rails, and its label. */

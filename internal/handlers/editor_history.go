@@ -91,6 +91,9 @@ func deleteEntity(tx *gorm.DB, r *http.Request, m models.Model, protect bool) (m
 	if err == nil && protect && (effects.Cables || effects.Related) {
 		err = fmt.Errorf("%w: undo would remove connected cables, requests or alerts from %s", models.ErrConflict, models.Label(m))
 	}
+	if err == nil {
+		err = audit(tx, a.ID, "delete", m, nil)
+	}
 	return effects, err
 }
 

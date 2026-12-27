@@ -33,6 +33,11 @@ func (r *Reservation) BlocksRenewal(now time.Time) bool {
 }
 
 func (r *Reservation) validateReservation() error {
+	for _, t := range []*time.Time{r.ReservationFrom, r.ReservationTo} {
+		if t != nil && !TimeInRange(*t) {
+			return invalid("reservation dates must be in year 1 or later, with a zone offset within ±14:00")
+		}
+	}
 	if r.ReservationFrom == nil {
 		return nil
 	}
