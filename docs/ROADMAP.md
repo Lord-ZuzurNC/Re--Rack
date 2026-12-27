@@ -1,7 +1,7 @@
 # Re::Rack — Development Roadmap
 
 > **Next: v0.10.0 — Enterprise Integration** (provisional title, future release). Version
-> numbers are indicative, one per step. Steps beta.1 to beta.5 are implemented on the
+> numbers are indicative, one per step. Steps beta.1 to beta.6 are implemented on the
 > feature branch; no pre-release has been published.
 >
 > - **v0.10.0-beta.1 — Operations** `[x]` (on branch, not published): JSON logging,
@@ -19,7 +19,10 @@
 >   label (rack link only, sign-in still required), read-only comparison of pasted asset IDs
 >   with `asset-<id>` tags, and a downloadable text report handed to support by hand.
 >   Computed in the browser; no API change.
-> - **v0.10.0-beta.6 — Telemetry** `[ ]`.
+> - **v0.10.0-beta.6 — Telemetry** `[x]` (on branch, not published): a `power:write`
+>   service account pushes the latest measured watts of one of its project's racks; the
+>   rack page compares it with the planned cabled load, flags it stale after 15 minutes and
+>   refreshes on demand. Latest value only: no history, polling, alert or planning change.
 
 The completed milestone history: every milestone below, M0 to M11, is done. It was the
 plan derived from `docs/SPEC.md`, kept as written when planned except where noted, and

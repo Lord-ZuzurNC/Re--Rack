@@ -157,6 +157,70 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "500": { $ref: "#/components/responses/Internal" }
+  /integrations/v1/racks/{id}/power:
+    put:
+      operationId: putRackPower
+      summary: Record a rack's latest measured power
+      description: |
+        Scope `power:write`. Each rack keeps one measurement, the latest; no history.
+        A later `measured_at` replaces it. Repeating the same `watts`, `source` and
+        `measured_at` returns it unchanged (`200`), so retries are safe. Read back by
+        signed-in users with `GET /api/v1/racks/{id}/power` (API.md). It feeds no
+        alert, threshold, report or capacity computation.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Rack id. Not a positive integer, an `internal` rack, or not in the account's project, is `404`.
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        description: One JSON object, no other field, nothing after it.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [watts, source, measured_at]
+              properties:
+                watts: { $ref: "#/components/schemas/Watts" }
+                source: { $ref: "#/components/schemas/PowerSource" }
+                measured_at:
+                  type: string
+                  format: date-time
+                  description: RFC 3339 with `Z` or an offset, at most 5 minutes ahead of the server clock. Stored in UTC at microsecond precision.
+            example:
+              watts: 3120.5
+              source: pdu-a.rack12
+              measured_at: "2026-12-27T09:15:00+01:00"
+      responses:
+        "200":
+          description: Stored, or already the stored measurement.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PowerMeasurement" }
+              example:
+                watts: 3120.5
+                source: pdu-a.rack12
+                measured_at: "2026-12-27T08:15:00Z"
+        "400":
+          description: Malformed body, an invalid field, or `measured_at` more than 5 minutes in the future.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such rack in the account's project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The project is closed, `measured_at` is earlier than the stored one, or the same instant with a different `watts` or `source`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/Internal" }
 webhooks:
   alertEpisode:
     post:
@@ -283,6 +347,21 @@ components:
       properties:
         request_id: { type: integer }
         ticket: { $ref: "#/components/schemas/Ticket" }
+    Watts:
+      type: number
+      minimum: 0
+      maximum: 10000000
+    PowerSource:
+      type: string
+      pattern: "^[A-Za-z0-9._:-]{1,64}$"
+      description: Identifier of the meter or collector, 1 to 64 ASCII characters.
+    PowerMeasurement:
+      type: object
+      required: [watts, source, measured_at]
+      properties:
+        watts: { $ref: "#/components/schemas/Watts" }
+        source: { $ref: "#/components/schemas/PowerSource" }
+        measured_at: { type: string, format: date-time, description: UTC. }
     Request:
       type: object
       required: [id, type, status, item_kind, reservation_from, reservation_to, created_at, decided_at, ticket]

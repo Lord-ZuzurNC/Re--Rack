@@ -34,9 +34,9 @@ func env(v string) func(string) string {
 }
 
 const validEnv = `[
- {"name":"itsm","token":"` + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `","project_id":1,"scopes":["requests:read","tickets:write","alerts:read"]},
+ {"name":"itsm","token":"` + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `","project_id":1,"scopes":["requests:read","tickets:write","alerts:read","power:write"]},
  {"name":"ro","token":"` + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + `","project_id":1,"scopes":["requests:read"]},
- {"name":"other","token":"` + "ccccccccccccccccccccccccccccccccccccccccccc" + `","project_id":2,"scopes":["requests:read","tickets:write","alerts:read"]}]`
+ {"name":"other","token":"` + "ccccccccccccccccccccccccccccccccccccccccccc" + `","project_id":2,"scopes":["requests:read","tickets:write","alerts:read","power:write"]}]`
 
 func TestFromEnv(t *testing.T) {
 	for _, v := range []string{"", "  \n"} {

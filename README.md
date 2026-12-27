@@ -18,7 +18,8 @@ the current app. Its figures and racks are fictional.*
 - **Reserve** space ahead of delivery, through requests approved within the target project.
 - **Forecast** capacity: search racks with free U over a period and a power headroom,
   simulate a 7-day delay and see alternative placements before approving. Advisory only.
-- **Track** projects, tags, power, project milestones and alerts.
+- **Track** projects, tags, power, project milestones and alerts, and compare a rack's
+  planned load with the latest draw pushed by monitoring.
 - **Report** on demand or on a schedule, as PDF or by mail.
 
 Read more:
@@ -339,7 +340,7 @@ and `rerack_alert_snmp_pending`.
 ## Integrations
 
 An ITSM or monitoring tool can read a project's requests and alerts, link a request to
-its ticket, and receive alert webhooks. Both parts are optional and off by default, each
+its ticket, push a rack's measured power, and receive alert webhooks. Both parts are optional and off by default, each
 started by its variables in `.env` (passed by `docker-compose.yml`). The full contract is
 [`docs/integrations.openapi.yaml`](docs/integrations.openapi.yaml); routes are summarised
 in [API.md](docs/API.md#integrations-api).
@@ -359,8 +360,9 @@ SERVICE_ACCOUNTS='[{"name":"itsm","token":"<openssl rand -hex 32>","project_id":
 - `project_id`: the one project this account sees. Not checked at startup: an unknown id
   just finds nothing. One account per project; give each tool its own.
 - `scopes`: one or more of `requests:read` (`GET /integrations/v1/requests`),
-  `alerts:read` (`GET /integrations/v1/alerts`) and `tickets:write`
-  (`PUT /integrations/v1/requests/{id}/ticket`).
+  `alerts:read` (`GET /integrations/v1/alerts`), `tickets:write`
+  (`PUT /integrations/v1/requests/{id}/ticket`) and `power:write`
+  (`PUT /integrations/v1/racks/{id}/power`).
 
 Unknown fields, an empty list, a repeated name, token or scope, or an invalid value stop
 the app at startup; errors name the account, never the token. `.env` now holds these
@@ -383,6 +385,32 @@ the same reference and URL were already linked (safe to retry), `409` for anothe
 or a closed project, `404` for any other project's request. There is no update or unlink:
 the link lives until its request is deleted. Requests list it as `ticket`. The web UI does
 not show it yet, and linking is not audited.
+
+### Rack power telemetry
+
+A monitoring tool (DCIM, PDU collector, NMS script) pushes the draw it measured on a rack
+with a `power:write` account:
+
+```sh
+curl -X PUT -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -d '{"watts":3120.5,"source":"pdu-a.rack12","measured_at":"2026-12-27T09:15:00+01:00"}' \
+  https://rerack.example.com/integrations/v1/racks/12/power
+```
+
+`200` returns the stored measurement with `measured_at` in UTC. The rack must belong to
+the account's open project (`404` for an `internal` or another project's rack, `409` once
+the project is closed). Each rack keeps only its latest measurement: an identical replay
+is `200` (safe to retry), an older one or a different one at the same instant `409`, and
+one more than 5 minutes ahead of the server clock `400`. Push in time order and keep
+clocks in sync.
+
+The rack page shows the planned cabled load next to the measurement, its source and time,
+marks it stale after 15 minutes and reloads it only on *Refresh*. Signed-in readers get
+the same value from `GET /api/v1/racks/{id}/power`.
+
+Limits: Re::Rack stores no history and polls nothing (no SNMP Get); send history to your
+monitoring system. The measurement changes no planned load, power alert, threshold,
+report or capacity search.
 
 ### Alert webhook
 

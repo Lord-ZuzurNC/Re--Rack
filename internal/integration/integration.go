@@ -23,10 +23,11 @@ const (
 	ScopeRequestsRead = "requests:read"
 	ScopeTicketsWrite = "tickets:write"
 	ScopeAlertsRead   = "alerts:read"
+	ScopePowerWrite   = "power:write"
 )
 
 var (
-	knownScopes = []string{ScopeRequestsRead, ScopeTicketsWrite, ScopeAlertsRead}
+	knownScopes = []string{ScopeRequestsRead, ScopeTicketsWrite, ScopeAlertsRead, ScopePowerWrite}
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	// 43 base64url characters carry 256 bits; 64 hex digits match too.
 	tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43,512}$`)

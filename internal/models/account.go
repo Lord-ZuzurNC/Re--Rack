@@ -317,7 +317,7 @@ func Tables() []any {
 	return append(All[:len(All):len(All)], &Tag{}, &LoginToken{}, &PendingAccount{}, &Session{}, &Request{},
 		&RequestTicket{}, &MilestoneEvent{}, &Notification{}, &AlertLog{}, &Report{}, &ScheduledReport{}, &FiredAlert{},
 		&BuildingTemplate{}, &AuditEvent{}, &AlertMail{}, &SNMPEpisode{}, &SNMPTrap{},
-		&WebhookEpisode{}, &WebhookTrap{})
+		&WebhookEpisode{}, &WebhookTrap{}, &RackPower{})
 }
 
 // BootstrapAdmin creates an admin account for email when no account exists

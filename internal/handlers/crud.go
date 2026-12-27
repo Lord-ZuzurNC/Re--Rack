@@ -40,6 +40,7 @@ func API(mux *http.ServeMux, db *gorm.DB, m mail.Mailer) {
 	Resource[models.PowerSocket](mux, db, "power-sockets")
 	mux.Handle("POST /api/v1/power-sockets/batch", socketBatch(db))
 	Resource[models.Rack](mux, db, "racks")
+	mux.Handle("GET /api/v1/racks/{id}/power", rackPower(db))
 	Resource[models.Server](mux, db, "servers")
 	Resource[models.Equipment](mux, db, "equipment")
 	Resource[models.NonRackEquipment](mux, db, "non-rack-equipment")

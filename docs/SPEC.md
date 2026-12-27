@@ -548,6 +548,15 @@ settings:
 - A connected item with no `power_usage` adds nothing (missing data is no overload).
 - Values are summed and compared in whole milliwatts, so decimal inputs add up exactly.
 
+**Measured power.** A monitoring tool may push a rack's measured draw through a service
+account with `power:write` (§14), for racks of its own open project only, never `internal`
+racks. Each rack keeps one measurement, the latest: `watts` (0 to 10,000,000), a `source`
+identifier and `measured_at` (UTC, microsecond precision). An identical replay is
+accepted unchanged; an older measurement, or the same instant with different content, is
+refused; one more than 5 minutes in the future is invalid. The measurement is shown
+beside the plan, never mixed into it: loads, `power_alert`, alert thresholds and capacity
+search (§10) still use only declared values. No history, no SNMP polling.
+
 **On the plan.** A rack-space whose rack holds a `power-supply` (0U or rack-u) that is itself
 cabled to a `power-socket` gets a yellow **power line**, on the building editor, on
 global-visual and in their SVG/PDF exports: from the midpoint of the rack-space's side
@@ -777,6 +786,11 @@ link above its title, to the page it hangs off: the list of its kind for an obje
 Rackable or Not-Rackable), Buildings for a building. Anything that names an object (a device-list row, an item drawn in a rack
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
+
+**Measured power.** The rack page shows the planned load of its cabled items (declared
+`power_usage`, converted as in §8) beside the latest measurement (§8), with its watts,
+source and time. With no measurement it says so. A measurement older than 15 minutes is
+marked stale. A *Refresh* button reloads it; the page never polls.
 
 **Field check.** The rack page ends with a *Field check* card. It reads and writes nothing
 on the server.
@@ -1299,8 +1313,9 @@ rather than refused after the click; the server still decides every write.
   for alerts (§11). An invalid setting stops the server at startup, naming the variable.
 - **Integrations** (optional, off until configured): service accounts from
   `SERVICE_ACCOUNTS`, each one bearer token, one project and scopes, read that project's
-  requests and alerts and link a request to one ITSM ticket (set once, deleted with the
-  request), under `/integrations/v1/`; plus the alert webhook (§11). Contract:
+  requests and alerts, link a request to one ITSM ticket (set once, deleted with the
+  request) and push a rack's latest measured power (§8), under `/integrations/v1/`; plus
+  the alert webhook (§11). Contract:
   `docs/integrations.openapi.yaml`.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.

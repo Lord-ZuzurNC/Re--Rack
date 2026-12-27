@@ -35,6 +35,9 @@ func (s *Services) Handler(db *gorm.DB) http.Handler {
 	mux.Handle("PUT /integrations/v1/requests/{id}/ticket", s.route(ScopeTicketsWrite, func(w http.ResponseWriter, r *http.Request, a *account) {
 		putTicket(db.WithContext(r.Context()), w, r, a)
 	}))
+	mux.Handle("PUT /integrations/v1/racks/{id}/power", s.route(ScopePowerWrite, func(w http.ResponseWriter, r *http.Request, a *account) {
+		putPower(db.WithContext(r.Context()), w, r, a)
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

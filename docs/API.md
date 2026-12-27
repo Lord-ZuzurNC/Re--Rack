@@ -296,6 +296,12 @@ Read-only, computed on every read, never refusing a write:
 Conversion assumes **230 V single-phase mains, always** (`A` × 230), `VA` = `W`, and treats
 `V` as not convertible: see SPEC §8.
 
+`GET /api/v1/racks/{id}/power` returns the rack's latest measured power, pushed by a
+service account (Integrations API below), to anyone who may read the rack: `200` with
+`{"watts", "source", "measured_at"}` (`measured_at` in UTC), or `200` with `null` when
+none was ever pushed; `404` when the rack does not exist. Read-only, latest value only,
+no history. It changes no planned load, alert or capacity computation.
+
 ```sh
 curl -H "$AUTH" -X POST localhost:2463/api/v1/power-cables \
   -d '{"consumer_kind":"server","consumer_id":4,"provider_kind":"power-supply","provider_id":2}'
@@ -682,6 +688,7 @@ accounts, outside `/api/v1` and outside sessions. Full contract:
 | `GET /integrations/v1/requests` | `requests:read` | each request of the project: `id`, `type`, `status`, `item_kind` (`""` for `vm`), `reservation_from`, `reservation_to`, `created_at`, `decided_at`, `ticket` (`null` or `{reference, url, service, linked_at}`) |
 | `GET /integrations/v1/alerts` | `alerts:read` | the project's fired alerts: `id`, `trigger`, `object_kind`, `object_id`, `fired_at`; never `internal` objects |
 | `PUT /integrations/v1/requests/{id}/ticket` | `tickets:write` | `{request_id, ticket}`: `201` linked, `200` the same link already there |
+| `PUT /integrations/v1/racks/{id}/power` | `power:write` | `{watts, source, measured_at}`: `200`, the stored measurement in UTC |
 
 Neither list carries names, emails, notes, reasons, item contents nor alert messages. A
 decision keeps the request's id, so follow status changes by paging again from
@@ -694,6 +701,23 @@ fragment or whitespace. A request outside the project, or a non-numeric id, is `
 a closed project or a different existing link is `409`. One link per request, set once,
 deleted with the request; repeating it from any account of the project returns the
 stored one. Not audited.
+
+`PUT .../power` takes exactly `{"watts","source","measured_at"}`. `watts`: a number from 0
+to 10,000,000. `source`: 1 to 64 ASCII characters of letters, digits and `. _ : -`.
+`measured_at`: RFC 3339 with `Z` or an offset, stored in UTC at microsecond precision
+(PostgreSQL). The rack must belong to the account's project and that project be open: an
+`internal` rack, another project's rack or a non-numeric id is `404`, a closed project
+`409`. One measurement per rack, the latest:
+
+- a later `measured_at` replaces it (`200`);
+- the same `watts`, `source` and `measured_at` again returns it unchanged (`200`, safe to
+  retry);
+- an earlier `measured_at`, or the same instant with another value or source, is `409`;
+- a `measured_at` more than 5 minutes ahead of the server clock is `400`, as is any
+  invalid field.
+
+No history is kept, and nothing reads the value but `GET /api/v1/racks/{id}/power` and the
+rack page: no alert, threshold, report or capacity search uses it.
 
 ### Alert webhook
 

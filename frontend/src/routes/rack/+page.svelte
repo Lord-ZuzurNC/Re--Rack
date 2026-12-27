@@ -24,6 +24,7 @@
 	import Ownership from '#lib/Ownership.svelte';
 	import { racksInRoom, rackPower, type Cable, type PowerItem } from '#lib/power';
 	import Cables from '#lib/Cables.svelte';
+	import RackTelemetry from '#lib/RackTelemetry.svelte';
 	import { pendingSlots, requestWindow, slotOf, slotReserveHref, type Request } from '#lib/requests';
 	import { errorText, named, plural } from '#lib/text';
 	import Callout from '#lib/Callout.svelte';
@@ -635,6 +636,7 @@
 					{/if}
 					<section class="power">
 					<h3>Power</h3>
+					<RackTelemetry rackId={id} supplies={feeders} />
 					{#if feeders.length}
 						<p data-rack-power class:overload={power.over.length}>
 							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{' '}across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>{#if feeders.some((p) => p.maximum_watts == null)}{' '}(maximum draw not declared{feeders.length > 1 ? ' for all supplies' : ''}){/if}.
