@@ -135,6 +135,13 @@ func Sign(secret []byte, timestamp string, body []byte) string {
 	return "sha256=" + hex.EncodeToString(m.Sum(nil))
 }
 
+// deliveryErr prints a fixed message, since a transport error can echo the
+// endpoint, but unwraps to it so logging.ErrorKind still names its class.
+type deliveryErr struct{ err error }
+
+func (e deliveryErr) Error() string { return "webhook: delivery failed" }
+func (e deliveryErr) Unwrap() error { return e.err }
+
 // Send posts one transition and returns nil only on a 2xx response. Retrying
 // the same transition reuses the same event_id and Idempotency-Key.
 func (s *Sender) Send(ctx context.Context, episodeID uint, trigger, kind string, objectID uint, active bool) error {
@@ -178,7 +185,7 @@ func (s *Sender) Send(ctx context.Context, episodeID uint, trigger, kind string,
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return fmt.Errorf("webhook: delivery failed: %w", ctxErr)
 		}
-		return errors.New("webhook: delivery failed")
+		return deliveryErr{err}
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrain))

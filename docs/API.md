@@ -39,6 +39,14 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
   when `Origin` is absent (`403` otherwise). An address matching `PUBLIC_URL` counts as the
   same origin. `"client":"api"` skips that check; any other `client` value is `400`.
 - A JSON request body with anything after its JSON value is refused (`400`).
+- A `{id}` path segment must be a decimal integer from 0 to 9223372036854775807
+  (PostgreSQL `bigint`; 4294967295 on a 32-bit build), as must `to_stock_area` on a rack
+  `DELETE`: anything else is `400` (`invalid id`).
+- Past the session check, a path or method no route takes gets Go's router answer in
+  plain text, not the `{"error"}` JSON: an unknown `GET` path `404`, any other method `405`
+  with `Allow` (`GET, HEAD` on an unknown path).
+- Timestamps (reservation windows, milestone `from`/`to`, scheduled-report `alerts_from`/
+  `alerts_to`) must be in year 1 or later with a zone offset within ±14:00, else `422`.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'none'` and `Referrer-Policy: same-origin`.
 - `POST /api/v1/auth/logout` revokes the presented session and clears both cookies (`204`).
@@ -60,7 +68,8 @@ curl -H 'Authorization: Bearer <API bearer token>' localhost:2463/api/v1/buildin
   - `POST /api/v1/accounts/confirm` `{"id", "code"}`, with the code the new user passes
     on, creates the account (`201`, the account) and mails its first login token. A wrong
     code is `422` and counts an attempt; the fifth wrong one, like expiry, drops the
-    pending account (`404` thereafter): start over.
+    pending account (`404` thereafter): start over. If the account cannot be created or
+    its login mail fails, nothing is kept: the invitation and its code stay as they were.
   - `GET /api/v1/accounts/pending` lists unexpired invitations by email. Each entry
     contains `id`, `email`, `global_role` and `expires_at`.
   - `DELETE /api/v1/accounts/pending/{id}` cancels a live invitation and invalidates its
@@ -299,7 +308,8 @@ Conversion assumes **230 V single-phase mains, always** (`A` × 230), `VA` = `W`
 `GET /api/v1/racks/{id}/power` returns the rack's latest measured power, pushed by a
 service account (Integrations API below), to anyone who may read the rack: `200` with
 `{"watts", "source", "measured_at"}` (`measured_at` in UTC), or `200` with `null` when
-none was ever pushed; `404` when the rack does not exist. Read-only, latest value only,
+the rack's current project pushed none (always so for an `internal` rack; a value pushed
+under a former project is not shown); `404` when the rack does not exist. Read-only, latest value only,
 no history. It changes no planned load, alert or capacity computation.
 
 ```sh
@@ -632,16 +642,19 @@ business change events, newest first.
 - Each event: `id`, `at` (UTC), `actor_id`, `action`, `target_kind`, `target_id`,
   `project_id` (`null` when none) and `changes`, a map of field to `{"before", "after"}`
   (`null` on the side where the target did not exist).
-- `action` is `create`, `update`, `move` or `delete`, or for a request decision the new
-  status (`approved`, `rejected`). An update that changes no recorded field writes
-  nothing.
+- `action` is `create`, `update`, `move` or `delete`, `empty` for a rack `DELETE` that
+  moves or deletes its contents (`changes` then holds only `to_stock_area` or `cascade`,
+  `before` `null`, outside the list below), or for a request decision the new status
+  (`approved`, `rejected`). An update that changes no recorded field writes nothing.
 - Only these fields are recorded: `building_id`, `floor_id`, `room_id`, `parent_type`,
   `parent_id`, `u_position`, `rail`, `project_id`, `account_id`, `role`, `global_role`,
   `deactivated`, `status`, `item_kind`, `item_id`, `closed`.
 - Written by the generic resources (inventory, projects, milestones, accounts,
   memberships), project close and reopen, and request deletion, approval and rejection,
-  in the same transaction: a failed audit write fails the change. Request filing,
-  invitation confirmation, templates, tags, reports, settings and logins are not audited.
+  in the same transaction: a failed audit write fails the change. An invitation
+  confirmation records the account's `create`, its actor the confirming admin. Request
+  filing, invitations themselves (request, wrong code, cancel), templates, tags, reports,
+  settings and logins are not audited.
 - No filter, export or purge endpoint. The server never deletes events; `actor_id` and
   `target_id` have no foreign key and survive deletion.
 
@@ -702,9 +715,11 @@ a closed project or a different existing link is `409`. One link per request, se
 deleted with the request; repeating it from any account of the project returns the
 stored one. Not audited.
 
-`PUT .../power` takes exactly `{"watts","source","measured_at"}`. `watts`: a number from 0
+`PUT .../power` takes exactly `{"watts","source","measured_at"}`, at most 4096 bytes
+(`400` otherwise). `watts`: a number from 0
 to 10,000,000. `source`: 1 to 64 ASCII characters of letters, digits and `. _ : -`.
-`measured_at`: RFC 3339 with `Z` or an offset, stored in UTC at microsecond precision
+`measured_at`: RFC 3339 with `Z` or an offset within ±14:00 (minutes 00 to 59), year 1 or
+later (`400` otherwise), stored in UTC at microsecond precision
 (PostgreSQL). The rack must belong to the account's project and that project be open: an
 `internal` rack, another project's rack or a non-numeric id is `404`, a closed project
 `409`. One measurement per rack, the latest:

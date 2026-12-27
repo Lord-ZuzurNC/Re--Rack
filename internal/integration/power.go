@@ -44,8 +44,8 @@ func putPower(db *gorm.DB, w http.ResponseWriter, r *http.Request, a *account) {
 		fail(w, http.StatusBadRequest, "body must be one JSON object {watts, source, measured_at} of at most 4096 bytes")
 		return
 	}
-	at, err := time.Parse(time.RFC3339, *in.MeasuredAt)
-	if err != nil {
+	at, ok := models.ParseTime(*in.MeasuredAt)
+	if !ok {
 		fail(w, http.StatusBadRequest, "measured_at must be an RFC 3339 time with Z or an offset")
 		return
 	}

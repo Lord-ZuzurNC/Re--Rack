@@ -13,6 +13,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/integration"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/metrics"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/scheduler"
 	"gorm.io/gorm"
 )
 
@@ -56,6 +57,46 @@ func TestObservabilityErrorsWithoutValues(t *testing.T) {
 		sys, snmp, met, err := observability(env(e), mail.SMTP{})
 		if err == nil || sys != nil || snmp != nil || met != nil || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("%s: got %v %v %v %v", name, sys, snmp, met, err)
+		}
+	}
+}
+
+func TestServerSettingsDefaults(t *testing.T) {
+	s, err := serverSettings(env(nil))
+	if err != nil || s.interval != scheduler.DefaultInterval || s.port != "2463" || s.publicURL != "" || s.specs["daily"] != "@daily" {
+		t.Fatalf("got %+v %v", s, err)
+	}
+	s, err = serverSettings(env(map[string]string{"ALERT_INTERVAL": "2m", "PORT": "1", "PUBLIC_URL": "https://rr.example/", "REPORT_DAILY_SPEC": "@every 5s"}))
+	if err != nil || s.interval != 2*time.Minute || s.port != "1" || s.publicURL != "https://rr.example" || s.specs["daily"] != "@every 5s" {
+		t.Fatalf("got %+v %v", s, err)
+	}
+	if s, err := serverSettings(env(map[string]string{"PORT": "65535", "PUBLIC_URL": "http://rr.example:8080"})); err != nil || s.port != "65535" {
+		t.Fatalf("upper bounds: %+v %v", s, err)
+	}
+}
+
+// Each bad value fails before the database, naming the variable, never the value.
+func TestServerSettingsRefusesBeforeStart(t *testing.T) {
+	for _, c := range []struct {
+		env  map[string]string
+		want error
+	}{
+		{map[string]string{"ALERT_INTERVAL": "s3cret"}, errInterval},
+		{map[string]string{"ALERT_INTERVAL": "-1m"}, errInterval},
+		{map[string]string{"PORT": "s3cret"}, errPort},
+		{map[string]string{"PORT": "0"}, errPort},
+		{map[string]string{"PORT": "65536"}, errPort},
+		{map[string]string{"PORT": "+80"}, errPort},
+		{map[string]string{"PUBLIC_URL": "https://admin:s3cret@rr.example"}, errPublicURL},
+		{map[string]string{"PUBLIC_URL": "https://s3cret@rr.example"}, errPublicURL},
+		{map[string]string{"PUBLIC_URL": "ftp://s3cret.example"}, errPublicURL},
+		{map[string]string{"PUBLIC_URL": "https://"}, errPublicURL},
+		{map[string]string{"PUBLIC_URL": "http://[::1"}, errPublicURL},
+		{map[string]string{"REPORT_MONTHLY_SPEC": "s3cret"}, errBadSpec},
+	} {
+		s, err := serverSettings(env(c.env))
+		if err != c.want || s.specs != nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%v: got %+v %v", c.env, s, err)
 		}
 	}
 }

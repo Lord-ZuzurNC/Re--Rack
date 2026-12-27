@@ -39,6 +39,8 @@ func TestMilestoneEvents(t *testing.T) {
 		{"project-manager of A", pm.token, ev(pa, "pm"), 201},
 		{"admin, no role", a.token, ev(pb, "admin"), 201},
 		{"invalid: to before from", a.token, `{"project_id":1,"name":"x","from":"2026-12-10T00:00:00Z","to":"2026-12-09T00:00:00Z","advance_days":0}`, 422},
+		{"invalid: year 0", a.token, `{"project_id":1,"name":"x","from":"0000-12-10T00:00:00Z","to":"2026-12-12T00:00:00Z","advance_days":0}`, 422},
+		{"invalid: offset past +14:00", a.token, `{"project_id":1,"name":"x","from":"2026-12-10T00:00:00Z","to":"2026-12-12T00:00:00+14:01","advance_days":0}`, 422},
 		{"unknown project", a.token, ev(99, "x"), 422},
 	} {
 		t.Run("POST "+tt.name, func(t *testing.T) {

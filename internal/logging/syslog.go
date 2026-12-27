@@ -50,7 +50,8 @@ func SyslogFromEnv(getenv func(string) string) (*Syslog, error) {
 	}
 	host, port, err := net.SplitHostPort(addr)
 	n, perr := strconv.Atoi(port)
-	if err != nil || host == "" || perr != nil || n < 1 || n > 65535 {
+	// Atoi accepts "+6514", which net.Dial reads as a service name and never dials.
+	if err != nil || host == "" || perr != nil || port[0] == '+' || n < 1 || n > 65535 {
 		return nil, errors.New("syslog: SYSLOG_ADDR must be host:port")
 	}
 	roots, err := x509.SystemCertPool()

@@ -47,7 +47,7 @@
 
 {#snippet list(title: string, rows: string[])}
 	{#if rows.length}
-		<h4>{title} <span class="tabular">({rows.length})</span></h4>
+		<h3>{title} <span class="tabular">({rows.length})</span></h3>
 		<ul>{#each rows as row, i (i)}<li class="mono">{row}</li>{/each}</ul>
 	{/if}
 {/snippet}
@@ -78,17 +78,20 @@
 				<textarea class="mono" bind:value={pasted} maxlength={LIST_CHARS_MAX} rows="5" spellcheck="false" autocomplete="off" disabled={!ready}></textarea>
 			</label>
 		</div>
-		{#if !ready}<p class="hint">The comparison waits for the rack contents.</p>
-		{:else if result}
+		<!-- Always in the page, so a screen reader hears each new comparison. -->
+		<p role="status" class:hint={!result} data-field-status>
+			{#if !ready}The comparison waits for the rack contents.
+			{:else if result}
+				<span class="tabular">{result.matched.length}</span> matched,
+				<span class="tabular">{result.missing.length}</span> missing,
+				<span class="tabular">{result.unexpected.length}</span> unexpected,
+				<span class="tabular">{plural(result.duplicates.length, 'duplicate')}</span>,
+				<span class="tabular">{plural(result.errors.length, 'invalid line')}</span>,
+				<span class="tabular">{result.unidentified.length}</span> without asset tag.
+			{/if}
+		</p>
+		{#if result}
 			<div class="result" data-field-result>
-				<p role="status">
-					<span class="tabular">{result.matched.length}</span> matched,
-					<span class="tabular">{result.missing.length}</span> missing,
-					<span class="tabular">{result.unexpected.length}</span> unexpected,
-					<span class="tabular">{plural(result.duplicates.length, 'duplicate')}</span>,
-					<span class="tabular">{plural(result.errors.length, 'invalid line')}</span>,
-					<span class="tabular">{result.unidentified.length}</span> without asset tag.
-				</p>
 				{@render list('Missing: planned here, not seen', result.missing.map((e) => `${e.id} · ${e.item.item.name}`))}
 				{@render list('Unexpected: seen, not planned here', result.unexpected)}
 				{@render list('Duplicates', result.duplicates.map((d) => `${d.id} · ${d.count}× in the ${d.where === 'list' ? 'list' : 'plan'}`))}
@@ -96,7 +99,7 @@
 				{@render list('No asset tag', result.unidentified.map((p) => p.item.name))}
 				{#if result.ignored}<p class="hint"><span class="tabular">{plural(result.ignored, 'line')}</span> past the limit ignored.</p>{/if}
 			</div>
-		{:else}<p class="hint">Asset IDs are read from tags such as <code>asset-SN1234</code> on the mounted items.</p>{/if}
+		{:else if ready}<p class="hint">Asset IDs are read from tags such as <code>asset-SN1234</code> on the mounted items.</p>{/if}
 		<button type="button" onclick={download} disabled={!note.trim() && !result}>Download report</button>
 	</details>
 </section>
@@ -125,7 +128,7 @@
 	.fields { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 	.fields label { flex: 1 1 18rem; display: grid; }
 	.result ul { margin: 0; padding-left: var(--space-5); overflow-wrap: anywhere; }
-	.result h4 { margin: var(--space-3) 0 var(--space-1); font-size: 0.95rem; }
+	.result h3 { margin: var(--space-3) 0 var(--space-1); font-size: 0.95rem; }
 	@media print {
 		/* One page: each sibling off the path to the label goes; the path itself keeps flowing. */
 		:global(html.print-field-label :has([data-field-label]) > :not([data-field-label], :has([data-field-label]))) { display: none; }

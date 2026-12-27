@@ -175,7 +175,7 @@ paths:
           schema: { type: integer, minimum: 1 }
       requestBody:
         required: true
-        description: One JSON object, no other field, nothing after it.
+        description: One JSON object, at most 4096 bytes, no other field, nothing after it.
         content:
           application/json:
             schema:
@@ -188,7 +188,7 @@ paths:
                 measured_at:
                   type: string
                   format: date-time
-                  description: RFC 3339 with `Z` or an offset, at most 5 minutes ahead of the server clock. Stored in UTC at microsecond precision.
+                  description: RFC 3339 with `Z` or an offset within ±14:00 (minutes 00 to 59), year 1 or later, at most 5 minutes ahead of the server clock. Stored in UTC at microsecond precision.
             example:
               watts: 3120.5
               source: pdu-a.rack12

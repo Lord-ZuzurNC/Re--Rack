@@ -21,10 +21,10 @@ type Window = Pick<Request, 'reservation_from' | 'reservation_to'>;
 /** A request's or item's window as its days. */
 export const periodOf = (w: Window): Period => ({ from: (w.reservation_from ?? '').slice(0, 10), to: (w.reservation_to ?? '').slice(0, 10) });
 
-/** Whether a window and a period share at least one day: the same day meets, the day after does not. */
+/** Whether a window and a period share at least one day: the same day meets, the day after does not. An empty period start is today (UTC). */
 export function meets(w: Window, p: Period): boolean {
 	const own = periodOf(w);
-	return own.from <= (p.to || '~') && p.from <= (own.to || '~');
+	return own.from <= (p.to || '~') && (p.from || utcDay()) <= (own.to || '~');
 }
 
 /**
@@ -134,6 +134,20 @@ export function withCapacity(q: URLSearchParams, c: Capacity): URLSearchParams {
 	return q;
 }
 
+/**
+ * The form's fields with a settled end before its start swapped (SPEC §10), so neither bound
+ * is lost. While typing, `kept` (the URL) gives the period instead: an inverted pair is not
+ * applied, nor swapped under the reader's cursor, until the change is settled.
+ */
+export function orderPeriod(fields: URLSearchParams, kept?: { get(key: string): string | null }): URLSearchParams {
+	const [from, to] = [fields.get(KEYS.from), fields.get(KEYS.to)];
+	if (!from || !to || to >= from) return fields;
+	const [a, b] = kept ? [kept.get(KEYS.from) ?? '', kept.get(KEYS.to) ?? ''] : [to, from];
+	fields.set(KEYS.from, a);
+	fields.set(KEYS.to, b);
+	return fields;
+}
+
 export const capacityActive = (c: Capacity): boolean => !!(c.from || c.to) || c.budget !== null;
 
 /** The search's chips, as scope.ts `chips`. */
@@ -151,9 +165,12 @@ export interface Fit {
 	unknown: string[];
 }
 
-/** One rack against the search: unknown power only counts when a headroom is asked for. */
+/**
+ * One rack against the search: unknown power only counts when a headroom is asked for. With no
+ * day set the period is still from now for good (SPEC §10), so a headroom alone keeps the holds.
+ */
 export function rackFit(rack: { id: number; height?: number }, contents: Placed[], requests: Request[], c: Capacity): Fit {
-	const space = freeIn(rack, contents, requests, c.from || c.to ? c : null);
+	const space = freeIn(rack, contents, requests, c);
 	const room = headroom(contents);
 	return {
 		run: Math.max(0, ...space.runs.map((run) => run.size)),

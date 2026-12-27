@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { alternatives, capacityActive, capacityChips, capacityScope, delayed, freeIn, headroom, holds, meets, newConflicts, periodOf, rackFit, readCapacity, shiftDay, unknownSpace, withCapacity, type Capacity, type Fit } from './capacity';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { alternatives, capacityActive, capacityChips, capacityScope, delayed, freeIn, headroom, holds, meets, newConflicts, orderPeriod, periodOf, rackFit, readCapacity, shiftDay, unknownSpace, withCapacity, type Capacity, type Fit } from './capacity';
 import type { Placed } from './rack';
 import type { Request } from './requests';
 import type { Scope } from './scope';
@@ -13,6 +13,13 @@ const req = (id: number, u: number | null, from: string | null, to: string | nul
 	({ id, status: 'pending', type: 'rack-position', rack_id: 1, item_kind: 'server', item: { name: `r${id}`, size: 2, depth: 'full', rail: null, u_position: u, ...item }, reservation_from: ts(from), reservation_to: ts(to), ...more }) as Request;
 const sizes = (runs: { from: number; to: number; size: number }[]) => runs.map((r) => [r.from, r.to, r.size]);
 const none: Capacity = { from: '', to: '', budget: null };
+
+// An empty period start is today (UTC): late on 27 Dec in UTC, already the 28th east of it.
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-12-27T23:30:00Z'));
+});
+afterEach(() => vi.useRealTimers());
 
 describe('meets', () => {
 	const w = { reservation_from: ts('2027-01-10'), reservation_to: ts('2027-01-20') };
@@ -32,6 +39,14 @@ describe('meets', () => {
 		expect(meets({ reservation_from: null, reservation_to: ts('2027-01-20') }, { from: '2027-01-21', to: '' })).toBe(false);
 		expect(meets({ reservation_from: ts('2027-01-10'), reservation_to: null }, { from: '2030-01-01', to: '2030-01-02' })).toBe(true);
 		expect(meets({ reservation_from: ts('2027-01-10'), reservation_to: null }, { from: '', to: '2027-01-09' })).toBe(false);
+	});
+	it('reads an empty period start as today, UTC: a window ended before it holds nothing', () => {
+		const ended = { reservation_from: ts('2026-01-01'), reservation_to: ts('2026-12-26') };
+		expect(meets(ended, { from: '', to: '' })).toBe(false);
+		expect(meets(ended, { from: '', to: '2027-01-31' })).toBe(false);
+		expect(meets({ ...ended, reservation_to: ts('2026-12-27') }, { from: '', to: '' })).toBe(true);
+		expect(meets(ended, { from: '2026-12-26', to: '' })).toBe(true); // an explicit start is kept
+		expect(holds([req(1, 3, '2026-01-01', '2026-12-26')], 1, { from: '', to: '2027-01-31' })).toEqual({ slots: [], unknown: [] });
 	});
 	it('takes a window as its days', () => {
 		expect(periodOf({ reservation_from: '2027-01-10T08:00:00Z', reservation_to: null })).toEqual({ from: '2027-01-10', to: '' });
@@ -208,15 +223,41 @@ describe('the search in the URL', () => {
 	});
 });
 
+describe('orderPeriod', () => {
+	const q = (from: string, to: string, more = '') => new URLSearchParams(`period_from=${from}&period_to=${to}${more}`);
+	it('swaps a settled end before its start, keeping the other fields', () => {
+		expect(`${orderPeriod(q('2027-02-01', '2027-01-10', '&budget=5'))}`).toBe('period_from=2027-01-10&period_to=2027-02-01&budget=5');
+	});
+	it('leaves an ordered, one-sided or same-day period alone', () => {
+		for (const [from, to] of [['2027-01-10', '2027-02-01'], ['2027-01-10', '2027-01-10'], ['', '2027-01-10'], ['2027-01-10', '']]) {
+			expect(`${orderPeriod(q(from, to), q('2026-01-01', '2026-01-02'))}`).toBe(`${q(from, to)}`);
+		}
+		expect(`${orderPeriod(new URLSearchParams('name=a'))}`).toBe('name=a');
+		for (const one of ['period_to=2027-01-10', 'period_from=2027-01-10']) {
+			expect(`${orderPeriod(new URLSearchParams(one))}`).toBe(one);
+		}
+	});
+	it('keeps the URL period while an inverted pair is still being typed', () => {
+		expect(`${orderPeriod(q('2027-02-01', '0002-01-10'), q('2027-01-05', '2027-02-01'))}`).toBe(`${q('2027-01-05', '2027-02-01')}`);
+		expect(`${orderPeriod(q('2027-02-01', '0002-01-10'), new URLSearchParams())}`).toBe(`${q('', '')}`);
+	});
+});
+
 describe('rackFit', () => {
 	const rack = { id: 1, height: 10 };
 	const contents = [srv(1, 5), psu(2, { value: 500, unit: 'W' })];
 	const list = [req(1, 6, '2027-01-10', '2027-01-20', {}, { size: 5 })];
 	it('measures the largest run in the period and the headroom', () => {
-		expect(rackFit(rack, contents, list, none)).toEqual({ run: 5, headroom: 500, unknown: [] });
+		expect(rackFit(rack, contents, list, none)).toEqual({ run: 4, headroom: 500, unknown: [] });
 		expect(rackFit(rack, contents, list, { ...none, from: '2027-01-20' })).toEqual({ run: 4, headroom: 500, unknown: [] });
 		expect(rackFit(rack, contents, list, { ...none, to: '2027-01-10' })).toEqual({ run: 4, headroom: 500, unknown: [] });
 		expect(rackFit(rack, contents, list, { ...none, to: '2027-01-09' }).run).toBe(5);
+	});
+	it('reads a headroom alone as from now for good: a later request holds, an ended one does not', () => {
+		expect(rackFit(rack, contents, list, { ...none, budget: 100 })).toEqual({ run: 4, headroom: 500, unknown: [] });
+		const ended = [req(1, 6, '2026-01-01', '2026-12-26', {}, { size: 5 })];
+		expect(rackFit(rack, contents, ended, { ...none, budget: 100 }).run).toBe(5);
+		expect(rackFit(rack, contents, [req(2, null, '2027-01-10', null)], { ...none, budget: 100 }).unknown).toEqual(['request #2: no position']);
 	});
 	it('has no run in a full rack', () => expect(rackFit(rack, [srv(1, 1, 10)], [], none).run).toBe(0));
 	it('flags unknown power only when a headroom is asked', () => {

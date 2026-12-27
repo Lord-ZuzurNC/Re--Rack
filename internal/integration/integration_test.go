@@ -274,6 +274,10 @@ func TestPutTicket(t *testing.T) {
 	if out["request_id"] != 2.0 || tk["reference"] != "INC-0042" || tk["service"] != "itsm" || !strings.HasSuffix(tk["linked_at"].(string), "Z") {
 		t.Errorf("created = %v", out)
 	}
+	// PostgreSQL keeps microseconds: the created answer must match what a replay reads back.
+	if at, err := time.Parse(time.RFC3339Nano, tk["linked_at"].(string)); err != nil || at.Nanosecond()%1000 != 0 {
+		t.Errorf("linked_at %v is finer than a microsecond (%v)", tk["linked_at"], err)
+	}
 	if code, again, _ := f.do("PUT", path, tokA, body); code != http.StatusOK || again["ticket"].(map[string]any)["linked_at"] != tk["linked_at"] {
 		t.Errorf("repeat: %d %v", code, again)
 	}

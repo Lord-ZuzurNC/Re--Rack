@@ -636,8 +636,10 @@
 					{/if}
 					<section class="power">
 					<h3>Power</h3>
-					<RackTelemetry rackId={id} supplies={feeders} />
-					{#if feeders.length}
+					<RackTelemetry rackId={id} supplies={feeders} contents={contentsLoad.loading ? 'loading' : contentsLoad.error ? 'failed' : 'ready'} />
+					{#if contentsUnavailable}
+						<p class="muted">{contentsLoad.loading ? 'Loading the rack contents…' : 'Power unknown: the rack contents did not load.'}</p>
+					{:else if feeders.length}
 						<p data-rack-power class:overload={power.over.length}>
 							<span class="tabular">{power.load} W</span>{#if power.maximum !== null}{' '}of <span class="tabular">{power.maximum} W</span>{/if}{' '}across <span class="tabular">{plural(feeders.length, 'power supply', 'power supplies')}</span>{#if feeders.some((p) => p.maximum_watts == null)}{' '}(maximum draw not declared{feeders.length > 1 ? ' for all supplies' : ''}){/if}.
 							{#each feeders.filter((p) => !cables.some((c) => c.consumer_kind === 'power-supply' && c.consumer_id === p.id)) as feeder (feeder.id)}

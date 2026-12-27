@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 )
 
 const testSecret = "0123456789abcdef0123456789abcdef" // exactly minSecretLen bytes
@@ -301,6 +303,9 @@ func TestClientTimeout(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("timeout not enforced: %v", d)
 	}
+	if k := logging.ErrorKind(err); k != "timeout" {
+		t.Fatalf("kind = %q", k)
+	}
 	assertNoLeak(t, err, srv.URL)
 }
 
@@ -338,6 +343,9 @@ func TestTransportErrorsDoNotLeak(t *testing.T) {
 	if err == nil || err.Error() != "webhook: delivery failed" {
 		t.Fatalf("err = %v", err)
 	}
+	if k := logging.ErrorKind(err); k != "network" {
+		t.Fatalf("kind = %q", k)
+	}
 	assertNoLeak(t, err, srv.URL)
 
 	// Self-signed certificate against system roots: delivery failure, no detail.
@@ -354,6 +362,9 @@ func TestTransportErrorsDoNotLeak(t *testing.T) {
 	err = sys.Send(context.Background(), 1, "t", "k", 1, true)
 	if err == nil || err.Error() != "webhook: delivery failed" {
 		t.Fatalf("untrusted cert err = %v", err)
+	}
+	if k := logging.ErrorKind(err); k != "tls_certificate" {
+		t.Fatalf("untrusted cert kind = %q", k)
 	}
 	assertNoLeak(t, err, srv2.URL)
 }

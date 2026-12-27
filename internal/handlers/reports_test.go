@@ -307,9 +307,10 @@ func (w *reportsWorld) edits(a string) {
 	if len(w.mail.bodies) != 4 || w.mail.bodies[0] != "Your weekly scheduled report (schedule 1) is ready: https://rr.example/reports/?report=3" {
 		t.Errorf("run now mailed %q", w.mail.bodies)
 	}
-	// A run that fails is the answer, not an error.
+	// A run that fails is the answer, not an error; the stored detail is a class, never the raw SMTP text.
 	w.mail.err = fmt.Errorf("smtp down")
-	if r = w.asUser(w.se, 200, "POST", one+"/run", ""); r.json["last_run_status"] != "failed" || !strings.Contains(fmt.Sprint(r.json["last_run_detail"]), "smtp down") {
+	if r = w.asUser(w.se, 200, "POST", one+"/run", ""); r.json["last_run_status"] != "failed" ||
+		!strings.Contains(fmt.Sprint(r.json["last_run_detail"]), "stored, but not mailed to everyone (internal)") || strings.Contains(r.body, "smtp down") {
 		t.Errorf("failed run = %s", r.body)
 	}
 	w.mail.err = nil

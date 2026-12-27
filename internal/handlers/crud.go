@@ -363,7 +363,7 @@ func emptyRack(tx *gorm.DB, r *http.Request, rack *models.Rack) error {
 	}
 	if to != "" {
 		sa, err := strconv.ParseUint(to, 10, 0)
-		if err != nil {
+		if err != nil || sa > math.MaxInt64 {
 			return fmt.Errorf("%w: invalid to_stock_area %q", errBadRequest, to)
 		}
 		u := uint(sa)
@@ -720,8 +720,9 @@ func acceptsGzip(headers []string) bool {
 }
 
 func pathID(r *http.Request) (uint, error) {
+	// Bit size 0 rejects values beyond uint on 32-bit builds; PostgreSQL bigint caps IDs at MaxInt64.
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 0)
-	if err != nil {
+	if err != nil || id > math.MaxInt64 {
 		return 0, fmt.Errorf("%w: invalid id %q", errBadRequest, r.PathValue("id"))
 	}
 	return uint(id), nil

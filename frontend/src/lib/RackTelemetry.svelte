@@ -2,12 +2,14 @@
 	// The rack's planned load beside the last measurement the server received for it, with
 	// its freshness. Its own state only: a failed reading stays here, never a page notice.
 	import { untrack } from 'svelte';
-	import { api } from '#lib/api';
+	import { goto } from '$app/navigation';
+	import { api, ApiError } from '#lib/api';
 	import { formatUTC } from '#lib/dates';
 	import type { PowerItem } from '#lib/power';
 	import { isStale, parseReading, planned, readingError, type Reading } from '#lib/telemetry';
 
-	let { rackId, supplies }: { rackId: number; supplies: PowerItem[] } = $props();
+	// `contents`: whether the rack's contents, so its supplies, loaded; a failed load is no zero.
+	let { rackId, supplies, contents }: { rackId: number; supplies: PowerItem[]; contents: 'loading' | 'failed' | 'ready' } = $props();
 	const plan = $derived(planned(supplies));
 
 	let reading = $state<Reading | null | undefined>(); // undefined: none loaded for this rack
@@ -24,6 +26,7 @@
 			const r = parseReading(await api<unknown>('GET', `racks/${rackId}/power`));
 			if (mine === seq) reading = r;
 		} catch (err) {
+			if (err instanceof ApiError && err.status === 401) return void goto('/login/');
 			if (mine === seq) {
 				reading = undefined;
 				error = readingError(err);
@@ -56,7 +59,11 @@
 	<div>
 		<dt>Planned power</dt>
 		<dd data-planned={plan.state}>
-			{#if plan.state === 'unavailable'}
+			{#if contents === 'loading'}
+				Loading the rack contents…
+			{:else if contents === 'failed'}
+				Unknown: the rack contents did not load.
+			{:else if plan.state === 'unavailable'}
 				Unavailable: no power supply in this rack.
 			{:else}
 				<span class="tabular">{plan.load} W</span>

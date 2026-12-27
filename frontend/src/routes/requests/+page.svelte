@@ -674,7 +674,7 @@
 											<button type="button" class="small rack-toggle" aria-label={`${expanded[r.id] ? 'Hide' : 'Show'} rack for #${r.id}`} aria-expanded={!!expanded[r.id]} aria-controls={expanded[r.id] ? `rack-for-${r.id}` : undefined} onclick={() => showRack(r)}>{expanded[r.id] ? 'Hide rack' : 'Show rack'}</button>
 										{/if}
 										{#if r.status === 'pending' && r.type !== 'vm'}
-											<button type="button" class="small rack-toggle" aria-label={`${plan === r.id ? 'Hide' : 'Show'} capacity plan for #${r.id}`} aria-expanded={plan === r.id} aria-controls={plan === r.id ? `plan-for-${r.id}` : undefined} onclick={() => ((plan = plan === r.id ? 0 : r.id), (planWatts = null))}>{plan === r.id ? 'Hide plan' : 'Plan'}</button>
+											<button type="button" class="small rack-toggle" aria-label={plan === r.id ? `Hide plan for #${r.id}` : `Plan capacity for #${r.id}`} aria-expanded={plan === r.id} aria-controls={plan === r.id ? `plan-for-${r.id}` : undefined} onclick={() => ((plan = plan === r.id ? 0 : r.id), (planWatts = null))}>{plan === r.id ? 'Hide plan' : 'Plan'}</button>
 										{/if}
 									</div>
 									<div class="request-project">

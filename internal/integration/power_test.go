@@ -194,6 +194,12 @@ func TestPutPowerValidation(t *testing.T) {
 		powerBody("1", "pdu", ""),
 		powerBody("1", "pdu", "2026-12-27T12:05:00.000001Z"),
 		powerBody("1", "pdu", "2026-12-27T23:05:01+11:00"),
+		// Accepted by time.Parse: year 0 and zone offsets past ±14:00 or with minute 60.
+		powerBody("1", "pdu", "0000-01-01T00:00:00Z"),
+		powerBody("1", "pdu", "2026-12-28T11:00:00+24:00"),
+		powerBody("1", "pdu", "2026-12-28T01:00:00+14:60"),
+		powerBody("1", "pdu", "2026-12-28T01:00:00+13:60"),
+		powerBody("1", "pdu", "2026-12-28T01:00:00+14:01"),
 	} {
 		if code, _, raw := f.do("PUT", "/integrations/v1/racks/1/power", tokA, b); code != http.StatusBadRequest {
 			t.Errorf("%.80s: %d %s, want 400", b, code, raw)

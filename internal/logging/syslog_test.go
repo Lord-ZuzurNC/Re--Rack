@@ -140,6 +140,7 @@ func TestSyslogFromEnv(t *testing.T) {
 		{"port zero", "secret-host:0", "", "SYSLOG_ADDR must be host:port"},
 		{"port name", "secret-host:syslog", "", "SYSLOG_ADDR must be host:port"},
 		{"port too big", "secret-host:65536", "", "SYSLOG_ADDR must be host:port"},
+		{"signed port", "secret-host:+6514", "", "SYSLOG_ADDR must be host:port"},
 		{"missing ca", "h:6514", filepath.Join(dir, "secret-missing.pem"), "SYSLOG_CA_FILE is unreadable"},
 		{"bad ca", "h:6514", badPEM, "SYSLOG_CA_FILE holds no PEM certificate"},
 	} {

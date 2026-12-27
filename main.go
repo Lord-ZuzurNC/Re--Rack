@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +54,10 @@ func main() {
 	}
 	if mail.DevLog(mailer) {
 		slog.Warn("MAIL_DEV_LOG=true: mail, login tokens included, goes to stderr in plain text; development only")
+	}
+	cfg, err := serverSettings(os.Getenv)
+	if err != nil {
+		fatalConfig("server settings", err)
 	}
 	sys, snmp, met, err := observability(os.Getenv, mailer)
 	if err != nil {
@@ -117,12 +123,6 @@ func main() {
 		staticDir = "frontend/build"
 	}
 
-	interval, err := scheduler.Interval(os.Getenv)
-	if err != nil {
-		// The value is not echoed: it is arbitrary environment input.
-		slog.Error("startup failed", "step", "ALERT_INTERVAL", "error", "must be a positive Go duration such as 15m")
-		os.Exit(1)
-	}
 	alerter := scheduler.Alerter{DB: gdb, Mailer: mailer, Now: time.Now}
 	if snmp != nil {
 		alerter.SNMP = snmp.Send // before alerter.Tick below copies alerter
@@ -133,7 +133,7 @@ func main() {
 		go alerter.RunWebhook(ctx)
 		met.SetWebhookPending(func(ctx context.Context) (int64, error) { return scheduler.WebhookPending(ctx, gdb) })
 	}
-	go scheduler.Run(ctx, interval, observeTick(alerter.Tick, met.ObserveTick))
+	go scheduler.Run(ctx, cfg.interval, observeTick(alerter.Tick, met.ObserveTick))
 	if met != nil {
 		var dropped func() uint64
 		if sys != nil {
@@ -141,18 +141,10 @@ func main() {
 		}
 		met.SetSources(sqlDB, dropped, func(ctx context.Context) (int64, int64, error) { return scheduler.Pending(ctx, gdb) })
 	}
-	if u := strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"); u != "" {
-		// The value is not echoed: it could carry user:password@.
-		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
-			slog.Error("startup failed", "step", "PUBLIC_URL", "error", "must be an http(s) address such as https://rerack.example.com")
-			os.Exit(1)
-		}
-		handlers.PublicURL = u
-	}
+	handlers.PublicURL = cfg.publicURL
 
-	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now, PublicURL: handlers.PublicURL}, report.Specs(os.Getenv)); err != nil {
-		slog.Error("startup failed", "step", "report schedules", "error", "REPORT_*_SPEC must be a valid cron spec")
-		os.Exit(1)
+	if _, err := report.Start(ctx, report.Runner{DB: gdb, Mailer: mailer, Now: time.Now, PublicURL: handlers.PublicURL}, cfg.specs); err != nil {
+		fatalConfig("report schedules", errBadSpec) // checked above: unreachable
 	}
 
 	mux := http.NewServeMux()
@@ -160,16 +152,12 @@ func main() {
 	handlers.API(mux, gdb, mailer)
 	mux.Handle("GET /", http.FileServer(http.Dir(staticDir)))
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "2463"
-	}
 	// No WriteTimeout: it would cut long PDF/CSV exports. Bodies are capped at 1 MiB, so 30s read is ample.
 	var integ http.Handler // nil: integrations off
 	if services != nil {
 		integ = services.Handler(gdb)
 	}
-	srv := &http.Server{Addr: ":" + port, Handler: serverHandler(gdb, mux, met, integ),
+	srv := &http.Server{Addr: ":" + cfg.port, Handler: serverHandler(gdb, mux, met, integ),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second,
 		ErrorLog: logging.ServerErrorLog()}
 	slog.Info("listening", "addr", srv.Addr, "static_dir", staticDir)
@@ -199,6 +187,45 @@ func observability(getenv func(string) string, mailer mail.Mailer) (*logging.Sys
 		return nil, nil, nil, err
 	}
 	return sys, snmp, met, nil
+}
+
+// settings are the server's own variables.
+type settings struct {
+	interval  time.Duration
+	publicURL string
+	port      string
+	specs     map[string]string
+}
+
+// Their errors name variables, never values: PUBLIC_URL could carry user:password@.
+var (
+	errInterval  = errors.New("ALERT_INTERVAL must be a positive Go duration such as 15m")
+	errPort      = errors.New("PORT must be a TCP port from 1 to 65535")
+	errPublicURL = errors.New("PUBLIC_URL must be an http(s) address without credentials, such as https://rerack.example.com")
+	errBadSpec   = errors.New("REPORT_*_SPEC must be a valid cron spec")
+)
+
+// serverSettings checks the server's variables before the database and any
+// worker, so a bad value never migrates or half-starts.
+func serverSettings(getenv func(string) string) (settings, error) {
+	interval, err := scheduler.Interval(getenv)
+	if err != nil {
+		return settings{}, errInterval
+	}
+	s := settings{interval: interval, port: cmp.Or(getenv("PORT"), "2463"), specs: report.Specs(getenv)}
+	if n, err := strconv.ParseUint(s.port, 10, 16); err != nil || n == 0 {
+		return settings{}, errPort
+	}
+	if u := strings.TrimRight(getenv("PUBLIC_URL"), "/"); u != "" {
+		if p, err := url.Parse(u); err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" || p.User != nil {
+			return settings{}, errPublicURL
+		}
+		s.publicURL = u
+	}
+	if _, err := report.Parse(s.specs); err != nil {
+		return settings{}, errBadSpec
+	}
+	return s, nil
 }
 
 // observeTick reports each tick's end time and outcome to observe.

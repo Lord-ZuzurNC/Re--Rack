@@ -15,7 +15,7 @@
 	import type { Cable } from '#lib/power';
 	import { chips, contentsOf, exportQuery, indexInventory, inScope, keyOf, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText, plural } from './text';
-	import { capacityActive, capacityChips, capacityScope, rackFit, readCapacity, withCapacity } from '#lib/capacity';
+	import { capacityActive, capacityChips, capacityScope, orderPeriod, rackFit, readCapacity, withCapacity } from '#lib/capacity';
 	import type { Request } from '#lib/requests';
 	import Callout from './Callout.svelte';
 
@@ -154,10 +154,8 @@
 	onDestroy(() => clearTimeout(typing)); // or it would write the filter into the next page's URL
 	function apply(form: HTMLFormElement, replace = false, clearing = false) {
 		clearTimeout(typing);
-		const fields = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
-		// An end typed before its start would be dropped: swap them so neither bound is lost.
-		const [from, to] = [fields.get('period_from') ?? '', fields.get('period_to') ?? ''];
-		if (from && to && to < from) fields.set('period_from', to), fields.set('period_to', from);
+		// An end before its start swaps once settled (Enter, leaving the field, Clear), never while typing.
+		const fields = orderPeriod(new URLSearchParams(new FormData(form) as unknown as Record<string, string>), replace ? page.url.searchParams : undefined);
 		const q = withCapacity(withFilter(page.url.searchParams, readFilter(fields)), readCapacity(fields));
 		if (list && q.get('project') !== page.url.searchParams.get('project')) q.delete('milestone');
 		if (list && clearing) {
@@ -170,6 +168,8 @@
 	const isSelect = (e: Event) => e.target instanceof HTMLSelectElement;
 	const submit = (e: Event) => (e.preventDefault(), apply(formOf(e)));
 	const change = (e: Event) => isSelect(e) && apply(formOf(e)); // a text field's change (on blur) was applied as typed
+	// A date's change also fires per typed segment in some browsers: leaving the field settles it.
+	const settle = (e: FocusEvent) => (e.target as HTMLInputElement).type === 'date' && apply(formOf(e));
 	const input = (e: Event) => {
 		if (isSelect(e)) return;
 		const form = formOf(e);
@@ -227,7 +227,7 @@
 
 	{#if inv && s}
 		{#if foldable}<button class="phone-filter-toggle" type="button" aria-expanded={phoneFilters} aria-controls="view-filters" onclick={() => (phoneFilters = !phoneFilters)}>Filters ({active.length + Number(showKind)})</button>{/if}
-		<form class="filters" class:phone-folded={foldable && !phoneFilters} id="view-filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input}>
+		<form class="filters" class:phone-folded={foldable && !phoneFilters} id="view-filters" aria-label="Filter" onsubmit={submit} onchange={change} oninput={input} onfocusout={settle}>
 			<label>
 				Project
 				<select name="project" value={filter.project}>
@@ -276,7 +276,7 @@
 				<p role="status" data-capacity>
 					{#if requestsError}<strong>Capacity search unavailable, no rack shown:</strong> {requestsError}
 					{:else if !requests}Capacity search: loading requests…
-					{:else}Capacity search: <span class="tabular">{plural(s.racks.size, 'rack')}</span> fit.{/if}
+					{:else}Capacity search: <span class="tabular">{plural(s.racks.size, 'rack')}</span> {s.racks.size === 1 ? 'fits' : 'fit'}.{/if}
 					{#if narrowed.unknown.length}<strong>Unknown, left out:</strong> {narrowed.unknown.join('; ')}.{/if}
 					{#if formats.length}Exports ignore the period and headroom.{/if}
 				</p>

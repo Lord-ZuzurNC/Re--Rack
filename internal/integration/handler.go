@@ -227,7 +227,8 @@ func putTicket(db *gorm.DB, w http.ResponseWriter, r *http.Request, a *account) 
 		case !errors.Is(err, gorm.ErrRecordNotFound):
 			return err
 		}
-		t.LinkedAt = time.Now().UTC()
+		// At PostgreSQL's precision, so a replay answers the same linked_at.
+		t.LinkedAt = time.Now().UTC().Truncate(time.Microsecond)
 		status = http.StatusCreated
 		return tx.Omit(clause.Associations).Create(&t).Error
 	})

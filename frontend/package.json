@@ -10,7 +10,7 @@
     "dev": "vite dev",
     "build": "node node_modules/vite/bin/vite.js build",
     "check": "node node_modules/@sveltejs/kit/src/cli.js sync && node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json && node node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.json",
-    "test": "node node_modules/vitest/vitest.mjs run",
+    "test": "node node_modules/vitest/vitest.mjs run --exclude \"**/.stryker-tmp/**\"",
     "test:mutation": "node node_modules/@stryker-mutator/core/bin/stryker.js run"
   },
   "devDependencies": {
