@@ -1113,7 +1113,9 @@ viewing one is not enough.
 - **Run state.** A schedule keeps its last run, scheduled or asked for: when, a result,
   and a sentence on it. The result is `sent` (stored and mailed to every recipient),
   `not-mailed` (stored, nobody mailed: a `MAIL_DEV_LOG` test stack without SMTP, or no recipient yet) or
-  `failed` (not generated, or a mail failed). The Reports page shows it as a worded badge,
+  `failed` (not generated, or a mail failed). A failed run's sentence names the error kind
+  only, never database or mail relay text; sentences stored before 0.10.0 are redacted when
+  the server starts. The Reports page shows it as a worded badge,
   and says so beforehand when the server has no mail set up. Each schedule counts its
   recipients rather than listing them ("Mailed to 13 people (everyone on Orion who has
   logged in)", their addresses one disclosure away), worded by what happened: mailed on
@@ -1225,7 +1227,8 @@ sidebar's foot, flush with it, below the groups above it however short those are
   then a left-aligned sheet: the running version, the day it was built, the GitHub repo and
   its MIT license, the credits (fonts and palette, each with its license) and support. A
   link that opens a new tab says so. Version string
-  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta, said under it), e.g. `0.1.1b`: the git tag without
+  is `MAJOR.MINOR.PATCH` + stage suffix (`b` for beta, said under it; none for a stable
+  release such as `0.10.0`), e.g. `0.1.1b`: the git tag without
   its `v`, then `commit <hash>`, the short hash of the commit built, e.g.
   `0.1.1b, commit 0aa8898`. Both are injected at build time, with the build's date (the Docker build's
   `RERACK_VERSION` and `RERACK_COMMIT` arguments, set by the publish workflow from

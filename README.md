@@ -28,7 +28,8 @@ Read more:
 - [`docs/API.md`](docs/API.md): the HTTP API, route by route.
 - [`docs/integrations.openapi.yaml`](docs/integrations.openapi.yaml): the integrations API
   and alert webhook, as OpenAPI 3.1.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md): milestone history, M0 to M11, all done.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md): milestone history, M0 to M12 (v0.10.0 Enterprise
+  Integration), all done.
 
 ## Deploy with Docker Compose
 
@@ -512,9 +513,44 @@ afterwards with `down -v` using the same file and project flags.
    dump is the rollback.
 3. Run `docker compose pull`, then `docker compose up -d`, then check `/healthz`.
 
-`docker-compose.yml` follows `latest`. To pin a release, set the `re-rack` image to
-`ghcr.io/lord-zuzurnc/re--rack:<tag>`. The PostgreSQL image is pinned to 18.x: a new
-major version needs a dump and restore, not just a new tag.
+`docker-compose.yml` follows `latest`, which the publish workflow moves on every push to
+`main`, not on tags. To pin a release, set the `re-rack` image to the git tag exactly,
+`v` included: `ghcr.io/lord-zuzurnc/re--rack:v0.10.0`, not `:0.10.0`. Each tag pushed
+gets that image only after CI passes, so check that it exists before pulling. The
+PostgreSQL image is pinned to 18.x: a new major version needs a dump and restore, not
+just a new tag.
+
+### Upgrading to 0.10.0
+
+Starting from 0.9.28b or earlier 0.9.x (see also [Migrating from 0.9.x](#migrating-from-09x)
+for mail):
+
+1. Take and check a dump as in [Backup and restore](#backup-and-restore), app running.
+   The first 0.10.0 boot adds tables (audit, outboxes, alert episodes, ticket links, rack
+   power) and rewrites old report failure details (below); there is no downgrade, so that dump is the way back to 0.9.x.
+2. Pin `image: ghcr.io/lord-zuzurnc/re--rack:v0.10.0` in `docker-compose.yml`, then
+   `docker compose pull re-rack` and `docker compose up -d`, and check `/healthz`.
+3. If it exits with `startup failed` at a `... settings` step, nothing was migrated:
+   0.10.0 checks `PORT` (1 to 65535), `PUBLIC_URL` (an `http(s)` address, now refused
+   with `user:password@`), `ALERT_INTERVAL`, `REPORT_*_SPEC` and the optional supervision
+   and integration variables before touching the database. Fix the named variable and
+   start again. At a later step (`db connect`, a `migrate ...` step, `redact report
+   details` or after), part of the migration may already have run: fix the cause and
+   start 0.10.0 again, or restore the step 1 dump to go back to 0.9.x.
+
+The audit trail, the alert-mail queue and the new view and rack tools are on after the
+upgrade. Only supervision, integrations and the webhook stay off until their variables are
+set, so an unchanged `.env` (with mail set) starts as before.
+
+**Old report failure details.** Before 0.10.0, a failed scheduled-report run stored the raw
+error as its *last run* sentence: it could quote database errors or the mail relay's
+reply, recipient addresses included, to everyone who sees that schedule. 0.10.0 stores
+only the error kind, and on every boot, after migrating, rewrites any older failed-run
+sentence to `report not generated (redacted)` or, when the report was stored,
+`report <id> stored, but not mailed to everyone (redacted)`. Status, times and stored
+reports are unchanged; a sentence already in the new form is kept. The step 1 dump, and
+older dumps, still hold the old sentences: keep them as private as before, and purge them
+under your retention policy.
 
 ## For contributors
 

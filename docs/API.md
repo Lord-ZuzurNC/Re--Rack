@@ -603,7 +603,10 @@ view the report, are not deactivated and have logged in at least once (`last_log
 Each schedule carries its last run: `last_run_at`, `last_run_detail` (a sentence) and
 `last_run_status`: `""` before the first run, `sent` (stored and mailed to every
 recipient), `not-mailed` (stored; mail is off or there is no recipient) or `failed` (not
-generated, or a mail failed).
+generated, or a mail failed). A `failed` detail names the error kind only,
+`report not generated (<kind>)` or `report <id> stored, but not mailed to everyone (<kind>)`,
+never SQL or relay text; a failed detail stored before 0.10.0 is rewritten on boot with
+`redacted` as its kind.
 
 ### Settings and deletion
 

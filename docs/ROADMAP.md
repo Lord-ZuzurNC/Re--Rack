@@ -1,30 +1,10 @@
 # Re::Rack — Development Roadmap
 
-> **Next: v0.10.0 — Enterprise Integration** (provisional title, future release). Version
-> numbers are indicative, one per step. Steps beta.1 to beta.6 are implemented on the
-> feature branch; no pre-release has been published.
->
-> - **v0.10.0-beta.1 — Operations** `[x]` (on branch, not published): JSON logging,
->   sensitive data protection, admin audit API, durable alert email retries.
-> - **v0.10.0-beta.2 — Supervision** `[x]` (on branch, not published): syslog over TLS,
->   Bearer-protected Prometheus metrics, outbound SNMPv3 Informs, all off by default.
-> - **v0.10.0-beta.3 — Integrations** `[x]` (on branch, not published): project-scoped
->   service accounts (`SERVICE_ACCOUNTS`), read API for requests and alerts, idempotent
->   ITSM ticket link, signed HTTPS alert webhook with replay protection, all off by default.
-> - **v0.10.0-beta.4 — Capacity planning** `[x]` (on branch, not published): free-U search
->   over a period and a power headroom, 7-day delay simulation listing new conflicts, and
->   alternative placements on a pending request. Read-only and computed in the browser;
->   no API change.
-> - **v0.10.0-beta.5 — Field work** `[x]` (on branch, not published): printable QR rack
->   label (rack link only, sign-in still required), read-only comparison of pasted asset IDs
->   with `asset-<id>` tags, and a downloadable text report handed to support by hand.
->   Computed in the browser; no API change.
-> - **v0.10.0-beta.6 — Telemetry** `[x]` (on branch, not published): a `power:write`
->   service account pushes the latest measured watts of one of its project's racks; the
->   rack page compares it with the planned cabled load, flags it stale after 15 minutes and
->   refreshes on demand. Latest value only: no history, polling, alert or planning change.
+> **v0.10.0 — Enterprise Integration** (M12 below, `[x]`): the stable `v0.10.0`, built in
+> six steps and audited.
 
-The completed milestone history: every milestone below, M0 to M11, is done. It was the
+The milestone history: M0 to M11 were planned up front and are done; M12 was added after
+them and is done. M0 to M11 were the
 plan derived from `docs/SPEC.md`, kept as written when planned except where noted, and
 `docs/SPEC.md` describes the app as it is now. Each milestone was sequential unless noted
 otherwise, and each ended in a state that could be exercised end-to-end (API calls or UI),
@@ -209,6 +189,37 @@ current filter (and floor / sort), available to every role that sees the view.
 **Depends on:** all prior milestones.
 **Done when:** a fresh `docker-compose up` on a clean environment reaches a usable,
 fully-navigable app with no placeholder screens left.
+
+## M12 — v0.10.0 Enterprise Integration `[x]`
+**Goal:** run Re::Rack inside an enterprise toolchain without changing its planning model.
+Built in six steps, numbered `v0.10.0-beta.1` to `beta.6` in their commit subjects only.
+- **beta.1 — Operations:** JSON logs that leave out tokens, emails, bodies and SQL; an
+  admin audit API (`GET /api/v1/audit`); an alert-mail outbox with retries.
+- **beta.2 — Supervision:** Bearer-protected Prometheus metrics, syslog over TLS and
+  SNMPv3 Informs, each off until configured.
+- **beta.3 — Integrations:** project-scoped service accounts (`SERVICE_ACCOUNTS`), read
+  routes for requests and alerts, an idempotent ITSM ticket link and a signed HTTPS alert
+  webhook, each off until configured.
+- **beta.4 — Capacity planning:** free-U search over a period with a power headroom,
+  7-day delay simulation and alternative placements on a pending request. Computed in the
+  browser, no API change.
+- **beta.5 — Field work:** printable QR rack label (rack link only, sign-in still
+  required), pasted asset IDs compared with `asset-<id>` tags, and a text report the user
+  hands to support. Computed in the browser, no API change.
+- **beta.6 — Telemetry:** a `power:write` service account pushes a rack's latest measured
+  watts; the rack page compares it with the planned cabled load. Latest value only.
+- **Audit fixes:** failed report runs keep only an error kind, and failed-run details
+  stored by 0.9.x are redacted on boot; server settings (`PORT`,
+  `PUBLIC_URL` without credentials, `REPORT_*_SPEC`) are checked before the database;
+  ids above PostgreSQL `bigint` and out-of-range timestamps are refused; a rack shows only
+  its current project's power reading; invitation confirmation keeps the invitation when
+  account creation or its mail fails.
+
+**Depends on:** M11.
+**Done when:** every integration stays off with its variables unset, the upgrade from
+0.9.28b runs its migrations on boot (new tables, plus redaction of failed report details
+stored by 0.9.x), and `v0.10.0` ships as a stable tag that
+`.github/workflows/docker-publish.yml` turns into an image and a GitHub release.
 
 ## Risk points watched during development
 

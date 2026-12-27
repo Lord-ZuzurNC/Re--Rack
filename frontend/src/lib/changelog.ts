@@ -7,6 +7,33 @@ export type Release = { version: string; date: string; summary: string; changes?
 
 export const CHANGELOG: Release[] = [
 	{
+		version: '0.10.0',
+		date: '2026-12-27',
+		summary: 'Enterprise Integration: an audit trail, supervision, scoped integrations, capacity planning, field checks and rack power readings. Supervision and integrations stay off until configured.',
+		changes: {
+			new: [
+				'Admins can read an audit trail of changes to inventory, projects, milestones, accounts, roles and request decisions.',
+				'Alert mails wait in a queue and are retried when the mail server is down, instead of being lost.',
+				'Servers can be watched with Prometheus metrics, send their logs to syslog over TLS and announce alerts as SNMPv3 Informs.',
+				'Each project can give its ITSM or monitoring tools their own access to read its requests and alerts, link a request to a ticket and push rack power readings.',
+				'Alerts can be sent to one signed HTTPS webhook.',
+				'The views can search for racks with enough free U over a period and enough power headroom.',
+				'A pending request shows what a 7-day delay would break and where else it would fit.',
+				'A rack page prints a QR label, compares the asset IDs you read on site with its tagged items and saves a text report for support.',
+				'A rack page shows the latest measured power next to the planned load, and says when it is stale.'
+			],
+			changed: [
+				'A failed report run says only what kind of error it was, never mail server or database messages. Older failure messages are replaced when the server starts.',
+				'The server refuses to start on an invalid port, a public address holding a password or a wrong report schedule, before touching the database.'
+			],
+			fixed: [
+				'An invitation whose account could not be created or mailed stays as it was instead of being lost.',
+				'Dates before year 1 or with an impossible time zone are refused.',
+				'A rack shows only power readings pushed by its current project.'
+			]
+		}
+	},
+	{
 		version: '0.9.28b',
 		date: '2026-12-18',
 		summary: 'Edits from an old tab no longer undo newer changes, expired reservations can be renewed, and large sites load and report much faster.',
