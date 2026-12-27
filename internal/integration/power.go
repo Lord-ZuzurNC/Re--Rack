@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,8 +27,8 @@ var (
 // racks. Only a strictly newer measured_at replaces it; the same one again
 // with the same watts and source is an idempotent replay.
 func putPower(db *gorm.DB, w http.ResponseWriter, r *http.Request, a *account) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
-	if err != nil || id == 0 {
+	id, ok := pathID(r.PathValue("id"))
+	if !ok {
 		fail(w, http.StatusNotFound, "rack not found")
 		return
 	}
@@ -49,12 +48,12 @@ func putPower(db *gorm.DB, w http.ResponseWriter, r *http.Request, a *account) {
 		fail(w, http.StatusBadRequest, "measured_at must be an RFC 3339 time with Z or an offset")
 		return
 	}
-	p := models.RackPower{RackID: uint(id), ProjectID: a.projectID, Watts: *in.Watts, Source: *in.Source, MeasuredAt: at}
+	p := models.RackPower{RackID: id, ProjectID: a.projectID, Watts: *in.Watts, Source: *in.Source, MeasuredAt: at}
 	if err := p.Validate(now()); err != nil {
 		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), models.ErrInvalid.Error()+": "))
 		return
 	}
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var rack models.Rack
 		// The rack lock serializes writers on this rack's measurement.
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "project_id").

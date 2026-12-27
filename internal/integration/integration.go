@@ -79,8 +79,8 @@ func FromEnv(getenv func(string) string) (*Services, error) {
 		if !tokenPattern.MatchString(a.Token) {
 			return nil, fmt.Errorf("SERVICE_ACCOUNTS %q: token must be at least 32 random bytes, base64url or hex encoded", a.Name)
 		}
-		// PostgreSQL ids are bigint: a larger id could never match and would fail every query.
-		if a.ProjectID == 0 || a.ProjectID > math.MaxInt64 {
+		// JSON decoding into uint already refuses ids past 32 bits on 386; PostgreSQL bigint caps the rest.
+		if a.ProjectID == 0 || uint64(a.ProjectID) > math.MaxInt64 {
 			return nil, fmt.Errorf("SERVICE_ACCOUNTS %q: project_id must be 1 to %d", a.Name, int64(math.MaxInt64))
 		}
 		if len(a.Scopes) == 0 {

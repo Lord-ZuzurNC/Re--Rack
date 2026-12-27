@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -81,6 +82,17 @@ func page(r *http.Request) (limit int, after uint64, ok bool) {
 		after = n
 	}
 	return limit, after, true
+}
+
+// pathID reads a positive id that fits both uint (32 bits on 386) and a
+// PostgreSQL bigint, so a wider value can never wrap onto another row.
+func pathID(s string) (uint, bool) {
+	// Bit size 0 parses at uint width so 32-bit builds cannot wrap; the cap keeps ids within signed 64 bits.
+	n, err := strconv.ParseUint(s, 10, 0)
+	if err != nil || n == 0 || n > math.MaxInt64 {
+		return 0, false
+	}
+	return uint(n), true
 }
 
 type ticketOut struct {
@@ -175,8 +187,8 @@ var (
 )
 
 func putTicket(db *gorm.DB, w http.ResponseWriter, r *http.Request, a *account) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
-	if err != nil || id == 0 {
+	id, ok := pathID(r.PathValue("id"))
+	if !ok {
 		fail(w, http.StatusNotFound, "request not found")
 		return
 	}
@@ -190,13 +202,13 @@ func putTicket(db *gorm.DB, w http.ResponseWriter, r *http.Request, a *account) 
 		fail(w, http.StatusBadRequest, "body must be one JSON object {reference, url} of at most 4096 bytes")
 		return
 	}
-	t := models.RequestTicket{RequestID: uint(id), Reference: in.Reference, URL: in.URL, Service: a.name}
+	t := models.RequestTicket{RequestID: id, Reference: in.Reference, URL: in.URL, Service: a.name}
 	if err := t.Validate(); err != nil {
 		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), models.ErrInvalid.Error()+": "))
 		return
 	}
 	status := http.StatusOK
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var req models.Request
 		// The request lock serializes writers on this request's ticket.
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "project_id").

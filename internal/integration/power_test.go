@@ -132,6 +132,10 @@ func TestPutPowerTargets(t *testing.T) {
 		{"/integrations/v1/racks/0/power", tokA},
 		{"/integrations/v1/racks/x/power", tokA},
 		{"/integrations/v1/racks/-1/power", tokA},
+		{"/integrations/v1/racks/4294967297/power", tokA}, // rack 1 on a 32-bit uint
+		{"/integrations/v1/racks/9223372036854775807/power", tokA},
+		{"/integrations/v1/racks/9223372036854775808/power", tokA},
+		{"/integrations/v1/racks/18446744073709551617/power", tokA},
 	} {
 		if code, _, raw := f.do("PUT", tc.path, tc.token, body); code != http.StatusNotFound || raw != missing {
 			t.Errorf("%s: %d %s, want the missing-rack 404", tc.path, code, raw)

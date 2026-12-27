@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -94,8 +95,12 @@ func TestFromEnv(t *testing.T) {
 			t.Errorf("error leaks input: %v", err)
 		}
 	}
-	if s, err := FromEnv(env(one(q("x"), q(tok), "9223372036854775807", `["alerts:read"]`))); err != nil || s.accounts[0].projectID != 1<<63-1 {
-		t.Errorf("max int64 project_id: %v, %v", s, err)
+	// A 32-bit uint must refuse ids it would wrap (4294967297 → 1); a 64-bit one keeps the bigint range.
+	for _, id := range []uint64{1<<32 + 1, math.MaxInt64} {
+		s, err := FromEnv(env(one(q("x"), q(tok), strconv.FormatUint(id, 10), `["alerts:read"]`)))
+		if fits := id <= math.MaxUint; fits && (err != nil || uint64(s.accounts[0].projectID) != id) || !fits && (err == nil || s != nil) {
+			t.Errorf("project_id %d: %v, %v", id, s, err)
+		}
 	}
 }
 
@@ -172,6 +177,14 @@ func ids(out map[string]any) []float64 {
 	return got
 }
 
+func TestPathIDMaxInt64(t *testing.T) {
+	// MaxInt64 is the inclusive cap on 64-bit builds; 386 rejects it at uint width.
+	id, ok := pathID(strconv.FormatUint(math.MaxInt64, 10))
+	if want := strconv.IntSize == 64; ok != want || want && uint64(id) != math.MaxInt64 {
+		t.Fatalf("pathID(MaxInt64) = %d, %v; want ok=%v", id, ok, want)
+	}
+}
+
 func TestAuthAndScope(t *testing.T) {
 	f := newFixture(t)
 	for _, tc := range []struct{ method, path, token string }{
@@ -237,7 +250,10 @@ func TestListRequests(t *testing.T) {
 	if _, out, _ := f.do("GET", "/integrations/v1/requests?limit=1", tokA, ""); !equal(ids(out), 1) {
 		t.Errorf("limit 1 = %v", ids(out))
 	}
-	for _, q := range []string{"limit=0", "limit=201", "limit=x", "limit=", "limit=1&limit=2", "after=-1", "after=x"} {
+	if code, out, _ := f.do("GET", "/integrations/v1/requests?after=9223372036854775807", tokA, ""); code != http.StatusOK || !equal(ids(out)) {
+		t.Errorf("after max bigint: %d %v", code, ids(out))
+	}
+	for _, q := range []string{"limit=0", "limit=201", "limit=x", "limit=", "limit=1&limit=2", "after=-1", "after=x", "after=9223372036854775808", "after=18446744073709551616"} {
 		if code, _, _ := f.do("GET", "/integrations/v1/requests?"+q, tokA, ""); code != http.StatusBadRequest {
 			t.Errorf("?%s: %d, want 400", q, code)
 		}
@@ -293,7 +309,10 @@ func TestPutTicket(t *testing.T) {
 	if got := list["items"].([]any)[0].(map[string]any)["ticket"].(map[string]any); got["reference"] != "INC-0042" || got["url"] != "https://itsm.example/browse/INC-0042" {
 		t.Errorf("listed ticket = %v", got)
 	}
-	for _, p := range []string{"/integrations/v1/requests/6/ticket", "/integrations/v1/requests/99/ticket", "/integrations/v1/requests/0/ticket", "/integrations/v1/requests/x/ticket"} {
+	// 4294967297 wraps to 1 in a 32-bit uint; the others exceed bigint or uint64.
+	for _, p := range []string{"/integrations/v1/requests/6/ticket", "/integrations/v1/requests/99/ticket", "/integrations/v1/requests/0/ticket", "/integrations/v1/requests/x/ticket",
+		"/integrations/v1/requests/4294967297/ticket", "/integrations/v1/requests/9223372036854775807/ticket",
+		"/integrations/v1/requests/9223372036854775808/ticket", "/integrations/v1/requests/18446744073709551617/ticket"} {
 		if code, _, _ := f.do("PUT", p, tokA, body); code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", p, code)
 		}
