@@ -16,6 +16,8 @@ the current app. Its figures and racks are fictional.*
 
 - **Plan** buildings, floor plans and rooms, then racks and their U positions.
 - **Reserve** space ahead of delivery, through requests approved within the target project.
+- **Forecast** capacity: search racks with free U over a period and a power headroom,
+  simulate a 7-day delay and see alternative placements before approving. Advisory only.
 - **Track** projects, tags, power, project milestones and alerts.
 - **Report** on demand or on a schedule, as PDF or by mail.
 

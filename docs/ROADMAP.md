@@ -1,7 +1,7 @@
 # Re::Rack — Development Roadmap
 
 > **Next: v0.10.0 — Enterprise Integration** (provisional title, future release). Version
-> numbers are indicative, one per step. Steps beta.1 to beta.3 are implemented on the
+> numbers are indicative, one per step. Steps beta.1 to beta.4 are implemented on the
 > feature branch; no pre-release has been published.
 >
 > - **v0.10.0-beta.1 — Operations** `[x]` (on branch, not published): JSON logging,
@@ -11,7 +11,10 @@
 > - **v0.10.0-beta.3 — Integrations** `[x]` (on branch, not published): project-scoped
 >   service accounts (`SERVICE_ACCOUNTS`), read API for requests and alerts, idempotent
 >   ITSM ticket link, signed HTTPS alert webhook with replay protection, all off by default.
-> - **v0.10.0-beta.4 — Capacity planning** `[ ]`.
+> - **v0.10.0-beta.4 — Capacity planning** `[x]` (on branch, not published): free-U search
+>   over a period and a power headroom, 7-day delay simulation listing new conflicts, and
+>   alternative placements on a pending request. Read-only and computed in the browser;
+>   no API change.
 > - **v0.10.0-beta.5 — Field work** `[ ]`.
 > - **v0.10.0-beta.6 — Telemetry** `[ ]`.
 

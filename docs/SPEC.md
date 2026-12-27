@@ -634,6 +634,22 @@ from an *Edit* button there, nowhere else.
   blocker. Reject asks for confirmation of finality and an optional reason, shown as
   “Rejected: <reason>”. The project manager override rules still apply. VM hosting
   never conflicts: a server hosts many projects' VMs.
+- **Delay and alternatives.** A pending request other than VM hosting offers **Plan**,
+  carried in the URL as `plan` (and `plan_w` for the power). It is advisory and read-only:
+  nothing is reserved or changed, and approval still checks live occupancy.
+  - *Delay by 7 days* moves both ends of the window 7 days later (an open end stays open)
+    and lists only the **new** conflicts: pending or approved requests that conflict with
+    the delayed window under the rules above and did not with the filed one. A request
+    with no window has nothing to delay.
+  - *Alternative placements*, for a rack-position request with a U position, lists where
+    else it would fit, for the window as filed or delayed: racks its project may file on
+    (its own and internal ones), each free run at least its height on its rails (both for
+    full depth or an unknown rail, the rear for a power-supply; a 2-posts rack takes the
+    front rail only), named by rack and the lowest U range of the run. The period and
+    unknown rules are those of the capacity search (§10). Its own filed slot always counts
+    as held, so every answer is another place. **Power needed (W)** additionally asks that
+    much headroom of the rack, estimated as in the capacity search (§10), with no promise
+    that the item can be cabled there. Racks with an unknown are listed apart, never as a fit.
 - Every date shown as text, in the UI, alert and notification messages and PDF reports,
   reads **day, short English month, year** ("6 Dec 2026", never mistaken for another day;
   a time, where one is shown, follows as HH:MM, UTC); date inputs keep the browser's own
@@ -647,7 +663,7 @@ summary, the requests, reports, Projects, Tags and account-role lists), follows 
 its color, grey for none; a select's options and tooltips stay plain text.
 
 Filtering shared across all 3 views: **project, tag, name, free-U, power-usage, reservation
-status**.
+status**, plus the capacity search below.
 
 **Filter semantics.** Each dimension is judged per object (the five kinds of §3); the set
 dimensions combine with AND. The filter is carried in the URL, so it follows the user from
@@ -666,6 +682,38 @@ one view to the next.
   nor does a value in `V`.
 - **reservation status**: `none` (no window), `upcoming` (before `from`), `active`, or
   `expired` (after `to`), with both ends counted as whole days.
+
+**Capacity search.** Under *More filters*, three more fields turn the views into a search
+for racks with room: **Free from**, **Free until** and **Power headroom at least (W)**,
+carried in the URL as `period_from`, `period_to` and `budget`. With any of them set, only
+racks that pass the other filters themselves stay in scope. It is computed in the browser
+from data the reader already loads, so the SVG and PDF exports ignore these three fields.
+
+- **Period**: whole UTC days, both ends included. An empty start means from now, an empty
+  end means for good. Entered in the form, an end before its start swaps with it, so
+  neither bound is lost; in a URL such an end is dropped. A run is free in the period when
+  no mounted item occupies it and no pending or approved rack-position request whose window
+  shares a day with the period holds it. A window ending on the day before the period, or
+  starting on the day after, holds nothing. A rejected request holds nothing. A mounted
+  item always occupies its U, whatever its own reservation window: an expired reservation
+  is still in the rack. A request with an unknown rail holds both rails. The rack needs a
+  free run of the free-U size, or of half a U when none is set.
+- **Power headroom**: an estimate in watts (§8 conversion, summed in milliwatts), at least
+  the value asked: the sum of the `maximum_draw` of the rack's power-supplies minus the
+  larger of two loads, the declared total (the `power_usage` of the other items mounted in
+  the rack) and the cabled total (the `load_watts` of the rack's power-supplies, which
+  counts everything cabled to them, items in other racks included). An item declaring no
+  `power_usage` adds nothing, as in §8. It is no promise that the item can be cabled: free
+  sockets, phases and breakers are not checked.
+- **Unknown is never free.** A rack is left out and named in the status line, with the
+  reason, when its height is missing, a mounted item has no U position (a 0U power-supply
+  aside), no height or, at half depth, no rail, or a holding request has no position or
+  height. With a headroom asked, so is a rack where no power-supply declares a
+  `maximum_draw`, or where any declared value is in `V` or another unit that does not
+  convert, or where a power-supply lists `incomparable_loads` (a cabled consumer in `V`
+  left out of its `load_watts`, even one in another rack). The requests are fetched only once a search is on; while they load, or if they
+  fail, no rack is shown as fitting and the status line says so, the filters staying
+  available to change or remove.
 
 **In scope**: an object that passes, or a rack holding one. A name search on the device
 list's All view requires each returned object's own name to match, racks included.

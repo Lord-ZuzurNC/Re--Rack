@@ -13,8 +13,10 @@
 	import Bell from '#lib/Bell.svelte';
 	import { breathing, covers, type Milestone } from '#lib/milestones';
 	import type { Cable } from '#lib/power';
-	import { chips, exportQuery, indexInventory, inScope, keyOf, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
+	import { chips, contentsOf, exportQuery, indexInventory, inScope, keyOf, kindLabel, ofKinds, OBJ_PATHS, PLACE_PATHS, readFilter, RESERVATIONS, scope, withFilter, type Filter, type Inventory, type Obj, type ObjKind, type Scope } from '#lib/scope';
 	import { errorText, plural } from './text';
+	import { capacityActive, capacityChips, capacityScope, rackFit, readCapacity, withCapacity } from '#lib/capacity';
+	import type { Request } from '#lib/requests';
 	import Callout from './Callout.svelte';
 
 	// `formats` the view exports in (SPEC §14), `extra` its own state the export needs (device-list's sort);
@@ -66,7 +68,32 @@
 	const milestoneFilter = $derived(view === 'device-list' ? events.find((ev) =>
 		String(ev.id) === page.url.searchParams.get('milestone') && String(ev.project_id) === filter.project
 	) : undefined);
-	const s = $derived(inv && scope(inv.entries, inv.projects, filter, today, inv.index));
+	// The capacity search (SPEC §10): the period and headroom narrow the scope to the racks that fit.
+	// Fetched only once a search is on, so the ordinary views never wait on it.
+	let requests = $state<Request[] | null>(null);
+	let requestsError = $state('');
+	let requestsLoading = false;
+	const capacity = $derived(readCapacity(page.url.searchParams));
+	const searching = $derived(capacityActive(capacity));
+	$effect(() => {
+		if (!searching || requests || requestsLoading) return;
+		requestsLoading = true;
+		requestsError = '';
+		api<Request[]>('GET', 'requests').then((list) => (requests = list), (err) => (requestsError = errorText(err))).finally(() => (requestsLoading = false));
+	});
+	const narrowed = $derived.by(() => {
+		if (!inv) return null;
+		const base = scope(inv.entries, inv.projects, filter, today, inv.index);
+		if (!searching) return { scope: base, unknown: [] };
+		// Not loaded yet or failed: no rack is shown as free, but the filters stay on screen to change.
+		const filed = requests;
+		if (!filed) return { scope: { items: new Set<string>(), racks: new Set<number>(), free: base.free }, unknown: [] };
+		const { index } = inv;
+		const fits = new Map(inv.entries.filter((e) => e.kind === 'rack').map((r) => [r.item.id, rackFit(r.item, contentsOf(index, r.item.id), filed, capacity)]));
+		const out = capacityScope(base, fits, capacity, filter.freeU);
+		return { scope: out.scope, unknown: out.unknown.map((id) => `${index.byKey.get(`rack:${id}`)!.item.name} (${fits.get(id)!.unknown.join(', ')})`) };
+	});
+	const s = $derived(narrowed?.scope);
 	const tags = $derived(inv ? [...new Set([...inv.entries.flatMap((e) => e.item.tags), ...inv.projects.flatMap((p) => [p.tag, ...(p.tags ?? [])])])].sort() : []);
 	const shown = $derived(inv && s ? ofKinds(inv.entries.filter((e) => inScope(e, s)), kinds) : []);
 	const rackCount = $derived(shown.filter((e) => e.kind === 'rack').length);
@@ -74,7 +101,7 @@
 	const showKind = $derived(kinds.length > 0 && !title);
 	const active = $derived.by(() => {
 		if (!inv) return [];
-		const result = chips(filter, inv.projects);
+		const result = [...chips(filter, inv.projects), ...capacityChips(capacity)];
 		if (!list) return result;
 		const building = Number(page.url.searchParams.get('building'));
 		if (building) result.push({ key: 'building', label: 'Building: ' + (inv.places.building?.find(p => p.id === building)?.name ?? '#' + building) });
@@ -82,8 +109,8 @@
 		if (milestoneFilter) result.push({ key: 'milestone', label: `Milestone: ${milestoneFilter.name} · ${formatDate(milestoneFilter.from)} – ${formatDate(milestoneFilter.to)}` });
 		return result;
 	});
-	const moreCount = $derived(active.filter(c => ['tag', 'power', 'reservation'].includes(c.key) || (!promoteFree && c.key === 'free_u')).length);
-	const query = $derived(withFilter(new URLSearchParams(), filter).toString());
+	const moreCount = $derived(active.filter(c => ['tag', 'power', 'reservation', 'period_from', 'period_to', 'budget'].includes(c.key) || (!promoteFree && c.key === 'free_u')).length);
+	const query = $derived(withCapacity(withFilter(new URLSearchParams(), filter), capacity).toString());
 
 	onMount(async () => {
 		try {
@@ -127,7 +154,11 @@
 	onDestroy(() => clearTimeout(typing)); // or it would write the filter into the next page's URL
 	function apply(form: HTMLFormElement, replace = false, clearing = false) {
 		clearTimeout(typing);
-		const q = withFilter(page.url.searchParams, readFilter(new URLSearchParams(new FormData(form) as unknown as Record<string, string>)));
+		const fields = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
+		// An end typed before its start would be dropped: swap them so neither bound is lost.
+		const [from, to] = [fields.get('period_from') ?? '', fields.get('period_to') ?? ''];
+		if (from && to && to < from) fields.set('period_from', to), fields.set('period_to', from);
+		const q = withCapacity(withFilter(page.url.searchParams, readFilter(fields)), readCapacity(fields));
 		if (list && q.get('project') !== page.url.searchParams.get('project')) q.delete('milestone');
 		if (list && clearing) {
 			for (const c of active) q.delete(c.key);
@@ -221,6 +252,12 @@
 						{#each RESERVATIONS as r (r)}<option>{r}</option>{/each}
 					</select>
 				</label>
+				<fieldset class="capacity">
+					<legend>Capacity search</legend>
+					<label title="First day the space must be free. Empty: from now.">Free from <input name="period_from" type="date" max={capacity.to || undefined} value={capacity.from} /></label>
+					<label title="Last day the space must be free. Empty: for good.">Free until <input name="period_to" type="date" min={capacity.from || undefined} value={capacity.to} /></label>
+					<label title="Estimate: the maximum draw of the rack's power supplies minus the larger of the load declared by its mounted items and the load cabled to its supplies, other racks included. Does not check that cabling is possible.">Power headroom at least (W) <input name="budget" type="number" min="0" step="any" value={capacity.budget ?? ''} /></label>
+				</fieldset>
 			</div>
 		</form>
 		<div class="bar">
@@ -234,6 +271,15 @@
 						<li data-chip={c.key}>{c.label} <a href={without(c.key)} data-remove-chip onclick={removeChip} aria-label="Remove filter {c.label}" title="Remove filter {c.label}" data-sveltekit-reset="false"><span aria-hidden="true">×</span></a></li>
 					{/each}
 				</ul>
+			{/if}
+			{#if searching && narrowed}
+				<p role="status" data-capacity>
+					{#if requestsError}<strong>Capacity search unavailable, no rack shown:</strong> {requestsError}
+					{:else if !requests}Capacity search: loading requests…
+					{:else}Capacity search: <span class="tabular">{plural(s.racks.size, 'rack')}</span> fit.{/if}
+					{#if narrowed.unknown.length}<strong>Unknown, left out:</strong> {narrowed.unknown.join('; ')}.{/if}
+					{#if formats.length}Exports ignore the period and headroom.{/if}
+				</p>
 			{/if}
 			{#if formats.length && view !== 'global-visual'}
 				{#if view === 'rack-view'}
@@ -291,11 +337,26 @@
 	.bar .row {
 		margin-left: auto;
 	}
-	[data-scope-count] {
+	[data-scope-count],
+	[data-capacity] {
 		padding: 0;
 		background: none;
 		border: none;
 		color: var(--muted);
+	}
+	[data-capacity] {
+		flex-basis: 100%;
+	}
+	[data-capacity] strong {
+		color: var(--warning-text);
+	}
+	.capacity {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: var(--space-3) var(--space-4);
+		margin: 0;
+		grid-column: 1 / -1;
 	}
 	.chips {
 		display: flex;
