@@ -35,6 +35,10 @@ services:
       SNMP_AUTH_PASSWORD: ${SNMP_AUTH_PASSWORD:-}
       SNMP_PRIV_PASSWORD: ${SNMP_PRIV_PASSWORD:-}
       SNMP_OID_PREFIX: ${SNMP_OID_PREFIX:-}
+      # Integrations, optional and off when empty (README, "Integrations").
+      SERVICE_ACCOUNTS: ${SERVICE_ACCOUNTS:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
     # With SYSLOG_CA_FILE, mount the internal CA read-only and point the variable at it:
     # volumes:
     #   - ./syslog-ca.pem:/etc/rerack/syslog-ca.pem:ro

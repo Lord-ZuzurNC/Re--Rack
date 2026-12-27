@@ -114,6 +114,9 @@ type Alerter struct {
 	Now    func() time.Time
 	// SNMP sends one episode notification (see RunSNMP); nil disables SNMP.
 	SNMP func(ctx context.Context, episodeID uint, trigger, kind string, objectID uint, active bool) error
+	// Webhook is SNMP's twin with its own episodes and queue (see RunWebhook);
+	// nil disables it.
+	Webhook func(ctx context.Context, episodeID uint, trigger, kind string, objectID uint, active bool) error
 }
 
 // Tick runs one check: every alert true now that has just become true goes to
@@ -293,9 +296,11 @@ func (al Alerter) alert(ctx context.Context, now time.Time) error {
 			return err
 		}
 
-		if al.SNMP != nil {
-			if err := snmpEpisodes(tx, active, now); err != nil {
-				return err
+		for _, ch := range []channel{al.snmp(), al.webhook()} {
+			if ch.send != nil {
+				if err := ch.episodes(tx, active, now); err != nil {
+					return err
+				}
 			}
 		}
 

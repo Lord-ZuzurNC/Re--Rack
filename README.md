@@ -23,6 +23,8 @@ Read more:
 
 - [`docs/SPEC.md`](docs/SPEC.md): what the app does and why. This is the source of truth.
 - [`docs/API.md`](docs/API.md): the HTTP API, route by route.
+- [`docs/integrations.openapi.yaml`](docs/integrations.openapi.yaml): the integrations API
+  and alert webhook, as OpenAPI 3.1.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): milestone history, M0 to M11, all done.
 
 ## Deploy with Docker Compose
@@ -99,6 +101,8 @@ before touching the database.
 | `SYSLOG_ADDR` | none (off) | `host:port` of a syslog collector over TLS (RFC 5425, usually `6514`). Refused with `MAIL_DEV_LOG=true`. |
 | `SYSLOG_CA_FILE` | none | PEM file of an internal CA added to the system roots, mounted read-only. Requires `SYSLOG_ADDR`. |
 | `SNMP_ADDR`, `SNMP_USERNAME`, `SNMP_AUTH_PASSWORD`, `SNMP_PRIV_PASSWORD`, `SNMP_OID_PREFIX` | none (off) | SNMPv3 Informs for alert episodes. All five or none: receiver `host:port`, USM user (≤ 32 bytes), two passphrases (≥ 8 bytes, spaces kept as typed), enterprise OID prefix under `1.3.6.1.4.1.`. |
+| `SERVICE_ACCOUNTS` | none (off) | JSON list of integration service accounts, each with its own token, project and scopes. See [Integrations](#integrations). |
+| `WEBHOOK_URL`, `WEBHOOK_SECRET` | none (off) | HTTPS endpoint for signed alert webhooks, and its HMAC secret (≥ 32 bytes). Both or neither. |
 
 Outside Compose, the binary reads the same variables, plus:
 
@@ -223,7 +227,8 @@ Each scrape pings the database and counts the alert queues, bounded to 2 seconds
 Go runtime and process start, `rerack_http_requests_total{code}` by status class and
 `rerack_http_request_duration_seconds`, `rerack_scheduler_last_success_timestamp_seconds`
 and `rerack_scheduler_tick_failures_total`, `rerack_db_up` and pool stats,
-`rerack_alert_mail_pending`, `rerack_alert_snmp_pending` and `rerack_alert_queue_up`, and
+`rerack_alert_mail_pending`, `rerack_alert_snmp_pending`, `rerack_alert_webhook_pending`
+and `rerack_alert_queue_up`, and
 `rerack_log_dropped_total` when syslog is on. No label carries a name, route or error text.
 
 ### Syslog
@@ -312,6 +317,96 @@ it), so deduplicate on `eventID` and `state`.
 is no table of open episodes to read. A receiver knows the current state only from the
 Informs it acknowledged. An abandoned open is never repeated; watch `snmp trap abandoned`
 and `rerack_alert_snmp_pending`.
+
+## Integrations
+
+An ITSM or monitoring tool can read a project's requests and alerts, link a request to
+its ticket, and receive alert webhooks. Both parts are optional and off by default, each
+started by its variables in `.env` (passed by `docker-compose.yml`). The full contract is
+[`docs/integrations.openapi.yaml`](docs/integrations.openapi.yaml); routes are summarised
+in [API.md](docs/API.md#integrations-api).
+
+### Service accounts
+
+`SERVICE_ACCOUNTS` is a JSON list, on one line in `.env` inside single quotes:
+
+```sh
+SERVICE_ACCOUNTS='[{"name":"itsm","token":"<openssl rand -hex 32>","project_id":3,"scopes":["requests:read","tickets:write"]},{"name":"nms","token":"<another>","project_id":3,"scopes":["alerts:read"]}]'
+```
+
+- `name`: 1 to 63 of `a-z 0-9 _ -`, starting with a letter or digit, unique. Stored on
+  each ticket link as `service`.
+- `token`: at least 32 random bytes, as 64 hex digits (`openssl rand -hex 32`) or 43 to
+  512 base64url characters, unique across accounts. Only its SHA-256 is kept in memory.
+- `project_id`: the one project this account sees. Not checked at startup: an unknown id
+  just finds nothing. One account per project; give each tool its own.
+- `scopes`: one or more of `requests:read` (`GET /integrations/v1/requests`),
+  `alerts:read` (`GET /integrations/v1/alerts`) and `tickets:write`
+  (`PUT /integrations/v1/requests/{id}/ticket`).
+
+Unknown fields, an empty list, a repeated name, token or scope, or an invalid value stop
+the app at startup; errors name the account, never the token. `.env` now holds these
+tokens: keep it private, like `POSTGRES_PASSWORD`.
+
+Clients send `Authorization: Bearer <token>`. It is not a user session or a user API
+token, and neither of those opens these routes. Serve them only through the HTTPS
+reverse proxy (see [Exposing it](#exposing-it)).
+
+**Rotation.** Accounts are read once at startup. To rotate without a gap, add a second
+account (new name, new token, same project and scopes), restart, switch the client, then
+remove the old entry and restart again. Replacing the token in place also works, with a
+short outage for that client. Ticket links survive either way.
+
+### ITSM ticket link
+
+`PUT /integrations/v1/requests/{id}/ticket` with `{"reference":"CHG-1024","url":"https://itsm.example.com/change/CHG-1024"}`
+links a request of the account's project to one ticket: `201` when linked, `200` when
+the same reference and URL were already linked (safe to retry), `409` for another ticket
+or a closed project, `404` for any other project's request. There is no update or unlink:
+the link lives until its request is deleted. Requests list it as `ticket`. The web UI does
+not show it yet, and linking is not audited.
+
+### Alert webhook
+
+Set `WEBHOOK_URL` to an absolute `https://` URL without credentials, query or fragment,
+and `WEBHOOK_SECRET` to at least 32 bytes used byte for byte, e.g. `openssl rand -hex 32`.
+Each alert episode (the same open and clear as [SNMP](#snmp-informs), with its own ids)
+is one `POST`:
+
+```http
+POST /hooks/rerack HTTP/1.1
+Content-Type: application/json
+User-Agent: Re-Rack-Webhook/1
+Idempotency-Key: alert-31-open
+X-ReRack-Timestamp: 1798270200
+X-ReRack-Signature: sha256=<hex HMAC-SHA256(secret, timestamp + "." + body)>
+
+{"version":1,"event_id":"alert-31-open","episode_id":31,"trigger":"reservation-expired","object_kind":"server","object_id":118,"state":"open"}
+```
+
+The receiver should:
+
+1. Recompute the HMAC over the timestamp header, a `.` and the raw body bytes, and compare
+   it in constant time. Reject otherwise.
+2. Reject a timestamp more than 5 minutes from its clock (replay). Each retry is signed
+   again with a fresh timestamp.
+3. Deduplicate on `Idempotency-Key` (= `event_id`, identical on every retry), keeping keys
+   at least a day.
+4. Answer any `2xx` within 10 seconds. The body is ignored.
+
+The body carries only ids and codes, for every project and `internal` objects alike, with
+no project id: Re::Rack has one webhook endpoint per instance.
+
+**TLS.** TLS 1.2 or later, verified against the image's system roots (no custom CA),
+HTTP/2 when offered. No proxy from the environment, no redirects followed: a `3xx` counts
+as a failure.
+
+**Delivery.** Webhooks have their own database queue, checked every 30 seconds apart from
+the alert tick, so neither SNMP nor mail delays them. Retries, ordering and limits are
+those of SNMP Informs: 5, 10, 20, 40 and 80 minutes, abandoned after the sixth attempt
+(`webhook trap abandoned`; failures log `webhook trap failed, will retry`), first failure
+ends the round, a close never before its open. Episodes are tracked only while the webhook
+is set. Watch `rerack_alert_webhook_pending` and those log lines.
 
 ## Backup and restore
 
@@ -417,8 +512,9 @@ npm run test:mutation   # Stryker on src/lib/**/*.ts, fails below 100%
 - SMTP attempts have a 30-second deadline to connect and send. Alert mails get at most
   6 attempts.
 - `GET /api/v1/audit` returns at most 200 events per page.
-- Syslog queues at most 1024 lines in memory. SNMP Informs get at most 6 attempts; a
-  metrics scrape's database probes are bounded to 2 seconds.
+- Syslog queues at most 1024 lines in memory. SNMP Informs and webhooks get at most 6
+  attempts; a metrics scrape's database probes are bounded to 2 seconds.
+- Integration lists return at most 200 rows per page; a ticket body is at most 4096 bytes.
 
 ## License
 

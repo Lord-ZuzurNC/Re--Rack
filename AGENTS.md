@@ -83,6 +83,7 @@ Check all four Catppuccin flavours (Latte, Frappe, Macchiato, Mocha).
 docs/
   SPEC.md           product specification
   API.md            HTTP contract
+  integrations.openapi.yaml  OpenAPI 3.1 for /integrations/v1 and the alert webhook
   PRODUCT.md        product context
   IDENTITY.md       brand identity
   ROADMAP.md        milestone history
@@ -103,6 +104,7 @@ main.go             server entry point
   - `REPORT_DAILY_SPEC`, `REPORT_WEEKLY_SPEC`, `REPORT_MONTHLY_SPEC`
   - `METRICS_TOKEN`, `SYSLOG_ADDR`, `SYSLOG_CA_FILE`
   - `SNMP_ADDR`, `SNMP_USERNAME`, `SNMP_AUTH_PASSWORD`, `SNMP_PRIV_PASSWORD`, `SNMP_OID_PREFIX`
+  - `SERVICE_ACCOUNTS`, `WEBHOOK_URL`, `WEBHOOK_SECRET`
   - Build time: `RERACK_VERSION`, `RERACK_COMMIT`, `RERACK_BUILT` (`frontend/vite.config.ts`)
   - Tests: `RERACK_TEST_POSTGRES`
 - Use a separate Compose file without fixed container names, a unique project (`-p`),

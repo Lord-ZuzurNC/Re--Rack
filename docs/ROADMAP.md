@@ -1,12 +1,16 @@
 # Re::Rack — Development Roadmap
 
-> **Next: v0.10 beta steps.** Version numbers are indicative, one per step.
+> **Next: v0.10.0 — Enterprise Integration** (provisional title, future release). Version
+> numbers are indicative, one per step. Steps beta.1 to beta.3 are implemented on the
+> feature branch; no pre-release has been published.
 >
-> - **v0.10.0-beta.1 — Operations** `[~]` (in progress locally): JSON logging, sensitive
->   data protection, admin audit API, durable alert email retries.
-> - **v0.10.0-beta.2 — Supervision** `[~]` (in progress locally, not published): syslog
->   over TLS, Bearer-protected Prometheus metrics, outbound SNMPv3 Informs, all off by default.
-> - **v0.10.0-beta.3 — Integrations** `[ ]`.
+> - **v0.10.0-beta.1 — Operations** `[x]` (on branch, not published): JSON logging,
+>   sensitive data protection, admin audit API, durable alert email retries.
+> - **v0.10.0-beta.2 — Supervision** `[x]` (on branch, not published): syslog over TLS,
+>   Bearer-protected Prometheus metrics, outbound SNMPv3 Informs, all off by default.
+> - **v0.10.0-beta.3 — Integrations** `[x]` (on branch, not published): project-scoped
+>   service accounts (`SERVICE_ACCOUNTS`), read API for requests and alerts, idempotent
+>   ITSM ticket link, signed HTTPS alert webhook with replay protection, all off by default.
 > - **v0.10.0-beta.4 — Capacity planning** `[ ]`.
 > - **v0.10.0-beta.5 — Field work** `[ ]`.
 > - **v0.10.0-beta.6 — Telemetry** `[ ]`.

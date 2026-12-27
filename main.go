@@ -15,6 +15,7 @@ import (
 
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/db"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/handlers"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/integration"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/logging"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/metrics"
@@ -22,6 +23,7 @@ import (
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/notify"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/report"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/scheduler"
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/webhook"
 	"gorm.io/gorm"
 )
 
@@ -58,6 +60,14 @@ func main() {
 	if sys != nil {
 		go sys.Run(ctx)
 		logging.Setup(io.MultiWriter(os.Stdout, sys))
+	}
+	services, err := integration.FromEnv(os.Getenv)
+	if err != nil {
+		fatalConfig("integration settings", err)
+	}
+	hook, err := webhook.FromEnv(os.Getenv)
+	if err != nil {
+		fatalConfig("webhook settings", err)
 	}
 
 	gdb, err := db.Connect(ctx, db.DSN(os.Getenv))
@@ -118,6 +128,11 @@ func main() {
 		alerter.SNMP = snmp.Send // before alerter.Tick below copies alerter
 		go alerter.RunSNMP(ctx)
 	}
+	if hook != nil {
+		alerter.Webhook = hook.Send // same: before alerter.Tick
+		go alerter.RunWebhook(ctx)
+		met.SetWebhookPending(func(ctx context.Context) (int64, error) { return scheduler.WebhookPending(ctx, gdb) })
+	}
 	go scheduler.Run(ctx, interval, observeTick(alerter.Tick, met.ObserveTick))
 	if met != nil {
 		var dropped func() uint64
@@ -150,7 +165,11 @@ func main() {
 		port = "2463"
 	}
 	// No WriteTimeout: it would cut long PDF/CSV exports. Bodies are capped at 1 MiB, so 30s read is ample.
-	srv := &http.Server{Addr: ":" + port, Handler: serverHandler(gdb, mux, met),
+	var integ http.Handler // nil: integrations off
+	if services != nil {
+		integ = services.Handler(gdb)
+	}
+	srv := &http.Server{Addr: ":" + port, Handler: serverHandler(gdb, mux, met, integ),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second,
 		ErrorLog: logging.ServerErrorLog()}
 	slog.Info("listening", "addr", srv.Addr, "static_dir", staticDir)
@@ -191,11 +210,31 @@ func observeTick(tick func(context.Context) error, observe func(time.Time, error
 	}
 }
 
-// serverHandler serves /metrics ahead of the session gate (met checks its own
-// Bearer token; nil answers 404, never the SPA) and the rest through it, all
-// behind the security headers and the request log.
-func serverHandler(gdb *gorm.DB, mux *http.ServeMux, met *metrics.Metrics) http.Handler {
+// integrationsPrefix is served by the integration API's own Bearer service
+// tokens, outside the session gate.
+const integrationsPrefix = "/integrations/v1/"
+
+// serverHandler serves /metrics and integrationsPrefix ahead of the session
+// gate (each checks its own Bearer token; nil answers 404, never the SPA) and
+// the rest through it, all behind the security headers and the request log.
+func serverHandler(gdb *gorm.DB, mux *http.ServeMux, met *metrics.Metrics, integ http.Handler) http.Handler {
 	// GET only: "/metrics" for all methods conflicts with "GET /"; the mux answers 405 to the rest.
 	mux.Handle("GET /metrics", met)
-	return logging.HTTPObserved(mux, handlers.SecurityHeaders(handlers.RequireSession(gdb, mux)), met.ObserveHTTP)
+	if integ == nil {
+		integ = http.NotFoundHandler()
+	}
+	// Registered for the log's route label only (all methods would conflict
+	// with "GET /"): the prefix check below serves every method, so an
+	// unknown one meets the token check before any 405.
+	mux.Handle("GET "+integrationsPrefix, integ)
+	mux.Handle("PUT "+integrationsPrefix, integ)
+	gated := handlers.RequireSession(gdb, mux)
+	route := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, integrationsPrefix) {
+			integ.ServeHTTP(w, r)
+			return
+		}
+		gated.ServeHTTP(w, r)
+	})
+	return logging.HTTPObserved(mux, handlers.SecurityHeaders(route), met.ObserveHTTP)
 }

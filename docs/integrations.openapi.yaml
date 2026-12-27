@@ -1,0 +1,331 @@
+openapi: 3.1.0
+info:
+  title: Re::Rack integrations
+  version: "1"
+  summary: Session-less API for ITSM and monitoring service accounts, and the outbound alert webhook.
+  description: |
+    Off unless configured. The API exists only with `SERVICE_ACCOUNTS` set, the webhook
+    only with `WEBHOOK_URL` and `WEBHOOK_SECRET` set (README, Integrations).
+
+    Each service account holds one bearer token, one project and a list of scopes. Every
+    route answers only for that project; another project's request is `404`. Every
+    request under `/integrations/v1/` authenticates first, so an anonymous caller gets
+    `401` for any path or method. Session cookies and user API tokens are not accepted.
+    Every response carries `Cache-Control: no-store`.
+
+    The app listens on plain HTTP: call it only through the HTTPS reverse proxy.
+  license:
+    name: MIT
+servers:
+  - url: https://rerack.example.com
+security:
+  - serviceAccount: []
+paths:
+  /integrations/v1/requests:
+    get:
+      operationId: listRequests
+      summary: List the account project's reservation requests
+      description: |
+        Scope `requests:read`. Every request of the project, any status, oldest id
+        first. Status changes keep the id: to follow decisions, page again from
+        `after=0`. No people, notes, reasons or item contents.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/after"
+      responses:
+        "200":
+          description: One page. Fewer than `limit` items means the last page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Request" }
+              example:
+                items:
+                  - id: 42
+                    type: rack-position
+                    status: approved
+                    item_kind: server
+                    reservation_from: "2027-01-04T00:00:00Z"
+                    reservation_to: "2027-06-30T00:00:00Z"
+                    created_at: "2026-12-20T09:12:00Z"
+                    decided_at: "2026-12-21T14:03:00Z"
+                    ticket:
+                      reference: CHG-1024
+                      url: https://itsm.example.com/change/CHG-1024
+                      service: itsm
+                      linked_at: "2026-12-21T14:05:00Z"
+        "400": { $ref: "#/components/responses/BadPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /integrations/v1/alerts:
+    get:
+      operationId: listAlerts
+      summary: List the account project's fired alerts
+      description: |
+        Scope `alerts:read`. The alert history: one row each time a trigger becomes
+        true for an object of the project, oldest id first. Alerts on `internal`
+        objects (no project) are never listed. Rows go with their object when it is
+        deleted. No message, which may name people.
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/after"
+      responses:
+        "200":
+          description: One page. Fewer than `limit` items means the last page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Alert" }
+              example:
+                items:
+                  - id: 7
+                    trigger: power-alert
+                    object_kind: power-supply
+                    object_id: 12
+                    fired_at: "2026-12-22T03:10:00Z"
+        "400": { $ref: "#/components/responses/BadPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /integrations/v1/requests/{id}/ticket:
+    put:
+      operationId: putTicket
+      summary: Link a request to one ITSM ticket
+      description: |
+        Scope `tickets:write`. Idempotent: repeating the same `reference` and `url`
+        returns the stored link (`200`, original `service` and `linked_at`), whichever
+        account of the project sends it. A different link is `409`: there is no
+        update or unlink route; the link goes only with its request. Not audited.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Request id. Not a positive integer, or not in the account's project, is `404`.
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        description: One JSON object, at most 4096 bytes, no other field, nothing after it.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reference, url]
+              properties:
+                reference: { $ref: "#/components/schemas/Reference" }
+                url: { $ref: "#/components/schemas/TicketURL" }
+            example:
+              reference: CHG-1024
+              url: https://itsm.example.com/change/CHG-1024
+      responses:
+        "200":
+          description: Already linked to this exact ticket; nothing changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketLink" }
+        "201":
+          description: Linked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketLink" }
+        "400":
+          description: Malformed body, or an invalid `reference` or `url`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such request in the account's project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The project is closed, or the request is already linked to another ticket.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "500": { $ref: "#/components/responses/Internal" }
+webhooks:
+  alertEpisode:
+    post:
+      operationId: alertEpisode
+      summary: One alert episode transition
+      description: |
+        Sent to `WEBHOOK_URL` when an alert (trigger and object) opens and when it
+        clears, for every project and `internal` objects alike. Only ids and codes.
+
+        Verify before use: recompute `sha256=` + hex HMAC-SHA256(`WEBHOOK_SECRET`,
+        `X-ReRack-Timestamp` + "." + raw body), compare in constant time, reject a
+        timestamp more than 5 minutes from your clock, then deduplicate on
+        `Idempotency-Key`. Each retry re-signs with a fresh timestamp and keeps the
+        same body and key.
+
+        Any 2xx within 10 seconds acknowledges; anything else, a redirect included,
+        is retried 5, 10, 20, 40 and 80 minutes later, then abandoned after the sixth
+        attempt. A close is never sent before its open.
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Equal to `event_id`.
+          schema: { type: string, example: alert-31-open }
+        - name: X-ReRack-Timestamp
+          in: header
+          required: true
+          description: Unix seconds at this attempt.
+          schema: { type: string, pattern: "^[0-9]+$", example: "1798270200" }
+        - name: X-ReRack-Signature
+          in: header
+          required: true
+          schema: { type: string, pattern: "^sha256=[0-9a-f]{64}$" }
+        - name: User-Agent
+          in: header
+          schema: { type: string, const: Re-Rack-Webhook/1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AlertEvent" }
+            example:
+              version: 1
+              event_id: alert-31-open
+              episode_id: 31
+              trigger: reservation-expired
+              object_kind: server
+              object_id: 118
+              state: open
+      responses:
+        "2XX":
+          description: Acknowledged. The body is ignored.
+        default:
+          description: Not delivered; retried later.
+components:
+  securitySchemes:
+    serviceAccount:
+      type: http
+      scheme: bearer
+      description: A `SERVICE_ACCOUNTS` token. Missing or unknown is `401` with `WWW-Authenticate` `Bearer realm="integrations"`.
+  parameters:
+    limit:
+      name: limit
+      in: query
+      description: Page size, 1 to 200.
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    after:
+      name: after
+      in: query
+      description: Return ids greater than this one; pass the last id of the previous page.
+      schema: { type: integer, minimum: 0, default: 0 }
+  responses:
+    BadPage:
+      description: "`limit` or `after` invalid or repeated."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or unknown bearer token.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, const: 'Bearer realm="integrations"' }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: The account lacks this route's scope.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Internal:
+      description: Server error, logged without details in the response.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    Reference:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}$"
+      description: Ticket id in the ITSM, 1 to 64 characters.
+    TicketURL:
+      type: string
+      format: uri
+      maxLength: 2048
+      pattern: "^https://[^?#\\s]+$"
+      description: Absolute https URL with a host, without credentials, query, fragment or whitespace.
+    Ticket:
+      type: object
+      required: [reference, url, service, linked_at]
+      properties:
+        reference: { $ref: "#/components/schemas/Reference" }
+        url: { $ref: "#/components/schemas/TicketURL" }
+        service: { type: string, description: Name of the service account that linked it. }
+        linked_at: { type: string, format: date-time }
+    TicketLink:
+      type: object
+      required: [request_id, ticket]
+      properties:
+        request_id: { type: integer }
+        ticket: { $ref: "#/components/schemas/Ticket" }
+    Request:
+      type: object
+      required: [id, type, status, item_kind, reservation_from, reservation_to, created_at, decided_at, ticket]
+      properties:
+        id: { type: integer }
+        type: { type: string, enum: [rack-space, rack-position, vm, item-reservation] }
+        status: { type: string, enum: [pending, approved, rejected] }
+        item_kind:
+          type: string
+          description: Kind of the placeholder or reserved item; empty for `vm`.
+          enum: ["", rack, server, equipment, non-rack-equipment, power-supply]
+        reservation_from: { type: [string, "null"], format: date-time }
+        reservation_to: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }
+        ticket:
+          oneOf:
+            - { $ref: "#/components/schemas/Ticket" }
+            - { type: "null" }
+    Alert:
+      type: object
+      required: [id, trigger, object_kind, object_id, fired_at]
+      properties:
+        id: { type: integer }
+        trigger: { $ref: "#/components/schemas/Trigger" }
+        object_kind: { type: string, description: "e.g. `server`, `power-supply`, `request`" }
+        object_id: { type: integer }
+        fired_at: { type: string, format: date-time }
+    Trigger:
+      type: string
+      enum: [reservation-near-expiration, reservation-expired, power-alert, milestone-advance]
+    AlertEvent:
+      type: object
+      additionalProperties: false
+      required: [version, event_id, episode_id, trigger, object_kind, object_id, state]
+      properties:
+        version: { type: integer, const: 1 }
+        event_id:
+          type: string
+          pattern: "^alert-[0-9]+-(open|cleared)$"
+          description: Same on every retry of this transition.
+        episode_id: { type: integer, minimum: 1, description: Same in the open and its close. Webhook ids are not SNMP `eventID`s. }
+        trigger: { $ref: "#/components/schemas/Trigger" }
+        object_kind: { type: string, pattern: "^[a-z0-9_.-]{1,64}$" }
+        object_id: { type: integer }
+        state: { type: string, enum: [open, cleared] }

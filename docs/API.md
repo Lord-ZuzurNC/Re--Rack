@@ -662,6 +662,51 @@ table, episode lifecycle, retry schedule and limits are in the README (Supervisi
 ids and codes are carried: `eventID`, `trigger`, `kind`, `objectID`, `state` (`1` open,
 `2` cleared). The server is not an SNMP agent and answers no requests.
 
+### Integrations API
+
+With `SERVICE_ACCOUNTS` set (README, Integrations), `/integrations/v1/` serves service
+accounts, outside `/api/v1` and outside sessions. Full contract:
+[`integrations.openapi.yaml`](integrations.openapi.yaml).
+
+- Every request authenticates first with `Authorization: Bearer <token>`: missing or
+  unknown is `401` with `WWW-Authenticate: Bearer realm="integrations"`, for any path or
+  method. Session cookies, CSRF tokens and user API tokens play no part.
+- Each account sees only its `project_id`. A route outside its scopes is `403`.
+- Errors are `{"error"}`; every response has `Cache-Control: no-store`.
+- Lists take `limit` (1 to 200, default 50) and `after` (an id, default 0), anything else
+  or a repeated one `400`, and return `{"items": [...]}` by ascending id. Pass the last id
+  as `after`; a short page is the last.
+
+| Route | Scope | Returns |
+| ----- | ----- | ------- |
+| `GET /integrations/v1/requests` | `requests:read` | each request of the project: `id`, `type`, `status`, `item_kind` (`""` for `vm`), `reservation_from`, `reservation_to`, `created_at`, `decided_at`, `ticket` (`null` or `{reference, url, service, linked_at}`) |
+| `GET /integrations/v1/alerts` | `alerts:read` | the project's fired alerts: `id`, `trigger`, `object_kind`, `object_id`, `fired_at`; never `internal` objects |
+| `PUT /integrations/v1/requests/{id}/ticket` | `tickets:write` | `{request_id, ticket}`: `201` linked, `200` the same link already there |
+
+Neither list carries names, emails, notes, reasons, item contents nor alert messages. A
+decision keeps the request's id, so follow status changes by paging again from
+`after=0`.
+
+`PUT .../ticket` takes exactly `{"reference","url"}`, at most 4096 bytes (`400`
+otherwise). `reference`: 1 to 64 of letters, digits and `. _ : # / -`, starting with a
+letter or digit. `url`: `https`, a host, at most 2048 characters, no credentials, query,
+fragment or whitespace. A request outside the project, or a non-numeric id, is `404`;
+a closed project or a different existing link is `409`. One link per request, set once,
+deleted with the request; repeating it from any account of the project returns the
+stored one. Not audited.
+
+### Alert webhook
+
+With `WEBHOOK_URL` and `WEBHOOK_SECRET` set, each alert episode transition (the triggers
+above, opened and cleared as for SNMP, with its own episode ids) is one HTTPS `POST` of
+`{"version":1, "event_id", "episode_id", "trigger", "object_kind", "object_id",
+"state"}`, `state` `open` or `cleared`, `event_id` `alert-<episode_id>-<state>`. Headers:
+`Idempotency-Key` (= `event_id`, stable across retries), `X-ReRack-Timestamp` (Unix
+seconds of this attempt) and `X-ReRack-Signature`, `sha256=` + hex HMAC-SHA256(secret,
+timestamp + `.` + body). A `2xx` within 10 seconds acknowledges; anything else, redirects
+included, is retried like SNMP Informs, at most 6 attempts. Receiver checks, TLS and
+limits: README, Integrations.
+
 ### View export (SPEC §14)
 
 `GET /api/v1/views/{view}/export?format=...` exports a view as the account sees it, so

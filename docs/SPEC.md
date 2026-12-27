@@ -923,6 +923,10 @@ neutral.
   mutes, queued and retried like alert mail, at most 6 attempts, then abandoned: neither
   delay nor delivery is guaranteed, and a repeat is possible. Re::Rack is not an SNMP agent
   and cannot be polled. Contract and limits: README, Supervision.
+- **Webhook (optional, off by default)**: the same episodes, with their own ids, posted
+  as signed JSON (HMAC-SHA256, timestamped, idempotency key) to one HTTPS endpoint, with
+  ids and codes only and its own queue and retries like SNMP. Contract and limits:
+  README, Integrations.
 
 ## 12. Reports
 
@@ -1219,6 +1223,11 @@ rather than refused after the click; the server still decides every write.
 - **Supervision** (optional, each off until configured): Prometheus `/metrics` behind a
   dedicated Bearer token, app logs forwarded to syslog over TLS (RFC 5425), SNMPv3 Informs
   for alerts (§11). An invalid setting stops the server at startup, naming the variable.
+- **Integrations** (optional, off until configured): service accounts from
+  `SERVICE_ACCOUNTS`, each one bearer token, one project and scopes, read that project's
+  requests and alerts and link a request to one ITSM ticket (set once, deleted with the
+  request), under `/integrations/v1/`; plus the alert webhook (§11). Contract:
+  `docs/integrations.openapi.yaml`.
 - **Deployment**: `docker-compose`, two services (application + PostgreSQL). A multi-stage
   build (frontend build stage, then Go build stage) produces a single application image.
 

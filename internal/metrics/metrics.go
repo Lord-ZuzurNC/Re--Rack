@@ -45,6 +45,7 @@ type Metrics struct {
 	db      *sql.DB
 	dropped func() uint64
 	pending func(context.Context) (int64, int64, error)
+	webhook func(context.Context) (int64, error)
 }
 
 // FromEnv reads METRICS_TOKEN. Empty means disabled (nil, nil). The error
@@ -70,6 +71,17 @@ func (m *Metrics) SetSources(db *sql.DB, dropped func() uint64, pending func(con
 	}
 	m.mu.Lock()
 	m.db, m.dropped, m.pending = db, dropped, pending
+	m.mu.Unlock()
+}
+
+// SetWebhookPending adds the webhook queue to the alert queue probe; left
+// unset (webhook off) the gauge is not exported.
+func (m *Metrics) SetWebhookPending(pending func(context.Context) (int64, error)) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.webhook = pending
 	m.mu.Unlock()
 }
 
@@ -175,7 +187,7 @@ func (m *Metrics) write(ctx context.Context, b *bytes.Buffer, now time.Time) {
 	metric(b, "rerack_scheduler_tick_failures_total", "counter", "Failed alert ticks.", m.tickFailures.Load())
 
 	m.mu.Lock()
-	db, dropped, pending := m.db, m.dropped, m.pending
+	db, dropped, pending, webhook := m.db, m.dropped, m.pending, m.webhook
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
@@ -200,11 +212,18 @@ func (m *Metrics) write(ctx context.Context, b *bytes.Buffer, now time.Time) {
 	}
 	if pending != nil {
 		mail, snmp, err := pending(ctx)
+		var hook int64
+		if err == nil && webhook != nil {
+			hook, err = webhook(ctx)
+		}
 		up := 0
 		if err == nil {
 			up = 1
 			metric(b, "rerack_alert_mail_pending", "gauge", "Alert mails waiting to be sent.", mail)
 			metric(b, "rerack_alert_snmp_pending", "gauge", "SNMP alerts waiting to be sent.", snmp)
+			if webhook != nil {
+				metric(b, "rerack_alert_webhook_pending", "gauge", "Webhook alerts waiting to be sent.", hook)
+			}
 		}
 		metric(b, "rerack_alert_queue_up", "gauge", "1 if the alert queues could be counted.", up)
 	}

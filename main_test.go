@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lord-ZuzurNC/Re--Rack/internal/integration"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/mail"
 	"github.com/Lord-ZuzurNC/Re--Rack/internal/metrics"
 	"gorm.io/gorm"
@@ -70,15 +71,21 @@ func TestObserveTick(t *testing.T) {
 	}
 }
 
-func testServer(met *metrics.Metrics) http.Handler {
+func testServer(met *metrics.Metrics) http.Handler { return testServerWith(met, nil) }
+
+func testServerWith(met *metrics.Metrics, integ http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "spa") })
 	// A nil DB is never reached: these requests carry no session credential.
-	return serverHandler((*gorm.DB)(nil), mux, met)
+	return serverHandler((*gorm.DB)(nil), mux, met, integ)
 }
 
 func get(h http.Handler, path, auth string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest("GET", path, nil)
+	return do(h, "GET", path, auth)
+}
+
+func do(h http.Handler, method, path, auth string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil)
 	if auth != "" {
 		r.Header.Set("Authorization", auth)
 	}
@@ -148,4 +155,57 @@ func TestMetricsOnBearerBeforeSession(t *testing.T) {
 		t.Fatalf("POST = %d %v %q", w.Code, w.Header(), w.Body)
 	}
 	checkWrapped(t, w)
+}
+
+func TestIntegrationsOffIs404NotSPA(t *testing.T) {
+	h := testServer(nil)
+	for _, m := range []string{"GET", "PUT", "POST"} {
+		w := do(h, m, "/integrations/v1/requests", "Bearer x")
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "spa") {
+			t.Errorf("%s = %d %q", m, w.Code, w.Body)
+		}
+		checkWrapped(t, w)
+	}
+	// Only the exact prefix leaves the SPA.
+	if w := get(h, "/integrations/v1x", ""); w.Body.String() != "spa" {
+		t.Errorf("/integrations/v1x = %d %q", w.Code, w.Body)
+	}
+}
+
+// svcToken is a throwaway value of the accepted shape, not a real secret.
+var svcToken = strings.Repeat("s", 43)
+
+func TestIntegrationsOnBearerBeforeSession(t *testing.T) {
+	svc, err := integration.FromEnv(env(map[string]string{"SERVICE_ACCOUNTS": `[{"name":"itsm","token":"` + svcToken + `","project_id":1,"scopes":["alerts:read"]}]`}))
+	if err != nil || svc == nil {
+		t.Fatal(err)
+	}
+	met, err := metrics.FromEnv(env(map[string]string{"METRICS_TOKEN": testToken}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A nil DB is never reached: no request below passes both token and scope.
+	h := testServerWith(met, svc.Handler(nil))
+	for _, m := range []string{"GET", "PUT", "DELETE"} {
+		w := do(h, m, "/integrations/v1/requests", "")
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Header().Get("WWW-Authenticate"), "integrations") {
+			t.Errorf("%s no token = %d %v", m, w.Code, w.Header())
+		}
+		checkWrapped(t, w)
+	}
+	// Neither a session-less API call nor the metrics token opens it.
+	if w := get(h, "/integrations/v1/requests", "Bearer "+testToken); w.Code != http.StatusUnauthorized {
+		t.Errorf("metrics token = %d", w.Code)
+	}
+	// The service token passed: the missing scope answers, not the session gate.
+	w := get(h, "/integrations/v1/requests", "Bearer "+svcToken)
+	if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), svcToken) || strings.Contains(w.Body.String(), "spa") {
+		t.Fatalf("token = %d %q", w.Code, w.Body)
+	}
+	checkWrapped(t, w)
+	// The request log fed the metrics: five 4xx above.
+	body := get(h, "/metrics", "Bearer "+testToken).Body.String()
+	if !strings.Contains(body, `rerack_http_requests_total{code="4xx"} 5`) {
+		t.Errorf("counters in %q", body)
+	}
 }

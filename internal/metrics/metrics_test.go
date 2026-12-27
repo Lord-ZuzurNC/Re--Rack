@@ -182,6 +182,36 @@ func TestNoTickAndQueueError(t *testing.T) {
 	}
 }
 
+func TestWebhookPending(t *testing.T) {
+	m := enabled(t)
+	called := false
+	ok := func(context.Context) (int64, int64, error) { return 1, 2, nil }
+	m.SetSources(nil, nil, ok)
+	if body := scrape(m, "GET", "Bearer "+token).Body.String(); strings.Contains(body, "webhook") {
+		t.Fatalf("webhook off but exported: %q", body)
+	}
+	m.SetWebhookPending(func(context.Context) (int64, error) { called = true; return 4, nil })
+	body := scrape(m, "GET", "Bearer "+token).Body.String()
+	for _, want := range []string{"rerack_alert_webhook_pending 4\n", "rerack_alert_mail_pending 1\n", "rerack_alert_queue_up 1\n"} {
+		if !called || !strings.Contains(body, want) {
+			t.Errorf("missing %q in %q", want, body)
+		}
+	}
+	m.SetWebhookPending(func(context.Context) (int64, error) { return 4, errors.New("dsn=postgres://x") })
+	body = scrape(m, "GET", "Bearer "+token).Body.String()
+	if !strings.Contains(body, "rerack_alert_queue_up 0\n") || strings.Contains(body, "_pending") || strings.Contains(body, "postgres") {
+		t.Errorf("webhook error: %q", body)
+	}
+	// A failed mail/SNMP count skips the webhook probe.
+	called = false
+	m.SetWebhookPending(func(context.Context) (int64, error) { called = true; return 0, nil })
+	m.SetSources(nil, nil, func(context.Context) (int64, int64, error) { return 0, 0, errors.New("x") })
+	if scrape(m, "GET", "Bearer "+token); called {
+		t.Error("webhook probed after a failed queue count")
+	}
+	(*Metrics)(nil).SetWebhookPending(nil) // nil-safe like the other setters
+}
+
 func TestProbeTimeoutBounded(t *testing.T) {
 	m := enabled(t)
 	var deadline time.Time
