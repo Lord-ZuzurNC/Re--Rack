@@ -778,6 +778,32 @@ Rackable or Not-Rackable), Buildings for a building. Anything that names an obje
 face, the rack page's own contents, the views' lists) links to the object's page, never
 straight to the container it sits in.
 
+**Field check.** The rack page ends with a *Field check* card. It reads and writes nothing
+on the server.
+
+- *Rack label* shows a QR code and the rack's name and link (`<origin>/rack/?id=<id>`, never
+  a token, session or other query). The QR code is drawn in the browser when the section
+  first opens. *Print label* prints only the label, on paper colours in every theme.
+  Scanning opens the rack page, which asks for sign-in like any other page; the label
+  grants no access. If the QR code cannot be drawn, the page says so and the link still
+  prints.
+- *Report a difference* takes a note ("What differs", 2,000 characters at most) and the
+  asset IDs seen on site, one per line (20,000 characters, 500 lines read; further
+  non-empty lines are counted as ignored). Asset IDs come from tags of the form
+  `asset-<id>` on the items mounted in this rack, prefix in any case: an item tagged
+  `asset-SN1234` expects `SN1234` on the list. IDs compare without case. Items placed
+  elsewhere never enter the comparison. The list is disabled until the rack contents load.
+- The comparison lists *matched*, *missing* (planned here, not seen), *unexpected* (seen,
+  not planned here), *duplicates* (in the list or in the plan), *invalid lines* (a space
+  or comma, `::`, or longer than the tag limit allows after `asset-`) and items *without
+  an asset tag*.
+- *Download report* (enabled by a note or a comparison) saves a plain-text file
+  `rerack-field-<rack-name>-<UTC day>.txt` holding the rack name and id, its location, the
+  link, the UTC time, the note and the comparison. Nothing is sent: the technician hands
+  the file to support. The file names the rack, its place and the item names and asset IDs
+  it lists, so treat it as internal and share it only through the organization's own
+  support channel.
+
 **Creating objects.** The **Racks**, **Rackable** and **Not-Rackable** lists (§13) each
 have a *New* button opening a modal form: pick the kind (`server`, `equipment` or
 `power-supply` on Rackable; Racks only creates a `rack`, Not-Rackable only

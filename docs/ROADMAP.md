@@ -1,7 +1,7 @@
 # Re::Rack — Development Roadmap
 
 > **Next: v0.10.0 — Enterprise Integration** (provisional title, future release). Version
-> numbers are indicative, one per step. Steps beta.1 to beta.4 are implemented on the
+> numbers are indicative, one per step. Steps beta.1 to beta.5 are implemented on the
 > feature branch; no pre-release has been published.
 >
 > - **v0.10.0-beta.1 — Operations** `[x]` (on branch, not published): JSON logging,
@@ -15,7 +15,10 @@
 >   over a period and a power headroom, 7-day delay simulation listing new conflicts, and
 >   alternative placements on a pending request. Read-only and computed in the browser;
 >   no API change.
-> - **v0.10.0-beta.5 — Field work** `[ ]`.
+> - **v0.10.0-beta.5 — Field work** `[x]` (on branch, not published): printable QR rack
+>   label (rack link only, sign-in still required), read-only comparison of pasted asset IDs
+>   with `asset-<id>` tags, and a downloadable text report handed to support by hand.
+>   Computed in the browser; no API change.
 > - **v0.10.0-beta.6 — Telemetry** `[ ]`.
 
 The completed milestone history: every milestone below, M0 to M11, is done. It was the

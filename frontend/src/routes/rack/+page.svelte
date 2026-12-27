@@ -30,6 +30,7 @@
 	import { ask, say } from '#lib/notice.svelte';
 	import { canMove, type Me, type Membership } from '#lib/roles';
 	import Panel from '#lib/Panel.svelte';
+	import FieldCheck from '#lib/FieldCheck.svelte';
 	import { moveStakes, objectHolds, unknownStakes } from '#lib/move';
 
 	interface Entity {
@@ -659,6 +660,7 @@
 		</div>
 		</section>
 
+		{#key rack.id}<FieldCheck {rack} {contents} where={where ?? ''} ready={!contentsUnavailable} />{/key}
 
 	{:else if missing}
 		<h1>Rack not found</h1>

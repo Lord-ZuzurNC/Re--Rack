@@ -163,6 +163,22 @@ The left sidebar reaches every page:
 
 The notification bell shows the latest 200 alerts, newest first.
 
+### Field check
+
+A rack page's *Field check* card helps on site, without changing the plan:
+
+- **Rack label.** Print a QR code of the rack's link and stick it on the rack. A phone
+  camera opens the rack page; the reader must still sign in. The link holds only the rack
+  id, no token.
+- **Asset check.** Tag mounted items `asset-<id>` (for example `asset-SN1234`). On site,
+  paste the IDs you read, one per line, to see what is matched, missing, unexpected,
+  duplicated or untagged.
+- **Report.** *Download report* saves a text file with the rack, location, link, time,
+  your note and the check. Re::Rack sends nothing: hand the file to support yourself. It
+  names the rack, its place, item names and asset IDs, so keep it internal.
+
+[SPEC §10](docs/SPEC.md#10-views) gives the limits.
+
 ## Logs, audit and retention
 
 **Logs.** Application logs are JSON lines with UTC timestamps. Each HTTP request logs its
