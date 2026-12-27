@@ -224,6 +224,11 @@ func TestSlotRecoveryLimits(t *testing.T) {
 		// U4 and U6 are both 1U away: the lower one wins.
 		{"tie keeps the lower", []placement.Occupant{full(10, 2)}, full(10, 2), "Try U4 on both rails"},
 		{"rack full", []placement.Occupant{full(2, 20)}, full(2, 2), "Choose another rack"},
+		// Only the last 2U slot (U9..U10) is free: the scan reaches it past conflicts.
+		{"last 2U slot", []placement.Occupant{full(2, 16)}, full(2, 4), "Try U9 on both rails"},
+		// Invalid forms stop the scan at once instead of looping forever.
+		{"zero span", nil, full(2, 0), "Choose another rack"},
+		{"unknown depth", nil, placement.Occupant{Start: 2, Span: 2, Depth: 99}, "Choose another rack"},
 	} {
 		if got := slotRecovery(rack, c.existing, c.candidate); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)

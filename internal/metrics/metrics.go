@@ -95,9 +95,7 @@ func (m *Metrics) ObserveHTTP(status int, elapsed time.Duration) {
 		i = len(classes) - 1
 	}
 	m.requests[i].Add(1)
-	if elapsed > 0 {
-		m.durationNanos.Add(int64(elapsed))
-	}
+	m.durationNanos.Add(max(int64(elapsed), 0))
 }
 
 // ObserveTick records a scheduler tick: its time on success, a failure otherwise.
@@ -112,7 +110,7 @@ func (m *Metrics) ObserveTick(at time.Time, err error) {
 	n := at.UnixNano()
 	for { // keep the latest success even if ticks report out of order
 		old := m.lastTick.Load()
-		if n <= old || m.lastTick.CompareAndSwap(old, n) {
+		if m.lastTick.CompareAndSwap(old, max(old, n)) {
 			return
 		}
 	}
