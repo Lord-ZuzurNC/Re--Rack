@@ -13,7 +13,7 @@ jobs:
   notify:
     runs-on: ubuntu-latest
     steps:
-      - uses: Lord-ZuzurNC/discord-commit-webhook@9aeea670703c7f7d80c94150cb9b209bb73b9e1d # v1
+      - uses: Lord-ZuzurNC/discord-commit-webhook@4974b7539b95974ae8b36b8f7c94d8025f646793 # v1
         with:
           webhook_url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           repo_format: '📂 {repo}'
